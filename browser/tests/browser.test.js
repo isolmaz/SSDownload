@@ -473,7 +473,7 @@ test("a placeholder of the extension, in any of its languages, is not handed ove
   loadI18n(catalog);
   const messages = JSON.parse(vm.runInContext("JSON.stringify(SSDownloadI18n.MESSAGES)", catalog));
   const placeholders = Object.values(messages).flatMap(language => [language.videoTitleFallback, language.playerTitleFallback.replace("{0}", "3"), language.embedTitleFallback]);
-  assert.equal(placeholders.length, 21);
+  assert.equal(placeholders.length, Object.keys(messages).length * 3, "three placeholder titles for every language the catalog ships");
   assert.ok(placeholders.includes("Vídeo 3") && placeholders.includes("فيديو"));
   for (const title of placeholders) assert.equal(await suggestedName({ pageTitle: title, tabTitle: title }), null, title);
   assert.equal(await suggestedName({ pageTitle: "Video Game Night", tabTitle: "Video Game Night" }), "Video Game Night", "a title that only starts with a placeholder's word");
@@ -481,7 +481,7 @@ test("a placeholder of the extension, in any of its languages, is not handed ove
 
 test("a page with no title reports none, whatever the language, so no placeholder reaches the file name", async () => {
   const ready = { status: "ready", usageModes: { video: true, file: true, audio: true }, siteEntries: true };
-  for (const browserLanguage of ["es", "pt", "fr", "ar", "tr", "de", "en"]) {
+  for (const browserLanguage of ["es", "pt", "fr", "ar", "tr", "de", "en", "id", "ro", "zh"]) {
     const h = contentHarness({ browserLanguage, reply: ready });
     await vm.runInContext("refreshUsageModes()", h.context);
     const scans = h.sent.filter(message => message.event === "scan");

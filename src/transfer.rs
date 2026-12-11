@@ -7305,7 +7305,7 @@ mod tests {
                     assert!(
                         shown.starts_with("SSD-NET-002 ")
                             && shown.ends_with(reason.text())
-                            && !shown.contains("Sertifika")
+                            && !shown.contains("Sertifika zinciri")
                             && !shown.contains("schannel"),
                         "{}: {shown}",
                         info.code

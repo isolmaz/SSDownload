@@ -10,6 +10,9 @@ pub(crate) fn texts(language: Language) -> &'static [(&'static str, &'static str
         Language::Portuguese => PT,
         Language::French => FR,
         Language::German => DE,
+        Language::Indonesian => ID,
+        Language::Romanian => RO,
+        Language::Chinese => ZH,
         Language::Turkish | Language::English => &[],
     }
 }
@@ -7589,6 +7592,4551 @@ static DE: &[(&str, &str)] = &[
     ("video", "Video"),
 ];
 
+static ID: &[(&str, &str)] = &[
+    ("\n<!-- page markup truncated -->", "\n<!-- markup halaman dipotong -->"),
+    (" (off)", " (nonaktif)"),
+    (" (stopped at the limit)", " (berhenti pada batas)"),
+    (" [line truncated]", " [baris dipotong]"),
+    (" · Duration unknown", " · Durasi tidak diketahui"),
+    (" · FPS unknown", " · FPS tidak diketahui"),
+    (" · Live", " · Langsung"),
+    (" · default", " · bawaan"),
+    (" · error", " · kesalahan"),
+    ("&About SSDownload", "Tentang SSDownload (&A)"),
+    ("&Ascending", "Menaik (&A)"),
+    ("&Audio download...\tCtrl+Shift+N", "Unduhan audio (&A)...\tCtrl+Shift+N"),
+    ("&Batch download...", "Unduhan massal (&B)..."),
+    ("&Browser setup...", "Penyiapan browser (&B)..."),
+    ("&Check for updates...", "Periksa pembaruan (&C)..."),
+    ("&Clear completed", "Bersihkan yang selesai (&C)"),
+    ("&Columns", "Kolom (&C)"),
+    ("&Descending", "Menurun (&D)"),
+    ("&Diagnostics...", "Diagnostik (&D)..."),
+    ("&Downloads", "Unduhan (&D)"),
+    ("&Event log...", "Log peristiwa (&E)..."),
+    ("&File", "&File"),
+    ("&Help", "Bantuan (&H)"),
+    ("&Import list...", "&Impor daftar..."),
+    ("&Install media support...", "Pasang dukungan media (&I)..."),
+    ("&Keyboard shortcuts", "Pintasan papan tombol (&K)"),
+    ("&Larger details pane", "Panel detail lebih besar (&L)"),
+    ("&Media tools...", "Alat media (&M)..."),
+    ("&Mini panel", "Panel mini (&M)"),
+    ("&New download", "Unduhan baru (&N)"),
+    ("&New download...\tCtrl+N", "Unduhan baru (&N)...\tCtrl+N"),
+    ("&Open file\tEnter", "Buka file (&O)\tEnter"),
+    ("&Pause", "Jeda (&P)"),
+    ("&Pause / Resume", "Jeda / Lanjutkan (&P)"),
+    ("&Pause / resume selected\tSpace", "Jeda / lanjutkan yang dipilih (&P)\tSpace"),
+    ("&Queue manager...", "Pengelola antrean (&Q)..."),
+    ("&Queue order", "Urutan antrean (&Q)"),
+    ("&Refresh source address...", "Segarkan alamat sumber (&R)..."),
+    ("&Resume", "Lanjutkan (&R)"),
+    ("&Settings", "Pengaturan (&S)"),
+    ("&Settings...", "Pengaturan (&S)..."),
+    ("&Sort by", "Urutkan menurut (&S)"),
+    ("&Tools", "Alat (&T)"),
+    ("&Video download...\tCtrl+Shift+N", "Unduhan video (&V)...\tCtrl+Shift+N"),
+    ("&View", "Tampilan (&V)"),
+    ("/s", "/s"),
+    ("1 MB/s", "1 MB/s"),
+    ("1 address is already in the list", "1 alamat sudah ada di daftar"),
+    ("1 connection", "1 koneksi"),
+    ("1 download added", "1 unduhan ditambahkan"),
+    ("1 download added to the queue.", "1 unduhan ditambahkan ke antrean."),
+    ("1 quarantined job record could be read again and was restored.", "1 catatan tugas karantina dapat dibaca lagi dan dipulihkan."),
+    ("512 KB/s", "512 KB/s"),
+    ("<li>Open <b>about:debugging#/runtime/this-firefox</b>.</li><li>Choose <b>Load Temporary Add-on</b>.</li><li>Select the manifest file shown below.</li>", "<li>Buka <b>about:debugging#/runtime/this-firefox</b>.</li><li>Pilih <b>Load Temporary Add-on</b>.</li><li>Pilih file manifest yang ditampilkan di bawah.</li>"),
+    ("<li>Open <b>chrome://extensions</b> (Edge: <b>edge://extensions</b>) in the address bar.</li><li>Turn on <b>Developer mode</b>.</li><li>Choose <b>Load unpacked</b> and select the folder below.</li>", "<li>Buka <b>chrome://extensions</b> (Edge: <b>edge://extensions</b>) di bilah alamat.</li><li>Aktifkan <b>Developer mode</b>.</li><li>Pilih <b>Load unpacked</b> dan pilih folder di bawah.</li>"),
+    ("A Chrome/Edge policy entry written by an older SSDownload version blocks the browser extension.\n\nRemove it with administrator approval?", "Entri kebijakan Chrome/Edge yang ditulis versi SSDownload lama memblokir ekstensi browser.\n\nHapus dengan persetujuan administrator?"),
+    ("A Chrome/Edge policy entry written by an older SSDownload version blocks the extension.\n\nRemove it with administrator approval?", "Entri kebijakan Chrome/Edge yang ditulis versi SSDownload lama memblokir ekstensi.\n\nHapus dengan persetujuan administrator?"),
+    ("A batch pattern can produce at most 1000 addresses and a range cannot start after its end.", "Pola massal dapat menghasilkan paling banyak 1000 alamat dan rentang tidak boleh mulai setelah akhirnya."),
+    ("A custom file name cannot be used for multiple URLs.", "Nama file khusus tidak dapat digunakan untuk beberapa URL."),
+    ("A download cannot start before the analysis loads into this window.", "Unduhan tidak dapat dimulai sebelum analisis dimuat ke jendela ini."),
+    ("A download worker closed unexpectedly", "Worker unduhan ditutup secara tak terduga"),
+    ("A file with this name already exists.", "File dengan nama ini sudah ada."),
+    ("A folder rule must contain only a complete host name.", "Aturan folder hanya boleh berisi nama host lengkap."),
+    ("A format id and a separate quality/audio selection cannot be used together", "ID format dan pilihan kualitas/audio terpisah tidak dapat digunakan bersamaan"),
+    ("A fragment was skipped; the stream will be downloaded from the start", "Sebuah fragmen dilewati; aliran akan diunduh dari awal"),
+    ("A live HLS/DASH timeline can change over time, so the existing segments cannot be combined with the refreshed source; work files were kept. An explicit restart is required", "Garis waktu HLS/DASH langsung dapat berubah seiring waktu, sehingga segmen yang ada tidak dapat digabungkan dengan sumber yang disegarkan; file kerja dipertahankan. Perlu mulai ulang secara eksplisit"),
+    ("A local speed limit is in effect", "Batas kecepatan lokal sedang berlaku"),
+    ("A media segment could not be downloaded", "Segmen media tidak dapat diunduh"),
+    ("A partial piece was found and kept", "Bagian parsial ditemukan dan dipertahankan"),
+    ("A password cannot be saved unprotected.", "Kata sandi tidak dapat disimpan tanpa perlindungan."),
+    ("A queue can have no more than 16 time windows.", "Antrean tidak boleh memiliki lebih dari 16 jendela waktu."),
+    ("A queue that contains jobs cannot be removed from Settings; use the Delete Queue action.", "Antrean yang berisi tugas tidak dapat dihapus dari Pengaturan; gunakan tindakan Hapus Antrean."),
+    ("A raw file request cannot be turned into a multi-stream media job", "Permintaan file mentah tidak dapat diubah menjadi tugas media multi-aliran"),
+    ("A separate audio track can only be merged with a video format that has no audio", "Trek audio terpisah hanya dapat digabungkan dengan format video tanpa audio"),
+    ("A sign-in or web page came instead of the file; download it in the browser, or allow session cookies for this site in the extension and add the link again from the browser.", "Halaman masuk atau halaman web muncul alih-alih file; unduh di browser, atau izinkan cookie sesi untuk situs ini di ekstensi dan tambahkan tautannya lagi dari browser."),
+    ("A single job exceeds the allowed message size", "Satu tugas melebihi ukuran pesan yang diizinkan"),
+    ("A source refresh cannot change the selected video/audio/subtitle identity", "Penyegaran sumber tidak dapat mengubah identitas video/audio/subjudul yang dipilih"),
+    ("A source-refresh check for this job is already running.", "Pemeriksaan penyegaran sumber untuk tugas ini sudah berjalan."),
+    ("A subtitle type was selected but no subtitle language was selected", "Jenis subjudul dipilih tetapi bahasa subjudul tidak dipilih"),
+    ("A temporary add-on is removed when Firefox closes.", "Add-on sementara dihapus saat Firefox ditutup."),
+    ("A web page (such as a sign-in page) arrived instead of the file", "Halaman web (seperti halaman masuk) tiba alih-alih file"),
+    ("Abort", "Batalkan"),
+    ("About SSDownload", "Tentang SSDownload"),
+    ("Acknowledged browser data is missing; resuming was stopped", "Data browser yang dikonfirmasi hilang; melanjutkan dihentikan"),
+    ("Active", "Aktif"),
+    ("Active job count", "Jumlah tugas aktif"),
+    ("Active jobs must be paused before moving them between queues.", "Tugas aktif harus dijeda sebelum dipindahkan antar antrean."),
+    ("Add / update", "Tambah / perbarui"),
+    ("Add from clipboard", "Tambah dari papan klip"),
+    ("Add only the selected candidates", "Tambahkan hanya kandidat yang dipilih"),
+    ("Add subtitle", "Tambah subjudul"),
+    ("Add the clipboard's link from anywhere with Ctrl+Shift+D", "Tambahkan tautan papan klip dari mana saja dengan Ctrl+Shift+D"),
+    ("Address copied to the clipboard.", "Alamat disalin ke papan klip."),
+    ("Advanced", "Lanjutan"),
+    ("Advanced - queues, rules, crawler, sync, logs", "Lanjutan - antrean, aturan, crawler, sinkronisasi, log"),
+    ("Advanced options", "Opsi lanjutan"),
+    ("All", "Semua"),
+    ("All download workers closed unexpectedly", "Semua worker unduhan ditutup secara tak terduga"),
+    ("Also send over unencrypted HTTP", "Juga kirim melalui HTTP tanpa enkripsi"),
+    ("An Authorization or Cookie header cannot be safely limited to the main source, sub-playlist and segment servers with a single media header block. Use source-scoped session cookies or a signed link.", "Header Authorization atau Cookie tidak dapat dibatasi dengan aman ke server sumber utama, sub-daftar putar, dan segmen dengan satu blok header media. Gunakan cookie sesi berlingkup sumber atau tautan bertanda tangan."),
+    ("An FTP transfer needs a control and a data socket at the same time; the per-server connection limit must be at least 2", "Transfer FTP memerlukan soket kontrol dan data secara bersamaan; batas koneksi per server harus minimal 2"),
+    ("An event batch must contain 1–50 events", "Batch peristiwa harus berisi 1–50 peristiwa"),
+    ("An explicit restart is required for a cancelled transfer", "Perlu mulai ulang secara eksplisit untuk transfer yang dibatalkan"),
+    ("An update check is already running.", "Pemeriksaan pembaruan sudah berjalan."),
+    ("App and extension bridge protocol or capability versions differ", "Protokol atau versi kemampuan jembatan aplikasi dan ekstensi berbeda"),
+    ("Apply", "Terapkan"),
+    ("Archives", "Arsip"),
+    ("Audio", "Audio"),
+    ("Audio - audio only from pages and links", "Audio - hanya audio dari halaman/tautan"),
+    ("Audio conversion format:", "Format konversi audio:"),
+    ("Audio downloads are disabled in Settings.", "Unduhan audio dinonaktifkan di Pengaturan."),
+    ("Audio format id", "ID format audio"),
+    ("Audio language", "Bahasa audio"),
+    ("Audio only", "Hanya audio"),
+    ("Audio tracks (Ctrl/Shift; empty = original):", "Trek audio (Ctrl/Shift; kosong = asli):"),
+    ("Automatic", "Otomatis"),
+    ("Awaiting source", "Menunggu sumber"),
+    ("Basic", "Dasar"),
+    ("Basic - essential downloads and settings", "Dasar - unduhan dan pengaturan penting"),
+    ("Batch download...", "Unduhan massal..."),
+    ("Battery saver is on: downloads are on hold", "Penghemat baterai aktif: unduhan ditahan"),
+    ("Behaviour", "Perilaku"),
+    ("Best quality (automatic)", "Kualitas terbaik (otomatis)"),
+    ("Browse...", "Telusuri..."),
+    ("Browser connection...", "Koneksi browser..."),
+    ("Browser relay is not available for this player", "Relay browser tidak tersedia untuk pemutar ini"),
+    ("Browser transfer SHA-256 verification failed", "Verifikasi SHA-256 transfer browser gagal"),
+    ("Browser transfer can only complete the job's own work file.", "Transfer browser hanya dapat menyelesaikan file kerja tugas itu sendiri."),
+    ("Browser transfer must be authorized on the desktop for this job first.", "Transfer browser harus diotorisasi di desktop untuk tugas ini terlebih dahulu."),
+    ("Browser transfer progress cannot go backwards or exceed the total.", "Kemajuan transfer browser tidak dapat mundur atau melebihi total."),
+    ("Browser transfer sender process is invalid", "Proses pengirim transfer browser tidak valid"),
+    ("Browser transfer stopped at the queue quota, time, or concurrency limit", "Transfer browser berhenti pada kuota antrean, waktu, atau batas konkurensi"),
+    ("Cancel", "Batal"),
+    ("Cancel countdown", "Batal mundur"),
+    ("Cancel refresh and pause", "Batalkan penyegaran dan jeda"),
+    ("Cancel the download", "Batalkan unduhan"),
+    ("Cancellable countdown (seconds):", "Hitung mundur yang dapat dibatalkan (detik):"),
+    ("Cancellation requested.", "Pembatalan diminta."),
+    ("Cancelled", "Dibatalkan"),
+    ("Check for updates at startup (at most once a day)", "Periksa pembaruan saat mulai (paling banyak sekali sehari)"),
+    ("Check for updates now...", "Periksa pembaruan sekarang..."),
+    ("Check for updates...", "Periksa pembaruan..."),
+    ("Check interval", "Interval pemeriksaan"),
+    ("Check interval (minutes):", "Interval pemeriksaan (menit):"),
+    ("Check now", "Periksa sekarang"),
+    ("Checking release information…", "Memeriksa informasi rilis…"),
+    ("Choose an absolute download directory.", "Pilih direktori unduhan absolut."),
+    ("Choose file, video or audio rather than automatic for a folder rule.", "Pilih file, video, atau audio alih-alih otomatis untuk aturan folder."),
+    ("Choose format and resolution", "Pilih format dan resolusi"),
+    ("Choose how you want to use it. You can change this later in Settings.", "Pilih cara Anda ingin menggunakannya. Anda dapat mengubahnya nanti di Pengaturan."),
+    ("Choose only one operation per call.", "Pilih hanya satu operasi per panggilan."),
+    ("Classic", "Klasik"),
+    ("Classic - the plain Windows look", "Klasik - tampilan Windows biasa"),
+    ("Cleanup", "Pembersihan"),
+    ("Close", "Tutup"),
+    ("Close the browser completely and reopen it, or add the extension from the Chrome Web Store. Edge installs Chrome Web Store extensions too.", "Tutup browser sepenuhnya dan buka kembali, atau tambahkan ekstensi dari Chrome Web Store. Edge juga memasang ekstensi Chrome Web Store."),
+    ("Closing does not stop the download; use Cancel to abort it.", "Menutup tidak menghentikan unduhan; gunakan Batal untuk menghentikannya."),
+    ("Color mode:", "Mode warna:"),
+    ("Completed", "Selesai"),
+    ("Completed (recovered)", "Selesai (dipulihkan)"),
+    ("Completing", "Menyelesaikan"),
+    ("Completion action:", "Tindakan akhir:"),
+    ("Concurrency", "Konkurensi"),
+    ("Concurrency (1–16):", "Konkurensi (1–16):"),
+    ("Concurrent active jobs (1–16):", "Tugas aktif bersamaan (1–16):"),
+    ("Concurrent downloads (1–16):", "Unduhan bersamaan (1–16):"),
+    ("Confirm deletion", "Konfirmasi penghapusan"),
+    ("Connecting", "Menghubungkan"),
+    ("Connection count", "Jumlah koneksi"),
+    ("Connection count (1–16):", "Jumlah koneksi (1–16):"),
+    ("Connection count (empty = type default):", "Jumlah koneksi (kosong = bawaan jenis):"),
+    ("Connection count must be between 1 and 16", "Jumlah koneksi harus antara 1 dan 16"),
+    ("Connection lost; resuming the download", "Koneksi terputus; melanjutkan unduhan"),
+    ("Connection to the app", "Koneksi ke aplikasi"),
+    ("Connections per file", "Koneksi per file"),
+    ("Connections per file (1–16):", "Koneksi per file (1–16):"),
+    ("Connections:", "Koneksi:"),
+    ("Continue", "Lanjutkan"),
+    ("Continue / Download", "Lanjutkan / Unduh"),
+    ("Continues from the previous session", "Melanjutkan dari sesi sebelumnya"),
+    ("Continuing with the new speed limit", "Melanjutkan dengan batas kecepatan baru"),
+    ("Cookie permission was not granted", "Izin cookie tidak diberikan"),
+    ("Cookies from different browser cookie stores cannot be combined in one media request", "Cookie dari penyimpanan cookie browser yang berbeda tidak dapat digabungkan dalam satu permintaan media"),
+    ("Cookies from different partitions cannot be combined in one media request", "Cookie dari partisi berbeda tidak dapat digabungkan dalam satu permintaan media"),
+    ("Copy", "Salin"),
+    ("Copy address", "Salin alamat"),
+    ("Copy addresses", "Salin alamat"),
+    ("Could not be deleted; try again", "Tidak dapat dihapus; coba lagi"),
+    ("Could not capture the media component's error output", "Tidak dapat menangkap keluaran kesalahan komponen media"),
+    ("Could not capture the media component's output", "Tidak dapat menangkap keluaran komponen media"),
+    ("Could not download the external subtitle", "Tidak dapat mengunduh subjudul eksternal"),
+    ("Could not move the browser media output to its target", "Tidak dapat memindahkan keluaran media browser ke tujuannya"),
+    ("Could not move the selected stream output into the working file", "Tidak dapat memindahkan keluaran aliran yang dipilih ke file kerja"),
+    ("Could not open the media standard input", "Tidak dapat membuka masukan standar media"),
+    ("Could not open the synchronization network connection", "Tidak dapat membuka koneksi jaringan sinkronisasi"),
+    ("Could not open the verified media source bundle", "Tidak dapat membuka bundel sumber media terverifikasi"),
+    ("Could not reach the SSDownload application", "Tidak dapat menjangkau aplikasi SSDownload"),
+    ("Could not read the media source/segment identity record", "Tidak dapat membaca catatan identitas sumber media/segmen"),
+    ("Could not read the verified media source bundle", "Tidak dapat membaca bundel sumber media terverifikasi"),
+    ("Could not resolve the HLS segment URL", "Tidak dapat menyelesaikan URL segmen HLS"),
+    ("Could not send the media request", "Tidak dapat mengirim permintaan media"),
+    ("Could not start", "Tidak dapat memulai"),
+    ("Could not tell which download the temporary files for this target belong to. Choose a new file name.", "Tidak dapat menentukan unduhan mana file sementara untuk target ini. Pilih nama file baru."),
+    ("Could not verify that the working folder belongs to SSDownload", "Tidak dapat memverifikasi bahwa folder kerja milik SSDownload"),
+    ("Could not write the external subtitle to the working file", "Tidak dapat menulis subjudul eksternal ke file kerja"),
+    ("Countdown", "Hitung mundur"),
+    ("Create", "Buat"),
+    ("Create a diagnostic package", "Buat paket diagnostik"),
+    ("Create a diagnostic package and report this error", "Buat paket diagnostik dan laporkan kesalahan ini"),
+    ("Credentials in HTTP addresses are not supported; use the authorization header", "Kredensial dalam alamat HTTP tidak didukung; gunakan header otorisasi"),
+    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom\nCtrl+Shift+D  Add the clipboard link from anywhere", "Ctrl+N  Unduhan baru\nCtrl+Shift+N  Unduh video\nCtrl+V  Tambahkan URL dari papan klip\nCtrl+F  Cari\nCtrl+A  Pilih semua\nDelete  Hapus yang dipilih\nF5  Segarkan\nEnter  Buka file\nSpace  Jeda / lanjutkan\nAlt+Home / Alt+End  Pindah ke atas / bawah\nCtrl+Shift+D  Tambahkan tautan papan klip dari mana saja"),
+    ("Custom...", "Kustom..."),
+    ("DRM-protected content is not supported.", "Konten yang dilindungi DRM tidak didukung."),
+    ("Dark", "Gelap"),
+    ("Day number", "Nomor hari"),
+    ("Default", "Bawaan"),
+    ("Default download folder:", "Folder unduhan bawaan:"),
+    ("Define between 1 and 64 queues.", "Tentukan antara 1 dan 64 antrean."),
+    ("Delete", "Hapus"),
+    ("Depth", "Kedalaman"),
+    ("Depth:", "Kedalaman:"),
+    ("Detailed", "Rinci"),
+    ("Details", "Detail"),
+    ("Detect automatically", "Deteksi otomatis"),
+    ("Detect new URLs from the clipboard", "Deteksi URL baru dari papan klip"),
+    ("Didn't see the notice?", "Tidak melihat pemberitahuannya?"),
+    ("Do nothing", "Jangan lakukan apa pun"),
+    ("Documents", "Dokumen"),
+    ("Double-click on a completed row:", "Klik dua kali pada baris yang selesai:"),
+    ("Download", "Unduh"),
+    ("Download Manager", "Pengelola Unduhan"),
+    ("Download a copy", "Unduh salinan"),
+    ("Download again to the same folder", "Unduh lagi ke folder yang sama"),
+    ("Download as MP3", "Unduh sebagai MP3"),
+    ("Download complete", "Unduhan selesai"),
+    ("Download directory not found", "Direktori unduhan tidak ditemukan"),
+    ("Download from the stream's beginning", "Unduh dari awal aliran"),
+    ("Download not found", "Unduhan tidak ditemukan"),
+    ("Download speed limit", "Batas kecepatan unduhan"),
+    ("Download stopped", "Unduhan dihentikan"),
+    ("Download the playlist", "Unduh daftar putar"),
+    ("Download type:", "Jenis unduhan:"),
+    ("Downloaded:", "Diunduh:"),
+    ("Downloading", "Mengunduh"),
+    ("Downloading media", "Mengunduh media"),
+    ("Downloading media; the server is limiting requests", "Mengunduh media; server membatasi permintaan"),
+    ("Downloading over FTP", "Mengunduh melalui FTP"),
+    ("Downloading required dependencies", "Mengunduh dependensi yang diperlukan"),
+    ("Downloading the update", "Mengunduh pembaruan"),
+    ("Downloads", "Unduhan"),
+    ("Downloads keep running in the background. Click the notification area icon to open the window.", "Unduhan tetap berjalan di latar belakang. Klik ikon area pemberitahuan untuk membuka jendela."),
+    ("Drag and drop", "Seret dan lepas"),
+    ("Dry run: the installation was not started.", "Uji coba: penginstalan tidak dimulai."),
+    ("E&xit", "Keluar (&x)"),
+    ("Earliest start (local time, YYYY-MM-DD HH:MM):", "Waktu mulai paling awal (waktu lokal, YYYY-MM-DD HH:MM):"),
+    ("Embedded and external subtitles cannot be mixed in one request.", "Subjudul tertanam dan eksternal tidak dapat dicampur dalam satu permintaan."),
+    ("Embedded subtitles (Ctrl/Shift, multiple):", "Subjudul tertanam (Ctrl/Shift, bisa banyak):"),
+    ("Enable experimental browser transfer: memory and integrity limits apply to large files", "Aktifkan transfer browser eksperimental: batas memori dan integritas berlaku untuk file besar"),
+    ("End (HH:MM):", "Akhir (HH:MM):"),
+    ("End:", "Akhir:"),
+    ("Enter a single URL to download a video.", "Masukkan satu URL untuk mengunduh video."),
+    ("Enter a valid HTTP/HTTPS URL for the external subtitle.", "Masukkan URL HTTP/HTTPS yang valid untuk subjudul eksternal."),
+    ("Enter a valid URL", "Masukkan URL yang valid"),
+    ("Enter a valid host name for the site login (e.g. files.example.com).", "Masukkan nama host yang valid untuk login situs (mis. files.example.com)."),
+    ("Enter a valid media URL", "Masukkan URL media yang valid"),
+    ("Enter at least one valid HTTP/HTTPS/FTP URL.", "Masukkan setidaknya satu URL HTTP/HTTPS/FTP yang valid."),
+    ("Error", "Kesalahan"),
+    ("Error details", "Detail kesalahan"),
+    ("Errors", "Kesalahan"),
+    ("Errors only", "Hanya kesalahan"),
+    ("Event details are too long or contain multiple lines", "Detail peristiwa terlalu panjang atau berisi beberapa baris"),
+    ("Event log", "Log peristiwa"),
+    ("Event log:", "Log peristiwa:"),
+    ("Ex&port list...", "Eks&por daftar..."),
+    ("Exact host:", "Host persis:"),
+    ("Exactly one audio track can be selected for audio-only output.", "Tepat satu trek audio dapat dipilih untuk keluaran hanya audio."),
+    ("Exit", "Keluar"),
+    ("Expand", "Bentangkan"),
+    ("Experimental browser transfer is not enabled for this profile.", "Transfer browser eksperimental tidak diaktifkan untuk profil ini."),
+    ("Explicit subtitle selection cannot be used together with the legacy subtitle fields", "Pilihan subjudul eksplisit tidak dapat digunakan bersama kolom subjudul lama"),
+    ("Explicit subtitle selection cannot be used together with the legacy subtitle selection", "Pilihan subjudul eksplisit tidak dapat digunakan bersama pilihan subjudul lama"),
+    ("Explicitly select the candidates to add", "Pilih kandidat yang akan ditambahkan secara eksplisit"),
+    ("Export list", "Ekspor daftar"),
+    ("Extension ID", "ID ekstensi"),
+    ("Extension identity could not be verified; request rejected", "Identitas ekstensi tidak dapat diverifikasi; permintaan ditolak"),
+    ("External subtitle URL (VTT/SRT):", "URL subjudul eksternal (VTT/SRT):"),
+    ("External subtitle language", "Bahasa subjudul eksternal"),
+    ("External subtitles cannot be used together with extractor subtitle selections", "Subjudul eksternal tidak dapat digunakan bersama pilihan subjudul extractor"),
+    ("F&older", "F&older"),
+    ("FTP exceeded the limit of two concurrent sockets", "FTP melebihi batas dua soket bersamaan"),
+    ("Failed", "Gagal"),
+    ("Fetching current version information", "Mengambil informasi versi saat ini"),
+    ("File", "File"),
+    ("File - regular file links", "File - tautan file biasa"),
+    ("File and media download manager for Windows.", "Pengelola unduhan file dan media untuk Windows."),
+    ("File downloads are disabled in Settings.", "Unduhan file dinonaktifkan di Pengaturan."),
+    ("File name (optional, for a single URL):", "Nama file (opsional, untuk satu URL):"),
+    ("File name:", "Nama file:"),
+    ("File size:", "Ukuran file:"),
+    ("Filter", "Filter"),
+    ("Finish live recordin&g and keep it", "Selesaikan rekaman langsung dan simpan (&G)"),
+    ("Finish live recording and keep it", "Selesaikan rekaman langsung dan simpan"),
+    ("Finish the scan first", "Selesaikan pemindaian terlebih dahulu"),
+    ("Firefox", "Firefox"),
+    ("Folder", "Folder"),
+    ("Folder &rules...", "Aturan folder (&r)..."),
+    ("Folder rule IDs must be unique.", "ID aturan folder harus unik."),
+    ("Folder rule types must be unique.", "Jenis aturan folder harus unik."),
+    ("Folder rules", "Aturan folder"),
+    ("Follow Windows", "Ikuti Windows"),
+    ("Found candidates", "Kandidat ditemukan"),
+    ("Full media verification: the audio/video could not be decoded from start to end", "Verifikasi media penuh: audio/video tidak dapat didekode dari awal hingga akhir"),
+    ("Full program path (program action only):", "Jalur program lengkap (hanya tindakan program):"),
+    ("Gaps remained in the permanent range map", "Masih ada celah di peta rentang permanen"),
+    ("General", "Umum"),
+    ("HTML track subtitles and extractor subtitles cannot be mixed in one request", "Subjudul trek HTML dan subjudul extractor tidak dapat dicampur dalam satu permintaan"),
+    ("HTTP Basic logins sent to exactly these hosts for file downloads:", "Login HTTP Basic yang dikirim hanya ke host berikut untuk unduhan file:"),
+    ("Hide details", "Sembunyikan detail"),
+    ("Hold downloads on a metered connection", "Tahan unduhan pada koneksi berkuota"),
+    ("Hold downloads while Windows Battery saver is on", "Tahan unduhan saat Penghemat baterai Windows aktif"),
+    ("Host:", "Host:"),
+    ("Hours must be a number", "Jam harus berupa angka"),
+    ("Ignore", "Abaikan"),
+    ("Import list", "Impor daftar"),
+    ("Include subdomains", "Sertakan subdomain"),
+    ("Install", "Pasang"),
+    ("Install missing", "Pasang yang hilang"),
+    ("Install the extension in browsers...", "Pasang ekstensi di browser..."),
+    ("Installed", "Terpasang"),
+    ("Interface language:", "Bahasa antarmuka:"),
+    ("Interface level:", "Tingkat antarmuka:"),
+    ("Invalid AddRequest JSON", "JSON AddRequest tidak valid"),
+    ("Invalid HTTP header", "Header HTTP tidak valid"),
+    ("Invalid action JSON", "JSON tindakan tidak valid"),
+    ("Invalid bridge message (frame or size)", "Pesan jembatan tidak valid (frame atau ukuran)"),
+    ("Invalid browser network request id", "ID permintaan jaringan browser tidak valid"),
+    ("Invalid browser transfer generation", "Generasi transfer browser tidak valid"),
+    ("Invalid completion program argument.", "Argumen program penyelesaian tidak valid."),
+    ("Invalid event outcome", "Hasil peristiwa tidak valid"),
+    ("Invalid executable path", "Jalur executable tidak valid"),
+    ("Invalid file name", "Nama file tidak valid"),
+    ("Invalid folder rule ID or host name.", "ID atau nama host aturan folder tidak valid."),
+    ("Invalid folder rule host name", "Nama host aturan folder tidak valid"),
+    ("Invalid job ID", "ID tugas tidak valid"),
+    ("Invalid or excessively long URL", "URL tidak valid atau terlalu panjang"),
+    ("Invalid proxy mode.", "Mode proxy tidak valid."),
+    ("Invalid queue ID or name.", "ID atau nama antrean tidak valid."),
+    ("Invalid queue quota period.", "Periode kuota antrean tidak valid."),
+    ("Invalid request ID", "ID permintaan tidak valid"),
+    ("Invalid request id", "ID permintaan tidak valid"),
+    ("Invalid settings schema", "Skema pengaturan tidak valid"),
+    ("Invalid site crawler limits.", "Batas crawler situs tidak valid."),
+    ("Invalid site-crawl id.", "ID crawl situs tidak valid."),
+    ("Invalid synchronization ID or interval.", "ID atau interval sinkronisasi tidak valid."),
+    ("Invalid synchronization content digest.", "Digest konten sinkronisasi tidak valid."),
+    ("Invalid tool destination", "Tujuan alat tidak valid"),
+    ("Invalid tools operation id", "ID operasi alat tidak valid"),
+    ("Invalid video format or resolution preference", "Format video atau preferensi resolusi tidak valid"),
+    ("Job &log...", "&Log tugas..."),
+    ("Job and connection limits must be between 1 and 16.", "Batas tugas dan koneksi harus antara 1 dan 16."),
+    ("Job details", "Detail tugas"),
+    ("Job log", "Log tugas"),
+    ("Job not found", "Tugas tidak ditemukan"),
+    ("Jobs must be paused before deleting a queue that has active jobs.", "Tugas harus dijeda sebelum menghapus antrean yang memiliki tugas aktif."),
+    ("Keep on top", "Selalu di atas"),
+    ("Keep the computer awake while downloads run", "Jaga komputer tetap bangun saat unduhan berjalan"),
+    ("Keyboard shortcuts", "Pintasan papan tombol"),
+    ("Label:", "Label:"),
+    ("Language code:", "Kode bahasa:"),
+    ("Later", "Nanti"),
+    ("Latest events (newest at bottom):", "Peristiwa terbaru (terbaru di bawah):"),
+    ("Legacy subtitle selection and explicit subtitle tracks cannot be combined.", "Pilihan subjudul lama dan trek subjudul eksplisit tidak dapat digabungkan."),
+    ("Licenses", "Lisensi"),
+    ("Light", "Terang"),
+    ("Limit daily working hours", "Batasi jam kerja harian"),
+    ("Link found", "Tautan ditemukan"),
+    ("Live recording finished; processing the recorded part", "Rekaman langsung selesai; memproses bagian yang direkam"),
+    ("Live stream support is limited", "Dukungan aliran langsung terbatas"),
+    ("Loading without the store", "Memuat tanpa toko"),
+    ("Location", "Lokasi"),
+    ("Log site names", "Catat nama situs"),
+    ("Logs for this download (newest at bottom):", "Log untuk unduhan ini (terbaru di bawah):"),
+    ("MKV video", "Video MKV"),
+    ("MP4 video", "Video MP4"),
+    ("Manual", "Manual"),
+    ("Maximum candidates", "Kandidat maksimum"),
+    ("Maximum candidates:", "Kandidat maksimum:"),
+    ("Maximum pages", "Halaman maksimum"),
+    ("Maximum pages:", "Halaman maksimum:"),
+    ("Media analysis", "Analisis media"),
+    ("Media analysis stopped because of an unexpected error.", "Analisis media berhenti karena kesalahan tak terduga."),
+    ("Media analysis timed out", "Analisis media habis waktu"),
+    ("Media components", "Komponen media"),
+    ("Media fragment concurrency", "Konkurensi fragmen media"),
+    ("Media fragment concurrency (1–16):", "Konkurensi fragmen media (1–16):"),
+    ("Media output is disabled for this usage profile.", "Keluaran media dinonaktifkan untuk profil penggunaan ini."),
+    ("Media support installation could not be started", "Penginstalan dukungan media tidak dapat dimulai"),
+    ("Media support is ready", "Dukungan media siap"),
+    ("Media tools", "Alat media"),
+    ("Media verification: no streams found", "Verifikasi media: tidak ada aliran ditemukan"),
+    ("Media verification: not all selected audio tracks are in the output", "Verifikasi media: tidak semua trek audio yang dipilih ada di keluaran"),
+    ("Media verification: not all selected external subtitles are in the output", "Verifikasi media: tidak semua subjudul eksternal yang dipilih ada di keluaran"),
+    ("Media verification: not all selected subtitle streams are in the output", "Verifikasi media: tidak semua aliran subjudul yang dipilih ada di keluaran"),
+    ("Media verification: the actual codec does not meet the MP4 compatibility requirement; choose MKV. No re-encoding was done", "Verifikasi media: codec sebenarnya tidak memenuhi syarat kompatibilitas MP4; pilih MKV. Tidak ada pengodean ulang yang dilakukan"),
+    ("Media verification: the audio language does not match the selected language", "Verifikasi media: bahasa audio tidak cocok dengan bahasa yang dipilih"),
+    ("Media verification: the audio track order/codec does not match the selected stream", "Verifikasi media: urutan/codec trek audio tidak cocok dengan aliran yang dipilih"),
+    ("Media verification: the audio track order/language does not match the selected stream", "Verifikasi media: urutan/bahasa trek audio tidak cocok dengan aliran yang dipilih"),
+    ("Media verification: the default-stream flag of the multiple audio tracks could not be verified", "Verifikasi media: tanda aliran bawaan pada beberapa trek audio tidak dapat diverifikasi"),
+    ("Media verification: the external subtitle default flag does not match", "Verifikasi media: tanda bawaan subjudul eksternal tidak cocok"),
+    ("Media verification: the external subtitle language/order does not match the selected track", "Verifikasi media: bahasa/urutan subjudul eksternal tidak cocok dengan trek yang dipilih"),
+    ("Media verification: the output could not be read", "Verifikasi media: keluaran tidak dapat dibaca"),
+    ("Media verification: the sampled start/middle/end section could not be decoded", "Verifikasi media: bagian awal/tengah/akhir yang disampel tidak dapat didekode"),
+    ("Media verification: the selected HDR/dynamic range could not be verified in the output", "Verifikasi media: HDR/rentang dinamis yang dipilih tidak dapat diverifikasi di keluaran"),
+    ("Media verification: the selected audio codec does not match in the output", "Verifikasi media: codec audio yang dipilih tidak cocok di keluaran"),
+    ("Media verification: the selected audio codec is not in the output", "Verifikasi media: codec audio yang dipilih tidak ada di keluaran"),
+    ("Media verification: the selected audio language tag is not in the output", "Verifikasi media: tag bahasa audio yang dipilih tidak ada di keluaran"),
+    ("Media verification: the selected audio stream is missing; it could not be confirmed that the source is truly silent. Pick the main HLS/DASH playlist", "Verifikasi media: aliran audio yang dipilih tidak ada; tidak dapat dipastikan bahwa sumber benar-benar senyap. Pilih daftar putar HLS/DASH utama"),
+    ("Media verification: the selected exact resolution is not in the output", "Verifikasi media: resolusi persis yang dipilih tidak ada di keluaran"),
+    ("Media verification: the selected single audio track could not be verified", "Verifikasi media: trek audio tunggal yang dipilih tidak dapat diverifikasi"),
+    ("Media verification: the selected video codec does not match in the output", "Verifikasi media: codec video yang dipilih tidak cocok di keluaran"),
+    ("Media verification: the selected video format is not in the metadata", "Verifikasi media: format video yang dipilih tidak ada di metadata"),
+    ("Media verification: the selected video frame rate does not match in the output", "Verifikasi media: laju bingkai video yang dipilih tidak cocok di keluaran"),
+    ("Media verification: the selected video height does not match in the output", "Verifikasi media: tinggi video yang dipilih tidak cocok di keluaran"),
+    ("Media verification: the selected video stream is not in the output", "Verifikasi media: aliran video yang dipilih tidak ada di keluaran"),
+    ("Media verification: the source duration is known but the output timestamps could not be read", "Verifikasi media: durasi sumber diketahui tetapi stempel waktu keluaran tidak dapat dibaca"),
+    ("Media verification: the video stream is missing", "Verifikasi media: aliran video tidak ada"),
+    ("Media verification: unexpected video stream in an audio-only output", "Verifikasi media: aliran video tak terduga pada keluaran hanya audio"),
+    ("Media workspace ownership could not be verified; artifacts were kept", "Kepemilikan ruang kerja media tidak dapat diverifikasi; artefak dipertahankan"),
+    ("Metered connection and Battery saver: downloads are on hold", "Koneksi berkuota dan Penghemat baterai: unduhan ditahan"),
+    ("Metered connection: downloads are on hold", "Koneksi berkuota: unduhan ditahan"),
+    ("Mini panel", "Panel mini"),
+    ("Minimize", "Minimalkan"),
+    ("Minimize to the notification area when closing the window", "Minimalkan ke area pemberitahuan saat menutup jendela"),
+    ("Missing components are installed.", "Komponen yang hilang telah dipasang."),
+    ("Modern", "Modern"),
+    ("Modern - the Windows 11 look", "Modern - tampilan Windows 11"),
+    ("Move selected job", "Pindahkan"),
+    ("Move to bottom\tAlt+End", "Pindah ke bawah\tAlt+End"),
+    ("Move to queue", "Pindah ke antrean"),
+    ("Move to top\tAlt+Home", "Pindah ke atas\tAlt+Home"),
+    ("Moving to quarantine failed", "Gagal memindahkan ke karantina"),
+    ("Multiple audio selection cannot be used together with the legacy single audio fields", "Pilihan beberapa audio tidak dapat digunakan bersama kolom audio tunggal lama"),
+    ("Multiple audio selection cannot be used together with the legacy single audio selection", "Pilihan beberapa audio tidak dapat digunakan bersama pilihan audio tunggal lama"),
+    ("Multiple audio selection is only available for video output", "Pilihan beberapa audio hanya tersedia untuk keluaran video"),
+    ("Multiple video format IDs cannot be used together.", "Beberapa ID format video tidak dapat digunakan bersamaan."),
+    ("Mute notifications for 1 hour", "Bisukan pemberitahuan selama 1 jam"),
+    ("Name", "Nama"),
+    ("Name from the server", "Nama dari server"),
+    ("Name resolution failed (DNS)", "Resolusi nama gagal (DNS)"),
+    ("Name:", "Nama:"),
+    ("Native Messaging registration completed.", "Pendaftaran Native Messaging selesai."),
+    ("Native Messaging registration removed.", "Pendaftaran Native Messaging dihapus."),
+    ("Network", "Jaringan"),
+    ("Network connection capacity is full", "Kapasitas koneksi jaringan penuh"),
+    ("New download", "Unduhan baru"),
+    ("New download...", "Unduhan baru..."),
+    ("New file name:", "Nama file baru:"),
+    ("New record", "Catatan baru"),
+    ("New rule", "Aturan baru"),
+    ("Next", "Berikutnya"),
+    ("No", "Tidak"),
+    ("No HTTP/HTTPS link was found in the dropped items.", "Tidak ada tautan HTTP/HTTPS yang ditemukan pada item yang dilepas."),
+    ("No HTTP/HTTPS link was found in the dropped text.", "Tidak ada tautan HTTP/HTTPS yang ditemukan pada teks yang dilepas."),
+    ("No MP4-compatible audio codec was found in the selected language; choose MKV", "Tidak ada codec audio yang kompatibel dengan MP4 dalam bahasa yang dipilih; pilih MKV"),
+    ("No MP4-compatible video codec was found at the selected resolution; choose MKV", "Tidak ada codec video yang kompatibel dengan MP4 pada resolusi yang dipilih; pilih MKV"),
+    ("No Windows x64 LGPL converter release-branch ZIP asset was found in the latest upstream release", "Tidak ada aset ZIP cabang rilis konverter LGPL Windows x64 yang ditemukan di rilis upstream terbaru"),
+    ("No active completion countdown.", "Tidak ada hitung mundur penyelesaian yang aktif."),
+    ("No active downloads.", "Tidak ada unduhan aktif."),
+    ("No capacity for the network connection became free in time", "Tidak ada kapasitas koneksi jaringan yang tersedia tepat waktu"),
+    ("No countdown is active", "Tidak ada hitung mundur yang aktif"),
+    ("No download is attached to this window.", "Tidak ada unduhan yang terhubung ke jendela ini."),
+    ("No downloadable media format found", "Tidak ada format media yang dapat diunduh ditemukan"),
+    ("No entries for this download yet.", "Belum ada entri untuk unduhan ini."),
+    ("No error was recorded for this download.", "Tidak ada kesalahan yang tercatat untuk unduhan ini."),
+    ("No failure was found to report", "Tidak ada kegagalan yang dapat dilaporkan"),
+    ("No free output name was found", "Tidak ada nama keluaran yang tersedia"),
+    ("No free output name was found in this folder.", "Tidak ada nama keluaran yang tersedia di folder ini."),
+    ("No jobs were selected to move.", "Tidak ada tugas yang dipilih untuk dipindahkan."),
+    ("No legacy extension policy entry was found.", "Tidak ada entri kebijakan ekstensi lama yang ditemukan."),
+    ("No more than 128 synchronizations can be defined.", "Tidak lebih dari 128 sinkronisasi dapat ditentukan."),
+    ("No more than 256 folder rules can be defined.", "Tidak lebih dari 256 aturan folder dapat ditentukan."),
+    ("No more than 64 site logins can be defined.", "Tidak lebih dari 64 login situs dapat ditentukan."),
+    ("No pending job", "Tidak ada tugas tertunda"),
+    ("No proxy", "Tanpa proxy"),
+    ("No refreshable source page was saved for this job.", "Tidak ada halaman sumber yang dapat disegarkan yang disimpan untuk tugas ini."),
+    ("No running SSDownload instance was found", "Tidak ada instans SSDownload yang berjalan ditemukan"),
+    ("No suitable stable media component release was found", "Tidak ada rilis komponen media stabil yang cocok ditemukan"),
+    ("No tool information yet. The install button downloads safe upstream versions for anything missing.", "Belum ada informasi alat. Tombol pasang mengunduh versi upstream yang aman untuk apa pun yang hilang."),
+    ("Normal", "Normal"),
+    ("Not all selected audio streams were found in the browser transfer", "Tidak semua aliran audio yang dipilih ditemukan di transfer browser"),
+    ("Not all selected subtitle streams were found in the browser transfer", "Tidak semua aliran subjudul yang dipilih ditemukan di transfer browser"),
+    ("Not enough disk space", "Ruang disk tidak cukup"),
+    ("Not installed", "Tidak terpasang"),
+    ("Notification", "Pemberitahuan"),
+    ("OK", "OK"),
+    ("Off", "Nonaktif"),
+    ("Only HTTP, HTTPS and FTP addresses are supported", "Hanya alamat HTTP, HTTPS, dan FTP yang didukung"),
+    ("Only HTTP/HTTPS media addresses are supported", "Hanya alamat media HTTP/HTTPS yang didukung"),
+    ("Only a completed file that exists on disk can be opened.", "Hanya file selesai yang ada di disk yang dapat dibuka."),
+    ("Only completed files can be renamed.", "Hanya file yang selesai dapat diganti namanya."),
+    ("Only one external subtitle can be the default", "Hanya satu subjudul eksternal yang dapat menjadi bawaan"),
+    ("Only one inspection can run at a time", "Hanya satu pemeriksaan dapat berjalan pada satu waktu"),
+    ("Only one site login can be defined per host.", "Hanya satu login situs yang dapat ditentukan per host."),
+    ("Open", "Buka"),
+    ("Open SSDownload", "Buka SSDownload"),
+    ("Open SSDownload and check its status", "Buka SSDownload dan periksa statusnya"),
+    ("Open download folder", "Buka folder unduhan"),
+    ("Open file", "Buka file"),
+    ("Open fol&der", "Buka fol&der"),
+    ("Open in Firefox Add-ons", "Buka di Firefox Add-ons"),
+    ("Open in the Chrome Web Store", "Buka di Chrome Web Store"),
+    ("Open log folder", "Buka folder log"),
+    ("Open page", "Buka halaman"),
+    ("Open the error details.", "Buka detail kesalahan."),
+    ("Open the extension folder", "Buka folder ekstensi"),
+    ("Open the file", "Buka file"),
+    ("Open the manifest file", "Buka file manifest"),
+    ("Open when done", "Buka setelah selesai"),
+    ("Open window", "Buka jendela"),
+    ("Operation stopped while collecting manifest source evidence", "Operasi berhenti saat mengumpulkan bukti sumber manifest"),
+    ("Original audio", "Audio asli"),
+    ("Output:", "Keluaran:"),
+    ("Overall speed limit (KiB/s, 0 = unlimited):", "Batas kecepatan keseluruhan (KiB/s, 0 = tanpa batas):"),
+    ("Ownership of the work folder could not be proven; files were kept", "Kepemilikan folder kerja tidak dapat dibuktikan; file dipertahankan"),
+    ("Pa&use all", "Jeda semua (&u)"),
+    ("Page size must be between 1 and 500", "Ukuran halaman harus antara 1 dan 500"),
+    ("Partitioned and unpartitioned values for the same cookie cannot be combined safely", "Nilai terpartisi dan tidak terpartisi untuk cookie yang sama tidak dapat digabungkan dengan aman"),
+    ("Password (empty = keep):", "Kata sandi (kosong = pertahankan):"),
+    ("Pause", "Jeda"),
+    ("Pause / Resume", "Jeda / Lanjutkan"),
+    ("Pause active downloads before changing video/audio support.", "Jeda unduhan aktif sebelum mengubah dukungan video/audio."),
+    ("Pause all", "Jeda semua"),
+    ("Paused", "Dijeda"),
+    ("Per-item format/audio/external subtitle selection cannot be used for a playlist", "Pilihan format/audio/subjudul eksternal per item tidak dapat digunakan untuk daftar putar"),
+    ("Per-server limit", "Batas per server"),
+    ("Per-server limit (1–16):", "Batas per server (1–16):"),
+    ("Periodic check enabled", "Pemeriksaan berkala"),
+    ("Periodic file sync", "Sinkronisasi file berkala"),
+    ("Pin", "Sematkan"),
+    ("Play a sound when a download completes", "Mainkan suara saat unduhan selesai"),
+    ("Play the video on the page and try again", "Putar video di halaman lalu coba lagi"),
+    ("Playlist items must be in the form 1-10,15", "Item daftar putar harus dalam bentuk 1-10,15"),
+    ("Playlist items must look like 1-10,15.", "Item daftar putar harus berbentuk seperti 1-10,15."),
+    ("Preparing resolutions...", "Menyiapkan resolusi..."),
+    ("Preparing the download...", "Menyiapkan unduhan..."),
+    ("Press Ctrl+N for a new download or drop a link on the window. Even in the background, Ctrl+Shift+D adds the clipboard's link. In the browser, the SSDownload button over a video lets you pick the quality.", "Tekan Ctrl+N untuk unduhan baru atau lepaskan tautan ke jendela. Bahkan saat berjalan di latar belakang, Ctrl+Shift+D menambahkan tautan dari papan klip. Di browser, tombol SSDownload di atas video memungkinkan Anda memilih kualitas."),
+    ("Press Ctrl+N for a new download.", "Tekan Ctrl+N untuk unduhan baru."),
+    ("Priority", "Prioritas"),
+    ("Priority:", "Prioritas:"),
+    ("Processing", "Memproses"),
+    ("Processing media", "Memproses media"),
+    ("Program arguments (JSON)", "Argumen program (JSON)"),
+    ("Programs", "Program"),
+    ("Progress", "Kemajuan"),
+    ("Proxy address:", "Alamat proxy:"),
+    ("Proxy authentication was rejected (HTTP 407)", "Autentikasi proxy ditolak (HTTP 407)"),
+    ("Proxy password (empty = keep):", "Kata sandi proxy (kosong = pertahankan):"),
+    ("Proxy user name:", "Nama pengguna proxy:"),
+    ("Proxy:", "Proxy:"),
+    ("Quality (full format; codec/FPS/HDR details listed):", "Kualitas (format lengkap; detail codec/FPS/HDR dicantumkan):"),
+    ("Quarantine folder", "Folder karantina"),
+    ("Queue IDs must be unique.", "ID antrean harus unik."),
+    ("Queue concurrency must be between 1 and 16.", "Konkurensi antrean harus antara 1 dan 16."),
+    ("Queue database error", "Kesalahan basis data antrean"),
+    ("Queue enabled", "Antrean diaktifkan"),
+    ("Queue manager", "Pengelola antrean"),
+    ("Queue not found", "Antrean tidak ditemukan"),
+    ("Queue not found.", "Antrean tidak ditemukan."),
+    ("Queue time windows must not overlap.", "Jendela waktu antrean tidak boleh tumpang tindih."),
+    ("Queue weekdays must be unique.", "Hari kerja antrean harus unik."),
+    ("Queued", "Dalam antrean"),
+    ("Queued because of a limit", "Dalam antrean karena batas"),
+    ("Queues:", "Antrean:"),
+    ("Quota", "Kuota"),
+    ("Quota (bytes; 0: unlimited):", "Kuota (byte; 0: tanpa batas):"),
+    ("R&emove selected\tDelete", "Hapus yang dipilih (&e)\tDelete"),
+    ("Re&move", "Hapus (&m)"),
+    ("Re&sume all", "Lanjutkan &semua"),
+    ("Reading status...", "Membaca status..."),
+    ("Ready", "Siap"),
+    ("Receiving the browser transfer securely", "Menerima transfer browser dengan aman"),
+    ("Record filename is missing", "Nama file catatan tidak ada"),
+    ("Recording a live stream; it runs until the stream ends", "Merekam aliran langsung; berjalan hingga aliran berakhir"),
+    ("Recovery ownership conflicted", "Kepemilikan pemulihan bentrok"),
+    ("Redirecting an HTTPS connection to an insecure address was rejected.", "Pengalihan koneksi HTTPS ke alamat tidak aman ditolak."),
+    ("Refresh source", "Segarkan sumber"),
+    ("Refresh source address", "Segarkan alamat sumber"),
+    ("Refresh source address...", "Segarkan alamat sumber..."),
+    ("Refresh the source and try again", "Segarkan sumber lalu coba lagi"),
+    ("Refreshing a direct source requires a strong HTTP content identity", "Menyegarkan sumber langsung memerlukan identitas konten HTTP yang kuat"),
+    ("Release notes", "Catatan rilis"),
+    ("Remaining", "Tersisa"),
+    ("Remove", "Hapus"),
+    ("Remove completed from the list (days, 0 = never):", "Hapus yang selesai dari daftar (hari, 0 = tidak pernah):"),
+    ("Remove download", "Hapus unduhan"),
+    ("Remove downloads", "Hapus unduhan"),
+    ("Remove selected", "Hapus yang dipilih"),
+    ("Remove, Pause / Resume and Open actions apply to all selected jobs.", "Tindakan Hapus, Jeda / Lanjutkan, dan Buka berlaku untuk semua tugas yang dipilih."),
+    ("Remove...", "Hapus..."),
+    ("Removing", "Menghapus"),
+    ("Rename", "Ganti nama"),
+    ("Rename...", "Ganti nama..."),
+    ("Reopen the wizard...", "Buka lagi wizard..."),
+    ("Replace the old file (default: keep versions)", "Ganti file lama (bawaan: pertahankan versi)"),
+    ("Report problem", "Laporkan masalah"),
+    ("Request accepted", "Permintaan diterima"),
+    ("Required media components are not installed", "Komponen media yang diperlukan tidak terpasang"),
+    ("Resource not found (404)", "Sumber daya tidak ditemukan (404)"),
+    ("Restart the download", "Mulai ulang unduhan"),
+    ("Resume", "Lanjutkan"),
+    ("Resume all", "Lanjutkan semua"),
+    ("Resume support:", "Dukungan melanjutkan:"),
+    ("Resume this job from the browser transfer on its source tab; the transfer method was not changed.", "Lanjutkan tugas ini dari transfer browser di tab sumbernya; metode transfer tidak diubah."),
+    ("Retries in a row without progress", "Percobaan ulang berturut-turut tanpa kemajuan"),
+    ("Retries in a row without progress:", "Percobaan ulang berturut-turut tanpa kemajuan:"),
+    ("Retries without progress", "Percobaan ulang tanpa kemajuan"),
+    ("Retry", "Coba lagi"),
+    ("Retry &failed", "Coba lagi yang gagal (&f)"),
+    ("Review the settings", "Tinjau pengaturan"),
+    ("Right away when empty", "Langsung saat kosong"),
+    ("Right-click the icon at the bottom right: speed limit, shut down when done, quiet mode and the mini panel live there. The Network and Behaviour settings tabs manage proxy, sleep prevention and notifications.", "Klik kanan ikon di kanan bawah: batas kecepatan, matikan setelah selesai, mode senyap, dan panel mini ada di sana. Tab pengaturan Jaringan dan Perilaku mengelola proxy, pencegahan tidur, dan pemberitahuan."),
+    ("Rules (edit the selected row; with no selection a new rule is added):", "Aturan (edit baris yang dipilih; tanpa pilihan, aturan baru ditambahkan):"),
+    ("Run the selected program", "Jalankan program yang dipilih"),
+    ("S&maller details pane", "Perkecil panel detail (&m)"),
+    ("SHA-256 (optional, 64 hexadecimal characters):", "SHA-256 (opsional, 64 karakter heksadesimal):"),
+    ("SHA-256 verification failed", "Verifikasi SHA-256 gagal"),
+    ("SHA-256 verification failed; the partial file was deleted and a retry downloads it again", "Verifikasi SHA-256 gagal; file sebagian dihapus dan percobaan ulang akan mengunduhnya lagi"),
+    ("SHA-256 verified", "SHA-256 terverifikasi"),
+    ("SOCKS5 authentication was rejected", "Autentikasi SOCKS5 ditolak"),
+    ("SSD-TOL-002 The tool archive exceeds the 1 GiB limit", "SSD-TOL-002 Arsip alat melebihi batas 1 GiB"),
+    ("SSDownload - Download Manager", "SSDownload - Pengelola Unduhan"),
+    ("SSDownload - native Windows file/video/audio manager\n\nssdownload.exe                         Open the desktop\n  --background                          Start in the system tray\n  --data-dir DIR                        Separate user data folder\n  --add URL                             Add to the queue\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n  --request-json FILE                    Add from an AddRequest JSON file\n  --action-json FILE                     Run an action JSON file (e.g. a site crawl)\n  --inspect URL                          Print video/audio information as JSON\n  --status [--status-offset 0 --status-limit 100]   Paged status JSON\n  --diagnose [--diagnose-hours 24]      Event log summary JSON (site, code, outcome)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --set-settings FILE                    Save a Settings JSON file\n  --install-tools [--update-tools]       Install the verified media tools\n  --setup-tools                          Install missing media tools without starting the app\n  --browser-setup                        Open the browser setup\n  --remove-extension-policies            Remove the legacy browser extension policy\n  --register-host | --unregister-host    Native Messaging registration\n  --enable-autostart | --disable-autostart   Start at sign-in\n  --quit                                 Close the running app\n  --debug                                Developer mode (skips the wizard and the automatic tool install)\n  --version | --help\n\nDRM is not supported. Network and session limits depend on the site.\n", "SSDownload - pengelola file/video/audio asli Windows\n\nssdownload.exe                         Buka desktop\n  --background                          Mulai di baki sistem\n  --data-dir DIR                        Folder data pengguna terpisah\n  --add URL                             Tambahkan ke antrean\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n  --request-json FILE                    Tambahkan dari file JSON AddRequest\n  --action-json FILE                     Jalankan file JSON tindakan (mis. crawl situs)\n  --inspect URL                          Cetak informasi video/audio sebagai JSON\n  --status [--status-offset 0 --status-limit 100]   JSON status berhalaman\n  --diagnose [--diagnose-hours 24]      Ringkasan log peristiwa JSON (situs, kode, hasil)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --set-settings FILE                    Simpan file JSON pengaturan\n  --install-tools [--update-tools]       Pasang alat media terverifikasi\n  --setup-tools                          Pasang alat media yang hilang tanpa memulai aplikasi\n  --browser-setup                        Buka penyiapan browser\n  --remove-extension-policies            Hapus kebijakan ekstensi browser lama\n  --register-host | --unregister-host    Pendaftaran Native Messaging\n  --enable-autostart | --disable-autostart   Mulai saat masuk\n  --quit                                 Tutup aplikasi yang berjalan\n  --debug                                Mode pengembang (melewati wizard dan pemasangan alat otomatis)\n  --version | --help\n\nDRM tidak didukung. Batas jaringan dan sesi bergantung pada situs.\n"),
+    ("SSDownload adds the extension to Chrome and Edge itself. The next time you open the browser, click <b>Enable extension</b> on the <b>New extension added</b> notice.", "SSDownload menambahkan ekstensi ke Chrome dan Edge sendiri. Saat Anda membuka browser berikutnya, klik <b>Aktifkan ekstensi</b> pada pemberitahuan <b>Ekstensi baru ditambahkan</b>."),
+    ("SSDownload browser extension", "Ekstensi browser SSDownload"),
+    ("SSDownload could not be started in the background", "SSDownload tidak dapat dimulai di latar belakang"),
+    ("SSDownload error", "Kesalahan SSDownload"),
+    ("SSDownload has registered the connection to Firefox. Add the add-on from Firefox Add-ons (addons.mozilla.org).", "SSDownload telah mendaftarkan koneksi ke Firefox. Tambahkan add-on dari Firefox Add-ons (addons.mozilla.org)."),
+    ("SSDownload is running", "SSDownload sedang berjalan"),
+    ("SSDownload page markup", "Markup halaman SSDownload"),
+    ("SSDownload settings", "Pengaturan SSDownload"),
+    ("SSDownload setup", "Penyiapan SSDownload"),
+    ("SSDownload started but the local channel did not become ready.", "SSDownload dimulai tetapi saluran lokal tidak menjadi siap."),
+    ("SSDownload update", "Pembaruan SSDownload"),
+    ("SSDownload update error", "Kesalahan pembaruan SSDownload"),
+    ("Safely extracting the verified LGPL archive", "Mengekstrak arsip LGPL terverifikasi dengan aman"),
+    ("Safely extracting the verified archive", "Mengekstrak arsip terverifikasi dengan aman"),
+    ("Save", "Simpan"),
+    ("Save policy", "Simpan"),
+    ("Scan site links", "Pindai tautan situs"),
+    ("Scan within limits", "Pindai dalam batas"),
+    ("Schedule", "Jadwal"),
+    ("Scheduled", "Terjadwal"),
+    ("Scheduled limit (KiB/s):", "Batas terjadwal (KiB/s):"),
+    ("Scheduled speed limit", "Batas kecepatan terjadwal"),
+    ("Search", "Cari"),
+    ("Search downloads", "Cari unduhan"),
+    ("Search:", "Cari:"),
+    ("Select &all\tCtrl+A", "Pilih semua (&a)\tCtrl+A"),
+    ("Select a completion action", "Pilih tindakan penyelesaian"),
+    ("Select a download job. Press Ctrl+N to add a URL or drag a link onto the window.", "Pilih tugas unduhan. Tekan Ctrl+N untuk menambahkan URL atau seret tautan ke jendela."),
+    ("Select a job.", "Pilih tugas."),
+    ("Select a queue", "Pilih antrean"),
+    ("Select a single download.", "Pilih satu unduhan."),
+    ("Select at least one usage mode.", "Pilih setidaknya satu mode penggunaan."),
+    ("Select at least one usage purpose.", "Pilih setidaknya satu tujuan penggunaan."),
+    ("Select one or more downloads in the list first.", "Pilih satu atau lebih unduhan di daftar terlebih dahulu."),
+    ("Select the job to move in the main list first", "Pilih tugas yang akan dipindahkan di daftar utama terlebih dahulu"),
+    ("Select the queue to update", "Pilih antrean yang akan diperbarui"),
+    ("Select the record to check", "Pilih catatan yang akan diperiksa"),
+    ("Select the record to remove", "Pilih catatan yang akan dihapus"),
+    ("Select the rule to delete", "Pilih aturan yang akan dihapus"),
+    ("Select the target queue", "Pilih antrean tujuan"),
+    ("Separate audio tracks can only be merged with a video format that has no audio", "Trek audio terpisah hanya dapat digabungkan dengan format video tanpa audio"),
+    ("Server busy (429/503)", "Server sibuk (429/503)"),
+    ("Settings", "Pengaturan"),
+    ("Settings saved.", "Pengaturan disimpan."),
+    ("Settings...", "Pengaturan..."),
+    ("Show a notification when a download completes", "Tampilkan pemberitahuan saat unduhan selesai"),
+    ("Show an open card at the bottom right when a download completes", "Tampilkan kartu terbuka di kanan bawah saat unduhan selesai"),
+    ("Show details", "Tampilkan detail"),
+    ("Show in folder", "Tampilkan di folder"),
+    ("Show job log...", "Tampilkan log tugas..."),
+    ("Show site download entries in the browser", "Tampilkan entri unduhan situs di browser"),
+    ("Show the &tour", "Tampilkan &tur"),
+    ("Shut down the computer", "Matikan komputer"),
+    ("Shut down when done", "Matikan setelah selesai"),
+    ("Single and multiple audio selections cannot be combined.", "Pilihan audio tunggal dan ganda tidak dapat digabungkan."),
+    ("Site e&xplorer...", "Penjelajah situs (&x)..."),
+    ("Site lo&gins...", "Lo&gin situs..."),
+    ("Site logins", "Login situs"),
+    ("Site permission is required; allow this site in the browser extension.", "Izin situs diperlukan; izinkan situs ini di ekstensi browser."),
+    ("Site session: included", "Sesi situs: disertakan"),
+    ("Site session: none", "Sesi situs: tidak ada"),
+    ("Site-crawl session not found", "Sesi crawl situs tidak ditemukan"),
+    ("Size or SHA-256 verification failed", "Verifikasi ukuran atau SHA-256 gagal"),
+    ("Skip", "Lewati"),
+    ("Skip this version", "Lewati versi ini"),
+    ("Source preparation was stopped", "Persiapan sumber dihentikan"),
+    ("Source refresh stopped", "Penyegaran sumber dihentikan"),
+    ("Space", "Spasi"),
+    ("Speed", "Kecepatan"),
+    ("Speed &limit...", "Batas kecepatan (&l)..."),
+    ("Speed limit", "Batas kecepatan"),
+    ("Speed limit (KiB/s, 0 = unlimited):", "Batas kecepatan (KiB/s, 0 = tanpa batas):"),
+    ("Speed limit for the selected download (KiB/s, 0 = global limit):", "Batas kecepatan untuk unduhan yang dipilih (KiB/s, 0 = batas global):"),
+    ("Start", "Mulai"),
+    ("Start (HH:MM):", "Mulai (HH:MM):"),
+    ("Start at Windows sign-in", "Mulai saat masuk Windows"),
+    ("Start now", "Mulai sekarang"),
+    ("Start:", "Mulai:"),
+    ("Starting URL:", "URL awal:"),
+    ("Starting now", "Dimulai sekarang"),
+    ("Starting the installation; the application will reopen", "Memulai penginstalan; aplikasi akan dibuka kembali"),
+    ("State", "Status"),
+    ("States", "Status"),
+    ("Status of the media components for video/audio downloads:", "Status komponen media untuk unduhan video/audio:"),
+    ("Status:", "Status:"),
+    ("Stream integrity could not be verified", "Integritas aliran tidak dapat diverifikasi"),
+    ("Subtitle embedding is only supported for video output", "Penyematan subjudul hanya didukung untuk keluaran video"),
+    ("Subtitle language", "Bahasa subjudul"),
+    ("Syn&c manager...", "Pengelola sinkronisasi (&c)..."),
+    ("Sync policies:", "Kebijakan sinkronisasi:"),
+    ("Synchronization IDs must be unique.", "ID sinkronisasi harus unik."),
+    ("Synchronization is already running.", "Sinkronisasi sudah berjalan."),
+    ("Synchronization not found", "Sinkronisasi tidak ditemukan"),
+    ("Synchronization requires an HTTP/HTTPS URL without user credentials.", "Sinkronisasi memerlukan URL HTTP/HTTPS tanpa kredensial pengguna."),
+    ("Take over browser downloads (by file type)", "Ambil alih unduhan browser (menurut jenis file)"),
+    ("Takes effect after a restart", "Berlaku setelah mulai ulang"),
+    ("Target file:", "File target:"),
+    ("Target folder:", "Folder target:"),
+    ("Target queue not found.", "Antrean tujuan tidak ditemukan."),
+    ("Text files (*.txt)|*.txt|All files (*.*)|*.*|", "File teks (*.txt)|*.txt|Semua file (*.*)|*.*|"),
+    ("The Chrome Native Messaging manifest could not be written", "Manifest Native Messaging Chrome tidak dapat ditulis"),
+    ("The Chrome extension folder could not be converted to a URL", "Folder ekstensi Chrome tidak dapat dikonversi menjadi URL"),
+    ("The FTP connection was stopped while waiting for capacity", "Koneksi FTP dihentikan saat menunggu kapasitas"),
+    ("The FTP partial file's identity could not be proven; it cannot be reused and the next attempt restarts the download from the beginning", "Identitas file sebagian FTP tidak dapat dibuktikan; file tidak dapat digunakan kembali dan percobaan berikutnya memulai ulang unduhan dari awal"),
+    ("The FTP server information could not be retrieved", "Informasi server FTP tidak dapat diambil"),
+    ("The FTP server refused to resume; the next attempt restarts the download from the beginning", "Server FTP menolak melanjutkan; percobaan berikutnya memulai ulang unduhan dari awal"),
+    ("The FTP transfer did not complete", "Transfer FTP tidak selesai"),
+    ("The Firefox Native Messaging manifest could not be written", "Manifest Native Messaging Firefox tidak dapat ditulis"),
+    ("The Firefox add-on manifest could not be converted to a URL", "Manifest add-on Firefox tidak dapat dikonversi menjadi URL"),
+    ("The HLS URI attribute is not closed", "Atribut URI HLS tidak ditutup"),
+    ("The HLS segment URL is outside the safe HTTP/HTTPS scope", "URL segmen HLS berada di luar cakupan HTTP/HTTPS yang aman"),
+    ("The HLS/DASH source refresh handover record does not match the existing workspace", "Catatan serah terima penyegaran sumber HLS/DASH tidak cocok dengan ruang kerja yang ada"),
+    ("The HTTPS protocol limit could not be applied", "Batas protokol HTTPS tidak dapat diterapkan"),
+    ("The HTTPS transfer failed", "Transfer HTTPS gagal"),
+    ("The Native Messaging folder could not be created", "Folder Native Messaging tidak dapat dibuat"),
+    ("The Native Messaging input could not be read", "Masukan Native Messaging tidak dapat dibaca"),
+    ("The Native Messaging length header was cut off", "Header panjang Native Messaging terpotong"),
+    ("The Native Messaging message was cut off", "Pesan Native Messaging terpotong"),
+    ("The Native Messaging sender start time could not be read", "Waktu mulai pengirim Native Messaging tidak dapat dibaca"),
+    ("The Retry-After delay exceeds the supported time range", "Penundaan Retry-After melebihi rentang waktu yang didukung"),
+    ("The Retry-After duration exceeds the supported time range", "Durasi Retry-After melebihi rentang waktu yang didukung"),
+    ("The SHA-256 checksum must be 64 hexadecimal characters", "Checksum SHA-256 harus 64 karakter heksadesimal"),
+    ("The SHA-256 value must be exactly 64 hexadecimal characters.", "Nilai SHA-256 harus tepat 64 karakter heksadesimal."),
+    ("The SOCKS5 credentials are too long", "Kredensial SOCKS5 terlalu panjang"),
+    ("The SOCKS5 reply is invalid", "Balasan SOCKS5 tidak valid"),
+    ("The SOCKS5 server offered no supported authentication method", "Server SOCKS5 tidak menawarkan metode autentikasi yang didukung"),
+    ("The SOCKS5 server sent an invalid reply", "Server SOCKS5 mengirim balasan tidak valid"),
+    ("The SOCKS5 target host name is too long", "Nama host target SOCKS5 terlalu panjang"),
+    ("The SSDownload desktop interface is available only on Windows", "Antarmuka desktop SSDownload hanya tersedia di Windows"),
+    ("The SSDownload executable was not found", "Executable SSDownload tidak ditemukan"),
+    ("The SSDownload local communication channel could not be created", "Saluran komunikasi lokal SSDownload tidak dapat dibuat"),
+    ("The SSDownload local communication reply is invalid", "Balasan komunikasi lokal SSDownload tidak valid"),
+    ("The SSDownload local pipe is served by a process of another user; nothing was sent", "Pipa lokal SSDownload dilayani oleh proses pengguna lain; tidak ada yang dikirim"),
+    ("The URL contains an invalid line character", "URL berisi karakter baris yang tidak valid"),
+    ("The URL does not contain a host name", "URL tidak berisi nama host"),
+    ("The URL is invalid", "URL tidak valid"),
+    ("The Windows Job could not be created", "Windows Job tidak dapat dibuat"),
+    ("The Windows Job limit could not be set", "Batas Windows Job tidak dapat ditetapkan"),
+    ("The Windows message loop failed", "Loop pesan Windows gagal"),
+    ("The Zone.Identifier data could not be saved", "Data Zone.Identifier tidak dapat disimpan"),
+    ("The Zone.Identifier data could not be written", "Data Zone.Identifier tidak dapat ditulis"),
+    ("The action JSON file could not be read", "File JSON tindakan tidak dapat dibaca"),
+    ("The active tool manifest could not be replaced atomically", "Manifest alat aktif tidak dapat diganti secara atomik"),
+    ("The active-job limit for this server is reached.", "Batas tugas aktif untuk server ini tercapai."),
+    ("The active-job or queue concurrency limit is reached.", "Batas tugas aktif atau konkurensi antrean tercapai."),
+    ("The address is invalid or unsupported", "Alamat tidak valid atau tidak didukung"),
+    ("The alert window class could not be registered", "Kelas jendela peringatan tidak dapat didaftarkan"),
+    ("The analysis has no resolution information.", "Analisis tidak memiliki informasi resolusi."),
+    ("The application data folder could not be created", "Folder data aplikasi tidak dapat dibuat"),
+    ("The application is closing; waiting for the running downloads to stop.", "Aplikasi sedang ditutup; menunggu unduhan yang berjalan berhenti."),
+    ("The application is shutting down", "Aplikasi sedang dimatikan"),
+    ("The application path could not be found", "Jalur aplikasi tidak dapat ditemukan"),
+    ("The application's shutdown could not be monitored", "Penutupan aplikasi tidak dapat dipantau"),
+    ("The archive contains a path that escapes the target folder", "Arsip berisi jalur yang keluar dari folder tujuan"),
+    ("The archive contains too many entries", "Arsip berisi terlalu banyak entri"),
+    ("The archive size overflowed", "Ukuran arsip meluap"),
+    ("The archive's expanded size exceeds the security limit", "Ukuran arsip setelah diekstrak melebihi batas keamanan"),
+    ("The atomic handover record of the refreshed HLS/DASH source is corrupt", "Catatan serah terima atomik sumber HLS/DASH yang disegarkan rusak"),
+    ("The atomic handover record of the refreshed HLS/DASH source was not found; work files were kept", "Catatan serah terima atomik sumber HLS/DASH yang disegarkan tidak ditemukan; file kerja dipertahankan"),
+    ("The automatic source resolved to a download type that is not allowed by your usage purpose settings", "Sumber otomatis menghasilkan jenis unduhan yang tidak diizinkan oleh pengaturan tujuan penggunaan Anda"),
+    ("The browser Native Messaging registration could not be made", "Pendaftaran Native Messaging browser tidak dapat dilakukan"),
+    ("The browser Native Messaging registration could not be removed", "Pendaftaran Native Messaging browser tidak dapat dihapus"),
+    ("The browser audio stream does not match the selected format id", "Aliran audio browser tidak cocok dengan ID format yang dipilih"),
+    ("The browser audio stream does not match the selected language", "Aliran audio browser tidak cocok dengan bahasa yang dipilih"),
+    ("The browser chunk hash or size is not valid", "Hash atau ukuran potongan browser tidak valid"),
+    ("The browser chunk sequence or offset does not match", "Urutan atau offset potongan browser tidak cocok"),
+    ("The browser connection could not be registered", "Koneksi browser tidak dapat didaftarkan"),
+    ("The browser connection permit does not match the transfer generation", "Izin koneksi browser tidak cocok dengan generasi transfer"),
+    ("The browser connection permit is not valid", "Izin koneksi browser tidak valid"),
+    ("The browser connection was lost; resume it explicitly", "Koneksi browser terputus; lanjutkan secara eksplisit"),
+    ("The browser data exceeds the expected size", "Data browser melebihi ukuran yang diharapkan"),
+    ("The browser extension could not be registered for Chrome/Edge", "Ekstensi browser tidak dapat didaftarkan untuk Chrome/Edge"),
+    ("The browser extension files were not found. Repair the installation or unpack the portable package again.", "File ekstensi browser tidak ditemukan. Perbaiki penginstalan atau ekstrak lagi paket portabel."),
+    ("The browser extension registration could not be removed", "Pendaftaran ekstensi browser tidak dapat dihapus"),
+    ("The browser job ID is not valid", "ID tugas browser tidak valid"),
+    ("The browser manifest duration is not valid", "Durasi manifest browser tidak valid"),
+    ("The browser media output to verify was not found", "Keluaran media browser yang akan diverifikasi tidak ditemukan"),
+    ("The browser media stream was not found in the working file", "Aliran media browser tidak ditemukan di file kerja"),
+    ("The browser media target already exists; the existing user file was not overwritten", "Target media browser sudah ada; file pengguna yang ada tidak ditimpa"),
+    ("The browser media target folder is missing", "Folder target media browser tidak ada"),
+    ("The browser request id cannot be reused.", "ID permintaan browser tidak dapat digunakan kembali."),
+    ("The browser request no longer belongs to this job.", "Permintaan browser tidak lagi milik tugas ini."),
+    ("The browser resume checkpoint is too large", "Titik pemeriksaan melanjutkan browser terlalu besar"),
+    ("The browser sent a video stream in an audio-only transfer", "Browser mengirim aliran video dalam transfer hanya audio"),
+    ("The browser sent an unknown media stream role", "Browser mengirim peran aliran media yang tidak dikenal"),
+    ("The browser setup page could not be opened", "Halaman penyiapan browser tidak dapat dibuka"),
+    ("The browser setup page could not be placed atomically", "Halaman penyiapan browser tidak dapat ditempatkan secara atomik"),
+    ("The browser setup page could not be prepared", "Halaman penyiapan browser tidak dapat disiapkan"),
+    ("The browser stream definition is not valid", "Definisi aliran browser tidak valid"),
+    ("The browser stream failed SHA-256 verification", "Aliran browser gagal verifikasi SHA-256"),
+    ("The browser stream is incomplete", "Aliran browser tidak lengkap"),
+    ("The browser transfer authorization is not valid or was cancelled", "Otorisasi transfer browser tidak valid atau dibatalkan"),
+    ("The browser transfer can no longer write to this job.", "Transfer browser tidak dapat lagi menulis ke tugas ini."),
+    ("The browser transfer chunk exceeds its size limit", "Potongan transfer browser melebihi batas ukurannya"),
+    ("The browser transfer does not contain exactly one selected video stream", "Transfer browser tidak berisi tepat satu aliran video yang dipilih"),
+    ("The browser transfer does not match the verified size", "Transfer browser tidak cocok dengan ukuran terverifikasi"),
+    ("The browser transfer file was not found", "File transfer browser tidak ditemukan"),
+    ("The browser transfer record is too large", "Catatan transfer browser terlalu besar"),
+    ("The browser transfer record version is not valid", "Versi catatan transfer browser tidak valid"),
+    ("The browser transfer sender exited; 1 network permit is kept safely until the Chrome request is confirmed", "Pengirim transfer browser keluar; 1 izin jaringan disimpan dengan aman hingga permintaan Chrome dikonfirmasi"),
+    ("The browser transfer sender exited; a new request cannot be authorized.", "Pengirim transfer browser keluar; permintaan baru tidak dapat diotorisasi."),
+    ("The browser transfer sender exited; the authorization was revoked", "Pengirim transfer browser keluar; otorisasi dicabut"),
+    ("The browser transfer sender identity is missing", "Identitas pengirim transfer browser tidak ada"),
+    ("The browser transfer sender identity is not exposed to the extension", "Identitas pengirim transfer browser tidak diekspos ke ekstensi"),
+    ("The browser transfer sender is no longer the same process", "Pengirim transfer browser bukan lagi proses yang sama"),
+    ("The browser transfer sender process could not be opened", "Proses pengirim transfer browser tidak dapat dibuka"),
+    ("The browser transfer sender release command is not exposed to the extension", "Perintah pelepasan pengirim transfer browser tidak diekspos ke ekstensi"),
+    ("The browser transfer sender start time could not be read", "Waktu mulai pengirim transfer browser tidak dapat dibaca"),
+    ("The browser transfer size could not be verified.", "Ukuran transfer browser tidak dapat diverifikasi."),
+    ("The browser transfer stopped at the queue quota, time, or concurrency limit", "Transfer browser berhenti pada kuota antrean, waktu, atau batas konkurensi"),
+    ("The browser transfer was paused", "Transfer browser dijeda"),
+    ("The browser video stream does not match the selected format id", "Aliran video browser tidak cocok dengan ID format yang dipilih"),
+    ("The browser work folder contains a reparse point", "Folder kerja browser berisi titik reparse"),
+    ("The candidate selection is empty or contains duplicates.", "Pilihan kandidat kosong atau berisi duplikat."),
+    ("The card window class could not be registered", "Kelas jendela kartu tidak dapat didaftarkan"),
+    ("The child process stderr could not be captured", "stderr proses anak tidak dapat ditangkap"),
+    ("The child process stdout could not be captured", "stdout proses anak tidak dapat ditangkap"),
+    ("The chunk encoding is not valid", "Pengodean potongan tidak valid"),
+    ("The chunk offset overflowed", "Offset potongan meluap"),
+    ("The chunk sequence overflowed", "Urutan potongan meluap"),
+    ("The client access token could not be read", "Token akses klien tidak dapat dibaca"),
+    ("The clipboard does not contain a valid HTTP/HTTPS link.", "Papan klip tidak berisi tautan HTTP/HTTPS yang valid."),
+    ("The command-line output could not be written", "Keluaran baris perintah tidak dapat ditulis"),
+    ("The completed file could not be moved safely", "File yang selesai tidak dapat dipindahkan dengan aman"),
+    ("The completed media file was not found", "File media yang selesai tidak ditemukan"),
+    ("The completed playlist file has changed", "File daftar putar yang selesai telah berubah"),
+    ("The completed playlist file was not found", "File daftar putar yang selesai tidak ditemukan"),
+    ("The completion action countdown cannot exceed one hour.", "Hitung mundur tindakan penyelesaian tidak boleh melebihi satu jam."),
+    ("The completion action was cancelled by the user.", "Tindakan penyelesaian dibatalkan oleh pengguna."),
+    ("The completion program must use an absolute path and accept no more than 64 arguments.", "Program penyelesaian harus menggunakan jalur absolut dan menerima tidak lebih dari 64 argumen."),
+    ("The completion record owner does not match", "Pemilik catatan penyelesaian tidak cocok"),
+    ("The connection count must be a number", "Jumlah koneksi harus berupa angka"),
+    ("The connection timed out", "Koneksi habis waktu"),
+    ("The connection was reset by the peer", "Koneksi direset oleh peer"),
+    ("The converter archive could not be extracted", "Arsip konverter tidak dapat diekstrak"),
+    ("The converter release does not include an upstream SHA-256 checksum file", "Rilis konverter tidak menyertakan file checksum SHA-256 upstream"),
+    ("The converter version information could not be retrieved", "Informasi versi konverter tidak dapat diambil"),
+    ("The converter was not found in its archive", "Konverter tidak ditemukan di arsipnya"),
+    ("The cookie folder could not be created", "Folder cookie tidak dapat dibuat"),
+    ("The cookie limit for the selected source chain was exceeded", "Batas cookie untuk rantai sumber yang dipilih terlampaui"),
+    ("The cookie partition key does not match the source page context", "Kunci partisi cookie tidak cocok dengan konteks halaman sumber"),
+    ("The cookie partition key is not a complete URL", "Kunci partisi cookie bukan URL lengkap"),
+    ("The daily check gate is in effect", "Pembatasan pemeriksaan harian sedang berlaku"),
+    ("The default queue cannot be deleted.", "Antrean bawaan tidak dapat dihapus."),
+    ("The default queue is missing or duplicated.", "Antrean bawaan tidak ada atau ganda."),
+    ("The destination file is locked", "File tujuan terkunci"),
+    ("The deterministic synchronization version target carries different content; files were kept", "Target versi sinkronisasi deterministik berisi konten berbeda; file dipertahankan"),
+    ("The diagnostics package could not be completed", "Paket diagnostik tidak dapat diselesaikan"),
+    ("The dialog window class could not be registered", "Kelas jendela dialog tidak dapat didaftarkan"),
+    ("The digest did not match; downloading the file again", "Digest tidak cocok; mengunduh file lagi"),
+    ("The download database was created by a newer SSDownload; install the current version.", "Basis data unduhan dibuat oleh SSDownload yang lebih baru; pasang versi saat ini."),
+    ("The download directory could not be created", "Direktori unduhan tidak dapat dibuat"),
+    ("The download engine could not be started", "Mesin unduhan tidak dapat dimulai"),
+    ("The download engine did not respond", "Mesin unduhan tidak merespons"),
+    ("The download engine hit an unexpected error and keeps running. Create a diagnostic package and report it.", "Mesin unduhan mengalami kesalahan tak terduga dan tetap berjalan. Buat paket diagnostik dan laporkan."),
+    ("The download engine is closed", "Mesin unduhan ditutup"),
+    ("The download folder cannot be empty.", "Folder unduhan tidak boleh kosong."),
+    ("The download folder is not accessible. Choose a new destination in Settings; the current destination was unchanged.", "Folder unduhan tidak dapat diakses. Pilih tujuan baru di Pengaturan; tujuan saat ini tidak diubah."),
+    ("The download folder must be a safe, absolute path.", "Folder unduhan harus berupa jalur absolut yang aman."),
+    ("The download source address cannot be empty", "Alamat sumber unduhan tidak boleh kosong"),
+    ("The download source address is invalid", "Alamat sumber unduhan tidak valid"),
+    ("The download source address is not a safe Zone.Identifier value", "Alamat sumber unduhan bukan nilai Zone.Identifier yang aman"),
+    ("The download source is not a supported Internet address", "Sumber unduhan bukan alamat Internet yang didukung"),
+    ("The download thread closed unexpectedly", "Thread unduhan ditutup secara tak terduga"),
+    ("The download ticket did not match", "Tiket unduhan tidak cocok"),
+    ("The download was cancelled", "Unduhan dibatalkan"),
+    ("The download was paused", "Unduhan dijeda"),
+    ("The download worker could not be started", "Worker unduhan tidak dapat dimulai"),
+    ("The download worker stopped unexpectedly", "Worker unduhan berhenti secara tak terduga"),
+    ("The downloaded installer is not a valid Windows installer package.", "Penginstal yang diunduh bukan paket penginstal Windows yang valid."),
+    ("The downloaded installer's SHA-256 does not match", "SHA-256 penginstal yang diunduh tidak cocok"),
+    ("The downloaded stream has no readable audio", "Aliran yang diunduh tidak memiliki audio yang dapat dibaca"),
+    ("The dropped text files exceed the combined 1 MiB limit.", "File teks yang dilepas melebihi batas gabungan 1 MiB."),
+    ("The embedded public key is invalid", "Kunci publik tertanam tidak valid"),
+    ("The embedded public key is not 32 bytes", "Kunci publik tertanam bukan 32 byte"),
+    ("The embedded public key is not an Ed25519 key", "Kunci publik tertanam bukan kunci Ed25519"),
+    ("The end time must be valid and in HH:MM format.", "Waktu akhir harus valid dan dalam format HH:MM."),
+    ("The entries could not be copied to the clipboard.", "Entri tidak dapat disalin ke papan klip."),
+    ("The event host field must contain only a host name", "Kolom host peristiwa hanya boleh berisi nama host"),
+    ("The exact resolution is invalid", "Resolusi persis tidak valid"),
+    ("The executable path could not be obtained", "Jalur executable tidak dapat diperoleh"),
+    ("The executable path could not be read", "Jalur executable tidak dapat dibaca"),
+    ("The existing HLS/DASH workspace does not match the previous job and selection identity; work files were kept", "Ruang kerja HLS/DASH yang ada tidak cocok dengan identitas tugas dan pilihan sebelumnya; file kerja dipertahankan"),
+    ("The existing language tag of the audio output conflicts with the selected language; the tag was not changed", "Tag bahasa keluaran audio yang ada bertentangan dengan bahasa yang dipilih; tag tidak diubah"),
+    ("The existing work has HLS/DASH segment evidence but the new source offers no complete segment timeline; work files were kept. An explicit restart is required", "Pekerjaan yang ada memiliki bukti segmen HLS/DASH tetapi sumber baru tidak menawarkan garis waktu segmen yang lengkap; file kerja dipertahankan. Perlu mulai ulang secara eksplisit"),
+    ("The extension context is stale (extension was reloaded)", "Konteks ekstensi sudah usang (ekstensi dimuat ulang)"),
+    ("The extension talks only to SSDownload on this computer. If it cannot connect, open SSDownload and run <b>Tools → Browser setup</b> again, or use <code>ssdownload.exe --register-host</code>. The extension never runs downloaded files.", "Ekstensi hanya berbicara dengan SSDownload di komputer ini. Jika tidak dapat terhubung, buka SSDownload dan jalankan <b>Alat → Penyiapan browser</b> lagi, atau gunakan <code>ssdownload.exe --register-host</code>. Ekstensi tidak pernah menjalankan file yang diunduh."),
+    ("The extension was added to Chrome and Edge: click \"Enable extension\" on the notice the next time you open the browser.", "Ekstensi ditambahkan ke Chrome dan Edge: klik \"Aktifkan ekstensi\" pada pemberitahuan saat Anda membuka browser berikutnya."),
+    ("The extension was added to Chrome and Edge: click \"Enable extension\" on the notice the next time you open the browser.\n\nThe Chrome Web Store page is open too; you can add the extension there right away.", "Ekstensi ditambahkan ke Chrome dan Edge: klik \"Aktifkan ekstensi\" pada pemberitahuan saat Anda membuka browser berikutnya.\n\nHalaman Chrome Web Store juga terbuka; Anda dapat menambahkan ekstensi di sana sekarang juga."),
+    ("The external subtitle URL is invalid", "URL subjudul eksternal tidak valid"),
+    ("The external subtitle came back empty", "Subjudul eksternal kembali kosong"),
+    ("The external subtitle could not be downloaded", "Subjudul eksternal tidak dapat diunduh"),
+    ("The external subtitle download was stopped", "Unduhan subjudul eksternal dihentikan"),
+    ("The external subtitle end time is invalid", "Waktu akhir subjudul eksternal tidak valid"),
+    ("The external subtitle exceeded the safety size limit", "Subjudul eksternal melebihi batas ukuran keamanan"),
+    ("The external subtitle is not UTF-8", "Subjudul eksternal bukan UTF-8"),
+    ("The external subtitle label is invalid", "Label subjudul eksternal tidak valid"),
+    ("The external subtitle language code cannot be empty.", "Kode bahasa subjudul eksternal tidak boleh kosong."),
+    ("The external subtitle start time is invalid", "Waktu mulai subjudul eksternal tidak valid"),
+    ("The external subtitle time range is invalid", "Rentang waktu subjudul eksternal tidak valid"),
+    ("The external subtitle timing line is invalid", "Baris waktu subjudul eksternal tidak valid"),
+    ("The external subtitle was redirected to another server; target-specific headers could not be forwarded safely", "Subjudul eksternal dialihkan ke server lain; header khusus target tidak dapat diteruskan dengan aman"),
+    ("The external track is not a valid VTT or SRT subtitle", "Trek eksternal bukan subjudul VTT atau SRT yang valid"),
+    ("The external track kind can only be subtitles or captions", "Jenis trek eksternal hanya dapat berupa subjudul atau takarir"),
+    ("The failure report could not be started", "Laporan kegagalan tidak dapat dimulai"),
+    ("The file contains no HTTP, HTTPS or FTP address.", "File tidak berisi alamat HTTP, HTTPS, atau FTP."),
+    ("The file could not be renamed", "File tidak dapat diganti namanya"),
+    ("The file could not be written; the disk is full or access was denied", "File tidak dapat ditulis; disk penuh atau akses ditolak"),
+    ("The file identity could not be verified", "Identitas file tidak dapat diverifikasi"),
+    ("The file in the completion record is missing or changed; automatic re-download was stopped", "File dalam catatan penyelesaian hilang atau berubah; unduhan ulang otomatis dihentikan"),
+    ("The file name cannot be empty.", "Nama file tidak boleh kosong."),
+    ("The file name cannot contain a folder separator.", "Nama file tidak boleh berisi pemisah folder."),
+    ("The file name is missing", "Nama file tidak ada"),
+    ("The file name is too long", "Nama file terlalu panjang"),
+    ("The file size is unknown", "Ukuran file tidak diketahui"),
+    ("The file system capabilities could not be read", "Kemampuan sistem file tidak dapat dibaca"),
+    ("The final file could not be moved", "File akhir tidak dapat dipindahkan"),
+    ("The final file has changed; it was not deleted", "File akhir telah berubah; file tidak dihapus"),
+    ("The folder contains other files; it was kept", "Folder berisi file lain; folder dipertahankan"),
+    ("The folder rule destination must be a safe absolute path.", "Tujuan aturan folder harus berupa jalur absolut yang aman."),
+    ("The foreground permission could not be passed to the desktop", "Izin latar depan tidak dapat diteruskan ke desktop"),
+    ("The handover thread to the running instance could not be started", "Thread serah terima ke instans yang berjalan tidak dapat dimulai"),
+    ("The history period must be 0 or a positive integer.", "Periode riwayat harus 0 atau bilangan bulat positif."),
+    ("The install helper could not be started", "Pembantu pemasangan tidak dapat dimulai"),
+    ("The integrity of the installed media components could not be verified; the app downloads them again", "Integritas komponen media yang terpasang tidak dapat diverifikasi; aplikasi mengunduhnya lagi"),
+    ("The job ID is invalid", "ID tugas tidak valid"),
+    ("The job failed; retry from the row menu or open the error details.", "Tugas gagal; coba lagi dari menu baris atau buka detail kesalahan."),
+    ("The job id is invalid", "ID tugas tidak valid"),
+    ("The job is no longer found", "Tugas tidak lagi ditemukan"),
+    ("The job is no longer in the queue", "Tugas tidak lagi berada di antrean"),
+    ("The job is no longer waiting for a source refresh.", "Tugas tidak lagi menunggu penyegaran sumber."),
+    ("The job is paused", "Tugas dijeda"),
+    ("The job record could not be decrypted", "Catatan tugas tidak dapat didekripsi"),
+    ("The job record could not be encoded", "Catatan tugas tidak dapat dikodekan"),
+    ("The job record could not be encrypted", "Catatan tugas tidak dapat dienkripsi"),
+    ("The job record could not be read", "Catatan tugas tidak dapat dibaca"),
+    ("The job was cancelled by the user", "Tugas dibatalkan oleh pengguna"),
+    ("The job work folder is missing", "Folder kerja tugas tidak ada"),
+    ("The job work folder was not found", "Folder kerja tugas tidak ditemukan"),
+    ("The job's start time, daily window, or queue policy does not allow it to run yet.", "Waktu mulai, jendela harian, atau kebijakan antrean tugas belum mengizinkannya berjalan."),
+    ("The kind must be auto/file/video/audio.", "Jenis harus auto/file/video/audio."),
+    ("The language of the selected audio track changed", "Bahasa trek audio yang dipilih berubah"),
+    ("The legacy and new working files collide; the files were kept", "File kerja lama dan baru bentrok; file dipertahankan"),
+    ("The legacy extension policy entry could not be removed without administrator rights.", "Entri kebijakan ekstensi lama tidak dapat dihapus tanpa hak administrator."),
+    ("The legacy extension policy entry was removed.", "Entri kebijakan ekstensi lama telah dihapus."),
+    ("The legacy part exceeds its range; the files were kept", "Bagian lama melebihi rentangnya; file dipertahankan"),
+    ("The legacy part is unexpectedly short", "Bagian lama tiba-tiba pendek"),
+    ("The legacy partial file cannot be moved safely", "File sebagian lama tidak dapat dipindahkan dengan aman"),
+    ("The legacy partial file exceeds the expected size; the file was kept", "File sebagian lama melebihi ukuran yang diharapkan; file dipertahankan"),
+    ("The libcurl redirect protocols could not be restricted", "Protokol pengalihan libcurl tidak dapat dibatasi"),
+    ("The libcurl socket lifecycle data could not be set", "Data siklus hidup soket libcurl tidak dapat ditetapkan"),
+    ("The libcurl socket lifecycle hook could not be enabled", "Hook siklus hidup soket libcurl tidak dapat diaktifkan"),
+    ("The list file exceeds the 8 MiB limit.", "File daftar melebihi batas 8 MiB."),
+    ("The live recording was finished, but nothing had been recorded yet", "Rekaman langsung diselesaikan, tetapi belum ada yang direkam"),
+    ("The local communication thread could not be started", "Thread komunikasi lokal tidak dapat dimulai"),
+    ("The local media proxy address could not be read", "Alamat proxy media lokal tidak dapat dibaca"),
+    ("The local media proxy could not be set to listening mode", "Proxy media lokal tidak dapat diatur ke mode mendengarkan"),
+    ("The local media proxy could not be started", "Proxy media lokal tidak dapat dimulai"),
+    ("The local media proxy thread could not be started", "Thread proxy media lokal tidak dapat dimulai"),
+    ("The local network proxy CONNECT IPv6 target is invalid", "Target IPv6 CONNECT proxy jaringan lokal tidak valid"),
+    ("The local network proxy CONNECT port is invalid", "Port CONNECT proxy jaringan lokal tidak valid"),
+    ("The local network proxy CONNECT port is missing", "Port CONNECT proxy jaringan lokal tidak ada"),
+    ("The local network proxy CONNECT target is invalid", "Target CONNECT proxy jaringan lokal tidak valid"),
+    ("The local network proxy HTTP host is missing", "Host HTTP proxy jaringan lokal tidak ada"),
+    ("The local network proxy HTTP port is invalid", "Port HTTP proxy jaringan lokal tidak valid"),
+    ("The local network proxy HTTP target is invalid", "Target HTTP proxy jaringan lokal tidak valid"),
+    ("The local network proxy HTTP version is missing", "Versi HTTP proxy jaringan lokal tidak ada"),
+    ("The local network proxy accepts only HTTP or CONNECT targets", "Proxy jaringan lokal hanya menerima target HTTP atau CONNECT"),
+    ("The local network proxy authentication failed", "Autentikasi proxy jaringan lokal gagal"),
+    ("The local network proxy authentication header is duplicated", "Header autentikasi proxy jaringan lokal terduplikasi"),
+    ("The local network proxy connection header is invalid", "Header koneksi proxy jaringan lokal tidak valid"),
+    ("The local network proxy could not be started", "Proxy jaringan lokal tidak dapat dimulai"),
+    ("The local network proxy could not open the tunnel", "Proxy jaringan lokal tidak dapat membuka terowongan"),
+    ("The local network proxy header is invalid", "Header proxy jaringan lokal tidak valid"),
+    ("The local network proxy header is not UTF-8", "Header proxy jaringan lokal bukan UTF-8"),
+    ("The local network proxy header limit was exceeded", "Batas header proxy jaringan lokal terlampaui"),
+    ("The local network proxy is full", "Proxy jaringan lokal penuh"),
+    ("The local network proxy method is missing", "Metode proxy jaringan lokal tidak ada"),
+    ("The local network proxy rejected the request", "Proxy jaringan lokal menolak permintaan"),
+    ("The local network proxy request closed early", "Permintaan proxy jaringan lokal ditutup lebih awal"),
+    ("The local network proxy request could not be read", "Permintaan proxy jaringan lokal tidak dapat dibaca"),
+    ("The local network proxy request line is invalid", "Baris permintaan proxy jaringan lokal tidak valid"),
+    ("The local network proxy request line is missing", "Baris permintaan proxy jaringan lokal tidak ada"),
+    ("The local network proxy target is missing", "Target proxy jaringan lokal tidak ada"),
+    ("The local network proxy was stopped", "Proxy jaringan lokal dihentikan"),
+    ("The log folder could not be opened.", "Folder log tidak dapat dibuka."),
+    ("The log folder could not be read", "Folder log tidak dapat dibaca"),
+    ("The logging level must be off, error, normal or detailed.", "Tingkat pencatatan harus nonaktif, error, normal, atau rinci."),
+    ("The main manifest URL is invalid", "URL manifest utama tidak valid"),
+    ("The main window class could not be registered", "Kelas jendela utama tidak dapat didaftarkan"),
+    ("The main window could not be created", "Jendela utama tidak dapat dibuat"),
+    ("The manifest is not UTF-8", "Manifest bukan UTF-8"),
+    ("The media component did not return valid media information", "Komponen media tidak mengembalikan informasi media yang valid"),
+    ("The media component failed without giving details", "Komponen media gagal tanpa memberikan detail"),
+    ("The media component printed no output file line", "Komponen media tidak mencetak baris file keluaran"),
+    ("The media component printed no post-processor line", "Komponen media tidak mencetak baris pasca-prosesor"),
+    ("The media component printed no progress line", "Komponen media tidak mencetak baris kemajuan"),
+    ("The media component version information could not be retrieved", "Informasi versi komponen media tidak dapat diambil"),
+    ("The media components folder could not be created", "Folder komponen media tidak dapat dibuat"),
+    ("The media could not be analyzed.", "Media tidak dapat dianalisis."),
+    ("The media extractor failed", "Extractor media gagal"),
+    ("The media file type is missing", "Jenis file media tidak ada"),
+    ("The media input worker stopped", "Worker masukan media berhenti"),
+    ("The media inspector did not print JSON", "Pemeriksa media tidak mencetak JSON"),
+    ("The media inspector was not found in the converter archive", "Pemeriksa media tidak ditemukan di arsip konverter"),
+    ("The media is geo restricted, removed, or requires sign-in", "Media dibatasi wilayah, dihapus, atau memerlukan login"),
+    ("The media output queue limit was exceeded; the incomplete playlist was not published", "Batas antrean keluaran media terlampaui; daftar putar yang tidak lengkap tidak diterbitkan"),
+    ("The media process could not be assigned to the owned Windows Job object", "Proses media tidak dapat ditetapkan ke objek Windows Job yang dimiliki"),
+    ("The media source lists a local file or network share address; it was not downloaded for safety", "Sumber media mencantumkan alamat file lokal atau berbagi jaringan; tidak diunduh demi keamanan"),
+    ("The media source/segment identity record is corrupt", "Catatan identitas sumber/segmen media rusak"),
+    ("The media source/segment identity record version is not supported", "Versi catatan identitas sumber/segmen media tidak didukung"),
+    ("The media tool could not finish the download", "Alat media tidak dapat menyelesaikan unduhan"),
+    ("The media tool installation lock is corrupted", "Kunci penginstalan alat media rusak"),
+    ("The media tool returned an output outside the expected folder", "Alat media mengembalikan keluaran di luar folder yang diharapkan"),
+    ("The media tools' path is longer than the 259 characters Windows allows for programs; move the profile to a shorter folder and start SSDownload with --data-dir pointing at it", "Jalur alat media lebih panjang dari 259 karakter yang diizinkan Windows untuk program; pindahkan profil ke folder yang lebih pendek dan mulai SSDownload dengan --data-dir yang menunjuk ke folder itu"),
+    ("The media working folder is missing", "Folder kerja media tidak ada"),
+    ("The named pipe client could not be verified", "Klien pipa bernama tidak dapat diverifikasi"),
+    ("The named pipe client does not belong to the current user", "Klien pipa bernama bukan milik pengguna saat ini"),
+    ("The named pipe data could not be read", "Data pipa bernama tidak dapat dibaca"),
+    ("The named pipe identity could not be reverted", "Identitas pipa bernama tidak dapat dikembalikan"),
+    ("The named pipe message could not be read", "Pesan pipa bernama tidak dapat dibaca"),
+    ("The named pipe read mode could not be set", "Mode baca pipa bernama tidak dapat ditetapkan"),
+    ("The named pipe reply could not be written", "Balasan pipa bernama tidak dapat ditulis"),
+    ("The named pipe reply was written incompletely", "Balasan pipa bernama ditulis tidak lengkap"),
+    ("The named pipe security descriptor could not be created", "Deskriptor keamanan pipa bernama tidak dapat dibuat"),
+    ("The named pipe server does not belong to the current user", "Server pipa bernama bukan milik pengguna saat ini"),
+    ("The named pipe server process could not be determined", "Proses server pipa bernama tidak dapat ditentukan"),
+    ("The named pipe server process could not be opened", "Proses server pipa bernama tidak dapat dibuka"),
+    ("The native host path is not valid Unicode", "Jalur host native bukan Unicode yang valid"),
+    ("The native host profile path is invalid", "Jalur profil host native tidak valid"),
+    ("The network address has no host name", "Alamat jaringan tidak memiliki nama host"),
+    ("The network connection was stopped before opening", "Koneksi jaringan dihentikan sebelum dibuka"),
+    ("The network connection was stopped while opening", "Koneksi jaringan dihentikan saat membuka"),
+    ("The network connection was stopped while waiting for capacity", "Koneksi jaringan dihentikan saat menunggu kapasitas"),
+    ("The network socket could not be opened", "Soket jaringan tidak dapat dibuka"),
+    ("The network transfer did not complete", "Transfer jaringan tidak selesai"),
+    ("The new source belongs to a different page, player, browser profile, or download selection.", "Sumber baru milik halaman, pemutar, profil browser, atau pilihan unduhan yang berbeda."),
+    ("The new tool installation could not be activated; the previous installation was kept", "Penginstalan alat baru tidak dapat diaktifkan; penginstalan sebelumnya dipertahankan"),
+    ("The number of selected audio streams does not match the output", "Jumlah aliran audio yang dipilih tidak cocok dengan keluaran"),
+    ("The old part could not be moved to the working folder", "Bagian lama tidak dapat dipindahkan ke folder kerja"),
+    ("The old playlist has no ownership record; delete it from the folder manually", "Daftar putar lama tidak memiliki catatan kepemilikan; hapus secara manual dari folder"),
+    ("The operation could not be completed", "Operasi tidak dapat diselesaikan"),
+    ("The operation is still running in the background; follow it with --status. The CLI wait time ran out.", "Operasi masih berjalan di latar belakang; pantau dengan --status. Waktu tunggu CLI habis."),
+    ("The output could not be published", "Keluaran tidak dapat diterbitkan"),
+    ("The output folder was not found", "Folder keluaran tidak ditemukan"),
+    ("The output lock could not be opened", "Kunci keluaran tidak dapat dibuka"),
+    ("The output name is missing", "Nama keluaran tidak ada"),
+    ("The output path is invalid or too long", "Jalur keluaran tidak valid atau terlalu panjang"),
+    ("The output reservation belongs to another job", "Reservasi keluaran milik tugas lain"),
+    ("The page URL must be HTTP or HTTPS", "URL halaman harus HTTP atau HTTPS"),
+    ("The page address is invalid", "Alamat halaman tidak valid"),
+    ("The page contains more than one independent video; to avoid picking a trailer or ad, play the video in the browser and use the button on the video", "Halaman berisi lebih dari satu video independen; untuk menghindari memilih trailer atau iklan, putar video di browser dan gunakan tombol pada video"),
+    ("The page could not be scanned", "Halaman tidak dapat dipindai"),
+    ("The page document has changed", "Dokumen halaman telah berubah"),
+    ("The page markup is too large", "Markup halaman terlalu besar"),
+    ("The page markup may contain session-bound data; the report stays only in this folder.", "Markup halaman mungkin berisi data terikat sesi; laporan hanya disimpan di folder ini."),
+    ("The part name is missing", "Nama bagian tidak ada"),
+    ("The partial file could not be written to disk", "File sebagian tidak dapat ditulis ke disk"),
+    ("The partial file's source identity could not be proven; it cannot be reused and the next attempt restarts the download from the beginning", "Identitas sumber file sebagian tidak dapat dibuktikan; file tidak dapat digunakan kembali dan percobaan berikutnya memulai ulang unduhan dari awal"),
+    ("The partial files have no source identity record; the artifacts were preserved", "File sebagian tidak memiliki catatan identitas sumber; artefak dipertahankan"),
+    ("The partial files have no state record, so their identity cannot be proven; the next attempt restarts the download from the beginning", "File sebagian tidak memiliki catatan status, sehingga identitasnya tidak dapat dibuktikan; percobaan berikutnya memulai ulang unduhan dari awal"),
+    ("The parts could not be merged", "Bagian tidak dapat digabungkan"),
+    ("The path to open is empty", "Jalur yang akan dibuka kosong"),
+    ("The paused FTP file could not be written to disk", "File FTP yang dijeda tidak dapat ditulis ke disk"),
+    ("The paused partial file could not be written to disk", "File sebagian yang dijeda tidak dapat ditulis ke disk"),
+    ("The permanent range map has overlapping ranges", "Peta rentang permanen memiliki rentang yang tumpang tindih"),
+    ("The permanent range map is invalid", "Peta rentang permanen tidak valid"),
+    ("The playlist contains a DRM protected entry", "Daftar putar berisi entri yang dilindungi DRM"),
+    ("The playlist file has changed; it was not deleted", "File daftar putar telah berubah; file tidak dihapus"),
+    ("The playlist folder could not be read", "Folder daftar putar tidak dapat dibaca"),
+    ("The previous browser data could not be preserved", "Data browser sebelumnya tidak dapat dipertahankan"),
+    ("The previous verification output could not be preserved", "Keluaran verifikasi sebelumnya tidak dapat dipertahankan"),
+    ("The previous work artifact could not be archived", "Artefak kerja sebelumnya tidak dapat diarsipkan"),
+    ("The previous work data could not be archived", "Data kerja sebelumnya tidak dapat diarsipkan"),
+    ("The profile folder could not be accessed", "Folder profil tidak dapat diakses"),
+    ("The proxy address has no host name", "Alamat proxy tidak memiliki nama host"),
+    ("The proxy address has no port", "Alamat proxy tidak memiliki port"),
+    ("The proxy address is not valid", "Alamat proxy tidak valid"),
+    ("The proxy address must be http://host:port or socks5://host:port; enter the user name and password in their own fields.", "Alamat proxy harus http://host:port atau socks5://host:port; masukkan nama pengguna dan kata sandi di kolomnya masing-masing."),
+    ("The proxy closed the connection", "Proxy menutup koneksi"),
+    ("The proxy password could not be decrypted", "Kata sandi proxy tidak dapat didekripsi"),
+    ("The proxy response header is too large", "Header respons proxy terlalu besar"),
+    ("The proxy setting could not be applied", "Pengaturan proxy tidak dapat diterapkan"),
+    ("The proxy tunnel could not be established", "Terowongan proxy tidak dapat dibuat"),
+    ("The proxy user name cannot contain ':'.", "Nama pengguna proxy tidak boleh berisi \":\"."),
+    ("The publication journal does not match", "Jurnal publikasi tidak cocok"),
+    ("The queue completion program was started.", "Program penyelesaian antrean telah dimulai."),
+    ("The queue data could not be protected with Windows DPAPI", "Data antrean tidak dapat dilindungi dengan Windows DPAPI"),
+    ("The queue end time must use HH:MM format", "Waktu akhir antrean harus menggunakan format HH:MM"),
+    ("The queue quota cannot be zero.", "Kuota antrean tidak boleh nol."),
+    ("The queue quota is full", "Kuota antrean penuh"),
+    ("The queue record could not be opened; it may belong to a different Windows user", "Catatan antrean tidak dapat dibuka; mungkin milik pengguna Windows lain"),
+    ("The queue record is corrupted", "Catatan antrean rusak"),
+    ("The queue record is not valid UTF-8", "Catatan antrean bukan UTF-8 yang valid"),
+    ("The queue record is too large", "Catatan antrean terlalu besar"),
+    ("The queue start time must use HH:MM format", "Waktu mulai antrean harus menggunakan format HH:MM"),
+    ("The range could not be written to disk", "Rentang tidak dapat ditulis ke disk"),
+    ("The range map's sparse file is missing or short; the next attempt restarts the download from the beginning", "File sparse peta rentang hilang atau pendek; percobaan berikutnya memulai ulang unduhan dari awal"),
+    ("The range request was not accepted", "Permintaan rentang tidak diterima"),
+    ("The reason is below. Report problem writes a report on it and opens its folder.", "Alasannya ada di bawah. Laporkan masalah menulis laporan tentangnya dan membuka foldernya."),
+    ("The record folder is missing", "Folder catatan tidak ada"),
+    ("The redirect address has no host name", "Alamat pengalihan tidak memiliki nama host"),
+    ("The redirect target is invalid", "Target pengalihan tidak valid"),
+    ("The redirect target is missing", "Target pengalihan tidak ada"),
+    ("The refreshed HLS source handover record is corrupt", "Catatan serah terima sumber HLS yang disegarkan rusak"),
+    ("The refreshed HLS/DASH source changed the segment identity or timeline of the selected streams; work files were kept. An explicit restart is required", "Sumber HLS/DASH yang disegarkan mengubah identitas segmen atau garis waktu aliran yang dipilih; file kerja dipertahankan. Perlu mulai ulang secara eksplisit"),
+    ("The refreshed HLS/DASH source/stream/segment timeline does not match the existing work; work files were kept. An explicit restart is required", "Garis waktu sumber/aliran/segmen HLS/DASH yang disegarkan tidak cocok dengan pekerjaan yang ada; file kerja dipertahankan. Perlu mulai ulang secara eksplisit"),
+    ("The refreshed source changed size; partial files were kept", "Sumber yang disegarkan berubah ukuran; file sebagian dipertahankan"),
+    ("The refreshed source does not offer HLS/DASH segment information that can be pinned for the downloader; work files were kept. An explicit restart is required", "Sumber yang disegarkan tidak menawarkan informasi segmen HLS/DASH yang dapat disematkan untuk pengunduh; file kerja dipertahankan. Perlu mulai ulang secara eksplisit"),
+    ("The refreshed source does not offer a supported, complete, budget-verified finite HLS/DASH segment timeline; work files were kept. An explicit restart is required", "Sumber yang disegarkan tidak menawarkan garis waktu segmen HLS/DASH terbatas yang didukung, lengkap, dan terverifikasi anggaran; file kerja dipertahankan. Perlu mulai ulang secara eksplisit"),
+    ("The refreshed source's strong ETag or full SHA-256 identity did not match; partial files were kept", "ETag kuat atau identitas SHA-256 lengkap sumber yang disegarkan tidak cocok; file sebagian dipertahankan"),
+    ("The refreshed verified media source bundle is corrupt", "Bundel sumber media terverifikasi yang disegarkan rusak"),
+    ("The refreshed verified media source bundle was not found", "Bundel sumber media terverifikasi yang disegarkan tidak ditemukan"),
+    ("The related page was opened. The SSDownload button in the browser will safely link it to this pending job.", "Halaman terkait dibuka. Tombol SSDownload di browser akan menautkannya dengan aman ke tugas tertunda ini."),
+    ("The remote host has no address", "Host jarak jauh tidak memiliki alamat"),
+    ("The remote host name could not be resolved", "Nama host jarak jauh tidak dapat diresolusikan"),
+    ("The remote network connection could not be opened", "Koneksi jaringan jarak jauh tidak dapat dibuka"),
+    ("The remote network connection was stopped", "Koneksi jaringan jarak jauh dihentikan"),
+    ("The remote network request could not be sent", "Permintaan jaringan jarak jauh tidak dapat dikirim"),
+    ("The request JSON file could not be read", "File JSON permintaan tidak dapat dibaca"),
+    ("The request was already queued", "Permintaan sudah dalam antrean"),
+    ("The resolution is invalid", "Resolusi tidak valid"),
+    ("The resolution must be a number", "Resolusi harus berupa angka"),
+    ("The resume identity could not be verified; the previous data was kept", "Identitas melanjutkan tidak dapat diverifikasi; data sebelumnya dipertahankan"),
+    ("The resume record could not be read; the partial files were kept as they are", "Catatan melanjutkan tidak dapat dibaca; file sebagian dipertahankan apa adanya"),
+    ("The resume response did not prove the source identity; the partial file cannot be reused and the next attempt restarts the download from the beginning", "Respons melanjutkan tidak membuktikan identitas sumber; file sebagian tidak dapat digunakan kembali dan percobaan berikutnya memulai ulang unduhan dari awal"),
+    ("The retry backoff duration exceeds the supported time range", "Durasi jeda percobaan ulang melebihi rentang waktu yang didukung"),
+    ("The retry limit cannot exceed 20.", "Batas percobaan ulang tidak boleh melebihi 20."),
+    ("The runtime archive could not be extracted", "Arsip runtime tidak dapat diekstrak"),
+    ("The runtime version information could not be retrieved", "Informasi versi runtime tidak dapat diambil"),
+    ("The runtime was not found in its archive", "Runtime tidak ditemukan di arsipnya"),
+    ("The same external subtitle cannot be selected more than once", "Subjudul eksternal yang sama tidak dapat dipilih lebih dari sekali"),
+    ("The same libcurl transfer cannot wait for additional connection capacity", "Transfer libcurl yang sama tidak dapat menunggu kapasitas koneksi tambahan"),
+    ("The same request id is already queued", "ID permintaan yang sama sudah dalam antrean"),
+    ("The saved settings could not be read; a copy is in quarantine and the defaults are in use.", "Pengaturan tersimpan tidak dapat dibaca; salinannya ada di karantina dan nilai bawaan digunakan."),
+    ("The scan result is missing", "Hasil pemindaian tidak ada"),
+    ("The schedule must be in YYYY-MM-DD HH:MM format.", "Jadwal harus dalam format YYYY-MM-DD HH:MM."),
+    ("The schedule time must use HH:MM format (e.g. 23:30)", "Waktu jadwal harus menggunakan format HH:MM (mis. 23:30)"),
+    ("The scheduled speed limit must be 0 or a positive integer.", "Batas kecepatan terjadwal harus 0 atau bilangan bulat positif."),
+    ("The secure connection (TLS) could not be established", "Koneksi aman (TLS) tidak dapat dibuat"),
+    ("The selected audio language tag could not be written to the output", "Tag bahasa audio yang dipilih tidak dapat ditulis ke keluaran"),
+    ("The selected audio or subtitle track was not found", "Trek audio atau subjudul yang dipilih tidak ditemukan"),
+    ("The selected audio streams could not be verified without tagging", "Aliran audio yang dipilih tidak dapat diverifikasi tanpa penandaan"),
+    ("The selected candidate does not belong to this crawl", "Kandidat yang dipilih bukan milik crawl ini"),
+    ("The selected codec combination cannot be remuxed into MP4 without loss; choose MKV. No silent re-encoding was done", "Kombinasi codec yang dipilih tidak dapat di-remux ke MP4 tanpa kehilangan data; pilih MKV. Tidak ada pengodean ulang diam-diam yang dilakukan"),
+    ("The selected format has no audio stream", "Format yang dipilih tidak memiliki aliran audio"),
+    ("The selected format has no video stream", "Format yang dipilih tidak memiliki aliran video"),
+    ("The selected format was not found for MP4 compatibility", "Format yang dipilih tidak ditemukan untuk kompatibilitas MP4"),
+    ("The selected media stream cannot use the direct file-refresh path", "Aliran media yang dipilih tidak dapat menggunakan jalur penyegaran file langsung"),
+    ("The selected media streams could not be resolved conclusively for source evidence", "Aliran media yang dipilih tidak dapat diselesaikan secara meyakinkan untuk bukti sumber"),
+    ("The selected quality is no longer available at the source", "Kualitas yang dipilih tidak lagi tersedia di sumber"),
+    ("The selected quality or container is incompatible with this source", "Kualitas atau kontainer yang dipilih tidak kompatibel dengan sumber ini"),
+    ("The selected queue was not found.", "Antrean yang dipilih tidak ditemukan."),
+    ("The selected sub-manifest URL is invalid", "URL sub-manifest yang dipilih tidak valid"),
+    ("The selected usage modes do not allow automatic downloads.", "Mode penggunaan yang dipilih tidak mengizinkan unduhan otomatis."),
+    ("The selected video format is no longer available; no automatic switch to another format was made", "Format video yang dipilih tidak lagi tersedia; tidak ada peralihan otomatis ke format lain"),
+    ("The selected video format was not found", "Format video yang dipilih tidak ditemukan"),
+    ("The selected video stream was not found in the browser transfer", "Aliran video yang dipilih tidak ditemukan di transfer browser"),
+    ("The server access token could not be read", "Token akses server tidak dapat dibaca"),
+    ("The server could not be reached", "Server tidak dapat dijangkau"),
+    ("The server does not support the request (501)", "Server tidak mendukung permintaan (501)"),
+    ("The server failed to handle the request (5xx)", "Server gagal menangani permintaan (5xx)"),
+    ("The server information could not be retrieved", "Informasi server tidak dapat diambil"),
+    ("The server refused access (401/403)", "Server menolak akses (401/403)"),
+    ("The server rejected the byte range; the verified parts cannot be reused and the next attempt restarts the download from the beginning", "Server menolak rentang byte; bagian terverifikasi tidak dapat digunakan kembali dan percobaan berikutnya memulai ulang unduhan dari awal"),
+    ("The server rejected the request (4xx)", "Server menolak permintaan (4xx)"),
+    ("The server returned 403; retrying the same source once with a browser-compatible connection", "Server mengembalikan 403; mencoba lagi sumber yang sama sekali dengan koneksi yang kompatibel dengan browser"),
+    ("The server sent an invalid or changed response", "Server mengirim respons tidak valid atau berubah"),
+    ("The server timed out waiting for the request (408)", "Server habis waktu menunggu permintaan (408)"),
+    ("The server's certificate has been revoked", "Sertifikat server telah dicabut"),
+    ("The server's certificate has expired or is not valid yet", "Sertifikat server telah kedaluwarsa atau belum valid"),
+    ("The server's certificate or security settings were not accepted", "Sertifikat atau pengaturan keamanan server tidak diterima"),
+    ("The server's certificate was issued by an authority this computer does not trust", "Sertifikat server diterbitkan oleh otoritas yang tidak dipercaya komputer ini"),
+    ("The server's certificate was not issued for this address", "Sertifikat server tidak diterbitkan untuk alamat ini"),
+    ("The server's retry delay exceeds the supported range", "Penundaan percobaan ulang server melebihi rentang yang didukung"),
+    ("The session cookie could not be converted to a safe Netscape file", "Cookie sesi tidak dapat dikonversi menjadi file Netscape yang aman"),
+    ("The session cookie's host scope is invalid", "Cakupan host cookie sesi tidak valid"),
+    ("The session cookie's path scope is invalid", "Cakupan jalur cookie sesi tidak valid"),
+    ("The session cookie's store scope is invalid", "Cakupan penyimpanan cookie sesi tidak valid"),
+    ("The session cookies exceed the limit", "Cookie sesi melebihi batas"),
+    ("The session headers are too large", "Header sesi terlalu besar"),
+    ("The settings could not be encoded", "Pengaturan tidak dapat dikodekan"),
+    ("The shutdown countdown cannot exceed one hour.", "Hitung mundur mematikan tidak boleh melebihi satu jam."),
+    ("The shutdown request was sent to Windows.", "Permintaan mematikan dikirim ke Windows."),
+    ("The signature document is not UTF-8", "Dokumen tanda tangan bukan UTF-8"),
+    ("The signature document is not base64", "Dokumen tanda tangan bukan base64"),
+    ("The signature is not a 64-byte Ed25519 signature", "Tanda tangan bukan tanda tangan Ed25519 64 byte"),
+    ("The single-instance lock could not be created", "Kunci instans tunggal tidak dapat dibuat"),
+    ("The site browser cannot request a disabled usage purpose.", "Browser situs tidak dapat meminta tujuan penggunaan yang dinonaktifkan."),
+    ("The site browser does not open addresses carrying credentials.", "Browser situs tidak membuka alamat yang membawa kredensial."),
+    ("The site crawler must select at least one explicit file, video or audio type.", "Crawler situs harus memilih setidaknya satu jenis eksplisit: file, video, atau audio."),
+    ("The site does not offer the stream's beginning; recording it from now on", "Situs tidak menawarkan awal aliran; merekamnya mulai sekarang"),
+    ("The site host name is missing", "Nama host situs tidak ada"),
+    ("The site login user name cannot be empty or contain ':'.", "Nama pengguna login situs tidak boleh kosong atau berisi \":\"."),
+    ("The site reported bot protection or an access block (403)", "Situs melaporkan perlindungan bot atau blokir akses (403)"),
+    ("The site scan worker exited; the operation was not counted as complete.", "Worker pemindaian situs keluar; operasi tidak dihitung sebagai selesai."),
+    ("The site-crawl session changed or expired.", "Sesi crawl situs berubah atau kedaluwarsa."),
+    ("The source URL is not valid", "URL sumber tidak valid"),
+    ("The source URL must be refreshed before this job can continue.", "URL sumber harus disegarkan sebelum tugas ini dapat berlanjut."),
+    ("The source URL needs to be refreshed", "URL sumber perlu disegarkan"),
+    ("The source address has no host name", "Alamat sumber tidak memiliki nama host"),
+    ("The source address must be refreshed; start a refresh from the row menu.", "Alamat sumber harus disegarkan; mulai penyegaran dari menu baris."),
+    ("The source answered with a sign-in or web page instead of the file. Download it in the browser, or choose Allow session cookies for this site in the extension's context menu and add the link again from the browser (Download link with SSDownload).", "Sumber menjawab dengan halaman masuk atau halaman web alih-alih file. Unduh di browser, atau pilih Izinkan cookie sesi untuk situs ini di menu konteks ekstensi dan tambahkan tautannya lagi dari browser (Unduh tautan dengan SSDownload)."),
+    ("The source has changed", "Sumber telah berubah"),
+    ("The source has no stream combination that can be remuxed into MP4 without loss; choose MKV", "Sumber tidak memiliki kombinasi aliran yang dapat di-remux ke MP4 tanpa kehilangan data; pilih MKV"),
+    ("The source has no video/audio combination that can be remuxed into MP4 without loss; choose MKV. No silent re-encoding was done", "Sumber tidak memiliki kombinasi video/audio yang dapat di-remux ke MP4 tanpa kehilangan data; pilih MKV. Tidak ada pengodean ulang diam-diam yang dilakukan"),
+    ("The source identity changed; the verified parts cannot be reused and the next attempt restarts the download from the beginning", "Identitas sumber berubah; bagian terverifikasi tidak dapat digunakan kembali dan percobaan berikutnya memulai ulang unduhan dari awal"),
+    ("The source identity could not be proven; restarting from the beginning", "Identitas sumber tidak dapat dibuktikan; memulai ulang dari awal"),
+    ("The source identity record could not be backed up", "Catatan identitas sumber tidak dapat dicadangkan"),
+    ("The source of an active, completed, or removed job cannot be refreshed.", "Sumber tugas yang aktif, selesai, atau dihapus tidak dapat disegarkan."),
+    ("The source or selection changed; the previous transfer was kept. An explicit restart is required.", "Sumber atau pilihan berubah; transfer sebelumnya dipertahankan. Perlu mulai ulang secara eksplisit."),
+    ("The source page context contains an invalid line character", "Konteks halaman sumber berisi karakter baris yang tidak valid"),
+    ("The source page context is missing for the partitioned cookie", "Konteks halaman sumber tidak ada untuk cookie terpartisi"),
+    ("The source page context is not a complete URL", "Konteks halaman sumber bukan URL lengkap"),
+    ("The source page context is not a valid web address", "Konteks halaman sumber bukan alamat web yang valid"),
+    ("The source refresh archive folder was not found", "Folder arsip penyegaran sumber tidak ditemukan"),
+    ("The source refresh authorization is invalid", "Otorisasi penyegaran sumber tidak valid"),
+    ("The source refresh could not be saved atomically", "Penyegaran sumber tidak dapat disimpan secara atomik"),
+    ("The source refresh link could not be obtained.", "Tautan penyegaran sumber tidak dapat diperoleh."),
+    ("The source refresh output folder is missing", "Folder keluaran penyegaran sumber tidak ada"),
+    ("The source refresh output name is missing", "Nama keluaran penyegaran sumber tidak ada"),
+    ("The source refresh record could not be finished; the job was safely paused", "Catatan penyegaran sumber tidak dapat diselesaikan; tugas dijeda dengan aman"),
+    ("The source refresh request is no longer valid", "Permintaan penyegaran sumber tidak lagi valid"),
+    ("The source refresh request was not found", "Permintaan penyegaran sumber tidak ditemukan"),
+    ("The source refresh worker could not be started", "Worker penyegaran sumber tidak dapat dimulai"),
+    ("The source refresh worker could not be started.", "Worker penyegaran sumber tidak dapat dimulai."),
+    ("The source refresh worker stopped unexpectedly", "Worker penyegaran sumber berhenti secara tak terduga"),
+    ("The source request ID is missing", "ID permintaan sumber tidak ada"),
+    ("The source selection changed. Select the source again.", "Pilihan sumber berubah. Pilih sumber lagi."),
+    ("The source was refreshed; the download was rescheduled.", "Sumber telah disegarkan; unduhan dijadwalkan ulang."),
+    ("The source was refreshed; the previous parts were archived and the download will start over", "Sumber telah disegarkan; bagian sebelumnya diarsipkan dan unduhan akan dimulai ulang"),
+    ("The source-refresh grant is invalid or expired.", "Hibah penyegaran sumber tidak valid atau kedaluwarsa."),
+    ("The source-refresh preparation is no longer valid; work data was not modified.", "Persiapan penyegaran sumber tidak lagi valid; data kerja tidak diubah."),
+    ("The source-refresh work folder does not belong to this job; artifacts were kept", "Folder kerja penyegaran sumber bukan milik tugas ini; artefak dipertahankan"),
+    ("The sparse temporary file could not be allocated", "File sementara sparse tidak dapat dialokasikan"),
+    ("The speed limit could not be saved", "Batas kecepatan tidak dapat disimpan"),
+    ("The speed limit is too large.", "Batas kecepatan terlalu besar."),
+    ("The speed limit must be 0 or a positive integer.", "Batas kecepatan harus 0 atau bilangan bulat positif."),
+    ("The speed limit time must be valid and in HH:MM format.", "Waktu batas kecepatan harus valid dan dalam format HH:MM."),
+    ("The speed limit time must use HH:MM format (e.g. 09:00)", "Waktu batas kecepatan harus menggunakan format HH:MM (mis. 09:00)"),
+    ("The start time must be Unix seconds or RFC3339", "Waktu mulai harus detik Unix atau RFC3339"),
+    ("The start time must be valid and in HH:MM format.", "Waktu mulai harus valid dan dalam format HH:MM."),
+    ("The state of this job cannot be changed", "Status tugas ini tidak dapat diubah"),
+    ("The status summary shows the latest jobs; the full history is available on the desktop.", "Ringkasan status menampilkan tugas terbaru; riwayat lengkap tersedia di desktop."),
+    ("The stored state is corrupted", "Status tersimpan rusak"),
+    ("The stream ID or stream count exceeds its limit", "ID atau jumlah aliran melebihi batasnya"),
+    ("The stream identity changed; the existing part is kept", "Identitas aliran berubah; bagian yang ada dipertahankan"),
+    ("The stream was not opened", "Aliran tidak dibuka"),
+    ("The subtitle type is invalid", "Jenis subjudul tidak valid"),
+    ("The synchronization data could not be written to disk", "Data sinkronisasi tidak dapat ditulis ke disk"),
+    ("The synchronization destination must be a safe absolute file path.", "Tujuan sinkronisasi harus berupa jalur file absolut yang aman."),
+    ("The synchronization error record is too long.", "Catatan kesalahan sinkronisasi terlalu panjang."),
+    ("The synchronization file could not be published atomically", "File sinkronisasi tidak dapat diterbitkan secara atomik"),
+    ("The synchronization server returned an empty body; the previous output was kept", "Server sinkronisasi mengembalikan isi kosong; keluaran sebelumnya dipertahankan"),
+    ("The synchronization source redirected an HTTPS connection to an insecure address; refused", "Sumber sinkronisasi mengalihkan koneksi HTTPS ke alamat tidak aman; ditolak"),
+    ("The synchronization target file name is invalid", "Nama file target sinkronisasi tidak valid"),
+    ("The synchronization target folder is missing", "Folder target sinkronisasi tidak ada"),
+    ("The synchronization target must be a file", "Target sinkronisasi harus berupa file"),
+    ("The synchronization temporary file could not be created", "File sementara sinkronisasi tidak dapat dibuat"),
+    ("The synchronization temporary file size could not be verified", "Ukuran file sementara sinkronisasi tidak dapat diverifikasi"),
+    ("The synchronization transfer could not be completed", "Transfer sinkronisasi tidak dapat diselesaikan"),
+    ("The synchronization version could not be published safely", "Versi sinkronisasi tidak dapat diterbitkan dengan aman"),
+    ("The synchronization worker could not be started", "Worker sinkronisasi tidak dapat dimulai"),
+    ("The tab was closed", "Tab ditutup"),
+    ("The target folder is missing", "Folder target tidak ada"),
+    ("The target name could not be reserved; check folder access", "Nama target tidak dapat direservasi; periksa akses folder"),
+    ("The target reappeared while restoring the archived work data", "Target muncul kembali saat memulihkan data kerja yang diarsipkan"),
+    ("The temporary file could not be written", "File sementara tidak dapat ditulis"),
+    ("The temporary files for this target belong to another download. Choose a new file name.", "File sementara untuk target ini milik unduhan lain. Pilih nama file baru."),
+    ("The temporary setup page could not be written", "Halaman penyiapan sementara tidak dapat ditulis"),
+    ("The temporary tool installation folder could not be created", "Folder penginstalan alat sementara tidak dapat dibuat"),
+    ("The times of the video could not be restored reliably, so the file was not published", "Waktu video tidak dapat dipulihkan dengan andal, sehingga file tidak diterbitkan"),
+    ("The tool could not be started", "Alat tidak dapat dimulai"),
+    ("The tool download could not be written to disk", "Unduhan alat tidak dapat ditulis ke disk"),
+    ("The tool download exceeded the expected size limit", "Unduhan alat melebihi batas ukuran yang diharapkan"),
+    ("The tool file record is invalid", "Catatan file alat tidak valid"),
+    ("The tool folder contains a link", "Folder alat berisi tautan"),
+    ("The tool manifest is missing or invalid", "Manifest alat tidak ada atau tidak valid"),
+    ("The tool operation is running in the background; you can leave this window open or close it.", "Operasi alat berjalan di latar belakang; Anda dapat membiarkan jendela ini terbuka atau menutupnya."),
+    ("The tool path is outside the installation folder", "Jalur alat berada di luar folder penginstalan"),
+    ("The tool version is not supported", "Versi alat tidak didukung"),
+    ("The tools operation ID is missing", "ID operasi alat tidak ada"),
+    ("The tools operation changed", "Operasi alat berubah"),
+    ("The total transfer size overflowed", "Ukuran total transfer meluap"),
+    ("The transfer cannot finish before every stream is verified by hash", "Transfer tidak dapat selesai sebelum setiap aliran diverifikasi dengan hash"),
+    ("The transfer file could not be read", "File transfer tidak dapat dibaca"),
+    ("The transfer protocol limit for reading the page could not be applied", "Batas protokol transfer untuk membaca halaman tidak dapat diterapkan"),
+    ("The transfer result is not a regular file", "Hasil transfer bukan file biasa"),
+    ("The transfer was interrupted; the partial file was kept", "Transfer terganggu; file sebagian dipertahankan"),
+    ("The update could not be written to disk", "Pembaruan tidak dapat ditulis ke disk"),
+    ("The update download failed", "Unduhan pembaruan gagal"),
+    ("The update feed could not be accessed", "Feed pembaruan tidak dapat diakses"),
+    ("The update feed does not contain valid JSON", "Feed pembaruan tidak berisi JSON yang valid"),
+    ("The update feed signature could not be verified", "Tanda tangan feed pembaruan tidak dapat diverifikasi"),
+    ("The update feed signature could not be verified; the update was rejected", "Tanda tangan feed pembaruan tidak dapat diverifikasi; pembaruan ditolak"),
+    ("The update transfer protocol limit could not be applied", "Batas protokol transfer pembaruan tidak dapat diterapkan"),
+    ("The user access token could not be opened", "Token akses pengguna tidak dapat dibuka"),
+    ("The user security ID contains invalid UTF-16", "ID keamanan pengguna berisi UTF-16 yang tidak valid"),
+    ("The user security ID could not be converted", "ID keamanan pengguna tidak dapat dikonversi"),
+    ("The user security ID could not be read", "ID keamanan pengguna tidak dapat dibaca"),
+    ("The verification target already exists; the old file was kept", "Target verifikasi sudah ada; file lama dipertahankan"),
+    ("The verification target has no file name", "Target verifikasi tidak memiliki nama file"),
+    ("The verified DASH bundle contains a duplicate stream", "Bundel DASH terverifikasi berisi aliran duplikat"),
+    ("The verified DASH bundle does not contain a finite segment list", "Bundel DASH terverifikasi tidak berisi daftar segmen terbatas"),
+    ("The verified DASH bundle does not contain a pinned finite segment graph", "Bundel DASH terverifikasi tidak berisi graf segmen terbatas yang disematkan"),
+    ("The verified DASH bundle does not contain the selected stream", "Bundel DASH terverifikasi tidak berisi aliran yang dipilih"),
+    ("The verified DASH bundle's stream URL does not match its segment graph", "URL aliran bundel DASH terverifikasi tidak cocok dengan graf segmennya"),
+    ("The verified HLS manifest bundle does not match the selected stream", "Bundel manifest HLS terverifikasi tidak cocok dengan aliran yang dipilih"),
+    ("The verified manifest could not be converted to a file URL", "Manifest terverifikasi tidak dapat dikonversi menjadi URL file"),
+    ("The verified media source bundle does not contain the selected stream", "Bundel sumber media terverifikasi tidak berisi aliran yang dipilih"),
+    ("The verified media source bundle has a missing manifest", "Bundel sumber media terverifikasi kehilangan manifest"),
+    ("The verified media source bundle is corrupt", "Bundel sumber media terverifikasi rusak"),
+    ("The verified media source bundle is not text", "Bundel sumber media terverifikasi bukan teks"),
+    ("The verified tool installation could not be moved to the activation area", "Penginstalan alat terverifikasi tidak dapat dipindahkan ke area aktivasi"),
+    ("The version and license provenance record could not be written", "Catatan asal versi dan lisensi tidak dapat ditulis"),
+    ("The video container must be MP4 or MKV", "Kontainer video harus MP4 atau MKV"),
+    ("The volume of the downloaded file could not be opened", "Volume file yang diunduh tidak dapat dibuka"),
+    ("The weekday must be between 0 and 6.", "Hari kerja harus antara 0 dan 6."),
+    ("The window layout changes direction the next time SSDownload starts.", "Tata letak jendela berubah arah saat SSDownload dimulai berikutnya."),
+    ("The window needs a start and an end", "Jendela memerlukan awal dan akhir"),
+    ("The work files belong to another job", "File kerja milik tugas lain"),
+    ("The work folder is missing", "Folder kerja tidak ada"),
+    ("The working folder contains a redirect", "Folder kerja berisi pengalihan"),
+    ("The working folder is missing", "Folder kerja tidak ada"),
+    ("Theme:", "Tema:"),
+    ("There are no downloads to export.", "Tidak ada unduhan untuk diekspor."),
+    ("There is no active browser transfer for this job.", "Tidak ada transfer browser aktif untuk tugas ini."),
+    ("There is no active completion countdown for this queue.", "Tidak ada hitung mundur penyelesaian yang aktif untuk antrean ini."),
+    ("There is no audio stream information", "Tidak ada informasi aliran audio"),
+    ("There is no authorized browser transfer for this job.", "Tidak ada transfer browser yang diotorisasi untuk tugas ini."),
+    ("There is no pending job whose source can be refreshed.", "Tidak ada tugas tertunda yang sumbernya dapat disegarkan."),
+    ("This URL protocol is not supported. Use an HTTP/HTTPS URL.", "Protokol URL ini tidak didukung. Gunakan URL HTTP/HTTPS."),
+    ("This action cannot be used from the browser context", "Tindakan ini tidak dapat digunakan dari konteks browser"),
+    ("This action must be called through the result-producing command path.", "Tindakan ini harus dipanggil melalui jalur perintah yang menghasilkan hasil."),
+    ("This address does not contain a single media item (it may be a playlist or landing page). Open the video's own page and start the download there", "Alamat ini tidak berisi satu item media (mungkin daftar putar atau halaman pendaratan). Buka halaman video itu sendiri dan mulai unduhan di sana"),
+    ("This address is already in the download list.\n\nUse the existing job, or download a new copy?", "Alamat ini sudah ada di daftar unduhan.\n\nGunakan tugas yang ada, atau unduh salinan baru?"),
+    ("This file is in use by another SSDownload process.", "File ini sedang digunakan oleh proses SSDownload lain."),
+    ("This installation is registered for a different data profile; the other profile's registration is kept", "Penginstalan ini terdaftar untuk profil data lain; pendaftaran profil lain dipertahankan"),
+    ("This is the download list. Double-click a row to open the file; the right-click menu has pause, move up, copy address and more. Drag rows to change their order.", "Ini adalah daftar unduhan. Klik dua kali baris untuk membuka file; menu klik kanan memiliki jeda, pindah ke atas, salin alamat, dan lainnya. Seret baris untuk mengubah urutannya."),
+    ("This job cannot be set aside for a browser transfer.", "Tugas ini tidak dapat disisihkan untuk transfer browser."),
+    ("This job cannot be started now", "Tugas ini tidak dapat dimulai sekarang"),
+    ("This job cannot continue through a browser transfer", "Tugas ini tidak dapat berlanjut melalui transfer browser"),
+    ("This job is not recording a live stream right now", "Tugas ini tidak sedang merekam aliran langsung saat ini"),
+    ("This local time is ambiguous/invalid because of a daylight saving transition.", "Waktu lokal ini ambigu/tidak valid karena transisi waktu musim panas."),
+    ("This media is DRM protected and not supported", "Media ini dilindungi DRM dan tidak didukung"),
+    ("This operation is not available to the browser extension", "Operasi ini tidak tersedia untuk ekstensi browser"),
+    ("This output name is reserved for another job", "Nama keluaran ini direservasi untuk tugas lain"),
+    ("This player's media request could not be captured", "Permintaan media pemutar ini tidak dapat ditangkap"),
+    ("This request id was already used for different download options", "ID permintaan ini sudah digunakan untuk opsi unduhan yang berbeda"),
+    ("This selection was replaced by a newer analysis; the window is closing.", "Pilihan ini digantikan oleh analisis yang lebih baru; jendela sedang ditutup."),
+    ("This source is not supported; try another source", "Sumber ini tidak didukung; coba sumber lain"),
+    ("This source or format is not supported; make a different choice.", "Sumber atau format ini tidak didukung; buat pilihan lain."),
+    ("This usage mode is disabled", "Mode penggunaan ini dinonaktifkan"),
+    ("Time left:", "Waktu tersisa:"),
+    ("Time windows: days per line HH:MM-HH:MM · Mon=0, Sun=6 · empty: always", "Jendela waktu: hari per baris HH:MM-HH:MM · Sen=0, Min=6 · kosong: selalu"),
+    ("Too many HTTP headers", "Terlalu banyak header HTTP"),
+    ("Too many HTTP redirects", "Terlalu banyak pengalihan HTTP"),
+    ("Too many redirects", "Terlalu banyak pengalihan"),
+    ("Tool installation stopped", "Penginstalan alat dihentikan"),
+    ("Tool integrity verification failed", "Verifikasi integritas alat gagal"),
+    ("Tool verification stopped", "Verifikasi alat dihentikan"),
+    ("Total speed", "Kecepatan total"),
+    ("Transfer rate:", "Laju transfer:"),
+    ("Try again; refresh the source if the same error persists", "Coba lagi; segarkan sumber jika kesalahan yang sama berlanjut"),
+    ("Type", "Jenis"),
+    ("URL", "URL"),
+    ("URL links (one link per line):", "Tautan URL (satu tautan per baris):"),
+    ("Unknown bridge action", "Tindakan jembatan tidak dikenal"),
+    ("Unknown error", "Kesalahan tidak dikenal"),
+    ("Unknown error code", "Kode kesalahan tidak dikenal"),
+    ("Unlimited", "Tanpa batas"),
+    ("Unpin", "Lepas sematan"),
+    ("Unsafe redirect rejected", "Pengalihan tidak aman ditolak"),
+    ("Unsupported or unprotected queue record", "Catatan antrean tidak didukung atau tidak terlindungi"),
+    ("Unsupported proxy type", "Jenis proxy tidak didukung"),
+    ("Unsupported redirect address", "Alamat pengalihan tidak didukung"),
+    ("Unsupported tool manifest version", "Versi manifest alat tidak didukung"),
+    ("Untitled media", "Media tanpa judul"),
+    ("Update all", "Perbarui semua"),
+    ("Update now?", "Perbarui sekarang?"),
+    ("Update the application and extension", "Perbarui aplikasi dan ekstensi"),
+    ("Usage mode:", "Mode penggunaan:"),
+    ("Usage modes (applies in Advanced mode):", "Mode penggunaan (berlaku di mode Lanjutan):"),
+    ("Use existing", "Gunakan yang ada"),
+    ("User name:", "Nama pengguna:"),
+    ("Verification stopped", "Verifikasi dihentikan"),
+    ("Verify full content after the download finishes", "Verifikasi konten penuh setelah unduhan selesai"),
+    ("Verifying the downloaded executable files", "Memverifikasi file executable yang diunduh"),
+    ("Verifying the update", "Memverifikasi pembaruan"),
+    ("Video", "Video"),
+    ("Video - quality, tracks, subtitles", "Video - kualitas, trek, subjudul"),
+    ("Video and audio inspection is disabled for your usage purpose.", "Pemeriksaan video dan audio dinonaktifkan untuk tujuan penggunaan Anda."),
+    ("Video and audio support could not be downloaded · Tools > Install media support", "Dukungan video dan audio tidak dapat diunduh · Alat > Pasang dukungan media"),
+    ("Video and audio support could not be downloaded. Try again via Tools > Install media support.", "Dukungan video dan audio tidak dapat diunduh. Coba lagi melalui Alat > Pasang dukungan media."),
+    ("Video and audio support is not ready yet; the app downloads the required components itself.", "Dukungan video dan audio belum siap; aplikasi mengunduh komponen yang diperlukan sendiri."),
+    ("Video and audio support is ready.", "Dukungan video dan audio siap."),
+    ("Video download", "Unduhan video"),
+    ("Video downloads are disabled in Settings.", "Unduhan video dinonaktifkan di Pengaturan."),
+    ("Video format id", "ID format video"),
+    ("Video or audio downloading is disabled in Settings.", "Unduhan video atau audio dinonaktifkan di Pengaturan."),
+    ("Video preferences", "Preferensi video"),
+    ("Video/audio setup stopped because of an unexpected error.", "Penyiapan video/audio berhenti karena kesalahan tak terduga."),
+    ("Video/audio support is already being prepared.", "Dukungan video/audio sudah sedang disiapkan."),
+    ("Wait for the media analysis to finish first.", "Tunggu analisis media selesai terlebih dahulu."),
+    ("Wait for the media tools installation to finish first.", "Tunggu penginstalan alat media selesai terlebih dahulu."),
+    ("Waiting for authorized browser transfer", "Menunggu transfer browser yang diotorisasi"),
+    ("Waiting for the completion record", "Menunggu catatan penyelesaian"),
+    ("Waiting for the server, which is limiting requests", "Menunggu server, yang sedang membatasi permintaan"),
+    ("Waiting for the source address to be refreshed", "Menunggu alamat sumber disegarkan"),
+    ("Will continue when the app is reopened", "Akan berlanjut saat aplikasi dibuka kembali"),
+    ("Window format: 0,1,2,3,4 22:00-06:00 or * 09:00-17:00", "Format jendela: 0,1,2,3,4 22:00-06:00 atau * 09:00-17:00"),
+    ("Windows common controls could not be initialized", "Kontrol umum Windows tidak dapat diinisialisasi"),
+    ("Windows setting", "Pengaturan Windows"),
+    ("Without the store, you can load the bundled copy temporarily:", "Tanpa toko, Anda dapat memuat salinan bawaan untuk sementara:"),
+    ("Work folder ownership could not be verified", "Kepemilikan folder kerja tidak dapat diverifikasi"),
+    ("Yes", "Ya"),
+    ("[address hidden]", "[alamat disembunyikan]"),
+    ("[hidden]", "[disembunyikan]"),
+    ("[redacted]", "[disunting]"),
+    ("[referrer]", "[perujuk]"),
+    ("[source address]", "[alamat sumber]"),
+    ("active", "aktif"),
+    ("audio", "audio"),
+    ("automatic", "otomatis"),
+    ("automatic file/video", "otomatis file/video"),
+    ("cancelled", "dibatalkan"),
+    ("completed", "selesai"),
+    ("converter", "konverter"),
+    ("could not be decoded", "tidak dapat didekode"),
+    ("discovery", "penemuan"),
+    ("error", "kesalahan"),
+    ("error detail truncated", "detail kesalahan dipotong"),
+    ("errors", "kesalahan"),
+    ("failed", "gagal"),
+    ("file", "file"),
+    ("https://example.com/file[001-010].zip", "https://example.com/file[001-010].zip"),
+    ("initialization segment", "segmen inisialisasi"),
+    ("items: 1-10,15", "item: 1-10,15"),
+    ("job", "tugas"),
+    ("jobs", "tugas"),
+    ("jobs selected.", "tugas dipilih."),
+    ("language unknown", "bahasa tidak diketahui"),
+    ("libcurl could not suppress the CONNECT headers", "libcurl tidak dapat menekan header CONNECT"),
+    ("libcurl requested an unregistered socket option", "libcurl meminta opsi soket yang tidak terdaftar"),
+    ("libcurl requested an unsupported network socket type", "libcurl meminta jenis soket jaringan yang tidak didukung"),
+    ("libcurl requested an unsupported socket option", "libcurl meminta opsi soket yang tidak didukung"),
+    ("libcurl requested an unsupported socket type", "libcurl meminta jenis soket yang tidak didukung"),
+    ("libcurl reused a socket handle", "libcurl menggunakan kembali handle soket"),
+    ("main playlist", "daftar putar utama"),
+    ("manual", "manual"),
+    ("media component", "komponen media"),
+    ("media inspector", "pemeriksa media"),
+    ("media segment", "segmen media"),
+    ("media source", "sumber media"),
+    ("not in the queue", "tidak ada di antrean"),
+    ("pages could not be fetched", "halaman tidak dapat diambil"),
+    ("queued", "dalam antrean"),
+    ("resolution unknown", "resolusi tidak diketahui"),
+    ("running", "berjalan"),
+    ("runtime", "runtime"),
+    ("selected", "dipilih"),
+    ("selected audio", "audio yang dipilih"),
+    ("source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.", "halaman penyegaran sumber dibuka. Tombol SSDownload di browser akan menautkannya dengan aman ke tugas tertunda."),
+    ("ssdownload-list.txt", "ssdownload-list.txt"),
+    ("ssdownload.exe was not found next to this program", "ssdownload.exe tidak ditemukan di samping program ini"),
+    ("sub-playlist", "sub-daftar putar"),
+    ("subtitle", "subjudul"),
+    ("the job's saved page is not a safe HTTP/HTTPS address.", "halaman tersimpan tugas bukan alamat HTTP/HTTPS yang aman."),
+    ("the main window was not found either", "jendela utama juga tidak ditemukan"),
+    ("the related page could not be opened. Open this page:", "halaman terkait tidak dapat dibuka. Buka halaman ini:"),
+    ("the source refresh could not be started", "penyegaran sumber tidak dapat dimulai"),
+    ("the source refresh link could not be obtained.", "tautan penyegaran sumber tidak dapat diperoleh."),
+    ("the window is not raised for a background request", "jendela tidak dimunculkan untuk permintaan latar belakang"),
+    ("this site", "situs ini"),
+    ("unknown", "tidak diketahui"),
+    ("unknown reason", "alasan tidak diketahui"),
+    ("untitled item", "item tanpa judul"),
+    ("update", "pembaruan"),
+    ("verification", "verifikasi"),
+    ("video", "video"),
+];
+
+static RO: &[(&str, &str)] = &[
+    ("\n<!-- page markup truncated -->", "\n<!-- marcajul paginii a fost trunchiat -->"),
+    (" (off)", " (dezactivat)"),
+    (" (stopped at the limit)", " (oprit la limită)"),
+    (" [line truncated]", " [linie trunchiată]"),
+    (" · Duration unknown", " · Durată necunoscută"),
+    (" · FPS unknown", " · FPS necunoscut"),
+    (" · Live", " · În direct"),
+    (" · default", " · implicit"),
+    (" · error", " · eroare"),
+    ("&About SSDownload", "Despre SSDownload (&A)"),
+    ("&Ascending", "&Ascendent"),
+    ("&Audio download...\tCtrl+Shift+N", "Descărcare &audio...\tCtrl+Shift+N"),
+    ("&Batch download...", "Descărcare în lot... (&B)"),
+    ("&Browser setup...", "Configurare &browser..."),
+    ("&Check for updates...", "&Căutați actualizări..."),
+    ("&Clear completed", "&Curățați finalizate"),
+    ("&Columns", "&Coloane"),
+    ("&Descending", "&Descendent"),
+    ("&Diagnostics...", "&Diagnosticare..."),
+    ("&Downloads", "&Descărcări"),
+    ("&Event log...", "Jurnal de &evenimente..."),
+    ("&File", "&Fișier"),
+    ("&Help", "Ajutor (&H)"),
+    ("&Import list...", "&Importați listă..."),
+    ("&Install media support...", "&Instalați suport media..."),
+    ("&Keyboard shortcuts", "Scurtături de tastatură (&K)"),
+    ("&Larger details pane", "&Lărgiți panoul de detalii"),
+    ("&Media tools...", "Unelte &media..."),
+    ("&Mini panel", "&Mini panou"),
+    ("&New download", "Descărcare &nouă"),
+    ("&New download...\tCtrl+N", "Descărcare &nouă...\tCtrl+N"),
+    ("&Open file\tEnter", "Deschideți fi&șierul\tEnter"),
+    ("&Pause", "&Pauză"),
+    ("&Pause / Resume", "&Pauză / Reluare"),
+    ("&Pause / resume selected\tSpace", "&Pauzați / reluați selecția\tSpace"),
+    ("&Queue manager...", "Manager de cozi... (&Q)"),
+    ("&Queue order", "Ordinea cozii (&Q)"),
+    ("&Refresh source address...", "&Reîmprospătați adresa sursă..."),
+    ("&Resume", "&Reluați"),
+    ("&Settings", "&Setări"),
+    ("&Settings...", "&Setări..."),
+    ("&Sort by", "&Sortați după"),
+    ("&Tools", "Unelte (&T)"),
+    ("&Video download...\tCtrl+Shift+N", "Descărcare &video...\tCtrl+Shift+N"),
+    ("&View", "&Vizualizare"),
+    ("/s", "/s"),
+    ("1 MB/s", "1 MB/s"),
+    ("1 address is already in the list", "1 adresă este deja în listă"),
+    ("1 connection", "1 conexiune"),
+    ("1 download added", "1 descărcare adăugată"),
+    ("1 download added to the queue.", "1 descărcare adăugată în coadă."),
+    ("1 quarantined job record could be read again and was restored.", "O înregistrare de activitate din carantină a putut fi citită din nou și a fost restaurată."),
+    ("512 KB/s", "512 KB/s"),
+    ("<li>Open <b>about:debugging#/runtime/this-firefox</b>.</li><li>Choose <b>Load Temporary Add-on</b>.</li><li>Select the manifest file shown below.</li>", "<li>Deschideți <b>about:debugging#/runtime/this-firefox</b>.</li><li>Alegeți <b>Încărcați un supliment temporar</b>.</li><li>Selectați fișierul manifest afișat mai jos.</li>"),
+    ("<li>Open <b>chrome://extensions</b> (Edge: <b>edge://extensions</b>) in the address bar.</li><li>Turn on <b>Developer mode</b>.</li><li>Choose <b>Load unpacked</b> and select the folder below.</li>", "<li>Deschideți <b>chrome://extensions</b> (Edge: <b>edge://extensions</b>) în bara de adrese.</li><li>Activați <b>Modul dezvoltator</b>.</li><li>Alegeți <b>Încărcați extensia neîmpachetată</b> și selectați dosarul de mai jos.</li>"),
+    ("A Chrome/Edge policy entry written by an older SSDownload version blocks the browser extension.\n\nRemove it with administrator approval?", "O intrare de politică Chrome/Edge scrisă de o versiune mai veche SSDownload blochează extensia de browser.\n\nO eliminați cu aprobarea administratorului?"),
+    ("A Chrome/Edge policy entry written by an older SSDownload version blocks the extension.\n\nRemove it with administrator approval?", "O intrare de politică Chrome/Edge scrisă de o versiune mai veche SSDownload blochează extensia.\n\nO eliminați cu aprobarea administratorului?"),
+    ("A batch pattern can produce at most 1000 addresses and a range cannot start after its end.", "Un model de lot poate genera cel mult 1000 de adrese, iar un interval nu poate începe după sfârșitul său."),
+    ("A custom file name cannot be used for multiple URLs.", "Un nume de fișier personalizat nu poate fi folosit pentru mai multe URL-uri."),
+    ("A download cannot start before the analysis loads into this window.", "O descărcare nu poate începe înainte ca analiza să se încarce în această fereastră."),
+    ("A download worker closed unexpectedly", "Un lucrător de descărcare s-a închis neașteptat"),
+    ("A file with this name already exists.", "Există deja un fișier cu acest nume."),
+    ("A folder rule must contain only a complete host name.", "O regulă de dosar trebuie să conțină doar un nume de gazdă complet."),
+    ("A format id and a separate quality/audio selection cannot be used together", "Un ID de format și o selecție separată de calitate/audio nu pot fi folosite împreună"),
+    ("A fragment was skipped; the stream will be downloaded from the start", "Un fragment a fost omis; fluxul va fi descărcat de la început"),
+    ("A live HLS/DASH timeline can change over time, so the existing segments cannot be combined with the refreshed source; work files were kept. An explicit restart is required", "O cronologie HLS/DASH live se poate schimba în timp, astfel segmentele existente nu pot fi combinate cu sursa reîmprospătată; fișierele de lucru au fost păstrate. Este necesară o repornire explicită"),
+    ("A local speed limit is in effect", "Este activă o limită de viteză locală"),
+    ("A media segment could not be downloaded", "Un segment media nu a putut fi descărcat"),
+    ("A partial piece was found and kept", "A fost găsită o parte parțială și a fost păstrată"),
+    ("A password cannot be saved unprotected.", "O parolă nu poate fi salvată neprotejată."),
+    ("A queue can have no more than 16 time windows.", "O coadă poate avea cel mult 16 intervale orare."),
+    ("A queue that contains jobs cannot be removed from Settings; use the Delete Queue action.", "O coadă care conține activități nu poate fi eliminată din Setări; folosiți acțiunea Ștergeți coada."),
+    ("A raw file request cannot be turned into a multi-stream media job", "O cerere de fișier brut nu poate fi transformată într-o activitate media cu mai multe fluxuri"),
+    ("A separate audio track can only be merged with a video format that has no audio", "O pistă audio separată poate fi combinată doar cu un format video care nu are audio"),
+    ("A sign-in or web page came instead of the file; download it in the browser, or allow session cookies for this site in the extension and add the link again from the browser.", "În locul fișierului a apărut o pagină de autentificare sau un site; descărcați-l în browser sau permiteți cookie-urile de sesiune pentru acest site în extensie și adăugați din nou linkul din browser."),
+    ("A single job exceeds the allowed message size", "O singură activitate depășește dimensiunea de mesaj permisă"),
+    ("A source refresh cannot change the selected video/audio/subtitle identity", "O reîmprospătare a sursei nu poate schimba identitatea video/audio/subtitrare selectată"),
+    ("A source-refresh check for this job is already running.", "Pentru această activitate rulează deja o verificare de reîmprospătare a sursei."),
+    ("A subtitle type was selected but no subtitle language was selected", "A fost selectat un tip de subtitrare, dar nu a fost selectată nicio limbă de subtitrare"),
+    ("A temporary add-on is removed when Firefox closes.", "Un supliment temporar este eliminat la închiderea Firefox."),
+    ("A web page (such as a sign-in page) arrived instead of the file", "În locul fișierului a sosit o pagină web (de exemplu, o pagină de autentificare)"),
+    ("Abort", "Anulați"),
+    ("About SSDownload", "Despre SSDownload"),
+    ("Acknowledged browser data is missing; resuming was stopped", "Datele browserului confirmate lipsesc; reluarea a fost oprită"),
+    ("Active", "Activ"),
+    ("Active job count", "Număr de activități active"),
+    ("Active jobs must be paused before moving them between queues.", "Activitățile active trebuie puse pe pauză înainte de a fi mutate între cozi."),
+    ("Add / update", "Adăugați / actualizați"),
+    ("Add from clipboard", "Adăugați din clipboard"),
+    ("Add only the selected candidates", "Adăugați doar candidații selectați"),
+    ("Add subtitle", "Adăugați subtitrare"),
+    ("Add the clipboard's link from anywhere with Ctrl+Shift+D", "Adăugați linkul din clipboard de oriunde cu Ctrl+Shift+D"),
+    ("Address copied to the clipboard.", "Adresă copiată în clipboard."),
+    ("Advanced", "Avansat"),
+    ("Advanced - queues, rules, crawler, sync, logs", "Avansat - cozi, reguli, crawler, sincronizare, jurnale"),
+    ("Advanced options", "Opțiuni avansate"),
+    ("All", "Toate"),
+    ("All download workers closed unexpectedly", "Toți lucrătorii de descărcare s-au închis neașteptat"),
+    ("Also send over unencrypted HTTP", "Trimiteți și prin HTTP necriptat"),
+    ("An Authorization or Cookie header cannot be safely limited to the main source, sub-playlist and segment servers with a single media header block. Use source-scoped session cookies or a signed link.", "Un antet Authorization sau Cookie nu poate fi limitat în siguranță la serverul principal, la sub-lista de redare și la serverele de segmente cu un singur bloc de antete media. Folosiți cookie-uri de sesiune limitate la sursă sau un link semnat."),
+    ("An FTP transfer needs a control and a data socket at the same time; the per-server connection limit must be at least 2", "Un transfer FTP are nevoie simultan de un socket de control și de unul de date; limita de conexiuni pe server trebuie să fie cel puțin 2"),
+    ("An event batch must contain 1–50 events", "Un lot de evenimente trebuie să conțină 1-50 de evenimente"),
+    ("An explicit restart is required for a cancelled transfer", "Pentru un transfer anulat este necesară o repornire explicită"),
+    ("An update check is already running.", "Rulează deja o verificare de actualizări."),
+    ("App and extension bridge protocol or capability versions differ", "Versiunile de protocol sau de capabilități ale punții aplicație-extensie diferă"),
+    ("Apply", "Aplicați"),
+    ("Archives", "Arhive"),
+    ("Audio", "Audio"),
+    ("Audio - audio only from pages and links", "Audio - doar audio din pagini și linkuri"),
+    ("Audio conversion format:", "Format de conversie audio:"),
+    ("Audio downloads are disabled in Settings.", "Descărcările audio sunt dezactivate în Setări."),
+    ("Audio format id", "ID format audio"),
+    ("Audio language", "Limba audio"),
+    ("Audio only", "Doar audio"),
+    ("Audio tracks (Ctrl/Shift; empty = original):", "Piste audio (Ctrl/Shift; gol = original):"),
+    ("Automatic", "Automat"),
+    ("Awaiting source", "Se așteaptă sursa"),
+    ("Basic", "De bază"),
+    ("Basic - essential downloads and settings", "De bază - descărcări și setări esențiale"),
+    ("Batch download...", "Descărcare în lot..."),
+    ("Battery saver is on: downloads are on hold", "Economisirea bateriei este activă: descărcările sunt în așteptare"),
+    ("Behaviour", "Comportament"),
+    ("Best quality (automatic)", "Cea mai bună calitate (automat)"),
+    ("Browse...", "Răsfoiți..."),
+    ("Browser connection...", "Conexiune la browser..."),
+    ("Browser relay is not available for this player", "Puntea de browser nu este disponibilă pentru acest player"),
+    ("Browser transfer SHA-256 verification failed", "Verificarea SHA-256 a transferului din browser a eșuat"),
+    ("Browser transfer can only complete the job's own work file.", "Transferul din browser poate finaliza doar fișierul de lucru propriu al activității."),
+    ("Browser transfer must be authorized on the desktop for this job first.", "Transferul din browser trebuie autorizat mai întâi pe desktop pentru această activitate."),
+    ("Browser transfer progress cannot go backwards or exceed the total.", "Progresul transferului din browser nu poate scădea sau depăși totalul."),
+    ("Browser transfer sender process is invalid", "Procesul expeditor al transferului din browser este invalid"),
+    ("Browser transfer stopped at the queue quota, time, or concurrency limit", "Transferul din browser s-a oprit la cota cozii, la limita de timp sau la limita de concurență"),
+    ("Cancel", "Anulați"),
+    ("Cancel countdown", "Anulați"),
+    ("Cancel refresh and pause", "Anulați reîmprospătarea și puneți pe pauză"),
+    ("Cancel the download", "Anulați descărcarea"),
+    ("Cancellable countdown (seconds):", "Numărătoare inversă anulabilă (secunde):"),
+    ("Cancellation requested.", "Anulare solicitată."),
+    ("Cancelled", "Anulat"),
+    ("Check for updates at startup (at most once a day)", "Verificați actualizările la pornire (cel mult o dată pe zi)"),
+    ("Check for updates now...", "Verificați actualizările acum..."),
+    ("Check for updates...", "Verificați actualizările..."),
+    ("Check interval", "Interval de verificare"),
+    ("Check interval (minutes):", "Verificare la (min):"),
+    ("Check now", "Verificați acum"),
+    ("Checking release information…", "Se verifică informațiile de lansare…"),
+    ("Choose an absolute download directory.", "Alegeți un director de descărcare absolut."),
+    ("Choose file, video or audio rather than automatic for a folder rule.", "Pentru o regulă de dosar alegeți fișier, video sau audio în loc de automat."),
+    ("Choose format and resolution", "Alegeți formatul și rezoluția"),
+    ("Choose how you want to use it. You can change this later in Settings.", "Alegeți cum doriți să îl folosiți. Puteți schimba mai târziu în Setări."),
+    ("Choose only one operation per call.", "Alegeți o singură operație pe apel."),
+    ("Classic", "Clasic"),
+    ("Classic - the plain Windows look", "Clasic - aspectul simplu Windows"),
+    ("Cleanup", "Curățare"),
+    ("Close", "Închideți"),
+    ("Close the browser completely and reopen it, or add the extension from the Chrome Web Store. Edge installs Chrome Web Store extensions too.", "Închideți complet browserul și redeschideți-l sau adăugați extensia din Chrome Web Store. Edge instalează de asemenea extensii din Chrome Web Store."),
+    ("Closing does not stop the download; use Cancel to abort it.", "Închiderea nu oprește descărcarea; folosiți Anulați pentru a o întrerupe."),
+    ("Color mode:", "Mod de culoare:"),
+    ("Completed", "Finalizat"),
+    ("Completed (recovered)", "Finalizat (recuperat)"),
+    ("Completing", "Se finalizează"),
+    ("Completion action:", "Acțiune la finalizare:"),
+    ("Concurrency", "Concurrență"),
+    ("Concurrency (1–16):", "Concurrență (1-16):"),
+    ("Concurrent active jobs (1–16):", "Activități active simultane (1-16):"),
+    ("Concurrent downloads (1–16):", "Descărcări simultane (1-16):"),
+    ("Confirm deletion", "Confirmați ștergerea"),
+    ("Connecting", "Se conectează"),
+    ("Connection count", "Număr de conexiuni"),
+    ("Connection count (1–16):", "Număr de conexiuni (1-16):"),
+    ("Connection count (empty = type default):", "Număr de conexiuni (gol = implicit pe tip):"),
+    ("Connection count must be between 1 and 16", "Numărul de conexiuni trebuie să fie între 1 și 16"),
+    ("Connection lost; resuming the download", "Conexiune pierdută; se reia descărcarea"),
+    ("Connection to the app", "Conexiunea la aplicație"),
+    ("Connections per file", "Conexiuni pe fișier"),
+    ("Connections per file (1–16):", "Conexiuni pe fișier (1-16):"),
+    ("Connections:", "Conexiuni:"),
+    ("Continue", "Continuați"),
+    ("Continue / Download", "Continuați / Descărcați"),
+    ("Continues from the previous session", "Continuă din sesiunea anterioară"),
+    ("Continuing with the new speed limit", "Se continuă cu noua limită de viteză"),
+    ("Cookie permission was not granted", "Permisiunea pentru cookie-uri nu a fost acordată"),
+    ("Cookies from different browser cookie stores cannot be combined in one media request", "Cookie-urile din depozite de cookie-uri diferite ale browserului nu pot fi combinate într-o singură cerere media"),
+    ("Cookies from different partitions cannot be combined in one media request", "Cookie-urile din partiții diferite nu pot fi combinate într-o singură cerere media"),
+    ("Copy", "Copiați"),
+    ("Copy address", "Copiați adresa"),
+    ("Copy addresses", "Copiați adresele"),
+    ("Could not be deleted; try again", "Nu a putut fi șters; încercați din nou"),
+    ("Could not capture the media component's error output", "Ieșirea de eroare a componentei media nu a putut fi capturată"),
+    ("Could not capture the media component's output", "Ieșirea componentei media nu a putut fi capturată"),
+    ("Could not download the external subtitle", "Subtitrarea externă nu a putut fi descărcată"),
+    ("Could not move the browser media output to its target", "Ieșirea media a browserului nu a putut fi mutată la țintă"),
+    ("Could not move the selected stream output into the working file", "Ieșirea fluxului selectat nu a putut fi mutată în fișierul de lucru"),
+    ("Could not open the media standard input", "Intrarea standard a componentei media nu a putut fi deschisă"),
+    ("Could not open the synchronization network connection", "Conexiunea de rețea pentru sincronizare nu a putut fi deschisă"),
+    ("Could not open the verified media source bundle", "Pachetul verificat de surse media nu a putut fi deschis"),
+    ("Could not reach the SSDownload application", "Aplicația SSDownload nu a putut fi contactată"),
+    ("Could not read the media source/segment identity record", "Înregistrarea identității sursei/segmentului media nu a putut fi citită"),
+    ("Could not read the verified media source bundle", "Pachetul verificat de surse media nu a putut fi citit"),
+    ("Could not resolve the HLS segment URL", "URL-ul segmentului HLS nu a putut fi rezolvat"),
+    ("Could not send the media request", "Cererea media nu a putut fi trimisă"),
+    ("Could not start", "Nu a putut fi pornit"),
+    ("Could not tell which download the temporary files for this target belong to. Choose a new file name.", "Nu se poate determina cărei descărcări aparțin fișierele temporare pentru această țintă. Alegeți un nume de fișier nou."),
+    ("Could not verify that the working folder belongs to SSDownload", "Nu s-a putut verifica dacă dosarul de lucru aparține SSDownload"),
+    ("Could not write the external subtitle to the working file", "Subtitrarea externă nu a putut fi scrisă în fișierul de lucru"),
+    ("Countdown", "Numărătoare inversă"),
+    ("Create", "Creați"),
+    ("Create a diagnostic package", "Creați un pachet de diagnostic"),
+    ("Create a diagnostic package and report this error", "Creați un pachet de diagnostic și raportați această eroare"),
+    ("Credentials in HTTP addresses are not supported; use the authorization header", "Datele de autentificare din adresele HTTP nu sunt acceptate; folosiți antetul de autorizare"),
+    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom\nCtrl+Shift+D  Add the clipboard link from anywhere", "Ctrl+N  Descărcare nouă\nCtrl+Shift+N  Descărcați video\nCtrl+V  Adăugați URL-uri din clipboard\nCtrl+F  Căutare\nCtrl+A  Selectați tot\nDelete  Eliminați selecția\nF5  Reîmprospătați\nEnter  Deschideți fișierul\nSpace  Pauză / reluare\nAlt+Home / Alt+End  În sus / în jos\nCtrl+Shift+D  Adăugați linkul din clipboard de oriunde"),
+    ("Custom...", "Personalizat..."),
+    ("DRM-protected content is not supported.", "Conținutul protejat prin DRM nu este acceptat."),
+    ("Dark", "Întunecat"),
+    ("Day number", "Numărul zilei"),
+    ("Default", "Implicit"),
+    ("Default download folder:", "Dosar de descărcare implicit:"),
+    ("Define between 1 and 64 queues.", "Definiți între 1 și 64 de cozi."),
+    ("Delete", "Șterge"),
+    ("Depth", "Adâncime"),
+    ("Depth:", "Adâncime:"),
+    ("Detailed", "Detaliat"),
+    ("Details", "Detalii"),
+    ("Detect automatically", "Detectați automat"),
+    ("Detect new URLs from the clipboard", "Detectați URL-uri noi din clipboard"),
+    ("Didn't see the notice?", "Nu ați văzut notificarea?"),
+    ("Do nothing", "Nu faceți nimic"),
+    ("Documents", "Documente"),
+    ("Double-click on a completed row:", "Dublu clic pe un rând finalizat:"),
+    ("Download", "Descărcați"),
+    ("Download Manager", "Manager de descărcări"),
+    ("Download a copy", "Descărcați o copie"),
+    ("Download again to the same folder", "Descărcați din nou în același dosar"),
+    ("Download as MP3", "Descărcați ca MP3"),
+    ("Download complete", "Descărcare finalizată"),
+    ("Download directory not found", "Dosarul de descărcare nu a fost găsit"),
+    ("Download from the stream's beginning", "Descărcați de la începutul fluxului"),
+    ("Download not found", "Descărcarea nu a fost găsită"),
+    ("Download speed limit", "Limită de viteză la descărcare"),
+    ("Download stopped", "Descărcare oprită"),
+    ("Download the playlist", "Descărcați lista de redare"),
+    ("Download type:", "Tip de descărcare:"),
+    ("Downloaded:", "Descărcat:"),
+    ("Downloading", "Se descarcă"),
+    ("Downloading media", "Se descarcă media"),
+    ("Downloading media; the server is limiting requests", "Se descarcă media; serverul limitează cererile"),
+    ("Downloading over FTP", "Se descarcă prin FTP"),
+    ("Downloading required dependencies", "Se descarcă dependențele necesare"),
+    ("Downloading the update", "Se descarcă actualizarea"),
+    ("Downloads", "Descărcări"),
+    ("Downloads keep running in the background. Click the notification area icon to open the window.", "Descărcările continuă în fundal. Faceți clic pe pictograma din zona de notificare pentru a deschide fereastra."),
+    ("Drag and drop", "Trageți și plasați"),
+    ("Dry run: the installation was not started.", "Simulare: instalarea nu a fost pornită."),
+    ("E&xit", "Ieșire (&X)"),
+    ("Earliest start (local time, YYYY-MM-DD HH:MM):", "Cea mai devreme pornire (ora locală, YYYY-MM-DD HH:MM):"),
+    ("Embedded and external subtitles cannot be mixed in one request.", "Subtitrările încorporate și cele externe nu pot fi amestecate într-o cerere."),
+    ("Embedded subtitles (Ctrl/Shift, multiple):", "Subtitrări încorporate (Ctrl/Shift, mai multe):"),
+    ("Enable experimental browser transfer: memory and integrity limits apply to large files", "Activați transferul experimental din browser: pentru fișierele mari se aplică limite de memorie și integritate"),
+    ("End (HH:MM):", "Sfârșit (HH:MM):"),
+    ("End:", "Sfârșit:"),
+    ("Enter a single URL to download a video.", "Introduceți un singur URL pentru a descărca un videoclip."),
+    ("Enter a valid HTTP/HTTPS URL for the external subtitle.", "Introduceți un URL HTTP/HTTPS valid pentru subtitrarea externă."),
+    ("Enter a valid URL", "Introduceți un URL valid"),
+    ("Enter a valid host name for the site login (e.g. files.example.com).", "Introduceți un nume de gazdă valid pentru autentificarea pe site (de ex. files.example.com)."),
+    ("Enter a valid media URL", "Introduceți un URL media valid"),
+    ("Enter at least one valid HTTP/HTTPS/FTP URL.", "Introduceți cel puțin un URL HTTP/HTTPS/FTP valid."),
+    ("Error", "Eroare"),
+    ("Error details", "Detalii eroare"),
+    ("Errors", "Erori"),
+    ("Errors only", "Doar erori"),
+    ("Event details are too long or contain multiple lines", "Detaliile evenimentului sunt prea lungi sau conțin mai multe linii"),
+    ("Event log", "Jurnal de evenimente"),
+    ("Event log:", "Jurnal de evenimente:"),
+    ("Ex&port list...", "Ex&portați lista..."),
+    ("Exact host:", "Gazdă exactă:"),
+    ("Exactly one audio track can be selected for audio-only output.", "Pentru ieșirea doar audio poate fi selectată exact o pistă audio."),
+    ("Exit", "Ieșire"),
+    ("Expand", "Extindeți"),
+    ("Experimental browser transfer is not enabled for this profile.", "Transferul experimental din browser nu este activat pentru acest profil."),
+    ("Explicit subtitle selection cannot be used together with the legacy subtitle fields", "Selecția explicită de subtitrări nu poate fi folosită împreună cu câmpurile vechi de subtitrare"),
+    ("Explicit subtitle selection cannot be used together with the legacy subtitle selection", "Selecția explicită de subtitrări nu poate fi folosită împreună cu selecția veche de subtitrări"),
+    ("Explicitly select the candidates to add", "Selectați explicit candidații de adăugat"),
+    ("Export list", "Exportați lista"),
+    ("Extension ID", "ID extensie"),
+    ("Extension identity could not be verified; request rejected", "Identitatea extensiei nu a putut fi verificată; cererea a fost respinsă"),
+    ("External subtitle URL (VTT/SRT):", "URL subtitrare externă (VTT/SRT):"),
+    ("External subtitle language", "Limba subtitrării externe"),
+    ("External subtitles cannot be used together with extractor subtitle selections", "Subtitrările externe nu pot fi folosite împreună cu selecțiile de subtitrări ale extractorului"),
+    ("F&older", "D&osar"),
+    ("FTP exceeded the limit of two concurrent sockets", "FTP a depășit limita de două socketuri simultane"),
+    ("Failed", "Eșuat"),
+    ("Fetching current version information", "Se preiau informațiile despre versiunea curentă"),
+    ("File", "Fișier"),
+    ("File - regular file links", "Fișier - linkuri de fișiere obișnuite"),
+    ("File and media download manager for Windows.", "Manager de descărcări de fișiere și media pentru Windows."),
+    ("File downloads are disabled in Settings.", "Descărcările de fișiere sunt dezactivate în Setări."),
+    ("File name (optional, for a single URL):", "Nume fișier (opțional, pentru un singur URL):"),
+    ("File name:", "Nume fișier:"),
+    ("File size:", "Dimensiune fișier:"),
+    ("Filter", "Filtru"),
+    ("Finish live recordin&g and keep it", "Încheiați înre&gistrarea live și păstrați-o"),
+    ("Finish live recording and keep it", "Încheiați înregistrarea live și păstrați-o"),
+    ("Finish the scan first", "Finalizați mai întâi scanarea"),
+    ("Firefox", "Firefox"),
+    ("Folder", "Dosar"),
+    ("Folder &rules...", "&Reguli de dosar..."),
+    ("Folder rule IDs must be unique.", "ID-urile regulilor de dosar trebuie să fie unice."),
+    ("Folder rule types must be unique.", "Tipurile de reguli de dosar trebuie să fie unice."),
+    ("Folder rules", "Reguli de dosar"),
+    ("Follow Windows", "Urmați Windows"),
+    ("Found candidates", "Candidați găsiți"),
+    ("Full media verification: the audio/video could not be decoded from start to end", "Verificare media completă: audio/video nu a putut fi decodat de la început până la sfârșit"),
+    ("Full program path (program action only):", "Cale completă a programului (doar pentru acțiunea program):"),
+    ("Gaps remained in the permanent range map", "Au rămas lacune în harta permanentă a intervalelor"),
+    ("General", "General"),
+    ("HTML track subtitles and extractor subtitles cannot be mixed in one request", "Subtitrările de tip pistă HTML și subtitrările extractorului nu pot fi amestecate într-o cerere"),
+    ("HTTP Basic logins sent to exactly these hosts for file downloads:", "Autentificări HTTP Basic trimise exact către aceste gazde pentru descărcarea fișierelor:"),
+    ("Hide details", "Ascundeți detaliile"),
+    ("Hold downloads on a metered connection", "Suspendați descărcările pe o conexiune cu trafic limitat"),
+    ("Hold downloads while Windows Battery saver is on", "Suspendați descărcările cât timp economisirea bateriei Windows este activă"),
+    ("Host:", "Gazdă:"),
+    ("Hours must be a number", "Orele trebuie să fie un număr"),
+    ("Ignore", "Ignorați"),
+    ("Import list", "Importați lista"),
+    ("Include subdomains", "Includeți subdomeniile"),
+    ("Install", "Instalați"),
+    ("Install missing", "Instalați cele lipsă"),
+    ("Install the extension in browsers...", "Instalați extensia în browsere..."),
+    ("Installed", "Instalat"),
+    ("Interface language:", "Limba interfeței:"),
+    ("Interface level:", "Nivelul interfeței:"),
+    ("Invalid AddRequest JSON", "JSON AddRequest invalid"),
+    ("Invalid HTTP header", "Antet HTTP invalid"),
+    ("Invalid action JSON", "JSON de acțiune invalid"),
+    ("Invalid bridge message (frame or size)", "Mesaj de punte invalid (cadru sau dimensiune)"),
+    ("Invalid browser network request id", "ID de cerere de rețea al browserului invalid"),
+    ("Invalid browser transfer generation", "Generație de transfer din browser invalidă"),
+    ("Invalid completion program argument.", "Argument al programului de finalizare invalid."),
+    ("Invalid event outcome", "Rezultat de eveniment invalid"),
+    ("Invalid executable path", "Cale de executabil invalidă"),
+    ("Invalid file name", "Nume de fișier invalid"),
+    ("Invalid folder rule ID or host name.", "ID de regulă de dosar sau nume de gazdă invalid."),
+    ("Invalid folder rule host name", "Nume de gazdă al regulii de dosar invalid"),
+    ("Invalid job ID", "ID de activitate invalid"),
+    ("Invalid or excessively long URL", "URL invalid sau excesiv de lung"),
+    ("Invalid proxy mode.", "Mod proxy invalid."),
+    ("Invalid queue ID or name.", "ID sau nume de coadă invalid."),
+    ("Invalid queue quota period.", "Perioadă de cotă a cozii invalidă."),
+    ("Invalid request ID", "ID de cerere invalid"),
+    ("Invalid request id", "ID de cerere invalid"),
+    ("Invalid settings schema", "Schemă de setări invalidă"),
+    ("Invalid site crawler limits.", "Limite invalide pentru crawlerul de site."),
+    ("Invalid site-crawl id.", "ID de scanare a site-ului invalid."),
+    ("Invalid synchronization ID or interval.", "ID sau interval de sincronizare invalid."),
+    ("Invalid synchronization content digest.", "Digest invalid al conținutului de sincronizare."),
+    ("Invalid tool destination", "Destinație invalidă pentru unealtă"),
+    ("Invalid tools operation id", "ID de operație invalid pentru unelte"),
+    ("Invalid video format or resolution preference", "Preferință invalidă de format video sau rezoluție"),
+    ("Job &log...", "&Logul activității..."),
+    ("Job and connection limits must be between 1 and 16.", "Limitele de activități și conexiuni trebuie să fie între 1 și 16."),
+    ("Job details", "Detalii activitate"),
+    ("Job log", "Jurnalul activității"),
+    ("Job not found", "Activitatea nu a fost găsită"),
+    ("Jobs must be paused before deleting a queue that has active jobs.", "Activitățile trebuie puse pe pauză înainte de a șterge o coadă cu activități active."),
+    ("Keep on top", "Mențineți deasupra"),
+    ("Keep the computer awake while downloads run", "Mențineți calculatorul treaz cât timp rulează descărcările"),
+    ("Keyboard shortcuts", "Scurtături de tastatură"),
+    ("Label:", "Etichetă:"),
+    ("Language code:", "Cod de limbă:"),
+    ("Later", "Mai târziu"),
+    ("Latest events (newest at bottom):", "Ultimele evenimente (cele mai noi în jos):"),
+    ("Legacy subtitle selection and explicit subtitle tracks cannot be combined.", "Selecția veche de subtitrări și pistele explicite de subtitrare nu pot fi combinate."),
+    ("Licenses", "Licențe"),
+    ("Light", "Luminos"),
+    ("Limit daily working hours", "Limitați orele de lucru zilnice"),
+    ("Link found", "Link găsit"),
+    ("Live recording finished; processing the recorded part", "Înregistrarea live s-a încheiat; se procesează partea înregistrată"),
+    ("Live stream support is limited", "Suportul pentru fluxuri live este limitat"),
+    ("Loading without the store", "Se încarcă fără magazin"),
+    ("Location", "Locație"),
+    ("Log site names", "Înregistrați numele site-urilor în jurnal"),
+    ("Logs for this download (newest at bottom):", "Jurnale pentru această descărcare (cele mai noi în jos):"),
+    ("MKV video", "Video MKV"),
+    ("MP4 video", "Video MP4"),
+    ("Manual", "Manual"),
+    ("Maximum candidates", "Număr maxim de candidați"),
+    ("Maximum candidates:", "Număr maxim de candidați:"),
+    ("Maximum pages", "Număr maxim de pagini"),
+    ("Maximum pages:", "Număr maxim de pagini:"),
+    ("Media analysis", "Analiză media"),
+    ("Media analysis stopped because of an unexpected error.", "Analiza media s-a oprit din cauza unei erori neașteptate."),
+    ("Media analysis timed out", "Analiza media a expirat"),
+    ("Media components", "Componente media"),
+    ("Media fragment concurrency", "Concurrență fragmente media"),
+    ("Media fragment concurrency (1–16):", "Concurrență fragmente media (1-16):"),
+    ("Media output is disabled for this usage profile.", "Ieșirea media este dezactivată pentru acest profil de utilizare."),
+    ("Media support installation could not be started", "Instalarea suportului media nu a putut fi pornită"),
+    ("Media support is ready", "Suportul media este pregătit"),
+    ("Media tools", "Unelte media"),
+    ("Media verification: no streams found", "Verificare media: nu s-au găsit fluxuri"),
+    ("Media verification: not all selected audio tracks are in the output", "Verificare media: nu toate pistele audio selectate sunt în ieșire"),
+    ("Media verification: not all selected external subtitles are in the output", "Verificare media: nu toate subtitrările externe selectate sunt în ieșire"),
+    ("Media verification: not all selected subtitle streams are in the output", "Verificare media: nu toate fluxurile de subtitrare selectate sunt în ieșire"),
+    ("Media verification: the actual codec does not meet the MP4 compatibility requirement; choose MKV. No re-encoding was done", "Verificare media: codecul real nu îndeplinește cerința de compatibilitate MP4; alegeți MKV. Nu s-a făcut nicio recodare"),
+    ("Media verification: the audio language does not match the selected language", "Verificare media: limba audio nu corespunde limbii selectate"),
+    ("Media verification: the audio track order/codec does not match the selected stream", "Verificare media: ordinea/codecul pistei audio nu corespunde fluxului selectat"),
+    ("Media verification: the audio track order/language does not match the selected stream", "Verificare media: ordinea/limba pistei audio nu corespunde fluxului selectat"),
+    ("Media verification: the default-stream flag of the multiple audio tracks could not be verified", "Verificare media: marcajul de flux implicit al pistelor audio multiple nu a putut fi verificat"),
+    ("Media verification: the external subtitle default flag does not match", "Verificare media: marcajul implicit al subtitrării externe nu corespunde"),
+    ("Media verification: the external subtitle language/order does not match the selected track", "Verificare media: limba/ordinea subtitrării externe nu corespunde pistei selectate"),
+    ("Media verification: the output could not be read", "Verificare media: ieșirea nu a putut fi citită"),
+    ("Media verification: the sampled start/middle/end section could not be decoded", "Verificare media: secțiunea eșantionată de la început/mijloc/sfârșit nu a putut fi decodată"),
+    ("Media verification: the selected HDR/dynamic range could not be verified in the output", "Verificare media: HDR-ul/domeniul dinamic selectat nu a putut fi verificat în ieșire"),
+    ("Media verification: the selected audio codec does not match in the output", "Verificare media: codecul audio selectat nu corespunde în ieșire"),
+    ("Media verification: the selected audio codec is not in the output", "Verificare media: codecul audio selectat nu este în ieșire"),
+    ("Media verification: the selected audio language tag is not in the output", "Verificare media: eticheta de limbă audio selectată nu este în ieșire"),
+    ("Media verification: the selected audio stream is missing; it could not be confirmed that the source is truly silent. Pick the main HLS/DASH playlist", "Verificare media: fluxul audio selectat lipsește; nu s-a putut confirma că sursa este cu adevărat mută. Alegeți lista de redare principală HLS/DASH"),
+    ("Media verification: the selected exact resolution is not in the output", "Verificare media: rezoluția exactă selectată nu este în ieșire"),
+    ("Media verification: the selected single audio track could not be verified", "Verificare media: singura pistă audio selectată nu a putut fi verificată"),
+    ("Media verification: the selected video codec does not match in the output", "Verificare media: codecul video selectat nu corespunde în ieșire"),
+    ("Media verification: the selected video format is not in the metadata", "Verificare media: formatul video selectat nu este în metadate"),
+    ("Media verification: the selected video frame rate does not match in the output", "Verificare media: rata de cadre video selectată nu corespunde în ieșire"),
+    ("Media verification: the selected video height does not match in the output", "Verificare media: înălțimea video selectată nu corespunde în ieșire"),
+    ("Media verification: the selected video stream is not in the output", "Verificare media: fluxul video selectat nu este în ieșire"),
+    ("Media verification: the source duration is known but the output timestamps could not be read", "Verificare media: durata sursei este cunoscută, dar marcajele de timp ale ieșirii nu au putut fi citite"),
+    ("Media verification: the video stream is missing", "Verificare media: fluxul video lipsește"),
+    ("Media verification: unexpected video stream in an audio-only output", "Verificare media: flux video neașteptat într-o ieșire doar audio"),
+    ("Media workspace ownership could not be verified; artifacts were kept", "Proprietatea spațiului de lucru media nu a putut fi verificată; artefactele au fost păstrate"),
+    ("Metered connection and Battery saver: downloads are on hold", "Conexiune cu trafic limitat și economisirea bateriei: descărcările sunt în așteptare"),
+    ("Metered connection: downloads are on hold", "Conexiune cu trafic limitat: descărcările sunt în așteptare"),
+    ("Mini panel", "Mini panou"),
+    ("Minimize", "Minimizați"),
+    ("Minimize to the notification area when closing the window", "Minimizați în zona de notificare la închiderea ferestrei"),
+    ("Missing components are installed.", "Componentele lipsă sunt instalate."),
+    ("Modern", "Modern"),
+    ("Modern - the Windows 11 look", "Modern - aspectul Windows 11"),
+    ("Move selected job", "Mutați"),
+    ("Move to bottom\tAlt+End", "Mutați în jos\tAlt+End"),
+    ("Move to queue", "Mutați în coadă"),
+    ("Move to top\tAlt+Home", "Mutați în sus\tAlt+Home"),
+    ("Moving to quarantine failed", "Mutarea în carantină a eșuat"),
+    ("Multiple audio selection cannot be used together with the legacy single audio fields", "Selecția multiplă audio nu poate fi folosită împreună cu câmpurile vechi pentru un singur audio"),
+    ("Multiple audio selection cannot be used together with the legacy single audio selection", "Selecția multiplă audio nu poate fi folosită împreună cu selecția veche pentru un singur audio"),
+    ("Multiple audio selection is only available for video output", "Selecția multiplă audio este disponibilă doar pentru ieșirea video"),
+    ("Multiple video format IDs cannot be used together.", "Nu pot fi folosite împreună mai multe ID-uri de format video."),
+    ("Mute notifications for 1 hour", "Fără notificări timp de 1 oră"),
+    ("Name", "Nume"),
+    ("Name from the server", "Nume de la server"),
+    ("Name resolution failed (DNS)", "Rezolvarea numelui a eșuat (DNS)"),
+    ("Name:", "Nume:"),
+    ("Native Messaging registration completed.", "Înregistrarea Native Messaging a fost finalizată."),
+    ("Native Messaging registration removed.", "Înregistrarea Native Messaging a fost eliminată."),
+    ("Network", "Rețea"),
+    ("Network connection capacity is full", "Capacitatea conexiunii de rețea este plină"),
+    ("New download", "Descărcare nouă"),
+    ("New download...", "Descărcare nouă..."),
+    ("New file name:", "Nume fișier nou:"),
+    ("New record", "Înregistrare nouă"),
+    ("New rule", "Regulă nouă"),
+    ("Next", "Înainte"),
+    ("No", "Nu"),
+    ("No HTTP/HTTPS link was found in the dropped items.", "Nu s-a găsit niciun link HTTP/HTTPS în elementele trase."),
+    ("No HTTP/HTTPS link was found in the dropped text.", "Nu s-a găsit niciun link HTTP/HTTPS în textul tras."),
+    ("No MP4-compatible audio codec was found in the selected language; choose MKV", "Nu s-a găsit niciun codec audio compatibil MP4 în limba selectată; alegeți MKV"),
+    ("No MP4-compatible video codec was found at the selected resolution; choose MKV", "Nu s-a găsit niciun codec video compatibil MP4 la rezoluția selectată; alegeți MKV"),
+    ("No Windows x64 LGPL converter release-branch ZIP asset was found in the latest upstream release", "Nu s-a găsit niciun activ ZIP al ramurii de lansare a convertorului LGPL pentru Windows x64 în cea mai recentă lansare upstream"),
+    ("No active completion countdown.", "Nu există o numărătoare inversă de finalizare activă."),
+    ("No active downloads.", "Nu există descărcări active."),
+    ("No capacity for the network connection became free in time", "Nu s-a eliberat la timp nicio capacitate pentru conexiunea de rețea"),
+    ("No countdown is active", "Nu este activă nicio numărătoare inversă"),
+    ("No download is attached to this window.", "Nicio descărcare nu este asociată acestei ferestre."),
+    ("No downloadable media format found", "Nu s-a găsit niciun format media descărcabil"),
+    ("No entries for this download yet.", "Încă nu există intrări pentru această descărcare."),
+    ("No error was recorded for this download.", "Nu a fost înregistrată nicio eroare pentru această descărcare."),
+    ("No failure was found to report", "Nu s-a găsit nicio eroare de raportat"),
+    ("No free output name was found", "Nu s-a găsit niciun nume liber pentru ieșire"),
+    ("No free output name was found in this folder.", "Nu s-a găsit niciun nume liber pentru ieșire în acest dosar."),
+    ("No jobs were selected to move.", "Nu au fost selectate activități de mutat."),
+    ("No legacy extension policy entry was found.", "Nu s-a găsit nicio intrare veche de politică pentru extensie."),
+    ("No more than 128 synchronizations can be defined.", "Nu pot fi definite mai mult de 128 de sincronizări."),
+    ("No more than 256 folder rules can be defined.", "Nu pot fi definite mai mult de 256 de reguli de dosar."),
+    ("No more than 64 site logins can be defined.", "Nu pot fi definite mai mult de 64 de autentificări pe site."),
+    ("No pending job", "Nicio activitate în așteptare"),
+    ("No proxy", "Fără proxy"),
+    ("No refreshable source page was saved for this job.", "Nu a fost salvată nicio pagină sursă reîmprospătabilă pentru această activitate."),
+    ("No running SSDownload instance was found", "Nu a fost găsită nicio instanță SSDownload în execuție"),
+    ("No suitable stable media component release was found", "Nu s-a găsit nicio lansare stabilă adecvată a componentei media"),
+    ("No tool information yet. The install button downloads safe upstream versions for anything missing.", "Încă nu există informații despre unelte. Butonul de instalare descarcă versiuni upstream sigure pentru tot ce lipsește."),
+    ("Normal", "Normal"),
+    ("Not all selected audio streams were found in the browser transfer", "Nu toate fluxurile audio selectate au fost găsite în transferul din browser"),
+    ("Not all selected subtitle streams were found in the browser transfer", "Nu toate fluxurile de subtitrare selectate au fost găsite în transferul din browser"),
+    ("Not enough disk space", "Spațiu insuficient pe disc"),
+    ("Not installed", "Neinstalat"),
+    ("Notification", "Notificare"),
+    ("OK", "OK"),
+    ("Off", "Oprit"),
+    ("Only HTTP, HTTPS and FTP addresses are supported", "Sunt acceptate doar adrese HTTP, HTTPS și FTP"),
+    ("Only HTTP/HTTPS media addresses are supported", "Sunt acceptate doar adrese media HTTP/HTTPS"),
+    ("Only a completed file that exists on disk can be opened.", "Poate fi deschis doar un fișier finalizat care există pe disc."),
+    ("Only completed files can be renamed.", "Doar fișierele finalizate pot fi redenumite."),
+    ("Only one external subtitle can be the default", "Doar o subtitrare externă poate fi implicită"),
+    ("Only one inspection can run at a time", "Doar o inspecție poate rula simultan"),
+    ("Only one site login can be defined per host.", "Se poate defini o singură autentificare pe site pentru fiecare gazdă."),
+    ("Open", "Deschideți"),
+    ("Open SSDownload", "Deschideți SSDownload"),
+    ("Open SSDownload and check its status", "Deschideți SSDownload și verificați-i starea"),
+    ("Open download folder", "Deschideți dosarul de descărcare"),
+    ("Open file", "Deschideți fișierul"),
+    ("Open fol&der", "Deschideți &dosarul"),
+    ("Open in Firefox Add-ons", "Deschideți în suplimentele Firefox"),
+    ("Open in the Chrome Web Store", "Deschideți în Chrome Web Store"),
+    ("Open log folder", "Deschideți dosarul de jurnale"),
+    ("Open page", "Deschideți pagina"),
+    ("Open the error details.", "Deschideți detaliile erorii."),
+    ("Open the extension folder", "Deschideți dosarul extensiei"),
+    ("Open the file", "Deschideți fișierul"),
+    ("Open the manifest file", "Deschideți fișierul manifest"),
+    ("Open when done", "Deschideți la finalizare"),
+    ("Open window", "Deschideți fereastra"),
+    ("Operation stopped while collecting manifest source evidence", "Operația s-a oprit în timpul colectării dovezilor despre sursa manifestului"),
+    ("Original audio", "Audio original"),
+    ("Output:", "Ieșire:"),
+    ("Overall speed limit (KiB/s, 0 = unlimited):", "Limită de viteză globală (KiB/s, 0 = nelimitat):"),
+    ("Ownership of the work folder could not be proven; files were kept", "Proprietatea dosarului de lucru nu a putut fi dovedită; fișierele au fost păstrate"),
+    ("Pa&use all", "Pa&uzați tot"),
+    ("Page size must be between 1 and 500", "Dimensiunea paginii trebuie să fie între 1 și 500"),
+    ("Partitioned and unpartitioned values for the same cookie cannot be combined safely", "Valorile partiționate și nepartiționate pentru același cookie nu pot fi combinate în siguranță"),
+    ("Password (empty = keep):", "Parolă (gol = păstrați):"),
+    ("Pause", "Pauză"),
+    ("Pause / Resume", "Pauză / Reluare"),
+    ("Pause active downloads before changing video/audio support.", "Puneți pe pauză descărcările active înainte de a schimba suportul video/audio."),
+    ("Pause all", "Pauzați tot"),
+    ("Paused", "Pe pauză"),
+    ("Per-item format/audio/external subtitle selection cannot be used for a playlist", "Selecția de format/audio/subtitrare externă pe element nu poate fi folosită pentru o listă de redare"),
+    ("Per-server limit", "Limită pe server"),
+    ("Per-server limit (1–16):", "Limită pe server (1-16):"),
+    ("Periodic check enabled", "Verificare periodică"),
+    ("Periodic file sync", "Sincronizare periodică a fișierelor"),
+    ("Pin", "Fixați"),
+    ("Play a sound when a download completes", "Redați un sunet la finalizarea unei descărcări"),
+    ("Play the video on the page and try again", "Redați videoclipul în pagină și încercați din nou"),
+    ("Playlist items must be in the form 1-10,15", "Elementele listei de redare trebuie să aibă forma 1-10,15"),
+    ("Playlist items must look like 1-10,15.", "Elementele listei de redare trebuie să arate ca 1-10,15."),
+    ("Preparing resolutions...", "Se pregătesc rezoluțiile..."),
+    ("Preparing the download...", "Se pregătește descărcarea..."),
+    ("Press Ctrl+N for a new download or drop a link on the window. Even in the background, Ctrl+Shift+D adds the clipboard's link. In the browser, the SSDownload button over a video lets you pick the quality.", "Apăsați Ctrl+N pentru o descărcare nouă sau trageți un link pe fereastră. Chiar și în fundal, Ctrl+Shift+D adaugă linkul din clipboard. În browser, butonul SSDownload de pe un videoclip vă permite să alegeți calitatea."),
+    ("Press Ctrl+N for a new download.", "Apăsați Ctrl+N pentru o descărcare nouă."),
+    ("Priority", "Prioritate"),
+    ("Priority:", "Prioritate:"),
+    ("Processing", "Se procesează"),
+    ("Processing media", "Se procesează media"),
+    ("Program arguments (JSON)", "Argumente de program (JSON)"),
+    ("Programs", "Programe"),
+    ("Progress", "Progres"),
+    ("Proxy address:", "Adresă proxy:"),
+    ("Proxy authentication was rejected (HTTP 407)", "Autentificarea proxy a fost respinsă (HTTP 407)"),
+    ("Proxy password (empty = keep):", "Parolă proxy (gol = păstrați):"),
+    ("Proxy user name:", "Nume de utilizator proxy:"),
+    ("Proxy:", "Proxy:"),
+    ("Quality (full format; codec/FPS/HDR details listed):", "Calitate (format complet; sunt listate detalii despre codec/FPS/HDR):"),
+    ("Quarantine folder", "Dosar de carantină"),
+    ("Queue IDs must be unique.", "ID-urile cozilor trebuie să fie unice."),
+    ("Queue concurrency must be between 1 and 16.", "Concurrența cozii trebuie să fie între 1 și 16."),
+    ("Queue database error", "Eroare a bazei de date a cozii"),
+    ("Queue enabled", "Coadă activată"),
+    ("Queue manager", "Manager de cozi"),
+    ("Queue not found", "Coada nu a fost găsită"),
+    ("Queue not found.", "Coada nu a fost găsită."),
+    ("Queue time windows must not overlap.", "Intervalele orare ale cozii nu trebuie să se suprapună."),
+    ("Queue weekdays must be unique.", "Zilele săptămânii ale cozii trebuie să fie unice."),
+    ("Queued", "În coadă"),
+    ("Queued because of a limit", "În coadă din cauza unei limite"),
+    ("Queues:", "Cozi:"),
+    ("Quota", "Cotă"),
+    ("Quota (bytes; 0: unlimited):", "Cotă (octeți; 0: nelimitat):"),
+    ("R&emove selected\tDelete", "&Eliminați selecția\tDelete"),
+    ("Re&move", "Eli&minați"),
+    ("Re&sume all", "Reluați tot (&S)"),
+    ("Reading status...", "Se citește starea..."),
+    ("Ready", "Pregătit"),
+    ("Receiving the browser transfer securely", "Se primește transferul din browser în siguranță"),
+    ("Record filename is missing", "Numele fișierului de înregistrare lipsește"),
+    ("Recording a live stream; it runs until the stream ends", "Se înregistrează un flux live; rulează până la sfârșitul fluxului"),
+    ("Recovery ownership conflicted", "Conflict de proprietate la recuperare"),
+    ("Redirecting an HTTPS connection to an insecure address was rejected.", "Redirecționarea unei conexiuni HTTPS către o adresă nesigură a fost respinsă."),
+    ("Refresh source", "Reîmprospătați sursa"),
+    ("Refresh source address", "Reîmprospătați adresa sursei"),
+    ("Refresh source address...", "Reîmprospătați adresa sursei..."),
+    ("Refresh the source and try again", "Reîmprospătați sursa și încercați din nou"),
+    ("Refreshing a direct source requires a strong HTTP content identity", "Reîmprospătarea unei surse directe necesită o identitate HTTP puternică a conținutului"),
+    ("Release notes", "Note de lansare"),
+    ("Remaining", "Rămas"),
+    ("Remove", "Eliminați"),
+    ("Remove completed from the list (days, 0 = never):", "Eliminați finalizatele din listă (zile, 0 = niciodată):"),
+    ("Remove download", "Eliminați descărcarea"),
+    ("Remove downloads", "Eliminați descărcările"),
+    ("Remove selected", "Eliminați selecția"),
+    ("Remove, Pause / Resume and Open actions apply to all selected jobs.", "Acțiunile Eliminați, Pauză / Reluare și Deschideți se aplică tuturor activităților selectate."),
+    ("Remove...", "Eliminați..."),
+    ("Removing", "Se elimină"),
+    ("Rename", "Redenumiți"),
+    ("Rename...", "Redenumiți..."),
+    ("Reopen the wizard...", "Redeschideți asistentul..."),
+    ("Replace the old file (default: keep versions)", "Înlocuiți fișierul vechi (implicit: păstrați versiunile)"),
+    ("Report problem", "Raportați o problemă"),
+    ("Request accepted", "Cerere acceptată"),
+    ("Required media components are not installed", "Componentele media necesare nu sunt instalate"),
+    ("Resource not found (404)", "Resursa nu a fost găsită (404)"),
+    ("Restart the download", "Reporniți descărcarea"),
+    ("Resume", "Reluați"),
+    ("Resume all", "Reluați tot"),
+    ("Resume support:", "Suport pentru reluare:"),
+    ("Resume this job from the browser transfer on its source tab; the transfer method was not changed.", "Reluați această activitate din transferul din browser, în fila sursă; metoda de transfer nu a fost schimbată."),
+    ("Retries in a row without progress", "Reîncercări consecutive fără progres"),
+    ("Retries in a row without progress:", "Reîncercări consecutive fără progres:"),
+    ("Retries without progress", "Reîncercări fără progres"),
+    ("Retry", "Reîncercați"),
+    ("Retry &failed", "Reîncercați eșuate (&F)"),
+    ("Review the settings", "Verificați setările"),
+    ("Right away when empty", "Imediat când este gol"),
+    ("Right-click the icon at the bottom right: speed limit, shut down when done, quiet mode and the mini panel live there. The Network and Behaviour settings tabs manage proxy, sleep prevention and notifications.", "Faceți clic dreapta pe pictograma din dreapta jos: acolo se află limita de viteză, oprirea la finalizare, modul silențios și mini panoul. Filele Rețea și Comportament din setări gestionează proxy-ul, prevenirea adormirii și notificările."),
+    ("Rules (edit the selected row; with no selection a new rule is added):", "Reguli (editați rândul selectat; fără selecție se adaugă o regulă nouă):"),
+    ("Run the selected program", "Rulați programul selectat"),
+    ("S&maller details pane", "Panou de detalii &mai mic"),
+    ("SHA-256 (optional, 64 hexadecimal characters):", "SHA-256 (opțional, 64 de caractere hexazecimale):"),
+    ("SHA-256 verification failed", "Verificarea SHA-256 a eșuat"),
+    ("SHA-256 verification failed; the partial file was deleted and a retry downloads it again", "Verificarea SHA-256 a eșuat; fișierul parțial a fost șters, iar o reîncercare îl descarcă din nou"),
+    ("SHA-256 verified", "SHA-256 verificat"),
+    ("SOCKS5 authentication was rejected", "Autentificarea SOCKS5 a fost respinsă"),
+    ("SSD-TOL-002 The tool archive exceeds the 1 GiB limit", "SSD-TOL-002 Arhiva uneltei depășește limita de 1 GiB"),
+    ("SSDownload - Download Manager", "SSDownload - Manager de descărcări"),
+    ("SSDownload - native Windows file/video/audio manager\n\nssdownload.exe                         Open the desktop\n  --background                          Start in the system tray\n  --data-dir DIR                        Separate user data folder\n  --add URL                             Add to the queue\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n  --request-json FILE                    Add from an AddRequest JSON file\n  --action-json FILE                     Run an action JSON file (e.g. a site crawl)\n  --inspect URL                          Print video/audio information as JSON\n  --status [--status-offset 0 --status-limit 100]   Paged status JSON\n  --diagnose [--diagnose-hours 24]      Event log summary JSON (site, code, outcome)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --set-settings FILE                    Save a Settings JSON file\n  --install-tools [--update-tools]       Install the verified media tools\n  --setup-tools                          Install missing media tools without starting the app\n  --browser-setup                        Open the browser setup\n  --remove-extension-policies            Remove the legacy browser extension policy\n  --register-host | --unregister-host    Native Messaging registration\n  --enable-autostart | --disable-autostart   Start at sign-in\n  --quit                                 Close the running app\n  --debug                                Developer mode (skips the wizard and the automatic tool install)\n  --version | --help\n\nDRM is not supported. Network and session limits depend on the site.\n", "SSDownload - manager nativ de fișiere/video/audio pentru Windows\n\nssdownload.exe                         Deschide desktopul\n  --background                          Pornește în zona de notificare\n  --data-dir DIR                        Dosar separat pentru datele utilizatorului\n  --add URL                             Adaugă în coadă\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n  --request-json FILE                    Adaugă dintr-un fișier JSON AddRequest\n  --action-json FILE                     Rulează un fișier JSON de acțiune (de ex. o scanare de site)\n  --inspect URL                          Afișează informațiile video/audio ca JSON\n  --status [--status-offset 0 --status-limit 100]   Stare paginată în JSON\n  --diagnose [--diagnose-hours 24]      Rezumat JSON al jurnalului de evenimente (site, cod, rezultat)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --set-settings FILE                    Salvează un fișier JSON de setări\n  --install-tools [--update-tools]       Instalează uneltele media verificate\n  --setup-tools                          Instalează uneltele media lipsă fără a porni aplicația\n  --browser-setup                        Deschide configurarea browserului\n  --remove-extension-policies            Elimină politica veche pentru extensia de browser\n  --register-host | --unregister-host    Înregistrare Native Messaging\n  --enable-autostart | --disable-autostart   Pornire la autentificare\n  --quit                                 Închide aplicația în execuție\n  --debug                                Mod dezvoltator (omite asistentul și instalarea automată a uneltelor)\n  --version | --help\n\nDRM nu este acceptat. Limitele de rețea și de sesiune depind de site.\n"),
+    ("SSDownload adds the extension to Chrome and Edge itself. The next time you open the browser, click <b>Enable extension</b> on the <b>New extension added</b> notice.", "SSDownload adaugă singur extensia în Chrome și Edge. Data viitoare când deschideți browserul, faceți clic pe <b>Activați extensia</b> în notificarea <b>Extensie nouă adăugată</b>."),
+    ("SSDownload browser extension", "Extensia de browser SSDownload"),
+    ("SSDownload could not be started in the background", "SSDownload nu a putut fi pornit în fundal"),
+    ("SSDownload error", "Eroare SSDownload"),
+    ("SSDownload has registered the connection to Firefox. Add the add-on from Firefox Add-ons (addons.mozilla.org).", "SSDownload a înregistrat conexiunea la Firefox. Adăugați suplimentul din suplimentele Firefox (addons.mozilla.org)."),
+    ("SSDownload is running", "SSDownload rulează"),
+    ("SSDownload page markup", "Marcajul paginii SSDownload"),
+    ("SSDownload settings", "Setările SSDownload"),
+    ("SSDownload setup", "Configurarea SSDownload"),
+    ("SSDownload started but the local channel did not become ready.", "SSDownload a pornit, dar canalul local nu a devenit disponibil."),
+    ("SSDownload update", "Actualizare SSDownload"),
+    ("SSDownload update error", "Eroare de actualizare SSDownload"),
+    ("Safely extracting the verified LGPL archive", "Se extrage în siguranță arhiva LGPL verificată"),
+    ("Safely extracting the verified archive", "Se extrage în siguranță arhiva verificată"),
+    ("Save", "Salvați"),
+    ("Save policy", "Salvați"),
+    ("Scan site links", "Scanați linkurile site-ului"),
+    ("Scan within limits", "Scanați în limitele stabilite"),
+    ("Schedule", "Programați"),
+    ("Scheduled", "Programat"),
+    ("Scheduled limit (KiB/s):", "Limită programată (KiB/s):"),
+    ("Scheduled speed limit", "Limită de viteză programată"),
+    ("Search", "Căutați"),
+    ("Search downloads", "Căutați descărcări"),
+    ("Search:", "Căutare:"),
+    ("Select &all\tCtrl+A", "Select&ați tot\tCtrl+A"),
+    ("Select a completion action", "Selectați o acțiune la finalizare"),
+    ("Select a download job. Press Ctrl+N to add a URL or drag a link onto the window.", "Selectați o activitate de descărcare. Apăsați Ctrl+N pentru a adăuga un URL sau trageți un link pe fereastră."),
+    ("Select a job.", "Selectați o activitate."),
+    ("Select a queue", "Selectați o coadă"),
+    ("Select a single download.", "Selectați o singură descărcare."),
+    ("Select at least one usage mode.", "Selectați cel puțin un mod de utilizare."),
+    ("Select at least one usage purpose.", "Selectați cel puțin un scop de utilizare."),
+    ("Select one or more downloads in the list first.", "Selectați mai întâi una sau mai multe descărcări din listă."),
+    ("Select the job to move in the main list first", "Selectați mai întâi în lista principală activitatea de mutat"),
+    ("Select the queue to update", "Selectați coada de actualizat"),
+    ("Select the record to check", "Selectați înregistrarea de verificat"),
+    ("Select the record to remove", "Selectați înregistrarea de eliminat"),
+    ("Select the rule to delete", "Selectați regula de șters"),
+    ("Select the target queue", "Selectați coada țintă"),
+    ("Separate audio tracks can only be merged with a video format that has no audio", "Pistele audio separate pot fi combinate doar cu un format video care nu are audio"),
+    ("Server busy (429/503)", "Server ocupat (429/503)"),
+    ("Settings", "Setări"),
+    ("Settings saved.", "Setările au fost salvate."),
+    ("Settings...", "Setări..."),
+    ("Show a notification when a download completes", "Afișați o notificare la finalizarea unei descărcări"),
+    ("Show an open card at the bottom right when a download completes", "Afișați un card deschis în dreapta jos la finalizarea unei descărcări"),
+    ("Show details", "Afișați detaliile"),
+    ("Show in folder", "Afișați în dosar"),
+    ("Show job log...", "Afișați jurnalul activității..."),
+    ("Show site download entries in the browser", "Afișați în browser intrările de descărcare ale site-ului"),
+    ("Show the &tour", "Afișați &turul"),
+    ("Shut down the computer", "Opriți calculatorul"),
+    ("Shut down when done", "Opriți calculatorul la finalizare"),
+    ("Single and multiple audio selections cannot be combined.", "Selecțiile audio simple și multiple nu pot fi combinate."),
+    ("Site e&xplorer...", "E&xplorator de site..."),
+    ("Site lo&gins...", "Conectări pe site... (&G)"),
+    ("Site logins", "Autentificări pe site"),
+    ("Site permission is required; allow this site in the browser extension.", "Este necesară permisiunea pentru site; permiteți acest site în extensia de browser."),
+    ("Site session: included", "Sesiune de site: inclusă"),
+    ("Site session: none", "Sesiune de site: niciuna"),
+    ("Site-crawl session not found", "Sesiunea de scanare a site-ului nu a fost găsită"),
+    ("Size or SHA-256 verification failed", "Verificarea dimensiunii sau a SHA-256 a eșuat"),
+    ("Skip", "Omiteți"),
+    ("Skip this version", "Omiteți această versiune"),
+    ("Source preparation was stopped", "Pregătirea sursei a fost oprită"),
+    ("Source refresh stopped", "Reîmprospătarea sursei s-a oprit"),
+    ("Space", "Spațiu"),
+    ("Speed", "Viteză"),
+    ("Speed &limit...", "&Limită de viteză..."),
+    ("Speed limit", "Limită de viteză"),
+    ("Speed limit (KiB/s, 0 = unlimited):", "Limită de viteză (KiB/s, 0 = nelimitat):"),
+    ("Speed limit for the selected download (KiB/s, 0 = global limit):", "Limită de viteză pentru descărcarea selectată (KiB/s, 0 = limita globală):"),
+    ("Start", "Porniți"),
+    ("Start (HH:MM):", "Început (HH:MM):"),
+    ("Start at Windows sign-in", "Porniți la autentificarea în Windows"),
+    ("Start now", "Porniți acum"),
+    ("Start:", "Început:"),
+    ("Starting URL:", "URL de pornire:"),
+    ("Starting now", "Se pornește acum"),
+    ("Starting the installation; the application will reopen", "Se pornește instalarea; aplicația se va redeschide"),
+    ("State", "Stare"),
+    ("States", "Stări"),
+    ("Status of the media components for video/audio downloads:", "Starea componentelor media pentru descărcările video/audio:"),
+    ("Status:", "Stare:"),
+    ("Stream integrity could not be verified", "Integritatea fluxului nu a putut fi verificată"),
+    ("Subtitle embedding is only supported for video output", "Încorporarea subtitrărilor este acceptată doar pentru ieșirea video"),
+    ("Subtitle language", "Limba subtitrării"),
+    ("Syn&c manager...", "Manager de sin&cronizare..."),
+    ("Sync policies:", "Politici de sincronizare:"),
+    ("Synchronization IDs must be unique.", "ID-urile de sincronizare trebuie să fie unice."),
+    ("Synchronization is already running.", "Sincronizarea rulează deja."),
+    ("Synchronization not found", "Sincronizarea nu a fost găsită"),
+    ("Synchronization requires an HTTP/HTTPS URL without user credentials.", "Sincronizarea necesită un URL HTTP/HTTPS fără date de autentificare ale utilizatorului."),
+    ("Take over browser downloads (by file type)", "Preiați descărcările din browser (după tipul fișierului)"),
+    ("Takes effect after a restart", "Intră în vigoare după o repornire"),
+    ("Target file:", "Fișier țintă:"),
+    ("Target folder:", "Dosar țintă:"),
+    ("Target queue not found.", "Coada țintă nu a fost găsită."),
+    ("Text files (*.txt)|*.txt|All files (*.*)|*.*|", "Fișiere text (*.txt)|*.txt|Toate fișierele (*.*)|*.*|"),
+    ("The Chrome Native Messaging manifest could not be written", "Manifestul Native Messaging pentru Chrome nu a putut fi scris"),
+    ("The Chrome extension folder could not be converted to a URL", "Dosarul extensiei Chrome nu a putut fi convertit într-un URL"),
+    ("The FTP connection was stopped while waiting for capacity", "Conexiunea FTP a fost oprită în timp ce aștepta capacitate"),
+    ("The FTP partial file's identity could not be proven; it cannot be reused and the next attempt restarts the download from the beginning", "Identitatea fișierului parțial FTP nu a putut fi dovedită; nu poate fi reutilizat, iar următoarea încercare repornește descărcarea de la început"),
+    ("The FTP server information could not be retrieved", "Informațiile serverului FTP nu au putut fi obținute"),
+    ("The FTP server refused to resume; the next attempt restarts the download from the beginning", "Serverul FTP a refuzat reluarea; următoarea încercare repornește descărcarea de la început"),
+    ("The FTP transfer did not complete", "Transferul FTP nu s-a finalizat"),
+    ("The Firefox Native Messaging manifest could not be written", "Manifestul Native Messaging pentru Firefox nu a putut fi scris"),
+    ("The Firefox add-on manifest could not be converted to a URL", "Manifestul suplimentului Firefox nu a putut fi convertit într-un URL"),
+    ("The HLS URI attribute is not closed", "Atributul URI HLS nu este închis"),
+    ("The HLS segment URL is outside the safe HTTP/HTTPS scope", "URL-ul segmentului HLS este în afara domeniului sigur HTTP/HTTPS"),
+    ("The HLS/DASH source refresh handover record does not match the existing workspace", "Înregistrarea de predare a reîmprospătării sursei HLS/DASH nu corespunde spațiului de lucru existent"),
+    ("The HTTPS protocol limit could not be applied", "Limita de protocol HTTPS nu a putut fi aplicată"),
+    ("The HTTPS transfer failed", "Transferul HTTPS a eșuat"),
+    ("The Native Messaging folder could not be created", "Dosarul Native Messaging nu a putut fi creat"),
+    ("The Native Messaging input could not be read", "Intrarea Native Messaging nu a putut fi citită"),
+    ("The Native Messaging length header was cut off", "Antetul de lungime Native Messaging a fost trunchiat"),
+    ("The Native Messaging message was cut off", "Mesajul Native Messaging a fost trunchiat"),
+    ("The Native Messaging sender start time could not be read", "Timpul de pornire al expeditorului Native Messaging nu a putut fi citit"),
+    ("The Retry-After delay exceeds the supported time range", "Întârzierea Retry-After depășește intervalul de timp acceptat"),
+    ("The Retry-After duration exceeds the supported time range", "Durata Retry-After depășește intervalul de timp acceptat"),
+    ("The SHA-256 checksum must be 64 hexadecimal characters", "Suma de control SHA-256 trebuie să aibă 64 de caractere hexazecimale"),
+    ("The SHA-256 value must be exactly 64 hexadecimal characters.", "Valoarea SHA-256 trebuie să aibă exact 64 de caractere hexazecimale."),
+    ("The SOCKS5 credentials are too long", "Datele de autentificare SOCKS5 sunt prea lungi"),
+    ("The SOCKS5 reply is invalid", "Răspunsul SOCKS5 este invalid"),
+    ("The SOCKS5 server offered no supported authentication method", "Serverul SOCKS5 nu a oferit nicio metodă de autentificare acceptată"),
+    ("The SOCKS5 server sent an invalid reply", "Serverul SOCKS5 a trimis un răspuns invalid"),
+    ("The SOCKS5 target host name is too long", "Numele de gazdă țintă SOCKS5 este prea lung"),
+    ("The SSDownload desktop interface is available only on Windows", "Interfața desktop SSDownload este disponibilă doar în Windows"),
+    ("The SSDownload executable was not found", "Executabilul SSDownload nu a fost găsit"),
+    ("The SSDownload local communication channel could not be created", "Canalul de comunicație local SSDownload nu a putut fi creat"),
+    ("The SSDownload local communication reply is invalid", "Răspunsul comunicației locale SSDownload este invalid"),
+    ("The SSDownload local pipe is served by a process of another user; nothing was sent", "Conducta locală SSDownload este deservită de un proces al altui utilizator; nu s-a trimis nimic"),
+    ("The URL contains an invalid line character", "URL-ul conține un caracter de linie invalid"),
+    ("The URL does not contain a host name", "URL-ul nu conține un nume de gazdă"),
+    ("The URL is invalid", "URL-ul este invalid"),
+    ("The Windows Job could not be created", "Obiectul Windows Job nu a putut fi creat"),
+    ("The Windows Job limit could not be set", "Limita Windows Job nu a putut fi setată"),
+    ("The Windows message loop failed", "Bucla de mesaje Windows a eșuat"),
+    ("The Zone.Identifier data could not be saved", "Datele Zone.Identifier nu au putut fi salvate"),
+    ("The Zone.Identifier data could not be written", "Datele Zone.Identifier nu au putut fi scrise"),
+    ("The action JSON file could not be read", "Fișierul JSON de acțiune nu a putut fi citit"),
+    ("The active tool manifest could not be replaced atomically", "Manifestul uneltelor active nu a putut fi înlocuit atomic"),
+    ("The active-job limit for this server is reached.", "S-a atins limita de activități active pentru acest server."),
+    ("The active-job or queue concurrency limit is reached.", "S-a atins limita de activități active sau de concurență a cozii."),
+    ("The address is invalid or unsupported", "Adresa este invalidă sau neacceptată"),
+    ("The alert window class could not be registered", "Clasa ferestrei de alertă nu a putut fi înregistrată"),
+    ("The analysis has no resolution information.", "Analiza nu conține informații despre rezoluție."),
+    ("The application data folder could not be created", "Dosarul de date al aplicației nu a putut fi creat"),
+    ("The application is closing; waiting for the running downloads to stop.", "Aplicația se închide; se așteaptă oprirea descărcărilor în curs."),
+    ("The application is shutting down", "Aplicația se oprește"),
+    ("The application path could not be found", "Calea aplicației nu a putut fi găsită"),
+    ("The application's shutdown could not be monitored", "Oprirea aplicației nu a putut fi monitorizată"),
+    ("The archive contains a path that escapes the target folder", "Arhiva conține o cale care iese din dosarul țintă"),
+    ("The archive contains too many entries", "Arhiva conține prea multe intrări"),
+    ("The archive size overflowed", "Dimensiunea arhivei a depășit limita"),
+    ("The archive's expanded size exceeds the security limit", "Dimensiunea extinsă a arhivei depășește limita de securitate"),
+    ("The atomic handover record of the refreshed HLS/DASH source is corrupt", "Înregistrarea atomică de predare a sursei HLS/DASH reîmprospătate este coruptă"),
+    ("The atomic handover record of the refreshed HLS/DASH source was not found; work files were kept", "Înregistrarea atomică de predare a sursei HLS/DASH reîmprospătate nu a fost găsită; fișierele de lucru au fost păstrate"),
+    ("The automatic source resolved to a download type that is not allowed by your usage purpose settings", "Sursa automată a fost identificată ca un tip de descărcare nepermis de setările scopului de utilizare"),
+    ("The browser Native Messaging registration could not be made", "Înregistrarea Native Messaging pentru browser nu a putut fi realizată"),
+    ("The browser Native Messaging registration could not be removed", "Înregistrarea Native Messaging pentru browser nu a putut fi eliminată"),
+    ("The browser audio stream does not match the selected format id", "Fluxul audio al browserului nu corespunde ID-ului de format selectat"),
+    ("The browser audio stream does not match the selected language", "Fluxul audio al browserului nu corespunde limbii selectate"),
+    ("The browser chunk hash or size is not valid", "Hash-ul sau dimensiunea fragmentului din browser nu este validă"),
+    ("The browser chunk sequence or offset does not match", "Secvența sau decalajul fragmentului din browser nu corespunde"),
+    ("The browser connection could not be registered", "Conexiunea browserului nu a putut fi înregistrată"),
+    ("The browser connection permit does not match the transfer generation", "Permisul de conexiune al browserului nu corespunde generației transferului"),
+    ("The browser connection permit is not valid", "Permisul de conexiune al browserului nu este valid"),
+    ("The browser connection was lost; resume it explicitly", "Conexiunea browserului s-a pierdut; reluați-o explicit"),
+    ("The browser data exceeds the expected size", "Datele browserului depășesc dimensiunea așteptată"),
+    ("The browser extension could not be registered for Chrome/Edge", "Extensia de browser nu a putut fi înregistrată pentru Chrome/Edge"),
+    ("The browser extension files were not found. Repair the installation or unpack the portable package again.", "Fișierele extensiei de browser nu au fost găsite. Reparați instalarea sau dezarhivați din nou pachetul portabil."),
+    ("The browser extension registration could not be removed", "Înregistrarea extensiei de browser nu a putut fi eliminată"),
+    ("The browser job ID is not valid", "ID-ul activității din browser nu este valid"),
+    ("The browser manifest duration is not valid", "Durata din manifestul browserului nu este validă"),
+    ("The browser media output to verify was not found", "Ieșirea media din browser de verificat nu a fost găsită"),
+    ("The browser media stream was not found in the working file", "Fluxul media al browserului nu a fost găsit în fișierul de lucru"),
+    ("The browser media target already exists; the existing user file was not overwritten", "Ținta media a browserului există deja; fișierul existent al utilizatorului nu a fost suprascris"),
+    ("The browser media target folder is missing", "Dosarul țintă media al browserului lipsește"),
+    ("The browser request id cannot be reused.", "ID-ul cererii browserului nu poate fi reutilizat."),
+    ("The browser request no longer belongs to this job.", "Cererea browserului nu mai aparține acestei activități."),
+    ("The browser resume checkpoint is too large", "Punctul de control pentru reluare al browserului este prea mare"),
+    ("The browser sent a video stream in an audio-only transfer", "Browserul a trimis un flux video într-un transfer doar audio"),
+    ("The browser sent an unknown media stream role", "Browserul a trimis un rol de flux media necunoscut"),
+    ("The browser setup page could not be opened", "Pagina de configurare a browserului nu a putut fi deschisă"),
+    ("The browser setup page could not be placed atomically", "Pagina de configurare a browserului nu a putut fi plasată atomic"),
+    ("The browser setup page could not be prepared", "Pagina de configurare a browserului nu a putut fi pregătită"),
+    ("The browser stream definition is not valid", "Definiția fluxului din browser nu este validă"),
+    ("The browser stream failed SHA-256 verification", "Fluxul din browser a eșuat verificarea SHA-256"),
+    ("The browser stream is incomplete", "Fluxul din browser este incomplet"),
+    ("The browser transfer authorization is not valid or was cancelled", "Autorizarea transferului din browser nu este validă sau a fost anulată"),
+    ("The browser transfer can no longer write to this job.", "Transferul din browser nu mai poate scrie în această activitate."),
+    ("The browser transfer chunk exceeds its size limit", "Fragmentul transferului din browser depășește limita de dimensiune"),
+    ("The browser transfer does not contain exactly one selected video stream", "Transferul din browser nu conține exact un flux video selectat"),
+    ("The browser transfer does not match the verified size", "Transferul din browser nu corespunde dimensiunii verificate"),
+    ("The browser transfer file was not found", "Fișierul transferului din browser nu a fost găsit"),
+    ("The browser transfer record is too large", "Înregistrarea transferului din browser este prea mare"),
+    ("The browser transfer record version is not valid", "Versiunea înregistrării transferului din browser nu este validă"),
+    ("The browser transfer sender exited; 1 network permit is kept safely until the Chrome request is confirmed", "Expeditorul transferului din browser s-a închis; 1 permis de rețea este păstrat în siguranță până la confirmarea cererii Chrome"),
+    ("The browser transfer sender exited; a new request cannot be authorized.", "Expeditorul transferului din browser s-a închis; o cerere nouă nu poate fi autorizată."),
+    ("The browser transfer sender exited; the authorization was revoked", "Expeditorul transferului din browser s-a închis; autorizarea a fost revocată"),
+    ("The browser transfer sender identity is missing", "Identitatea expeditorului transferului din browser lipsește"),
+    ("The browser transfer sender identity is not exposed to the extension", "Identitatea expeditorului transferului din browser nu este expusă extensiei"),
+    ("The browser transfer sender is no longer the same process", "Expeditorul transferului din browser nu mai este același proces"),
+    ("The browser transfer sender process could not be opened", "Procesul expeditor al transferului din browser nu a putut fi deschis"),
+    ("The browser transfer sender release command is not exposed to the extension", "Comanda de eliberare a expeditorului transferului din browser nu este expusă extensiei"),
+    ("The browser transfer sender start time could not be read", "Timpul de pornire al expeditorului transferului din browser nu a putut fi citit"),
+    ("The browser transfer size could not be verified.", "Dimensiunea transferului din browser nu a putut fi verificată."),
+    ("The browser transfer stopped at the queue quota, time, or concurrency limit", "Transferul din browser s-a oprit la cota cozii, la limita de timp sau la limita de concurență"),
+    ("The browser transfer was paused", "Transferul din browser a fost pus pe pauză"),
+    ("The browser video stream does not match the selected format id", "Fluxul video al browserului nu corespunde ID-ului de format selectat"),
+    ("The browser work folder contains a reparse point", "Dosarul de lucru al browserului conține un punct de reluare"),
+    ("The candidate selection is empty or contains duplicates.", "Selecția de candidați este goală sau conține duplicate."),
+    ("The card window class could not be registered", "Clasa ferestrei cardului nu a putut fi înregistrată"),
+    ("The child process stderr could not be captured", "Ieșirea de eroare a procesului copil nu a putut fi capturată"),
+    ("The child process stdout could not be captured", "Ieșirea standard a procesului copil nu a putut fi capturată"),
+    ("The chunk encoding is not valid", "Codificarea fragmentului nu este validă"),
+    ("The chunk offset overflowed", "Decalajul fragmentului a depășit limita"),
+    ("The chunk sequence overflowed", "Secvența fragmentului a depășit limita"),
+    ("The client access token could not be read", "Tokenul de acces al clientului nu a putut fi citit"),
+    ("The clipboard does not contain a valid HTTP/HTTPS link.", "Clipboardul nu conține un link HTTP/HTTPS valid."),
+    ("The command-line output could not be written", "Ieșirea liniei de comandă nu a putut fi scrisă"),
+    ("The completed file could not be moved safely", "Fișierul finalizat nu a putut fi mutat în siguranță"),
+    ("The completed media file was not found", "Fișierul media finalizat nu a fost găsit"),
+    ("The completed playlist file has changed", "Fișierul listei de redare finalizate s-a schimbat"),
+    ("The completed playlist file was not found", "Fișierul listei de redare finalizate nu a fost găsit"),
+    ("The completion action countdown cannot exceed one hour.", "Numărătoarea inversă a acțiunii de finalizare nu poate depăși o oră."),
+    ("The completion action was cancelled by the user.", "Acțiunea de finalizare a fost anulată de utilizator."),
+    ("The completion program must use an absolute path and accept no more than 64 arguments.", "Programul de finalizare trebuie să folosească o cale absolută și să accepte cel mult 64 de argumente."),
+    ("The completion record owner does not match", "Proprietarul înregistrării de finalizare nu corespunde"),
+    ("The connection count must be a number", "Numărul de conexiuni trebuie să fie un număr"),
+    ("The connection timed out", "Conexiunea a expirat"),
+    ("The connection was reset by the peer", "Conexiunea a fost resetată de partener"),
+    ("The converter archive could not be extracted", "Arhiva convertorului nu a putut fi extrasă"),
+    ("The converter release does not include an upstream SHA-256 checksum file", "Lansarea convertorului nu include un fișier de sume de control SHA-256 upstream"),
+    ("The converter version information could not be retrieved", "Informațiile despre versiunea convertorului nu au putut fi obținute"),
+    ("The converter was not found in its archive", "Convertorul nu a fost găsit în arhiva sa"),
+    ("The cookie folder could not be created", "Dosarul de cookie-uri nu a putut fi creat"),
+    ("The cookie limit for the selected source chain was exceeded", "Limita de cookie-uri pentru lanțul de surse selectat a fost depășită"),
+    ("The cookie partition key does not match the source page context", "Cheia de partiție a cookie-ului nu corespunde contextului paginii sursă"),
+    ("The cookie partition key is not a complete URL", "Cheia de partiție a cookie-ului nu este un URL complet"),
+    ("The daily check gate is in effect", "Verificarea zilnică este activă"),
+    ("The default queue cannot be deleted.", "Coada implicită nu poate fi ștearsă."),
+    ("The default queue is missing or duplicated.", "Coada implicită lipsește sau este duplicată."),
+    ("The destination file is locked", "Fișierul destinație este blocat"),
+    ("The deterministic synchronization version target carries different content; files were kept", "Ținta versiunii de sincronizare deterministe conține alt conținut; fișierele au fost păstrate"),
+    ("The diagnostics package could not be completed", "Pachetul de diagnostic nu a putut fi finalizat"),
+    ("The dialog window class could not be registered", "Clasa ferestrei de dialog nu a putut fi înregistrată"),
+    ("The digest did not match; downloading the file again", "Digestul nu a corespuns; fișierul este descărcat din nou"),
+    ("The download database was created by a newer SSDownload; install the current version.", "Baza de date a descărcărilor a fost creată de o versiune SSDownload mai nouă; instalați versiunea curentă."),
+    ("The download directory could not be created", "Directorul de descărcare nu a putut fi creat"),
+    ("The download engine could not be started", "Motorul de descărcare nu a putut fi pornit"),
+    ("The download engine did not respond", "Motorul de descărcare nu a răspuns"),
+    ("The download engine hit an unexpected error and keeps running. Create a diagnostic package and report it.", "Motorul de descărcare a întâmpinat o eroare neașteptată și continuă să ruleze. Creați un pachet de diagnostic și raportați-o."),
+    ("The download engine is closed", "Motorul de descărcare este închis"),
+    ("The download folder cannot be empty.", "Dosarul de descărcare nu poate fi gol."),
+    ("The download folder is not accessible. Choose a new destination in Settings; the current destination was unchanged.", "Dosarul de descărcare nu este accesibil. Alegeți o destinație nouă în Setări; destinația curentă a rămas neschimbată."),
+    ("The download folder must be a safe, absolute path.", "Dosarul de descărcare trebuie să fie o cale absolută și sigură."),
+    ("The download source address cannot be empty", "Adresa sursei de descărcare nu poate fi goală"),
+    ("The download source address is invalid", "Adresa sursei de descărcare este invalidă"),
+    ("The download source address is not a safe Zone.Identifier value", "Adresa sursei de descărcare nu este o valoare Zone.Identifier sigură"),
+    ("The download source is not a supported Internet address", "Sursa descărcării nu este o adresă de internet acceptată"),
+    ("The download thread closed unexpectedly", "Firul de descărcare s-a închis neașteptat"),
+    ("The download ticket did not match", "Biletul de descărcare nu a corespuns"),
+    ("The download was cancelled", "Descărcarea a fost anulată"),
+    ("The download was paused", "Descărcarea a fost pusă pe pauză"),
+    ("The download worker could not be started", "Lucrătorul de descărcare nu a putut fi pornit"),
+    ("The download worker stopped unexpectedly", "Lucrătorul de descărcare s-a oprit neașteptat"),
+    ("The downloaded installer is not a valid Windows installer package.", "Fișierul de instalare descărcat nu este un pachet de instalare Windows valid."),
+    ("The downloaded installer's SHA-256 does not match", "SHA-256 al fișierului de instalare descărcat nu corespunde"),
+    ("The downloaded stream has no readable audio", "Fluxul descărcat nu are audio lizibil"),
+    ("The dropped text files exceed the combined 1 MiB limit.", "Fișierele text trase depășesc limita totală de 1 MiB."),
+    ("The embedded public key is invalid", "Cheia publică încorporată este invalidă"),
+    ("The embedded public key is not 32 bytes", "Cheia publică încorporată nu are 32 de octeți"),
+    ("The embedded public key is not an Ed25519 key", "Cheia publică încorporată nu este o cheie Ed25519"),
+    ("The end time must be valid and in HH:MM format.", "Ora de sfârșit trebuie să fie validă și în formatul HH:MM."),
+    ("The entries could not be copied to the clipboard.", "Intrările nu au putut fi copiate în clipboard."),
+    ("The event host field must contain only a host name", "Câmpul de gazdă al evenimentului trebuie să conțină doar un nume de gazdă"),
+    ("The exact resolution is invalid", "Rezoluția exactă este invalidă"),
+    ("The executable path could not be obtained", "Calea executabilului nu a putut fi obținută"),
+    ("The executable path could not be read", "Calea executabilului nu a putut fi citită"),
+    ("The existing HLS/DASH workspace does not match the previous job and selection identity; work files were kept", "Spațiul de lucru HLS/DASH existent nu corespunde activității anterioare și identității selecției; fișierele de lucru au fost păstrate"),
+    ("The existing language tag of the audio output conflicts with the selected language; the tag was not changed", "Eticheta de limbă existentă a ieșirii audio se află în conflict cu limba selectată; eticheta nu a fost schimbată"),
+    ("The existing work has HLS/DASH segment evidence but the new source offers no complete segment timeline; work files were kept. An explicit restart is required", "Lucrarea existentă are dovezi de segmente HLS/DASH, dar noua sursă nu oferă o cronologie completă a segmentelor; fișierele de lucru au fost păstrate. Este necesară o repornire explicită"),
+    ("The extension context is stale (extension was reloaded)", "Contextul extensiei este învechit (extensia a fost reîncărcată)"),
+    ("The extension talks only to SSDownload on this computer. If it cannot connect, open SSDownload and run <b>Tools → Browser setup</b> again, or use <code>ssdownload.exe --register-host</code>. The extension never runs downloaded files.", "Extensia comunică doar cu SSDownload de pe acest calculator. Dacă nu se poate conecta, deschideți SSDownload și rulați din nou <b>Unelte → Configurare browser</b> sau folosiți <code>ssdownload.exe --register-host</code>. Extensia nu rulează niciodată fișiere descărcate."),
+    ("The extension was added to Chrome and Edge: click \"Enable extension\" on the notice the next time you open the browser.", "Extensia a fost adăugată în Chrome și Edge: faceți clic pe „Activați extensia” în notificare data viitoare când deschideți browserul."),
+    ("The extension was added to Chrome and Edge: click \"Enable extension\" on the notice the next time you open the browser.\n\nThe Chrome Web Store page is open too; you can add the extension there right away.", "Extensia a fost adăugată în Chrome și Edge: faceți clic pe „Activați extensia” în notificare data viitoare când deschideți browserul.\n\nPagina Chrome Web Store este de asemenea deschisă; puteți adăuga extensia de acolo imediat."),
+    ("The external subtitle URL is invalid", "URL-ul subtitrării externe este invalid"),
+    ("The external subtitle came back empty", "Subtitrarea externă a revenit goală"),
+    ("The external subtitle could not be downloaded", "Subtitrarea externă nu a putut fi descărcată"),
+    ("The external subtitle download was stopped", "Descărcarea subtitrării externe a fost oprită"),
+    ("The external subtitle end time is invalid", "Ora de sfârșit a subtitrării externe este invalidă"),
+    ("The external subtitle exceeded the safety size limit", "Subtitrarea externă a depășit limita de dimensiune de siguranță"),
+    ("The external subtitle is not UTF-8", "Subtitrarea externă nu este în UTF-8"),
+    ("The external subtitle label is invalid", "Eticheta subtitrării externe este invalidă"),
+    ("The external subtitle language code cannot be empty.", "Codul de limbă al subtitrării externe nu poate fi gol."),
+    ("The external subtitle start time is invalid", "Ora de început a subtitrării externe este invalidă"),
+    ("The external subtitle time range is invalid", "Intervalul orar al subtitrării externe este invalid"),
+    ("The external subtitle timing line is invalid", "Linia de sincronizare a subtitrării externe este invalidă"),
+    ("The external subtitle was redirected to another server; target-specific headers could not be forwarded safely", "Subtitrarea externă a fost redirecționată către alt server; antetele specifice țintei nu au putut fi transmise în siguranță"),
+    ("The external track is not a valid VTT or SRT subtitle", "Pista externă nu este o subtitrare VTT sau SRT validă"),
+    ("The external track kind can only be subtitles or captions", "Tipul pistei externe poate fi doar subtitrare sau legendă"),
+    ("The failure report could not be started", "Raportul de eroare nu a putut fi pornit"),
+    ("The file contains no HTTP, HTTPS or FTP address.", "Fișierul nu conține nicio adresă HTTP, HTTPS sau FTP."),
+    ("The file could not be renamed", "Fișierul nu a putut fi redenumit"),
+    ("The file could not be written; the disk is full or access was denied", "Fișierul nu a putut fi scris; discul este plin sau accesul a fost refuzat"),
+    ("The file identity could not be verified", "Identitatea fișierului nu a putut fi verificată"),
+    ("The file in the completion record is missing or changed; automatic re-download was stopped", "Fișierul din înregistrarea de finalizare lipsește sau s-a schimbat; redescărcarea automată a fost oprită"),
+    ("The file name cannot be empty.", "Numele fișierului nu poate fi gol."),
+    ("The file name cannot contain a folder separator.", "Numele fișierului nu poate conține un separator de dosar."),
+    ("The file name is missing", "Numele fișierului lipsește"),
+    ("The file name is too long", "Numele fișierului este prea lung"),
+    ("The file size is unknown", "Dimensiunea fișierului este necunoscută"),
+    ("The file system capabilities could not be read", "Capabilitățile sistemului de fișiere nu au putut fi citite"),
+    ("The final file could not be moved", "Fișierul final nu a putut fi mutat"),
+    ("The final file has changed; it was not deleted", "Fișierul final s-a schimbat; nu a fost șters"),
+    ("The folder contains other files; it was kept", "Dosarul conține alte fișiere; a fost păstrat"),
+    ("The folder rule destination must be a safe absolute path.", "Destinația regulii de dosar trebuie să fie o cale absolută sigură."),
+    ("The foreground permission could not be passed to the desktop", "Permisiunea de prim-plan nu a putut fi transmisă desktopului"),
+    ("The handover thread to the running instance could not be started", "Firul de predare către instanța în execuție nu a putut fi pornit"),
+    ("The history period must be 0 or a positive integer.", "Perioada istoricului trebuie să fie 0 sau un număr întreg pozitiv."),
+    ("The install helper could not be started", "Asistentul de instalare nu a putut fi pornit"),
+    ("The integrity of the installed media components could not be verified; the app downloads them again", "Integritatea componentelor media instalate nu a putut fi verificată; aplicația le descarcă din nou"),
+    ("The job ID is invalid", "ID-ul activității este invalid"),
+    ("The job failed; retry from the row menu or open the error details.", "Activitatea a eșuat; reîncercați din meniul rândului sau deschideți detaliile erorii."),
+    ("The job id is invalid", "ID-ul activității este invalid"),
+    ("The job is no longer found", "Activitatea nu mai este găsită"),
+    ("The job is no longer in the queue", "Activitatea nu mai este în coadă"),
+    ("The job is no longer waiting for a source refresh.", "Activitatea nu mai așteaptă o reîmprospătare a sursei."),
+    ("The job is paused", "Activitatea este pe pauză"),
+    ("The job record could not be decrypted", "Înregistrarea activității nu a putut fi decriptată"),
+    ("The job record could not be encoded", "Înregistrarea activității nu a putut fi codificată"),
+    ("The job record could not be encrypted", "Înregistrarea activității nu a putut fi criptată"),
+    ("The job record could not be read", "Înregistrarea activității nu a putut fi citită"),
+    ("The job was cancelled by the user", "Activitatea a fost anulată de utilizator"),
+    ("The job work folder is missing", "Dosarul de lucru al activității lipsește"),
+    ("The job work folder was not found", "Dosarul de lucru al activității nu a fost găsit"),
+    ("The job's start time, daily window, or queue policy does not allow it to run yet.", "Ora de pornire, fereastra zilnică sau politica cozii nu permit încă rularea activității."),
+    ("The kind must be auto/file/video/audio.", "Tipul trebuie să fie auto/file/video/audio."),
+    ("The language of the selected audio track changed", "Limba pistei audio selectate s-a schimbat"),
+    ("The legacy and new working files collide; the files were kept", "Fișierele de lucru vechi și noi se suprapun; fișierele au fost păstrate"),
+    ("The legacy extension policy entry could not be removed without administrator rights.", "Intrarea veche de politică pentru extensie nu a putut fi eliminată fără drepturi de administrator."),
+    ("The legacy extension policy entry was removed.", "Intrarea veche de politică pentru extensie a fost eliminată."),
+    ("The legacy part exceeds its range; the files were kept", "Partea veche depășește intervalul său; fișierele au fost păstrate"),
+    ("The legacy part is unexpectedly short", "Partea veche este neașteptat de scurtă"),
+    ("The legacy partial file cannot be moved safely", "Fișierul parțial vechi nu poate fi mutat în siguranță"),
+    ("The legacy partial file exceeds the expected size; the file was kept", "Fișierul parțial vechi depășește dimensiunea așteptată; fișierul a fost păstrat"),
+    ("The libcurl redirect protocols could not be restricted", "Protocoalele de redirecționare libcurl nu au putut fi restricționate"),
+    ("The libcurl socket lifecycle data could not be set", "Datele ciclului de viață al socketului libcurl nu au putut fi setate"),
+    ("The libcurl socket lifecycle hook could not be enabled", "Cârligul ciclului de viață al socketului libcurl nu a putut fi activat"),
+    ("The list file exceeds the 8 MiB limit.", "Fișierul listă depășește limita de 8 MiB."),
+    ("The live recording was finished, but nothing had been recorded yet", "Înregistrarea live s-a încheiat, dar nu fusese înregistrat nimic"),
+    ("The local communication thread could not be started", "Firul de comunicație locală nu a putut fi pornit"),
+    ("The local media proxy address could not be read", "Adresa proxy media locală nu a putut fi citită"),
+    ("The local media proxy could not be set to listening mode", "Proxy-ul media local nu a putut fi setat în modul de ascultare"),
+    ("The local media proxy could not be started", "Proxy-ul media local nu a putut fi pornit"),
+    ("The local media proxy thread could not be started", "Firul proxy-ului media local nu a putut fi pornit"),
+    ("The local network proxy CONNECT IPv6 target is invalid", "Ținta IPv6 CONNECT a proxy-ului de rețea local este invalidă"),
+    ("The local network proxy CONNECT port is invalid", "Portul CONNECT al proxy-ului de rețea local este invalid"),
+    ("The local network proxy CONNECT port is missing", "Portul CONNECT al proxy-ului de rețea local lipsește"),
+    ("The local network proxy CONNECT target is invalid", "Ținta CONNECT a proxy-ului de rețea local este invalidă"),
+    ("The local network proxy HTTP host is missing", "Gazda HTTP a proxy-ului de rețea local lipsește"),
+    ("The local network proxy HTTP port is invalid", "Portul HTTP al proxy-ului de rețea local este invalid"),
+    ("The local network proxy HTTP target is invalid", "Ținta HTTP a proxy-ului de rețea local este invalidă"),
+    ("The local network proxy HTTP version is missing", "Versiunea HTTP a proxy-ului de rețea local lipsește"),
+    ("The local network proxy accepts only HTTP or CONNECT targets", "Proxy-ul de rețea local acceptă doar ținte HTTP sau CONNECT"),
+    ("The local network proxy authentication failed", "Autentificarea la proxy-ul de rețea local a eșuat"),
+    ("The local network proxy authentication header is duplicated", "Antetul de autentificare al proxy-ului de rețea local este duplicat"),
+    ("The local network proxy connection header is invalid", "Antetul de conexiune al proxy-ului de rețea local este invalid"),
+    ("The local network proxy could not be started", "Proxy-ul de rețea local nu a putut fi pornit"),
+    ("The local network proxy could not open the tunnel", "Proxy-ul de rețea local nu a putut deschide tunelul"),
+    ("The local network proxy header is invalid", "Antetul proxy-ului de rețea local este invalid"),
+    ("The local network proxy header is not UTF-8", "Antetul proxy-ului de rețea local nu este în UTF-8"),
+    ("The local network proxy header limit was exceeded", "Limita de antete a proxy-ului de rețea local a fost depășită"),
+    ("The local network proxy is full", "Proxy-ul de rețea local este plin"),
+    ("The local network proxy method is missing", "Metoda proxy-ului de rețea local lipsește"),
+    ("The local network proxy rejected the request", "Proxy-ul de rețea local a respins cererea"),
+    ("The local network proxy request closed early", "Cererea proxy-ului de rețea local s-a închis prematur"),
+    ("The local network proxy request could not be read", "Cererea proxy-ului de rețea local nu a putut fi citită"),
+    ("The local network proxy request line is invalid", "Linia de cerere a proxy-ului de rețea local este invalidă"),
+    ("The local network proxy request line is missing", "Linia de cerere a proxy-ului de rețea local lipsește"),
+    ("The local network proxy target is missing", "Ținta proxy-ului de rețea local lipsește"),
+    ("The local network proxy was stopped", "Proxy-ul de rețea local a fost oprit"),
+    ("The log folder could not be opened.", "Dosarul de jurnale nu a putut fi deschis."),
+    ("The log folder could not be read", "Dosarul de jurnale nu a putut fi citit"),
+    ("The logging level must be off, error, normal or detailed.", "Nivelul de jurnalizare trebuie să fie oprit, eroare, normal sau detaliat."),
+    ("The main manifest URL is invalid", "URL-ul manifestului principal este invalid"),
+    ("The main window class could not be registered", "Clasa ferestrei principale nu a putut fi înregistrată"),
+    ("The main window could not be created", "Fereastra principală nu a putut fi creată"),
+    ("The manifest is not UTF-8", "Manifestul nu este în UTF-8"),
+    ("The media component did not return valid media information", "Componenta media nu a returnat informații media valide"),
+    ("The media component failed without giving details", "Componenta media a eșuat fără a oferi detalii"),
+    ("The media component printed no output file line", "Componenta media nu a afișat nicio linie cu fișierul de ieșire"),
+    ("The media component printed no post-processor line", "Componenta media nu a afișat nicio linie de post-procesare"),
+    ("The media component printed no progress line", "Componenta media nu a afișat nicio linie de progres"),
+    ("The media component version information could not be retrieved", "Informațiile despre versiunea componentei media nu au putut fi obținute"),
+    ("The media components folder could not be created", "Dosarul componentelor media nu a putut fi creat"),
+    ("The media could not be analyzed.", "Media nu a putut fi analizată."),
+    ("The media extractor failed", "Extractorul media a eșuat"),
+    ("The media file type is missing", "Tipul fișierului media lipsește"),
+    ("The media input worker stopped", "Lucrătorul de intrare media s-a oprit"),
+    ("The media inspector did not print JSON", "Inspectorul media nu a afișat JSON"),
+    ("The media inspector was not found in the converter archive", "Inspectorul media nu a fost găsit în arhiva convertorului"),
+    ("The media is geo restricted, removed, or requires sign-in", "Media este restricționată geografic, a fost eliminată sau necesită autentificare"),
+    ("The media output queue limit was exceeded; the incomplete playlist was not published", "Limita cozii de ieșire media a fost depășită; lista de redare incompletă nu a fost publicată"),
+    ("The media process could not be assigned to the owned Windows Job object", "Procesul media nu a putut fi atribuit obiectului Windows Job deținut"),
+    ("The media source lists a local file or network share address; it was not downloaded for safety", "Sursa media indică un fișier local sau o adresă de partajare în rețea; nu a fost descărcată din motive de siguranță"),
+    ("The media source/segment identity record is corrupt", "Înregistrarea identității sursei/segmentului media este coruptă"),
+    ("The media source/segment identity record version is not supported", "Versiunea înregistrării identității sursei/segmentului media nu este acceptată"),
+    ("The media tool could not finish the download", "Unealta media nu a putut finaliza descărcarea"),
+    ("The media tool installation lock is corrupted", "Blocarea instalării uneltei media este coruptă"),
+    ("The media tool returned an output outside the expected folder", "Unealta media a returnat o ieșire în afara dosarului așteptat"),
+    ("The media tools' path is longer than the 259 characters Windows allows for programs; move the profile to a shorter folder and start SSDownload with --data-dir pointing at it", "Calea uneltelor media este mai lungă decât cele 259 de caractere permise de Windows pentru programe; mutați profilul într-un dosar mai scurt și porniți SSDownload cu --data-dir indicând acel dosar"),
+    ("The media working folder is missing", "Dosarul de lucru media lipsește"),
+    ("The named pipe client could not be verified", "Clientul conductei numite nu a putut fi verificat"),
+    ("The named pipe client does not belong to the current user", "Clientul conductei numite nu aparține utilizatorului curent"),
+    ("The named pipe data could not be read", "Datele conductei numite nu au putut fi citite"),
+    ("The named pipe identity could not be reverted", "Identitatea conductei numite nu a putut fi restabilită"),
+    ("The named pipe message could not be read", "Mesajul conductei numite nu a putut fi citit"),
+    ("The named pipe read mode could not be set", "Modul de citire al conductei numite nu a putut fi setat"),
+    ("The named pipe reply could not be written", "Răspunsul conductei numite nu a putut fi scris"),
+    ("The named pipe reply was written incompletely", "Răspunsul conductei numite a fost scris incomplet"),
+    ("The named pipe security descriptor could not be created", "Descriptorul de securitate al conductei numite nu a putut fi creat"),
+    ("The named pipe server does not belong to the current user", "Serverul conductei numite nu aparține utilizatorului curent"),
+    ("The named pipe server process could not be determined", "Procesul server al conductei numite nu a putut fi determinat"),
+    ("The named pipe server process could not be opened", "Procesul server al conductei numite nu a putut fi deschis"),
+    ("The native host path is not valid Unicode", "Calea gazdei native nu este Unicode validă"),
+    ("The native host profile path is invalid", "Calea profilului gazdei native este invalidă"),
+    ("The network address has no host name", "Adresa de rețea nu are nume de gazdă"),
+    ("The network connection was stopped before opening", "Conexiunea de rețea a fost oprită înainte de deschidere"),
+    ("The network connection was stopped while opening", "Conexiunea de rețea a fost oprită în timpul deschiderii"),
+    ("The network connection was stopped while waiting for capacity", "Conexiunea de rețea a fost oprită în timp ce aștepta capacitate"),
+    ("The network socket could not be opened", "Socketul de rețea nu a putut fi deschis"),
+    ("The network transfer did not complete", "Transferul de rețea nu s-a finalizat"),
+    ("The new source belongs to a different page, player, browser profile, or download selection.", "Noua sursă aparține unei alte pagini, unui alt player, unui alt profil de browser sau unei alte selecții de descărcare."),
+    ("The new tool installation could not be activated; the previous installation was kept", "Noua instalare a uneltei nu a putut fi activată; instalarea anterioară a fost păstrată"),
+    ("The number of selected audio streams does not match the output", "Numărul fluxurilor audio selectate nu corespunde ieșirii"),
+    ("The old part could not be moved to the working folder", "Partea veche nu a putut fi mutată în dosarul de lucru"),
+    ("The old playlist has no ownership record; delete it from the folder manually", "Lista de redare veche nu are înregistrare de proprietate; ștergeți-o manual din dosar"),
+    ("The operation could not be completed", "Operația nu a putut fi finalizată"),
+    ("The operation is still running in the background; follow it with --status. The CLI wait time ran out.", "Operația rulează încă în fundal; urmăriți-o cu --status. Timpul de așteptare al CLI s-a epuizat."),
+    ("The output could not be published", "Ieșirea nu a putut fi publicată"),
+    ("The output folder was not found", "Dosarul de ieșire nu a fost găsit"),
+    ("The output lock could not be opened", "Blocarea ieșirii nu a putut fi deschisă"),
+    ("The output name is missing", "Numele ieșirii lipsește"),
+    ("The output path is invalid or too long", "Calea de ieșire este invalidă sau prea lungă"),
+    ("The output reservation belongs to another job", "Rezervarea ieșirii aparține altei activități"),
+    ("The page URL must be HTTP or HTTPS", "URL-ul paginii trebuie să fie HTTP sau HTTPS"),
+    ("The page address is invalid", "Adresa paginii este invalidă"),
+    ("The page contains more than one independent video; to avoid picking a trailer or ad, play the video in the browser and use the button on the video", "Pagina conține mai multe videoclipuri independente; pentru a evita alegerea unui trailer sau a unei reclame, redați videoclipul în browser și folosiți butonul de pe videoclip"),
+    ("The page could not be scanned", "Pagina nu a putut fi scanată"),
+    ("The page document has changed", "Documentul paginii s-a schimbat"),
+    ("The page markup is too large", "Marcajul paginii este prea mare"),
+    ("The page markup may contain session-bound data; the report stays only in this folder.", "Marcajul paginii poate conține date legate de sesiune; raportul rămâne doar în acest dosar."),
+    ("The part name is missing", "Numele părții lipsește"),
+    ("The partial file could not be written to disk", "Fișierul parțial nu a putut fi scris pe disc"),
+    ("The partial file's source identity could not be proven; it cannot be reused and the next attempt restarts the download from the beginning", "Identitatea sursei fișierului parțial nu a putut fi dovedită; nu poate fi reutilizat, iar următoarea încercare repornește descărcarea de la început"),
+    ("The partial files have no source identity record; the artifacts were preserved", "Fișierele parțiale nu au înregistrare a identității sursei; artefactele au fost păstrate"),
+    ("The partial files have no state record, so their identity cannot be proven; the next attempt restarts the download from the beginning", "Fișierele parțiale nu au înregistrare de stare, deci identitatea lor nu poate fi dovedită; următoarea încercare repornește descărcarea de la început"),
+    ("The parts could not be merged", "Părțile nu au putut fi combinate"),
+    ("The path to open is empty", "Calea de deschis este goală"),
+    ("The paused FTP file could not be written to disk", "Fișierul FTP pus pe pauză nu a putut fi scris pe disc"),
+    ("The paused partial file could not be written to disk", "Fișierul parțial pus pe pauză nu a putut fi scris pe disc"),
+    ("The permanent range map has overlapping ranges", "Harta permanentă a intervalelor are intervale suprapuse"),
+    ("The permanent range map is invalid", "Harta permanentă a intervalelor este invalidă"),
+    ("The playlist contains a DRM protected entry", "Lista de redare conține o intrare protejată prin DRM"),
+    ("The playlist file has changed; it was not deleted", "Fișierul listei de redare s-a schimbat; nu a fost șters"),
+    ("The playlist folder could not be read", "Dosarul listei de redare nu a putut fi citit"),
+    ("The previous browser data could not be preserved", "Datele anterioare ale browserului nu au putut fi păstrate"),
+    ("The previous verification output could not be preserved", "Ieșirea de verificare anterioară nu a putut fi păstrată"),
+    ("The previous work artifact could not be archived", "Artefactul de lucru anterior nu a putut fi arhivat"),
+    ("The previous work data could not be archived", "Datele de lucru anterioare nu au putut fi arhivate"),
+    ("The profile folder could not be accessed", "Dosarul de profil nu a putut fi accesat"),
+    ("The proxy address has no host name", "Adresa proxy nu are nume de gazdă"),
+    ("The proxy address has no port", "Adresa proxy nu are port"),
+    ("The proxy address is not valid", "Adresa proxy nu este validă"),
+    ("The proxy address must be http://host:port or socks5://host:port; enter the user name and password in their own fields.", "Adresa proxy trebuie să fie http://host:port sau socks5://host:port; introduceți numele de utilizator și parola în câmpurile proprii."),
+    ("The proxy closed the connection", "Proxy-ul a închis conexiunea"),
+    ("The proxy password could not be decrypted", "Parola proxy nu a putut fi decriptată"),
+    ("The proxy response header is too large", "Antetul de răspuns al proxy-ului este prea mare"),
+    ("The proxy setting could not be applied", "Setarea proxy nu a putut fi aplicată"),
+    ("The proxy tunnel could not be established", "Tunelul proxy nu a putut fi stabilit"),
+    ("The proxy user name cannot contain ':'.", "Numele de utilizator al proxy-ului nu poate conține ':'."),
+    ("The publication journal does not match", "Jurnalul de publicare nu corespunde"),
+    ("The queue completion program was started.", "Programul de finalizare al cozii a fost pornit."),
+    ("The queue data could not be protected with Windows DPAPI", "Datele cozii nu au putut fi protejate cu Windows DPAPI"),
+    ("The queue end time must use HH:MM format", "Ora de sfârșit a cozii trebuie să folosească formatul HH:MM"),
+    ("The queue quota cannot be zero.", "Cota cozii nu poate fi zero."),
+    ("The queue quota is full", "Cota cozii este plină"),
+    ("The queue record could not be opened; it may belong to a different Windows user", "Înregistrarea cozii nu a putut fi deschisă; poate aparține unui alt utilizator Windows"),
+    ("The queue record is corrupted", "Înregistrarea cozii este coruptă"),
+    ("The queue record is not valid UTF-8", "Înregistrarea cozii nu este în UTF-8 valid"),
+    ("The queue record is too large", "Înregistrarea cozii este prea mare"),
+    ("The queue start time must use HH:MM format", "Ora de început a cozii trebuie să folosească formatul HH:MM"),
+    ("The range could not be written to disk", "Intervalul nu a putut fi scris pe disc"),
+    ("The range map's sparse file is missing or short; the next attempt restarts the download from the beginning", "Fișierul sparse al hărții intervalelor lipsește sau este prea scurt; următoarea încercare repornește descărcarea de la început"),
+    ("The range request was not accepted", "Cererea de interval nu a fost acceptată"),
+    ("The reason is below. Report problem writes a report on it and opens its folder.", "Motivul este mai jos. Raportați o problemă scrie un raport despre el și deschide dosarul acestuia."),
+    ("The record folder is missing", "Dosarul înregistrării lipsește"),
+    ("The redirect address has no host name", "Adresa de redirecționare nu are nume de gazdă"),
+    ("The redirect target is invalid", "Ținta redirecționării este invalidă"),
+    ("The redirect target is missing", "Ținta redirecționării lipsește"),
+    ("The refreshed HLS source handover record is corrupt", "Înregistrarea de predare a sursei HLS reîmprospătate este coruptă"),
+    ("The refreshed HLS/DASH source changed the segment identity or timeline of the selected streams; work files were kept. An explicit restart is required", "Sursa HLS/DASH reîmprospătată a schimbat identitatea segmentelor sau cronologia fluxurilor selectate; fișierele de lucru au fost păstrate. Este necesară o repornire explicită"),
+    ("The refreshed HLS/DASH source/stream/segment timeline does not match the existing work; work files were kept. An explicit restart is required", "Cronologia sursă/flux/segment a sursei HLS/DASH reîmprospătate nu corespunde lucrării existente; fișierele de lucru au fost păstrate. Este necesară o repornire explicită"),
+    ("The refreshed source changed size; partial files were kept", "Sursa reîmprospătată și-a schimbat dimensiunea; fișierele parțiale au fost păstrate"),
+    ("The refreshed source does not offer HLS/DASH segment information that can be pinned for the downloader; work files were kept. An explicit restart is required", "Sursa reîmprospătată nu oferă informații despre segmentele HLS/DASH care să poată fi fixate pentru descărcare; fișierele de lucru au fost păstrate. Este necesară o repornire explicită"),
+    ("The refreshed source does not offer a supported, complete, budget-verified finite HLS/DASH segment timeline; work files were kept. An explicit restart is required", "Sursa reîmprospătată nu oferă o cronologie finită, completă și verificată bugetar a segmentelor HLS/DASH; fișierele de lucru au fost păstrate. Este necesară o repornire explicită"),
+    ("The refreshed source's strong ETag or full SHA-256 identity did not match; partial files were kept", "ETag-ul puternic sau identitatea SHA-256 completă a sursei reîmprospătate nu a corespuns; fișierele parțiale au fost păstrate"),
+    ("The refreshed verified media source bundle is corrupt", "Pachetul verificat de surse media reîmprospătat este corupt"),
+    ("The refreshed verified media source bundle was not found", "Pachetul verificat de surse media reîmprospătat nu a fost găsit"),
+    ("The related page was opened. The SSDownload button in the browser will safely link it to this pending job.", "Pagina asociată a fost deschisă. Butonul SSDownload din browser o va asocia în siguranță acestei activități în așteptare."),
+    ("The remote host has no address", "Gazda la distanță nu are adresă"),
+    ("The remote host name could not be resolved", "Numele gazdei la distanță nu a putut fi rezolvat"),
+    ("The remote network connection could not be opened", "Conexiunea de rețea la distanță nu a putut fi deschisă"),
+    ("The remote network connection was stopped", "Conexiunea de rețea la distanță a fost oprită"),
+    ("The remote network request could not be sent", "Cererea de rețea la distanță nu a putut fi trimisă"),
+    ("The request JSON file could not be read", "Fișierul JSON al cererii nu a putut fi citit"),
+    ("The request was already queued", "Cererea era deja în coadă"),
+    ("The resolution is invalid", "Rezoluția este invalidă"),
+    ("The resolution must be a number", "Rezoluția trebuie să fie un număr"),
+    ("The resume identity could not be verified; the previous data was kept", "Identitatea pentru reluare nu a putut fi verificată; datele anterioare au fost păstrate"),
+    ("The resume record could not be read; the partial files were kept as they are", "Înregistrarea pentru reluare nu a putut fi citită; fișierele parțiale au fost păstrate ca atare"),
+    ("The resume response did not prove the source identity; the partial file cannot be reused and the next attempt restarts the download from the beginning", "Răspunsul de reluare nu a dovedit identitatea sursei; fișierul parțial nu poate fi reutilizat, iar următoarea încercare repornește descărcarea de la început"),
+    ("The retry backoff duration exceeds the supported time range", "Durata de așteptare între reîncercări depășește intervalul de timp acceptat"),
+    ("The retry limit cannot exceed 20.", "Limita de reîncercări nu poate depăși 20."),
+    ("The runtime archive could not be extracted", "Arhiva runtime-ului nu a putut fi extrasă"),
+    ("The runtime version information could not be retrieved", "Informațiile despre versiunea runtime-ului nu au putut fi obținute"),
+    ("The runtime was not found in its archive", "Runtime-ul nu a fost găsit în arhiva sa"),
+    ("The same external subtitle cannot be selected more than once", "Aceeași subtitrare externă nu poate fi selectată de mai multe ori"),
+    ("The same libcurl transfer cannot wait for additional connection capacity", "Același transfer libcurl nu poate aștepta capacitate suplimentară de conexiune"),
+    ("The same request id is already queued", "Același ID de cerere este deja în coadă"),
+    ("The saved settings could not be read; a copy is in quarantine and the defaults are in use.", "Setările salvate nu au putut fi citite; o copie este în carantină și se folosesc valorile implicite."),
+    ("The scan result is missing", "Rezultatul scanării lipsește"),
+    ("The schedule must be in YYYY-MM-DD HH:MM format.", "Programarea trebuie să fie în formatul YYYY-MM-DD HH:MM."),
+    ("The schedule time must use HH:MM format (e.g. 23:30)", "Ora programării trebuie să folosească formatul HH:MM (de ex. 23:30)"),
+    ("The scheduled speed limit must be 0 or a positive integer.", "Limita de viteză programată trebuie să fie 0 sau un număr întreg pozitiv."),
+    ("The secure connection (TLS) could not be established", "Conexiunea securizată (TLS) nu a putut fi stabilită"),
+    ("The selected audio language tag could not be written to the output", "Eticheta de limbă audio selectată nu a putut fi scrisă în ieșire"),
+    ("The selected audio or subtitle track was not found", "Pista audio sau de subtitrare selectată nu a fost găsită"),
+    ("The selected audio streams could not be verified without tagging", "Fluxurile audio selectate nu au putut fi verificate fără etichetare"),
+    ("The selected candidate does not belong to this crawl", "Candidatul selectat nu aparține acestei scanări"),
+    ("The selected codec combination cannot be remuxed into MP4 without loss; choose MKV. No silent re-encoding was done", "Combinația de codecuri selectată nu poate fi remuxată în MP4 fără pierderi; alegeți MKV. Nu s-a făcut nicio recodare silențioasă"),
+    ("The selected format has no audio stream", "Formatul selectat nu are flux audio"),
+    ("The selected format has no video stream", "Formatul selectat nu are flux video"),
+    ("The selected format was not found for MP4 compatibility", "Formatul selectat nu a fost găsit pentru compatibilitatea MP4"),
+    ("The selected media stream cannot use the direct file-refresh path", "Fluxul media selectat nu poate folosi calea directă de reîmprospătare a fișierului"),
+    ("The selected media streams could not be resolved conclusively for source evidence", "Fluxurile media selectate nu au putut fi stabilite în mod concludent pentru dovezile despre sursă"),
+    ("The selected quality is no longer available at the source", "Calitatea selectată nu mai este disponibilă la sursă"),
+    ("The selected quality or container is incompatible with this source", "Calitatea sau containerul selectat este incompatibil cu această sursă"),
+    ("The selected queue was not found.", "Coada selectată nu a fost găsită."),
+    ("The selected sub-manifest URL is invalid", "URL-ul sub-manifestului selectat este invalid"),
+    ("The selected usage modes do not allow automatic downloads.", "Modurile de utilizare selectate nu permit descărcări automate."),
+    ("The selected video format is no longer available; no automatic switch to another format was made", "Formatul video selectat nu mai este disponibil; nu s-a făcut nicio trecere automată la alt format"),
+    ("The selected video format was not found", "Formatul video selectat nu a fost găsit"),
+    ("The selected video stream was not found in the browser transfer", "Fluxul video selectat nu a fost găsit în transferul din browser"),
+    ("The server access token could not be read", "Tokenul de acces al serverului nu a putut fi citit"),
+    ("The server could not be reached", "Serverul nu a putut fi contactat"),
+    ("The server does not support the request (501)", "Serverul nu acceptă cererea (501)"),
+    ("The server failed to handle the request (5xx)", "Serverul nu a putut trata cererea (5xx)"),
+    ("The server information could not be retrieved", "Informațiile serverului nu au putut fi obținute"),
+    ("The server refused access (401/403)", "Serverul a refuzat accesul (401/403)"),
+    ("The server rejected the byte range; the verified parts cannot be reused and the next attempt restarts the download from the beginning", "Serverul a respins intervalul de octeți; părțile verificate nu pot fi reutilizate, iar următoarea încercare repornește descărcarea de la început"),
+    ("The server rejected the request (4xx)", "Serverul a respins cererea (4xx)"),
+    ("The server returned 403; retrying the same source once with a browser-compatible connection", "Serverul a returnat 403; se reîncearcă o dată aceeași sursă cu o conexiune compatibilă cu browserul"),
+    ("The server sent an invalid or changed response", "Serverul a trimis un răspuns invalid sau modificat"),
+    ("The server timed out waiting for the request (408)", "Serverul a expirat așteptând cererea (408)"),
+    ("The server's certificate has been revoked", "Certificatul serverului a fost revocat"),
+    ("The server's certificate has expired or is not valid yet", "Certificatul serverului a expirat sau nu este încă valid"),
+    ("The server's certificate or security settings were not accepted", "Certificatul sau setările de securitate ale serverului nu au fost acceptate"),
+    ("The server's certificate was issued by an authority this computer does not trust", "Certificatul serverului a fost emis de o autoritate în care acest calculator nu are încredere"),
+    ("The server's certificate was not issued for this address", "Certificatul serverului nu a fost emis pentru această adresă"),
+    ("The server's retry delay exceeds the supported range", "Întârzierea de reîncercare a serverului depășește intervalul acceptat"),
+    ("The session cookie could not be converted to a safe Netscape file", "Cookie-ul de sesiune nu a putut fi convertit într-un fișier Netscape sigur"),
+    ("The session cookie's host scope is invalid", "Domeniul de gazdă al cookie-ului de sesiune este invalid"),
+    ("The session cookie's path scope is invalid", "Domeniul de cale al cookie-ului de sesiune este invalid"),
+    ("The session cookie's store scope is invalid", "Domeniul de stocare al cookie-ului de sesiune este invalid"),
+    ("The session cookies exceed the limit", "Cookie-urile de sesiune depășesc limita"),
+    ("The session headers are too large", "Antetele de sesiune sunt prea mari"),
+    ("The settings could not be encoded", "Setările nu au putut fi codificate"),
+    ("The shutdown countdown cannot exceed one hour.", "Numărătoarea inversă pentru oprire nu poate depăși o oră."),
+    ("The shutdown request was sent to Windows.", "Cererea de oprire a fost trimisă către Windows."),
+    ("The signature document is not UTF-8", "Documentul de semnătură nu este în UTF-8"),
+    ("The signature document is not base64", "Documentul de semnătură nu este în base64"),
+    ("The signature is not a 64-byte Ed25519 signature", "Semnătura nu este o semnătură Ed25519 de 64 de octeți"),
+    ("The single-instance lock could not be created", "Blocarea pentru instanță unică nu a putut fi creată"),
+    ("The site browser cannot request a disabled usage purpose.", "Browserul de site nu poate solicita un scop de utilizare dezactivat."),
+    ("The site browser does not open addresses carrying credentials.", "Browserul de site nu deschide adrese care conțin date de autentificare."),
+    ("The site crawler must select at least one explicit file, video or audio type.", "Crawlerul de site trebuie să selecteze cel puțin un tip explicit de fișier, video sau audio."),
+    ("The site does not offer the stream's beginning; recording it from now on", "Site-ul nu oferă începutul fluxului; se înregistrează de acum înainte"),
+    ("The site host name is missing", "Numele de gazdă al site-ului lipsește"),
+    ("The site login user name cannot be empty or contain ':'.", "Numele de utilizator al autentificării pe site nu poate fi gol sau conține ':'."),
+    ("The site reported bot protection or an access block (403)", "Site-ul a raportat protecție anti-bot sau un blocaj de acces (403)"),
+    ("The site scan worker exited; the operation was not counted as complete.", "Lucrătorul de scanare a site-ului s-a încheiat; operația nu a fost considerată finalizată."),
+    ("The site-crawl session changed or expired.", "Sesiunea de scanare a site-ului s-a schimbat sau a expirat."),
+    ("The source URL is not valid", "URL-ul sursei nu este valid"),
+    ("The source URL must be refreshed before this job can continue.", "URL-ul sursei trebuie reîmprospătat înainte ca această activitate să poată continua."),
+    ("The source URL needs to be refreshed", "URL-ul sursei trebuie reîmprospătat"),
+    ("The source address has no host name", "Adresa sursei nu are nume de gazdă"),
+    ("The source address must be refreshed; start a refresh from the row menu.", "Adresa sursei trebuie reîmprospătată; porniți o reîmprospătare din meniul rândului."),
+    ("The source answered with a sign-in or web page instead of the file. Download it in the browser, or choose Allow session cookies for this site in the extension's context menu and add the link again from the browser (Download link with SSDownload).", "Sursa a răspuns cu o pagină de autentificare sau un site în locul fișierului. Descărcați-l în browser sau alegeți Permiteți cookie-urile de sesiune pentru acest site din meniul contextual al extensiei și adăugați din nou linkul din browser (Descărcați linkul cu SSDownload)."),
+    ("The source has changed", "Sursa s-a schimbat"),
+    ("The source has no stream combination that can be remuxed into MP4 without loss; choose MKV", "Sursa nu are nicio combinație de fluxuri care să poată fi remuxată în MP4 fără pierderi; alegeți MKV"),
+    ("The source has no video/audio combination that can be remuxed into MP4 without loss; choose MKV. No silent re-encoding was done", "Sursa nu are nicio combinație video/audio care să poată fi remuxată în MP4 fără pierderi; alegeți MKV. Nu s-a făcut nicio recodare silențioasă"),
+    ("The source identity changed; the verified parts cannot be reused and the next attempt restarts the download from the beginning", "Identitatea sursei s-a schimbat; părțile verificate nu pot fi reutilizate, iar următoarea încercare repornește descărcarea de la început"),
+    ("The source identity could not be proven; restarting from the beginning", "Identitatea sursei nu a putut fi dovedită; se repornește de la început"),
+    ("The source identity record could not be backed up", "Înregistrarea identității sursei nu a putut fi salvată ca rezervă"),
+    ("The source of an active, completed, or removed job cannot be refreshed.", "Sursa unei activități active, finalizate sau eliminate nu poate fi reîmprospătată."),
+    ("The source or selection changed; the previous transfer was kept. An explicit restart is required.", "Sursa sau selecția s-a schimbat; transferul anterior a fost păstrat. Este necesară o repornire explicită."),
+    ("The source page context contains an invalid line character", "Contextul paginii sursă conține un caracter de linie invalid"),
+    ("The source page context is missing for the partitioned cookie", "Contextul paginii sursă lipsește pentru cookie-ul partiționat"),
+    ("The source page context is not a complete URL", "Contextul paginii sursă nu este un URL complet"),
+    ("The source page context is not a valid web address", "Contextul paginii sursă nu este o adresă web validă"),
+    ("The source refresh archive folder was not found", "Dosarul de arhivă al reîmprospătării sursei nu a fost găsit"),
+    ("The source refresh authorization is invalid", "Autorizarea reîmprospătării sursei este invalidă"),
+    ("The source refresh could not be saved atomically", "Reîmprospătarea sursei nu a putut fi salvată atomic"),
+    ("The source refresh link could not be obtained.", "Linkul de reîmprospătare a sursei nu a putut fi obținut."),
+    ("The source refresh output folder is missing", "Dosarul de ieșire al reîmprospătării sursei lipsește"),
+    ("The source refresh output name is missing", "Numele de ieșire al reîmprospătării sursei lipsește"),
+    ("The source refresh record could not be finished; the job was safely paused", "Înregistrarea reîmprospătării sursei nu a putut fi finalizată; activitatea a fost pusă pe pauză în siguranță"),
+    ("The source refresh request is no longer valid", "Cererea de reîmprospătare a sursei nu mai este validă"),
+    ("The source refresh request was not found", "Cererea de reîmprospătare a sursei nu a fost găsită"),
+    ("The source refresh worker could not be started", "Lucrătorul de reîmprospătare a sursei nu a putut fi pornit"),
+    ("The source refresh worker could not be started.", "Lucrătorul de reîmprospătare a sursei nu a putut fi pornit."),
+    ("The source refresh worker stopped unexpectedly", "Lucrătorul de reîmprospătare a sursei s-a oprit neașteptat"),
+    ("The source request ID is missing", "ID-ul cererii sursei lipsește"),
+    ("The source selection changed. Select the source again.", "Selecția sursei s-a schimbat. Selectați din nou sursa."),
+    ("The source was refreshed; the download was rescheduled.", "Sursa a fost reîmprospătată; descărcarea a fost reprogramată."),
+    ("The source was refreshed; the previous parts were archived and the download will start over", "Sursa a fost reîmprospătată; părțile anterioare au fost arhivate și descărcarea va începe de la zero"),
+    ("The source-refresh grant is invalid or expired.", "Permisiunea de reîmprospătare a sursei este invalidă sau a expirat."),
+    ("The source-refresh preparation is no longer valid; work data was not modified.", "Pregătirea reîmprospătării sursei nu mai este validă; datele de lucru nu au fost modificate."),
+    ("The source-refresh work folder does not belong to this job; artifacts were kept", "Dosarul de lucru al reîmprospătării sursei nu aparține acestei activități; artefactele au fost păstrate"),
+    ("The sparse temporary file could not be allocated", "Fișierul temporar sparse nu a putut fi alocat"),
+    ("The speed limit could not be saved", "Limita de viteză nu a putut fi salvată"),
+    ("The speed limit is too large.", "Limita de viteză este prea mare."),
+    ("The speed limit must be 0 or a positive integer.", "Limita de viteză trebuie să fie 0 sau un număr întreg pozitiv."),
+    ("The speed limit time must be valid and in HH:MM format.", "Ora limitei de viteză trebuie să fie validă și în formatul HH:MM."),
+    ("The speed limit time must use HH:MM format (e.g. 09:00)", "Ora limitei de viteză trebuie să folosească formatul HH:MM (de ex. 09:00)"),
+    ("The start time must be Unix seconds or RFC3339", "Ora de pornire trebuie să fie în secunde Unix sau RFC3339"),
+    ("The start time must be valid and in HH:MM format.", "Ora de început trebuie să fie validă și în formatul HH:MM."),
+    ("The state of this job cannot be changed", "Starea acestei activități nu poate fi schimbată"),
+    ("The status summary shows the latest jobs; the full history is available on the desktop.", "Rezumatul stării arată cele mai recente activități; istoricul complet este disponibil pe desktop."),
+    ("The stored state is corrupted", "Starea stocată este coruptă"),
+    ("The stream ID or stream count exceeds its limit", "ID-ul fluxului sau numărul de fluxuri depășește limita"),
+    ("The stream identity changed; the existing part is kept", "Identitatea fluxului s-a schimbat; partea existentă este păstrată"),
+    ("The stream was not opened", "Fluxul nu a fost deschis"),
+    ("The subtitle type is invalid", "Tipul subtitrării este invalid"),
+    ("The synchronization data could not be written to disk", "Datele de sincronizare nu au putut fi scrise pe disc"),
+    ("The synchronization destination must be a safe absolute file path.", "Destinația sincronizării trebuie să fie o cale absolută sigură către un fișier."),
+    ("The synchronization error record is too long.", "Înregistrarea erorii de sincronizare este prea lungă."),
+    ("The synchronization file could not be published atomically", "Fișierul de sincronizare nu a putut fi publicat atomic"),
+    ("The synchronization server returned an empty body; the previous output was kept", "Serverul de sincronizare a returnat un corp gol; ieșirea anterioară a fost păstrată"),
+    ("The synchronization source redirected an HTTPS connection to an insecure address; refused", "Sursa de sincronizare a redirecționat o conexiune HTTPS către o adresă nesigură; refuzat"),
+    ("The synchronization target file name is invalid", "Numele fișierului țintă de sincronizare este invalid"),
+    ("The synchronization target folder is missing", "Dosarul țintă de sincronizare lipsește"),
+    ("The synchronization target must be a file", "Ținta sincronizării trebuie să fie un fișier"),
+    ("The synchronization temporary file could not be created", "Fișierul temporar de sincronizare nu a putut fi creat"),
+    ("The synchronization temporary file size could not be verified", "Dimensiunea fișierului temporar de sincronizare nu a putut fi verificată"),
+    ("The synchronization transfer could not be completed", "Transferul de sincronizare nu a putut fi finalizat"),
+    ("The synchronization version could not be published safely", "Versiunea de sincronizare nu a putut fi publicată în siguranță"),
+    ("The synchronization worker could not be started", "Lucrătorul de sincronizare nu a putut fi pornit"),
+    ("The tab was closed", "Fila a fost închisă"),
+    ("The target folder is missing", "Dosarul țintă lipsește"),
+    ("The target name could not be reserved; check folder access", "Numele țintă nu a putut fi rezervat; verificați accesul la dosar"),
+    ("The target reappeared while restoring the archived work data", "Ținta a reapărut în timpul restaurării datelor de lucru arhivate"),
+    ("The temporary file could not be written", "Fișierul temporar nu a putut fi scris"),
+    ("The temporary files for this target belong to another download. Choose a new file name.", "Fișierele temporare pentru această țintă aparțin altei descărcări. Alegeți un nume de fișier nou."),
+    ("The temporary setup page could not be written", "Pagina temporară de configurare nu a putut fi scrisă"),
+    ("The temporary tool installation folder could not be created", "Dosarul temporar de instalare a uneltei nu a putut fi creat"),
+    ("The times of the video could not be restored reliably, so the file was not published", "Marcajele de timp ale videoclipului nu au putut fi restaurate în mod fiabil, așa că fișierul nu a fost publicat"),
+    ("The tool could not be started", "Unealta nu a putut fi pornită"),
+    ("The tool download could not be written to disk", "Descărcarea uneltei nu a putut fi scrisă pe disc"),
+    ("The tool download exceeded the expected size limit", "Descărcarea uneltei a depășit limita de dimensiune așteptată"),
+    ("The tool file record is invalid", "Înregistrarea fișierului uneltei este invalidă"),
+    ("The tool folder contains a link", "Dosarul uneltei conține un link"),
+    ("The tool manifest is missing or invalid", "Manifestul uneltei lipsește sau este invalid"),
+    ("The tool operation is running in the background; you can leave this window open or close it.", "Operația uneltei rulează în fundal; puteți lăsa această fereastră deschisă sau o puteți închide."),
+    ("The tool path is outside the installation folder", "Calea uneltei este în afara dosarului de instalare"),
+    ("The tool version is not supported", "Versiunea uneltei nu este acceptată"),
+    ("The tools operation ID is missing", "ID-ul operației uneltelor lipsește"),
+    ("The tools operation changed", "Operația uneltelor s-a schimbat"),
+    ("The total transfer size overflowed", "Dimensiunea totală a transferului a depășit limita"),
+    ("The transfer cannot finish before every stream is verified by hash", "Transferul nu poate fi finalizat înainte ca fiecare flux să fie verificat prin hash"),
+    ("The transfer file could not be read", "Fișierul transferului nu a putut fi citit"),
+    ("The transfer protocol limit for reading the page could not be applied", "Limita de protocol a transferului pentru citirea paginii nu a putut fi aplicată"),
+    ("The transfer result is not a regular file", "Rezultatul transferului nu este un fișier obișnuit"),
+    ("The transfer was interrupted; the partial file was kept", "Transferul a fost întrerupt; fișierul parțial a fost păstrat"),
+    ("The update could not be written to disk", "Actualizarea nu a putut fi scrisă pe disc"),
+    ("The update download failed", "Descărcarea actualizării a eșuat"),
+    ("The update feed could not be accessed", "Fluxul de actualizare nu a putut fi accesat"),
+    ("The update feed does not contain valid JSON", "Fluxul de actualizare nu conține JSON valid"),
+    ("The update feed signature could not be verified", "Semnătura fluxului de actualizare nu a putut fi verificată"),
+    ("The update feed signature could not be verified; the update was rejected", "Semnătura fluxului de actualizare nu a putut fi verificată; actualizarea a fost respinsă"),
+    ("The update transfer protocol limit could not be applied", "Limita de protocol a transferului de actualizare nu a putut fi aplicată"),
+    ("The user access token could not be opened", "Tokenul de acces al utilizatorului nu a putut fi deschis"),
+    ("The user security ID contains invalid UTF-16", "ID-ul de securitate al utilizatorului conține UTF-16 invalid"),
+    ("The user security ID could not be converted", "ID-ul de securitate al utilizatorului nu a putut fi convertit"),
+    ("The user security ID could not be read", "ID-ul de securitate al utilizatorului nu a putut fi citit"),
+    ("The verification target already exists; the old file was kept", "Ținta de verificare există deja; fișierul vechi a fost păstrat"),
+    ("The verification target has no file name", "Ținta de verificare nu are nume de fișier"),
+    ("The verified DASH bundle contains a duplicate stream", "Pachetul DASH verificat conține un flux duplicat"),
+    ("The verified DASH bundle does not contain a finite segment list", "Pachetul DASH verificat nu conține o listă finită de segmente"),
+    ("The verified DASH bundle does not contain a pinned finite segment graph", "Pachetul DASH verificat nu conține un graf finit fixat de segmente"),
+    ("The verified DASH bundle does not contain the selected stream", "Pachetul DASH verificat nu conține fluxul selectat"),
+    ("The verified DASH bundle's stream URL does not match its segment graph", "URL-ul fluxului din pachetul DASH verificat nu corespunde grafului său de segmente"),
+    ("The verified HLS manifest bundle does not match the selected stream", "Pachetul de manifest HLS verificat nu corespunde fluxului selectat"),
+    ("The verified manifest could not be converted to a file URL", "Manifestul verificat nu a putut fi convertit într-un URL de fișier"),
+    ("The verified media source bundle does not contain the selected stream", "Pachetul verificat de surse media nu conține fluxul selectat"),
+    ("The verified media source bundle has a missing manifest", "Pachetului verificat de surse media îi lipsește manifestul"),
+    ("The verified media source bundle is corrupt", "Pachetul verificat de surse media este corupt"),
+    ("The verified media source bundle is not text", "Pachetul verificat de surse media nu este text"),
+    ("The verified tool installation could not be moved to the activation area", "Instalarea verificată a uneltei nu a putut fi mutată în zona de activare"),
+    ("The version and license provenance record could not be written", "Înregistrarea de proveniență a versiunii și licenței nu a putut fi scrisă"),
+    ("The video container must be MP4 or MKV", "Containerul video trebuie să fie MP4 sau MKV"),
+    ("The volume of the downloaded file could not be opened", "Volumul fișierului descărcat nu a putut fi deschis"),
+    ("The weekday must be between 0 and 6.", "Ziua săptămânii trebuie să fie între 0 și 6."),
+    ("The window layout changes direction the next time SSDownload starts.", "Aspectul ferestrei își schimbă direcția la următoarea pornire a SSDownload."),
+    ("The window needs a start and an end", "Fereastra are nevoie de un început și un sfârșit"),
+    ("The work files belong to another job", "Fișierele de lucru aparțin altei activități"),
+    ("The work folder is missing", "Dosarul de lucru lipsește"),
+    ("The working folder contains a redirect", "Dosarul de lucru conține o redirecționare"),
+    ("The working folder is missing", "Dosarul de lucru lipsește"),
+    ("Theme:", "Temă:"),
+    ("There are no downloads to export.", "Nu există descărcări de exportat."),
+    ("There is no active browser transfer for this job.", "Nu există niciun transfer din browser activ pentru această activitate."),
+    ("There is no active completion countdown for this queue.", "Nu există nicio numărătoare inversă de finalizare activă pentru această coadă."),
+    ("There is no audio stream information", "Nu există informații despre fluxul audio"),
+    ("There is no authorized browser transfer for this job.", "Nu există niciun transfer din browser autorizat pentru această activitate."),
+    ("There is no pending job whose source can be refreshed.", "Nu există nicio activitate în așteptare a cărei sursă să poată fi reîmprospătată."),
+    ("This URL protocol is not supported. Use an HTTP/HTTPS URL.", "Acest protocol de URL nu este acceptat. Folosiți un URL HTTP/HTTPS."),
+    ("This action cannot be used from the browser context", "Această acțiune nu poate fi folosită din contextul browserului"),
+    ("This action must be called through the result-producing command path.", "Această acțiune trebuie apelată prin calea de comandă care produce rezultate."),
+    ("This address does not contain a single media item (it may be a playlist or landing page). Open the video's own page and start the download there", "Această adresă nu conține un singur element media (poate fi o listă de redare sau o pagină de destinație). Deschideți pagina proprie a videoclipului și porniți descărcarea acolo"),
+    ("This address is already in the download list.\n\nUse the existing job, or download a new copy?", "Această adresă este deja în lista de descărcări.\n\nFolosiți activitatea existentă sau descărcați o copie nouă?"),
+    ("This file is in use by another SSDownload process.", "Acest fișier este utilizat de un alt proces SSDownload."),
+    ("This installation is registered for a different data profile; the other profile's registration is kept", "Această instalare este înregistrată pentru un alt profil de date; înregistrarea celuilalt profil este păstrată"),
+    ("This is the download list. Double-click a row to open the file; the right-click menu has pause, move up, copy address and more. Drag rows to change their order.", "Aceasta este lista de descărcări. Faceți dublu clic pe un rând pentru a deschide fișierul; meniul contextual conține pauză, mutare în sus, copiere adresă și altele. Trageți rândurile pentru a le schimba ordinea."),
+    ("This job cannot be set aside for a browser transfer.", "Această activitate nu poate fi lăsată deoparte pentru un transfer din browser."),
+    ("This job cannot be started now", "Această activitate nu poate fi pornită acum"),
+    ("This job cannot continue through a browser transfer", "Această activitate nu poate continua printr-un transfer din browser"),
+    ("This job is not recording a live stream right now", "Această activitate nu înregistrează acum un flux live"),
+    ("This local time is ambiguous/invalid because of a daylight saving transition.", "Această oră locală este ambiguă/invalidă din cauza trecerii la ora de vară."),
+    ("This media is DRM protected and not supported", "Această media este protejată prin DRM și nu este acceptată"),
+    ("This operation is not available to the browser extension", "Această operație nu este disponibilă pentru extensia de browser"),
+    ("This output name is reserved for another job", "Acest nume de ieșire este rezervat pentru altă activitate"),
+    ("This player's media request could not be captured", "Cererea media a acestui player nu a putut fi capturată"),
+    ("This request id was already used for different download options", "Acest ID de cerere a fost deja folosit pentru alte opțiuni de descărcare"),
+    ("This selection was replaced by a newer analysis; the window is closing.", "Această selecție a fost înlocuită de o analiză mai nouă; fereastra se închide."),
+    ("This source is not supported; try another source", "Această sursă nu este acceptată; încercați altă sursă"),
+    ("This source or format is not supported; make a different choice.", "Această sursă sau format nu este acceptat; faceți o altă alegere."),
+    ("This usage mode is disabled", "Acest mod de utilizare este dezactivat"),
+    ("Time left:", "Timp rămas:"),
+    ("Time windows: days per line HH:MM-HH:MM · Mon=0, Sun=6 · empty: always", "Intervale orare: zile pe linie HH:MM-HH:MM · Luni=0, Duminică=6 · gol: întotdeauna"),
+    ("Too many HTTP headers", "Prea multe antete HTTP"),
+    ("Too many HTTP redirects", "Prea multe redirecționări HTTP"),
+    ("Too many redirects", "Prea multe redirecționări"),
+    ("Tool installation stopped", "Instalarea uneltei s-a oprit"),
+    ("Tool integrity verification failed", "Verificarea integrității uneltei a eșuat"),
+    ("Tool verification stopped", "Verificarea uneltei s-a oprit"),
+    ("Total speed", "Viteză totală"),
+    ("Transfer rate:", "Rată de transfer:"),
+    ("Try again; refresh the source if the same error persists", "Încercați din nou; reîmprospătați sursa dacă aceeași eroare persistă"),
+    ("Type", "Tip"),
+    ("URL", "URL"),
+    ("URL links (one link per line):", "Linkuri URL (un link pe linie):"),
+    ("Unknown bridge action", "Acțiune de punte necunoscută"),
+    ("Unknown error", "Eroare necunoscută"),
+    ("Unknown error code", "Cod de eroare necunoscut"),
+    ("Unlimited", "Nelimitat"),
+    ("Unpin", "Anulați fixarea"),
+    ("Unsafe redirect rejected", "Redirecționare nesigură respinsă"),
+    ("Unsupported or unprotected queue record", "Înregistrare de coadă neacceptată sau neprotejată"),
+    ("Unsupported proxy type", "Tip de proxy neacceptat"),
+    ("Unsupported redirect address", "Adresă de redirecționare neacceptată"),
+    ("Unsupported tool manifest version", "Versiune de manifest a uneltei neacceptată"),
+    ("Untitled media", "Media fără titlu"),
+    ("Update all", "Actualizați tot"),
+    ("Update now?", "Actualizați acum?"),
+    ("Update the application and extension", "Actualizați aplicația și extensia"),
+    ("Usage mode:", "Mod de utilizare:"),
+    ("Usage modes (applies in Advanced mode):", "Moduri de utilizare (se aplică în modul Avansat):"),
+    ("Use existing", "Folosiți existentul"),
+    ("User name:", "Nume de utilizator:"),
+    ("Verification stopped", "Verificarea s-a oprit"),
+    ("Verify full content after the download finishes", "Verificați conținutul complet după finalizarea descărcării"),
+    ("Verifying the downloaded executable files", "Se verifică fișierele executabile descărcate"),
+    ("Verifying the update", "Se verifică actualizarea"),
+    ("Video", "Video"),
+    ("Video - quality, tracks, subtitles", "Video - calitate, piste, subtitrări"),
+    ("Video and audio inspection is disabled for your usage purpose.", "Inspecția video și audio este dezactivată pentru scopul dvs. de utilizare."),
+    ("Video and audio support could not be downloaded · Tools > Install media support", "Suportul video și audio nu a putut fi descărcat · Unelte > Instalați suport media"),
+    ("Video and audio support could not be downloaded. Try again via Tools > Install media support.", "Suportul video și audio nu a putut fi descărcat. Încercați din nou din Unelte > Instalați suport media."),
+    ("Video and audio support is not ready yet; the app downloads the required components itself.", "Suportul video și audio nu este încă pregătit; aplicația descarcă singură componentele necesare."),
+    ("Video and audio support is ready.", "Suportul video și audio este pregătit."),
+    ("Video download", "Descărcare video"),
+    ("Video downloads are disabled in Settings.", "Descărcările video sunt dezactivate în Setări."),
+    ("Video format id", "ID format video"),
+    ("Video or audio downloading is disabled in Settings.", "Descărcarea video sau audio este dezactivată în Setări."),
+    ("Video preferences", "Preferințe video"),
+    ("Video/audio setup stopped because of an unexpected error.", "Configurarea video/audio s-a oprit din cauza unei erori neașteptate."),
+    ("Video/audio support is already being prepared.", "Suportul video/audio este deja în curs de pregătire."),
+    ("Wait for the media analysis to finish first.", "Așteptați mai întâi finalizarea analizei media."),
+    ("Wait for the media tools installation to finish first.", "Așteptați mai întâi finalizarea instalării uneltelor media."),
+    ("Waiting for authorized browser transfer", "Se așteaptă transferul autorizat din browser"),
+    ("Waiting for the completion record", "Se așteaptă înregistrarea de finalizare"),
+    ("Waiting for the server, which is limiting requests", "Se așteaptă serverul, care limitează cererile"),
+    ("Waiting for the source address to be refreshed", "Se așteaptă reîmprospătarea adresei sursei"),
+    ("Will continue when the app is reopened", "Va continua la redeschiderea aplicației"),
+    ("Window format: 0,1,2,3,4 22:00-06:00 or * 09:00-17:00", "Format fereastră: 0,1,2,3,4 22:00-06:00 sau * 09:00-17:00"),
+    ("Windows common controls could not be initialized", "Controalele comune Windows nu au putut fi inițializate"),
+    ("Windows setting", "Setare Windows"),
+    ("Without the store, you can load the bundled copy temporarily:", "Fără magazin, puteți încărca temporar copia inclusă:"),
+    ("Work folder ownership could not be verified", "Proprietatea dosarului de lucru nu a putut fi verificată"),
+    ("Yes", "Da"),
+    ("[address hidden]", "[adresă ascunsă]"),
+    ("[hidden]", "[ascuns]"),
+    ("[redacted]", "[redactat]"),
+    ("[referrer]", "[referrer]"),
+    ("[source address]", "[adresă sursă]"),
+    ("active", "activ"),
+    ("audio", "audio"),
+    ("automatic", "automat"),
+    ("automatic file/video", "fișier/video automat"),
+    ("cancelled", "anulat"),
+    ("completed", "finalizat"),
+    ("converter", "convertor"),
+    ("could not be decoded", "nu a putut fi decodat"),
+    ("discovery", "descoperire"),
+    ("error", "eroare"),
+    ("error detail truncated", "detaliu de eroare trunchiat"),
+    ("errors", "erori"),
+    ("failed", "eșuat"),
+    ("file", "fișier"),
+    ("https://example.com/file[001-010].zip", "https://example.com/file[001-010].zip"),
+    ("initialization segment", "segment de inițializare"),
+    ("items: 1-10,15", "elemente: 1-10,15"),
+    ("job", "activitate"),
+    ("jobs", "activități"),
+    ("jobs selected.", "activități selectate."),
+    ("language unknown", "limbă necunoscută"),
+    ("libcurl could not suppress the CONNECT headers", "libcurl nu a putut suprima antetele CONNECT"),
+    ("libcurl requested an unregistered socket option", "libcurl a solicitat o opțiune de socket neînregistrată"),
+    ("libcurl requested an unsupported network socket type", "libcurl a solicitat un tip de socket de rețea neacceptat"),
+    ("libcurl requested an unsupported socket option", "libcurl a solicitat o opțiune de socket neacceptată"),
+    ("libcurl requested an unsupported socket type", "libcurl a solicitat un tip de socket neacceptat"),
+    ("libcurl reused a socket handle", "libcurl a reutilizat un handle de socket"),
+    ("main playlist", "listă de redare principală"),
+    ("manual", "manual"),
+    ("media component", "componentă media"),
+    ("media inspector", "inspector media"),
+    ("media segment", "segment media"),
+    ("media source", "sursă media"),
+    ("not in the queue", "nu este în coadă"),
+    ("pages could not be fetched", "pagini nu au putut fi preluate"),
+    ("queued", "în coadă"),
+    ("resolution unknown", "rezoluție necunoscută"),
+    ("running", "în execuție"),
+    ("runtime", "runtime"),
+    ("selected", "selectat"),
+    ("selected audio", "audio selectat"),
+    ("source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.", "paginile de reîmprospătare a sursei au fost deschise. Butonul SSDownload din browser le va asocia în siguranță activităților în așteptare."),
+    ("ssdownload-list.txt", "ssdownload-list.txt"),
+    ("ssdownload.exe was not found next to this program", "ssdownload.exe nu a fost găsit lângă acest program"),
+    ("sub-playlist", "sub-listă de redare"),
+    ("subtitle", "subtitrare"),
+    ("the job's saved page is not a safe HTTP/HTTPS address.", "pagina salvată a activității nu este o adresă HTTP/HTTPS sigură."),
+    ("the main window was not found either", "nici fereastra principală nu a fost găsită"),
+    ("the related page could not be opened. Open this page:", "pagina asociată nu a putut fi deschisă. Deschideți această pagină:"),
+    ("the source refresh could not be started", "reîmprospătarea sursei nu a putut fi pornită"),
+    ("the source refresh link could not be obtained.", "linkul de reîmprospătare a sursei nu a putut fi obținut."),
+    ("the window is not raised for a background request", "fereastra nu este adusă în prim-plan pentru o cerere din fundal"),
+    ("this site", "acest site"),
+    ("unknown", "necunoscut"),
+    ("unknown reason", "motiv necunoscut"),
+    ("untitled item", "element fără titlu"),
+    ("update", "actualizare"),
+    ("verification", "verificare"),
+    ("video", "video"),
+];
+
+static ZH: &[(&str, &str)] = &[
+    ("\n<!-- page markup truncated -->", "\n<!-- 页面标记已截断 -->"),
+    (" (off)", " （关闭）"),
+    (" (stopped at the limit)", " （已达限制而停止）"),
+    (" [line truncated]", " [行已截断]"),
+    (" · Duration unknown", " · 时长未知"),
+    (" · FPS unknown", " · 帧率未知"),
+    (" · Live", " · 直播"),
+    (" · default", " · 默认"),
+    (" · error", " · 错误"),
+    ("&About SSDownload", "关于 SSDownload(&A)"),
+    ("&Ascending", "升序(&A)"),
+    ("&Audio download...\tCtrl+Shift+N", "音频下载(&A)...\tCtrl+Shift+N"),
+    ("&Batch download...", "批量下载(&B)..."),
+    ("&Browser setup...", "浏览器设置(&B)..."),
+    ("&Check for updates...", "检查更新(&C)..."),
+    ("&Clear completed", "清除已完成(&C)"),
+    ("&Columns", "列(&C)"),
+    ("&Descending", "降序(&D)"),
+    ("&Diagnostics...", "诊断(&D)..."),
+    ("&Downloads", "下载(&D)"),
+    ("&Event log...", "事件日志(&E)..."),
+    ("&File", "文件(&F)"),
+    ("&Help", "帮助(&H)"),
+    ("&Import list...", "导入列表(&I)..."),
+    ("&Install media support...", "安装媒体支持(&I)..."),
+    ("&Keyboard shortcuts", "键盘快捷键(&K)"),
+    ("&Larger details pane", "放大详细信息窗格(&L)"),
+    ("&Media tools...", "媒体工具(&M)..."),
+    ("&Mini panel", "迷你面板(&M)"),
+    ("&New download", "新建下载(&N)"),
+    ("&New download...\tCtrl+N", "新建下载(&N)...\tCtrl+N"),
+    ("&Open file\tEnter", "打开文件(&O)\tEnter"),
+    ("&Pause", "暂停(&P)"),
+    ("&Pause / Resume", "暂停 / 继续(&P)"),
+    ("&Pause / resume selected\tSpace", "暂停 / 继续所选(&P)\tSpace"),
+    ("&Queue manager...", "队列管理器(&Q)..."),
+    ("&Queue order", "队列顺序(&Q)"),
+    ("&Refresh source address...", "刷新源地址(&R)..."),
+    ("&Resume", "继续(&R)"),
+    ("&Settings", "设置(&S)"),
+    ("&Settings...", "设置(&S)..."),
+    ("&Sort by", "排序方式(&S)"),
+    ("&Tools", "工具(&T)"),
+    ("&Video download...\tCtrl+Shift+N", "视频下载(&V)...\tCtrl+Shift+N"),
+    ("&View", "视图(&V)"),
+    ("/s", "/s"),
+    ("1 MB/s", "1 MB/s"),
+    ("1 address is already in the list", "列表中已有 1 个地址"),
+    ("1 connection", "1 个连接"),
+    ("1 download added", "已添加 1 个下载"),
+    ("1 download added to the queue.", "已将 1 个下载添加到队列。"),
+    ("1 quarantined job record could be read again and was restored.", "1 条隔离的任务记录已重新读取并恢复。"),
+    ("512 KB/s", "512 KB/s"),
+    ("<li>Open <b>about:debugging#/runtime/this-firefox</b>.</li><li>Choose <b>Load Temporary Add-on</b>.</li><li>Select the manifest file shown below.</li>", "<li>打开 <b>about:debugging#/runtime/this-firefox</b>。</li><li>选择 <b>加载临时附加组件</b>。</li><li>选择下方显示的清单文件。</li>"),
+    ("<li>Open <b>chrome://extensions</b> (Edge: <b>edge://extensions</b>) in the address bar.</li><li>Turn on <b>Developer mode</b>.</li><li>Choose <b>Load unpacked</b> and select the folder below.</li>", "<li>在地址栏中打开 <b>chrome://extensions</b>（Edge：<b>edge://extensions</b>）。</li><li>开启 <b>开发者模式</b>。</li><li>选择 <b>加载已解压的扩展程序</b>，然后选择下方文件夹。</li>"),
+    ("A Chrome/Edge policy entry written by an older SSDownload version blocks the browser extension.\n\nRemove it with administrator approval?", "旧版 SSDownload 写入的 Chrome/Edge 策略项阻止了浏览器扩展。\n\n是否在管理员批准后将其删除？"),
+    ("A Chrome/Edge policy entry written by an older SSDownload version blocks the extension.\n\nRemove it with administrator approval?", "旧版 SSDownload 写入的 Chrome/Edge 策略项阻止了该扩展。\n\n是否在管理员批准后将其删除？"),
+    ("A batch pattern can produce at most 1000 addresses and a range cannot start after its end.", "批量模式最多可生成 1000 个地址，范围的起始值不能晚于结束值。"),
+    ("A custom file name cannot be used for multiple URLs.", "自定义文件名不能用于多个 URL。"),
+    ("A download cannot start before the analysis loads into this window.", "在分析结果加载到此窗口之前，无法开始下载。"),
+    ("A download worker closed unexpectedly", "下载工作进程意外关闭"),
+    ("A file with this name already exists.", "已存在同名文件。"),
+    ("A folder rule must contain only a complete host name.", "文件夹规则只能包含完整的主机名。"),
+    ("A format id and a separate quality/audio selection cannot be used together", "格式 ID 与单独的质量/音频选择不能同时使用"),
+    ("A fragment was skipped; the stream will be downloaded from the start", "已跳过某个分片；流将从头开始下载"),
+    ("A live HLS/DASH timeline can change over time, so the existing segments cannot be combined with the refreshed source; work files were kept. An explicit restart is required", "直播 HLS/DASH 时间线会随时间变化，因此现有分片无法与刷新后的源合并；工作文件已保留。需要显式重新开始"),
+    ("A local speed limit is in effect", "本地速度限制已生效"),
+    ("A media segment could not be downloaded", "无法下载媒体分片"),
+    ("A partial piece was found and kept", "发现部分片段并已保留"),
+    ("A password cannot be saved unprotected.", "密码不能以未受保护的方式保存。"),
+    ("A queue can have no more than 16 time windows.", "一个队列最多只能有 16 个时间窗口。"),
+    ("A queue that contains jobs cannot be removed from Settings; use the Delete Queue action.", "包含任务的队列无法在设置中删除；请使用删除队列操作。"),
+    ("A raw file request cannot be turned into a multi-stream media job", "原始文件请求无法转换为多流媒体任务"),
+    ("A separate audio track can only be merged with a video format that has no audio", "单独的音频轨道只能与无音频的视频格式合并"),
+    ("A sign-in or web page came instead of the file; download it in the browser, or allow session cookies for this site in the extension and add the link again from the browser.", "收到的是登录页或网页而不是文件；请在浏览器中下载，或在扩展中允许此网站的会话 Cookie 并重新从浏览器添加链接。"),
+    ("A single job exceeds the allowed message size", "单个任务超出允许的消息大小"),
+    ("A source refresh cannot change the selected video/audio/subtitle identity", "源刷新不能更改选定的视频/音频/字幕标识"),
+    ("A source-refresh check for this job is already running.", "此任务的源刷新检查已在运行。"),
+    ("A subtitle type was selected but no subtitle language was selected", "已选择字幕类型，但未选择字幕语言"),
+    ("A temporary add-on is removed when Firefox closes.", "临时附加组件在 Firefox 关闭后会被移除。"),
+    ("A web page (such as a sign-in page) arrived instead of the file", "收到的是网页（如登录页）而不是文件"),
+    ("Abort", "中止"),
+    ("About SSDownload", "关于 SSDownload"),
+    ("Acknowledged browser data is missing; resuming was stopped", "已确认的浏览器数据缺失；继续已被停止"),
+    ("Active", "活动"),
+    ("Active job count", "活动任务数"),
+    ("Active jobs must be paused before moving them between queues.", "在队列之间移动活动任务前必须先暂停。"),
+    ("Add / update", "添加 / 更新"),
+    ("Add from clipboard", "从剪贴板添加"),
+    ("Add only the selected candidates", "仅添加选定的候选项"),
+    ("Add subtitle", "添加字幕"),
+    ("Add the clipboard's link from anywhere with Ctrl+Shift+D", "在任意位置用 Ctrl+Shift+D 添加剪贴板中的链接"),
+    ("Address copied to the clipboard.", "地址已复制到剪贴板。"),
+    ("Advanced", "高级"),
+    ("Advanced - queues, rules, crawler, sync, logs", "高级 - 队列、规则、爬虫、同步、日志"),
+    ("Advanced options", "高级"),
+    ("All", "全部"),
+    ("All download workers closed unexpectedly", "所有下载工作线程意外关闭"),
+    ("Also send over unencrypted HTTP", "也通过未加密的 HTTP 发送"),
+    ("An Authorization or Cookie header cannot be safely limited to the main source, sub-playlist and segment servers with a single media header block. Use source-scoped session cookies or a signed link.", "单个媒体请求头块无法将 Authorization 或 Cookie 头安全地限定到主源、子播放列表和分片服务器。请使用限定到源的会话 Cookie 或签名链接。"),
+    ("An FTP transfer needs a control and a data socket at the same time; the per-server connection limit must be at least 2", "FTP 传输同时需要控制套接字和数据套接字；每服务器连接限制必须至少为 2"),
+    ("An event batch must contain 1–50 events", "事件批次必须包含 1–50 个事件"),
+    ("An explicit restart is required for a cancelled transfer", "已取消的传输需要显式重新开始"),
+    ("An update check is already running.", "更新检查已在进行中。"),
+    ("App and extension bridge protocol or capability versions differ", "应用与扩展的桥接协议或能力版本不一致"),
+    ("Apply", "应用"),
+    ("Archives", "压缩包"),
+    ("Audio", "音频"),
+    ("Audio - audio only from pages and links", "音频 - 仅从页面和链接下载音频"),
+    ("Audio conversion format:", "音频转换格式："),
+    ("Audio downloads are disabled in Settings.", "设置中已禁用音频下载。"),
+    ("Audio format id", "音频格式标识"),
+    ("Audio language", "音频语言"),
+    ("Audio only", "仅音频"),
+    ("Audio tracks (Ctrl/Shift; empty = original):", "音频轨道（Ctrl/Shift；留空 = 原始）："),
+    ("Automatic", "自动"),
+    ("Awaiting source", "等待来源"),
+    ("Basic", "基本"),
+    ("Basic - essential downloads and settings", "基本 - 必要的下载和设置"),
+    ("Batch download...", "批量下载..."),
+    ("Battery saver is on: downloads are on hold", "节电模式已开启：下载已暂缓"),
+    ("Behaviour", "行为"),
+    ("Best quality (automatic)", "最佳质量（自动）"),
+    ("Browse...", "浏览..."),
+    ("Browser connection...", "浏览器连接..."),
+    ("Browser relay is not available for this player", "此播放器不支持浏览器中继"),
+    ("Browser transfer SHA-256 verification failed", "浏览器传输 SHA-256 校验失败"),
+    ("Browser transfer can only complete the job's own work file.", "浏览器传输只能完成该任务自身的工作文件。"),
+    ("Browser transfer must be authorized on the desktop for this job first.", "浏览器传输必须先在此任务的桌面端获得授权。"),
+    ("Browser transfer progress cannot go backwards or exceed the total.", "浏览器传输进度不能回退或超过总量。"),
+    ("Browser transfer sender process is invalid", "浏览器传输的发送进程无效"),
+    ("Browser transfer stopped at the queue quota, time, or concurrency limit", "浏览器传输因队列配额、时间或并发限制而停止"),
+    ("Cancel", "取消"),
+    ("Cancel countdown", "取消倒计时"),
+    ("Cancel refresh and pause", "取消刷新并暂停"),
+    ("Cancel the download", "取消下载"),
+    ("Cancellable countdown (seconds):", "可取消倒计时（秒）："),
+    ("Cancellation requested.", "已请求取消。"),
+    ("Cancelled", "已取消"),
+    ("Check for updates at startup (at most once a day)", "启动时检查更新（每天最多一次）"),
+    ("Check for updates now...", "立即检查更新..."),
+    ("Check for updates...", "检查更新..."),
+    ("Check interval", "检查间隔"),
+    ("Check interval (minutes):", "检查间隔（分钟）："),
+    ("Check now", "立即检查"),
+    ("Checking release information…", "正在检查发布信息…"),
+    ("Choose an absolute download directory.", "请选择绝对下载目录。"),
+    ("Choose file, video or audio rather than automatic for a folder rule.", "文件夹规则请选择文件、视频或音频，不要选择自动。"),
+    ("Choose format and resolution", "选择格式和分辨率"),
+    ("Choose how you want to use it. You can change this later in Settings.", "选择使用方式。之后可在设置中更改。"),
+    ("Choose only one operation per call.", "每次调用只能选择一项操作。"),
+    ("Classic", "经典"),
+    ("Classic - the plain Windows look", "经典 - 纯正的 Windows 外观"),
+    ("Cleanup", "清理"),
+    ("Close", "关闭"),
+    ("Close the browser completely and reopen it, or add the extension from the Chrome Web Store. Edge installs Chrome Web Store extensions too.", "请完全关闭浏览器后重新打开，或从 Chrome 应用商店添加扩展。Edge 也可安装 Chrome 应用商店的扩展。"),
+    ("Closing does not stop the download; use Cancel to abort it.", "关闭不会停止下载；如需中止请使用取消。"),
+    ("Color mode:", "颜色模式："),
+    ("Completed", "已完成"),
+    ("Completed (recovered)", "已完成（已恢复）"),
+    ("Completing", "正在完成"),
+    ("Completion action:", "完成后操作："),
+    ("Concurrency", "并发数"),
+    ("Concurrency (1–16):", "并发数（1–16）："),
+    ("Concurrent active jobs (1–16):", "并发活动任务（1–16）："),
+    ("Concurrent downloads (1–16):", "并发下载数（1–16）："),
+    ("Confirm deletion", "确认删除"),
+    ("Connecting", "正在连接"),
+    ("Connection count", "连接数"),
+    ("Connection count (1–16):", "连接数（1–16）："),
+    ("Connection count (empty = type default):", "连接数（留空 = 类型默认值）："),
+    ("Connection count must be between 1 and 16", "连接数必须在 1 到 16 之间"),
+    ("Connection lost; resuming the download", "连接丢失，正在继续下载"),
+    ("Connection to the app", "与应用连接"),
+    ("Connections per file", "每个文件的连接数"),
+    ("Connections per file (1–16):", "每个文件的连接数 (1–16)："),
+    ("Connections:", "连接数："),
+    ("Continue", "继续"),
+    ("Continue / Download", "继续 / 下载"),
+    ("Continues from the previous session", "从上次会话继续"),
+    ("Continuing with the new speed limit", "正在按新的速度限制继续"),
+    ("Cookie permission was not granted", "未授予 Cookie 权限"),
+    ("Cookies from different browser cookie stores cannot be combined in one media request", "来自不同浏览器 Cookie 存储的 Cookie 不能合并到一个媒体请求中"),
+    ("Cookies from different partitions cannot be combined in one media request", "来自不同分区的 Cookie 不能合并到一个媒体请求中"),
+    ("Copy", "复制"),
+    ("Copy address", "复制地址"),
+    ("Copy addresses", "复制地址"),
+    ("Could not be deleted; try again", "无法删除，请重试"),
+    ("Could not capture the media component's error output", "无法捕获媒体组件的错误输出"),
+    ("Could not capture the media component's output", "无法捕获媒体组件的输出"),
+    ("Could not download the external subtitle", "无法下载外部字幕"),
+    ("Could not move the browser media output to its target", "无法将浏览器媒体输出移动到目标位置"),
+    ("Could not move the selected stream output into the working file", "无法将所选流的输出移动到工作文件中"),
+    ("Could not open the media standard input", "无法打开媒体标准输入"),
+    ("Could not open the synchronization network connection", "无法打开同步网络连接"),
+    ("Could not open the verified media source bundle", "无法打开已验证的媒体源包"),
+    ("Could not reach the SSDownload application", "无法访问 SSDownload 应用程序"),
+    ("Could not read the media source/segment identity record", "无法读取媒体源/分段标识记录"),
+    ("Could not read the verified media source bundle", "无法读取已验证的媒体源包"),
+    ("Could not resolve the HLS segment URL", "无法解析 HLS 分段 URL"),
+    ("Could not send the media request", "无法发送媒体请求"),
+    ("Could not start", "无法启动"),
+    ("Could not tell which download the temporary files for this target belong to. Choose a new file name.", "无法确定此目标的临时文件属于哪个下载。请选择新的文件名。"),
+    ("Could not verify that the working folder belongs to SSDownload", "无法验证工作文件夹属于 SSDownload"),
+    ("Could not write the external subtitle to the working file", "无法将外部字幕写入工作文件"),
+    ("Countdown", "倒计时"),
+    ("Create", "创建"),
+    ("Create a diagnostic package", "创建诊断包"),
+    ("Create a diagnostic package and report this error", "创建诊断包并报告此错误"),
+    ("Credentials in HTTP addresses are not supported; use the authorization header", "不支持在 HTTP 地址中使用凭据；请使用授权请求头"),
+    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom\nCtrl+Shift+D  Add the clipboard link from anywhere", "Ctrl+N  新建下载\nCtrl+Shift+N  下载视频\nCtrl+V  从剪贴板添加 URL\nCtrl+F  搜索\nCtrl+A  全选\nDelete  移除所选项\nF5  刷新\nEnter  打开文件\nSpace  暂停 / 继续\nAlt+Home / Alt+End  移到顶部 / 底部\nCtrl+Shift+D  在任意位置添加剪贴板链接"),
+    ("Custom...", "自定义..."),
+    ("DRM-protected content is not supported.", "不支持受 DRM 保护的内容。"),
+    ("Dark", "深色"),
+    ("Day number", "天数"),
+    ("Default", "默认"),
+    ("Default download folder:", "默认下载文件夹："),
+    ("Define between 1 and 64 queues.", "队列数量必须在 1 到 64 之间。"),
+    ("Delete", "删除"),
+    ("Depth", "深度"),
+    ("Depth:", "深度："),
+    ("Detailed", "详细"),
+    ("Details", "详情"),
+    ("Detect automatically", "自动检测"),
+    ("Detect new URLs from the clipboard", "从剪贴板检测新 URL"),
+    ("Didn't see the notice?", "没有看到通知？"),
+    ("Do nothing", "不做任何操作"),
+    ("Documents", "文档"),
+    ("Double-click on a completed row:", "双击已完成的行："),
+    ("Download", "下载"),
+    ("Download Manager", "下载管理器"),
+    ("Download a copy", "下载副本"),
+    ("Download again to the same folder", "再次下载到同一文件夹"),
+    ("Download as MP3", "下载为 MP3"),
+    ("Download complete", "下载完成"),
+    ("Download directory not found", "找不到下载目录"),
+    ("Download from the stream's beginning", "从流的开头下载"),
+    ("Download not found", "找不到下载"),
+    ("Download speed limit", "下载速度限制"),
+    ("Download stopped", "下载已停止"),
+    ("Download the playlist", "下载播放列表"),
+    ("Download type:", "下载类型："),
+    ("Downloaded:", "已下载："),
+    ("Downloading", "正在下载"),
+    ("Downloading media", "正在下载媒体"),
+    ("Downloading media; the server is limiting requests", "正在下载媒体；服务器正在限制请求"),
+    ("Downloading over FTP", "正在通过 FTP 下载"),
+    ("Downloading required dependencies", "正在下载所需依赖项"),
+    ("Downloading the update", "正在下载更新"),
+    ("Downloads", "下载"),
+    ("Downloads keep running in the background. Click the notification area icon to open the window.", "下载会在后台继续运行。点击通知区域图标以打开窗口。"),
+    ("Drag and drop", "拖放"),
+    ("Dry run: the installation was not started.", "演练：未开始安装。"),
+    ("E&xit", "退出(&X)"),
+    ("Earliest start (local time, YYYY-MM-DD HH:MM):", "最早开始时间（本地时间，YYYY-MM-DD HH:MM）："),
+    ("Embedded and external subtitles cannot be mixed in one request.", "嵌入字幕和外部字幕不能在同一请求中混用。"),
+    ("Embedded subtitles (Ctrl/Shift, multiple):", "嵌入字幕（Ctrl/Shift，可多选）："),
+    ("Enable experimental browser transfer: memory and integrity limits apply to large files", "启用实验性浏览器传输：大文件受内存和完整性限制"),
+    ("End (HH:MM):", "结束 (HH:MM):"),
+    ("End:", "结束："),
+    ("Enter a single URL to download a video.", "输入单个 URL 以下载视频。"),
+    ("Enter a valid HTTP/HTTPS URL for the external subtitle.", "输入外部字幕的有效 HTTP/HTTPS URL。"),
+    ("Enter a valid URL", "输入有效 URL"),
+    ("Enter a valid host name for the site login (e.g. files.example.com).", "输入网站登录的有效主机名（例如 files.example.com）。"),
+    ("Enter a valid media URL", "输入有效的媒体 URL"),
+    ("Enter at least one valid HTTP/HTTPS/FTP URL.", "输入至少一个有效的 HTTP/HTTPS/FTP URL。"),
+    ("Error", "错误"),
+    ("Error details", "错误详情"),
+    ("Errors", "错误"),
+    ("Errors only", "仅错误"),
+    ("Event details are too long or contain multiple lines", "事件详情过长或包含多行"),
+    ("Event log", "事件日志"),
+    ("Event log:", "事件日志："),
+    ("Ex&port list...", "导出列表(&P)..."),
+    ("Exact host:", "精确主机："),
+    ("Exactly one audio track can be selected for audio-only output.", "纯音频输出只能选择一个音频轨道。"),
+    ("Exit", "退出"),
+    ("Expand", "展开"),
+    ("Experimental browser transfer is not enabled for this profile.", "此配置文件未启用实验性浏览器传输。"),
+    ("Explicit subtitle selection cannot be used together with the legacy subtitle fields", "显式字幕选择不能与旧版字幕字段同时使用"),
+    ("Explicit subtitle selection cannot be used together with the legacy subtitle selection", "显式字幕选择不能与旧版字幕选择同时使用"),
+    ("Explicitly select the candidates to add", "显式选择要添加的候选项"),
+    ("Export list", "导出列表"),
+    ("Extension ID", "扩展 ID"),
+    ("Extension identity could not be verified; request rejected", "无法验证扩展身份；请求已拒绝"),
+    ("External subtitle URL (VTT/SRT):", "外部字幕 URL (VTT/SRT):"),
+    ("External subtitle language", "外部字幕语言"),
+    ("External subtitles cannot be used together with extractor subtitle selections", "外部字幕不能与提取器字幕选择同时使用"),
+    ("F&older", "文件夹(&O)"),
+    ("FTP exceeded the limit of two concurrent sockets", "FTP 超出两个并发套接字的限制"),
+    ("Failed", "失败"),
+    ("Fetching current version information", "正在获取当前版本信息"),
+    ("File", "文件"),
+    ("File - regular file links", "文件 - 常规文件链接"),
+    ("File and media download manager for Windows.", "适用于 Windows 的文件和媒体下载管理器。"),
+    ("File downloads are disabled in Settings.", "设置中已禁用文件下载。"),
+    ("File name (optional, for a single URL):", "文件名（可选，仅用于单个 URL）："),
+    ("File name:", "文件名："),
+    ("File size:", "文件大小："),
+    ("Filter", "筛选"),
+    ("Finish live recordin&g and keep it", "结束直播录制并保留(&G)"),
+    ("Finish live recording and keep it", "结束直播录制并保留"),
+    ("Finish the scan first", "先完成扫描"),
+    ("Firefox", "Firefox"),
+    ("Folder", "文件夹"),
+    ("Folder &rules...", "文件夹规则(&R)..."),
+    ("Folder rule IDs must be unique.", "文件夹规则标识必须唯一。"),
+    ("Folder rule types must be unique.", "文件夹规则类型必须唯一。"),
+    ("Folder rules", "文件夹规则"),
+    ("Follow Windows", "跟随 Windows"),
+    ("Found candidates", "已找到候选项"),
+    ("Full media verification: the audio/video could not be decoded from start to end", "完整媒体校验：无法从头到尾解码音频/视频"),
+    ("Full program path (program action only):", "完整程序路径（仅程序操作）："),
+    ("Gaps remained in the permanent range map", "永久范围映射中仍存在间隙"),
+    ("General", "常规"),
+    ("HTML track subtitles and extractor subtitles cannot be mixed in one request", "HTML 轨道字幕和提取器字幕不能在同一请求中混用"),
+    ("HTTP Basic logins sent to exactly these hosts for file downloads:", "文件下载时仅向这些主机发送 HTTP Basic 登录信息："),
+    ("Hide details", "隐藏详细信息"),
+    ("Hold downloads on a metered connection", "在按流量计费的连接上暂停下载"),
+    ("Hold downloads while Windows Battery saver is on", "Windows 节电模式开启时暂停下载"),
+    ("Host:", "主机："),
+    ("Hours must be a number", "小时必须是数字"),
+    ("Ignore", "忽略"),
+    ("Import list", "导入列表"),
+    ("Include subdomains", "包含子域名"),
+    ("Install", "安装"),
+    ("Install missing", "安装缺失项"),
+    ("Install the extension in browsers...", "在浏览器中安装扩展..."),
+    ("Installed", "已安装"),
+    ("Interface language:", "界面语言："),
+    ("Interface level:", "界面级别："),
+    ("Invalid AddRequest JSON", "无效的 AddRequest JSON"),
+    ("Invalid HTTP header", "无效的 HTTP 头"),
+    ("Invalid action JSON", "无效的操作 JSON"),
+    ("Invalid bridge message (frame or size)", "无效的桥接消息（帧或大小）"),
+    ("Invalid browser network request id", "无效的浏览器网络请求 ID"),
+    ("Invalid browser transfer generation", "无效的浏览器传输代次"),
+    ("Invalid completion program argument.", "无效的补全程序参数。"),
+    ("Invalid event outcome", "无效的事件结果"),
+    ("Invalid executable path", "无效的可执行文件路径"),
+    ("Invalid file name", "无效的文件名"),
+    ("Invalid folder rule ID or host name.", "无效的文件夹规则 ID 或主机名。"),
+    ("Invalid folder rule host name", "无效的文件夹规则主机名"),
+    ("Invalid job ID", "无效的任务 ID"),
+    ("Invalid or excessively long URL", "URL 无效或过长"),
+    ("Invalid proxy mode.", "无效的代理模式。"),
+    ("Invalid queue ID or name.", "无效的队列 ID 或名称。"),
+    ("Invalid queue quota period.", "无效的队列配额周期。"),
+    ("Invalid request ID", "无效的请求 ID"),
+    ("Invalid request id", "无效的请求 ID"),
+    ("Invalid settings schema", "无效的设置架构"),
+    ("Invalid site crawler limits.", "无效的网站爬取限制。"),
+    ("Invalid site-crawl id.", "无效的网站爬取 ID。"),
+    ("Invalid synchronization ID or interval.", "无效的同步 ID 或间隔。"),
+    ("Invalid synchronization content digest.", "无效的同步内容摘要。"),
+    ("Invalid tool destination", "无效的工具目标位置"),
+    ("Invalid tools operation id", "无效的工具操作 ID"),
+    ("Invalid video format or resolution preference", "无效的视频格式或分辨率偏好"),
+    ("Job &log...", "任务日志(&L)..."),
+    ("Job and connection limits must be between 1 and 16.", "任务和连接数限制必须介于 1 和 16 之间。"),
+    ("Job details", "任务详情"),
+    ("Job log", "任务日志"),
+    ("Job not found", "未找到任务"),
+    ("Jobs must be paused before deleting a queue that has active jobs.", "删除含有活动任务的队列前，必须先暂停任务。"),
+    ("Keep on top", "保持置顶"),
+    ("Keep the computer awake while downloads run", "下载进行时保持计算机唤醒"),
+    ("Keyboard shortcuts", "键盘快捷键"),
+    ("Label:", "标签："),
+    ("Language code:", "语言代码："),
+    ("Later", "稍后"),
+    ("Latest events (newest at bottom):", "最新事件（最新的在底部）："),
+    ("Legacy subtitle selection and explicit subtitle tracks cannot be combined.", "旧版字幕选择与指定字幕轨道不能同时使用。"),
+    ("Licenses", "许可证"),
+    ("Light", "浅色"),
+    ("Limit daily working hours", "限制每日工作时间"),
+    ("Link found", "已找到链接"),
+    ("Live recording finished; processing the recorded part", "直播录制完成；正在处理已录制的部分"),
+    ("Live stream support is limited", "直播支持有限"),
+    ("Loading without the store", "在不使用商店的情况下加载"),
+    ("Location", "位置"),
+    ("Log site names", "记录网站名称"),
+    ("Logs for this download (newest at bottom):", "此下载的日志（最新的在底部）："),
+    ("MKV video", "MKV 视频"),
+    ("MP4 video", "MP4 视频"),
+    ("Manual", "手动"),
+    ("Maximum candidates", "最大候选数"),
+    ("Maximum candidates:", "最大候选数："),
+    ("Maximum pages", "最大页数"),
+    ("Maximum pages:", "最大页数："),
+    ("Media analysis", "媒体分析"),
+    ("Media analysis stopped because of an unexpected error.", "媒体分析因意外错误而停止。"),
+    ("Media analysis timed out", "媒体分析超时"),
+    ("Media components", "媒体组件"),
+    ("Media fragment concurrency", "媒体分片并发数"),
+    ("Media fragment concurrency (1–16):", "媒体分片并发数（1–16）："),
+    ("Media output is disabled for this usage profile.", "此使用配置已禁用媒体输出。"),
+    ("Media support installation could not be started", "无法启动媒体支持安装"),
+    ("Media support is ready", "媒体支持已就绪"),
+    ("Media tools", "媒体工具"),
+    ("Media verification: no streams found", "媒体校验：未找到流"),
+    ("Media verification: not all selected audio tracks are in the output", "媒体校验：输出中未包含所有选中的音频轨"),
+    ("Media verification: not all selected external subtitles are in the output", "媒体校验：输出中未包含所有选中的外挂字幕"),
+    ("Media verification: not all selected subtitle streams are in the output", "媒体校验：输出中未包含所有选中的字幕流"),
+    ("Media verification: the actual codec does not meet the MP4 compatibility requirement; choose MKV. No re-encoding was done", "媒体校验：实际编解码器不满足 MP4 兼容性要求；请选择 MKV。未进行重新编码"),
+    ("Media verification: the audio language does not match the selected language", "媒体校验：音频语言与所选语言不匹配"),
+    ("Media verification: the audio track order/codec does not match the selected stream", "媒体校验：音频轨顺序/编解码器与所选流不匹配"),
+    ("Media verification: the audio track order/language does not match the selected stream", "媒体校验：音频轨顺序/语言与所选流不匹配"),
+    ("Media verification: the default-stream flag of the multiple audio tracks could not be verified", "媒体校验：无法校验多个音频轨的默认流标记"),
+    ("Media verification: the external subtitle default flag does not match", "媒体校验：外挂字幕默认标记不匹配"),
+    ("Media verification: the external subtitle language/order does not match the selected track", "媒体校验：外挂字幕语言/顺序与所选轨不匹配"),
+    ("Media verification: the output could not be read", "媒体校验：无法读取输出"),
+    ("Media verification: the sampled start/middle/end section could not be decoded", "媒体校验：采样的开头/中间/结尾片段无法解码"),
+    ("Media verification: the selected HDR/dynamic range could not be verified in the output", "媒体校验：无法在输出中校验所选 HDR/动态范围"),
+    ("Media verification: the selected audio codec does not match in the output", "媒体校验：所选音频编解码器与输出不匹配"),
+    ("Media verification: the selected audio codec is not in the output", "媒体校验：输出中不含所选音频编解码器"),
+    ("Media verification: the selected audio language tag is not in the output", "媒体校验：输出中不含所选音频语言标记"),
+    ("Media verification: the selected audio stream is missing; it could not be confirmed that the source is truly silent. Pick the main HLS/DASH playlist", "媒体校验：所选音频流缺失；无法确认源确实无声。请选择主 HLS/DASH 播放列表"),
+    ("Media verification: the selected exact resolution is not in the output", "媒体校验：输出中不含所选精确分辨率"),
+    ("Media verification: the selected single audio track could not be verified", "媒体校验：无法校验所选单个音频轨"),
+    ("Media verification: the selected video codec does not match in the output", "媒体校验：所选视频编解码器与输出不匹配"),
+    ("Media verification: the selected video format is not in the metadata", "媒体校验：元数据中不含所选视频格式"),
+    ("Media verification: the selected video frame rate does not match in the output", "媒体校验：所选视频帧率与输出不匹配"),
+    ("Media verification: the selected video height does not match in the output", "媒体校验：所选视频高度与输出不匹配"),
+    ("Media verification: the selected video stream is not in the output", "媒体校验：输出中不含所选视频流"),
+    ("Media verification: the source duration is known but the output timestamps could not be read", "媒体校验：已知源时长，但无法读取输出时间戳"),
+    ("Media verification: the video stream is missing", "媒体校验：视频流缺失"),
+    ("Media verification: unexpected video stream in an audio-only output", "媒体校验：纯音频输出中出现意外的视频流"),
+    ("Media workspace ownership could not be verified; artifacts were kept", "媒体工作区所有权无法校验；产物已保留"),
+    ("Metered connection and Battery saver: downloads are on hold", "按流量计费连接和节电模式：下载已暂停"),
+    ("Metered connection: downloads are on hold", "按流量计费连接：下载已暂停"),
+    ("Mini panel", "迷你面板"),
+    ("Minimize", "最小化"),
+    ("Minimize to the notification area when closing the window", "关闭窗口时最小化到通知区域"),
+    ("Missing components are installed.", "正在安装缺失的组件。"),
+    ("Modern", "现代"),
+    ("Modern - the Windows 11 look", "现代 - Windows 11 外观"),
+    ("Move selected job", "移动所选任务"),
+    ("Move to bottom\tAlt+End", "移至底部\tAlt+End"),
+    ("Move to queue", "移至队列"),
+    ("Move to top\tAlt+Home", "移至顶部\tAlt+Home"),
+    ("Moving to quarantine failed", "移至隔离区失败"),
+    ("Multiple audio selection cannot be used together with the legacy single audio fields", "多音频选择不能与旧版单音频字段同时使用"),
+    ("Multiple audio selection cannot be used together with the legacy single audio selection", "多音频选择不能与旧版单音频选择同时使用"),
+    ("Multiple audio selection is only available for video output", "多音频选择仅适用于视频输出"),
+    ("Multiple video format IDs cannot be used together.", "多个视频格式 ID 不能同时使用。"),
+    ("Mute notifications for 1 hour", "通知静音 1 小时"),
+    ("Name", "名称"),
+    ("Name from the server", "使用服务器提供的名称"),
+    ("Name resolution failed (DNS)", "名称解析失败 (DNS)"),
+    ("Name:", "名称："),
+    ("Native Messaging registration completed.", "原生消息传递注册完成。"),
+    ("Native Messaging registration removed.", "原生消息传递注册已移除。"),
+    ("Network", "网络"),
+    ("Network connection capacity is full", "网络连接容量已满"),
+    ("New download", "新建下载"),
+    ("New download...", "新建下载..."),
+    ("New file name:", "新文件名："),
+    ("New record", "新建记录"),
+    ("New rule", "新建规则"),
+    ("Next", "下一个"),
+    ("No", "否"),
+    ("No HTTP/HTTPS link was found in the dropped items.", "拖放的项目中未找到 HTTP/HTTPS 链接。"),
+    ("No HTTP/HTTPS link was found in the dropped text.", "拖放的文本中未找到 HTTP/HTTPS 链接。"),
+    ("No MP4-compatible audio codec was found in the selected language; choose MKV", "所选语言中没有兼容 MP4 的音频编码，请选择 MKV"),
+    ("No MP4-compatible video codec was found at the selected resolution; choose MKV", "所选分辨率下没有兼容 MP4 的视频编码，请选择 MKV"),
+    ("No Windows x64 LGPL converter release-branch ZIP asset was found in the latest upstream release", "最新上游版本中未找到 Windows x64 LGPL 转换器发布分支 ZIP 资产"),
+    ("No active completion countdown.", "没有正在进行的完成倒计时。"),
+    ("No active downloads.", "没有正在进行的下载。"),
+    ("No capacity for the network connection became free in time", "网络连接容量未能及时释放"),
+    ("No countdown is active", "没有活动的倒计时"),
+    ("No download is attached to this window.", "此窗口未关联任何下载。"),
+    ("No downloadable media format found", "未找到可下载的媒体格式"),
+    ("No entries for this download yet.", "此下载尚无条目。"),
+    ("No error was recorded for this download.", "此下载未记录错误。"),
+    ("No failure was found to report", "未发现可报告的失败"),
+    ("No free output name was found", "未找到可用的输出名称"),
+    ("No free output name was found in this folder.", "此文件夹中未找到可用的输出名称。"),
+    ("No jobs were selected to move.", "未选择要移动的任务。"),
+    ("No legacy extension policy entry was found.", "未找到旧的扩展策略条目。"),
+    ("No more than 128 synchronizations can be defined.", "最多可定义 128 个同步。"),
+    ("No more than 256 folder rules can be defined.", "最多可定义 256 条文件夹规则。"),
+    ("No more than 64 site logins can be defined.", "最多可定义 64 个网站登录。"),
+    ("No pending job", "无待处理任务"),
+    ("No proxy", "无代理"),
+    ("No refreshable source page was saved for this job.", "此任务未保存可刷新的源页面。"),
+    ("No running SSDownload instance was found", "未找到正在运行的 SSDownload 实例"),
+    ("No suitable stable media component release was found", "未找到合适的稳定媒体组件版本"),
+    ("No tool information yet. The install button downloads safe upstream versions for anything missing.", "暂无工具信息。安装按钮会为缺失项下载安全的上游版本。"),
+    ("Normal", "正常"),
+    ("Not all selected audio streams were found in the browser transfer", "浏览器传输中未找到全部所选音频流"),
+    ("Not all selected subtitle streams were found in the browser transfer", "浏览器传输中未找到全部所选字幕流"),
+    ("Not enough disk space", "磁盘空间不足"),
+    ("Not installed", "未安装"),
+    ("Notification", "通知"),
+    ("OK", "确定"),
+    ("Off", "关闭"),
+    ("Only HTTP, HTTPS and FTP addresses are supported", "仅支持 HTTP、HTTPS 和 FTP 地址"),
+    ("Only HTTP/HTTPS media addresses are supported", "仅支持 HTTP/HTTPS 媒体地址"),
+    ("Only a completed file that exists on disk can be opened.", "只能打开磁盘上存在的已完成文件。"),
+    ("Only completed files can be renamed.", "只能重命名已完成的文件。"),
+    ("Only one external subtitle can be the default", "只能有一个外部字幕为默认"),
+    ("Only one inspection can run at a time", "一次只能运行一个检查"),
+    ("Only one site login can be defined per host.", "每个主机只能定义一个网站登录。"),
+    ("Open", "打开"),
+    ("Open SSDownload", "打开 SSDownload"),
+    ("Open SSDownload and check its status", "打开 SSDownload 并检查其状态"),
+    ("Open download folder", "打开下载文件夹"),
+    ("Open file", "打开文件"),
+    ("Open fol&der", "打开文件夹(&D)"),
+    ("Open in Firefox Add-ons", "在 Firefox 附加组件中打开"),
+    ("Open in the Chrome Web Store", "在 Chrome 网上应用店中打开"),
+    ("Open log folder", "打开日志文件夹"),
+    ("Open page", "打开页面"),
+    ("Open the error details.", "打开错误详情。"),
+    ("Open the extension folder", "打开扩展文件夹"),
+    ("Open the file", "打开文件"),
+    ("Open the manifest file", "打开清单文件"),
+    ("Open when done", "完成后打开"),
+    ("Open window", "打开窗口"),
+    ("Operation stopped while collecting manifest source evidence", "收集清单源证据时操作已停止"),
+    ("Original audio", "原始音频"),
+    ("Output:", "输出："),
+    ("Overall speed limit (KiB/s, 0 = unlimited):", "总速度限制（KiB/s，0 = 不限速）："),
+    ("Ownership of the work folder could not be proven; files were kept", "无法证明工作文件夹的所有权；文件已保留"),
+    ("Pa&use all", "全部暂停(&U)"),
+    ("Page size must be between 1 and 500", "页面大小必须在 1 到 500 之间"),
+    ("Partitioned and unpartitioned values for the same cookie cannot be combined safely", "同一 cookie 的分区与非分区值无法安全合并"),
+    ("Password (empty = keep):", "密码（留空 = 保留）："),
+    ("Pause", "暂停"),
+    ("Pause / Resume", "暂停 / 继续"),
+    ("Pause active downloads before changing video/audio support.", "更改视频/音频支持前先暂停活动下载。"),
+    ("Pause all", "全部暂停"),
+    ("Paused", "已暂停"),
+    ("Per-item format/audio/external subtitle selection cannot be used for a playlist", "播放列表不能使用逐项格式/音频/外挂字幕选择"),
+    ("Per-server limit", "每服务器限制"),
+    ("Per-server limit (1–16):", "每服务器限制（1-16）："),
+    ("Periodic check enabled", "已启用定期检查"),
+    ("Periodic file sync", "定期文件同步"),
+    ("Pin", "固定"),
+    ("Play a sound when a download completes", "下载完成时播放声音"),
+    ("Play the video on the page and try again", "在页面中播放该视频后重试"),
+    ("Playlist items must be in the form 1-10,15", "播放列表项必须为 1-10,15 形式"),
+    ("Playlist items must look like 1-10,15.", "播放列表项格式应类似 1-10,15。"),
+    ("Preparing resolutions...", "正在准备分辨率..."),
+    ("Preparing the download...", "正在准备下载..."),
+    ("Press Ctrl+N for a new download or drop a link on the window. Even in the background, Ctrl+Shift+D adds the clipboard's link. In the browser, the SSDownload button over a video lets you pick the quality.", "按 Ctrl+N 新建下载，或将链接拖到窗口。即使处于后台，Ctrl+Shift+D 也可添加剪贴板中的链接。在浏览器中，视频上的 SSDownload 按钮可选择画质。"),
+    ("Press Ctrl+N for a new download.", "按 Ctrl+N 新建下载。"),
+    ("Priority", "优先级"),
+    ("Priority:", "优先级："),
+    ("Processing", "正在处理"),
+    ("Processing media", "正在处理媒体"),
+    ("Program arguments (JSON)", "程序参数 (JSON)"),
+    ("Programs", "程序"),
+    ("Progress", "进度"),
+    ("Proxy address:", "代理地址："),
+    ("Proxy authentication was rejected (HTTP 407)", "代理认证被拒绝 (HTTP 407)"),
+    ("Proxy password (empty = keep):", "代理密码（留空 = 保留）："),
+    ("Proxy user name:", "代理用户名："),
+    ("Proxy:", "代理："),
+    ("Quality (full format; codec/FPS/HDR details listed):", "质量(完整格式;列出编解码器/帧率/HDR 详情):"),
+    ("Quarantine folder", "隔离文件夹"),
+    ("Queue IDs must be unique.", "队列 ID 必须唯一。"),
+    ("Queue concurrency must be between 1 and 16.", "队列并发数必须在 1 到 16 之间。"),
+    ("Queue database error", "队列数据库错误"),
+    ("Queue enabled", "队列已启用"),
+    ("Queue manager", "队列管理器"),
+    ("Queue not found", "找不到队列"),
+    ("Queue not found.", "找不到队列。"),
+    ("Queue time windows must not overlap.", "队列时间窗口不能重叠。"),
+    ("Queue weekdays must be unique.", "队列星期必须唯一。"),
+    ("Queued", "已排队"),
+    ("Queued because of a limit", "因限制而排队"),
+    ("Queues:", "队列："),
+    ("Quota", "配额"),
+    ("Quota (bytes; 0: unlimited):", "配额(字节;0:不限):"),
+    ("R&emove selected\tDelete", "移除所选(&E)\tDelete"),
+    ("Re&move", "移除(&M)"),
+    ("Re&sume all", "全部继续(&S)"),
+    ("Reading status...", "正在读取状态..."),
+    ("Ready", "就绪"),
+    ("Receiving the browser transfer securely", "正在安全接收浏览器传输"),
+    ("Record filename is missing", "缺少录制文件名"),
+    ("Recording a live stream; it runs until the stream ends", "正在录制直播流;将持续到直播流结束"),
+    ("Recovery ownership conflicted", "恢复所有权冲突"),
+    ("Redirecting an HTTPS connection to an insecure address was rejected.", "已拒绝将 HTTPS 连接重定向到不安全地址。"),
+    ("Refresh source", "刷新源"),
+    ("Refresh source address", "刷新源地址"),
+    ("Refresh source address...", "刷新源地址..."),
+    ("Refresh the source and try again", "刷新源后重试"),
+    ("Refreshing a direct source requires a strong HTTP content identity", "刷新直链源需要强 HTTP 内容标识"),
+    ("Release notes", "发行说明"),
+    ("Remaining", "剩余"),
+    ("Remove", "移除"),
+    ("Remove completed from the list (days, 0 = never):", "从列表中移除已完成(天数,0 = 永不):"),
+    ("Remove download", "移除下载"),
+    ("Remove downloads", "移除下载"),
+    ("Remove selected", "移除所选"),
+    ("Remove, Pause / Resume and Open actions apply to all selected jobs.", "移除、暂停/继续和打开操作会应用于所有选中的任务。"),
+    ("Remove...", "移除..."),
+    ("Removing", "正在移除"),
+    ("Rename", "重命名"),
+    ("Rename...", "重命名..."),
+    ("Reopen the wizard...", "重新打开向导..."),
+    ("Replace the old file (default: keep versions)", "替换旧文件（默认：保留版本）"),
+    ("Report problem", "报告问题"),
+    ("Request accepted", "请求已接受"),
+    ("Required media components are not installed", "未安装所需的媒体组件"),
+    ("Resource not found (404)", "找不到资源 (404)"),
+    ("Restart the download", "重新开始下载"),
+    ("Resume", "继续"),
+    ("Resume all", "全部继续"),
+    ("Resume support:", "续传支持："),
+    ("Resume this job from the browser transfer on its source tab; the transfer method was not changed.", "在源标签页从浏览器传输继续此任务；传输方式未改变。"),
+    ("Retries in a row without progress", "连续无进展时的重试次数"),
+    ("Retries in a row without progress:", "连续无进展时的重试次数："),
+    ("Retries without progress", "无进展时的重试次数"),
+    ("Retry", "重试"),
+    ("Retry &failed", "重试失败项(&F)"),
+    ("Review the settings", "检查设置"),
+    ("Right away when empty", "为空时立即开始"),
+    ("Right-click the icon at the bottom right: speed limit, shut down when done, quiet mode and the mini panel live there. The Network and Behaviour settings tabs manage proxy, sleep prevention and notifications.", "右键单击右下角的图标：速度限制、完成后关机、安静模式和迷你面板都在那里。网络和行为设置选项卡管理代理、防止睡眠和通知。"),
+    ("Rules (edit the selected row; with no selection a new rule is added):", "规则（编辑选中的行；未选中时会添加新规则）："),
+    ("Run the selected program", "运行选定的程序"),
+    ("S&maller details pane", "更小的详细信息窗格(&M)"),
+    ("SHA-256 (optional, 64 hexadecimal characters):", "SHA-256（可选，64 个十六进制字符）："),
+    ("SHA-256 verification failed", "SHA-256 校验失败"),
+    ("SHA-256 verification failed; the partial file was deleted and a retry downloads it again", "SHA-256 校验失败；未完成的文件已删除，重试将重新下载"),
+    ("SHA-256 verified", "SHA-256 校验通过"),
+    ("SOCKS5 authentication was rejected", "SOCKS5 认证被拒绝"),
+    ("SSD-TOL-002 The tool archive exceeds the 1 GiB limit", "SSD-TOL-002 工具压缩包超过 1 GiB 限制"),
+    ("SSDownload - Download Manager", "SSDownload - 下载管理器"),
+    ("SSDownload - native Windows file/video/audio manager\n\nssdownload.exe                         Open the desktop\n  --background                          Start in the system tray\n  --data-dir DIR                        Separate user data folder\n  --add URL                             Add to the queue\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n  --request-json FILE                    Add from an AddRequest JSON file\n  --action-json FILE                     Run an action JSON file (e.g. a site crawl)\n  --inspect URL                          Print video/audio information as JSON\n  --status [--status-offset 0 --status-limit 100]   Paged status JSON\n  --diagnose [--diagnose-hours 24]      Event log summary JSON (site, code, outcome)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --set-settings FILE                    Save a Settings JSON file\n  --install-tools [--update-tools]       Install the verified media tools\n  --setup-tools                          Install missing media tools without starting the app\n  --browser-setup                        Open the browser setup\n  --remove-extension-policies            Remove the legacy browser extension policy\n  --register-host | --unregister-host    Native Messaging registration\n  --enable-autostart | --disable-autostart   Start at sign-in\n  --quit                                 Close the running app\n  --debug                                Developer mode (skips the wizard and the automatic tool install)\n  --version | --help\n\nDRM is not supported. Network and session limits depend on the site.\n", "SSDownload - 原生 Windows 文件/视频/音频管理器\n\nssdownload.exe                         打开桌面版\n  --background                          在系统托盘启动\n  --data-dir DIR                        独立的用户数据文件夹\n  --add URL                             添加到队列\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n  --request-json FILE                    从 AddRequest JSON 文件添加\n  --action-json FILE                     运行操作 JSON 文件（例如网站抓取）\n  --inspect URL                          以 JSON 输出视频/音频信息\n  --status [--status-offset 0 --status-limit 100]   分页状态 JSON\n  --diagnose [--diagnose-hours 24]      事件日志摘要 JSON（网站、代码、结果）\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --set-settings FILE                    保存设置 JSON 文件\n  --install-tools [--update-tools]       安装已验证的媒体组件\n  --setup-tools                          不启动应用，安装缺失的媒体组件\n  --browser-setup                        打开浏览器设置\n  --remove-extension-policies            移除旧的浏览器扩展策略\n  --register-host | --unregister-host    本机消息注册\n  --enable-autostart | --disable-autostart   登录时启动\n  --quit                                 关闭正在运行的应用\n  --debug                                开发者模式（跳过向导和自动安装媒体组件）\n  --version | --help\n\n不支持 DRM。网络和会话限制取决于网站。\n"),
+    ("SSDownload adds the extension to Chrome and Edge itself. The next time you open the browser, click <b>Enable extension</b> on the <b>New extension added</b> notice.", "SSDownload 会自行将扩展添加到 Chrome 和 Edge。下次打开浏览器时，在 <b>已添加新扩展</b> 提示上点击 <b>启用扩展</b>。"),
+    ("SSDownload browser extension", "SSDownload 浏览器扩展"),
+    ("SSDownload could not be started in the background", "SSDownload 无法在后台启动"),
+    ("SSDownload error", "SSDownload 错误"),
+    ("SSDownload has registered the connection to Firefox. Add the add-on from Firefox Add-ons (addons.mozilla.org).", "SSDownload 已注册与 Firefox 的连接。请从 Firefox 附加组件（addons.mozilla.org）添加该附加组件。"),
+    ("SSDownload is running", "SSDownload 正在运行"),
+    ("SSDownload page markup", "SSDownload 页面标记"),
+    ("SSDownload settings", "SSDownload 设置"),
+    ("SSDownload setup", "SSDownload 安装"),
+    ("SSDownload started but the local channel did not become ready.", "SSDownload 已启动，但本地通道未就绪。"),
+    ("SSDownload update", "SSDownload 更新"),
+    ("SSDownload update error", "SSDownload 更新错误"),
+    ("Safely extracting the verified LGPL archive", "正在安全解压已验证的 LGPL 压缩包"),
+    ("Safely extracting the verified archive", "正在安全解压已验证的压缩包"),
+    ("Save", "保存"),
+    ("Save policy", "保存策略"),
+    ("Scan site links", "扫描网站链接"),
+    ("Scan within limits", "在限制范围内扫描"),
+    ("Schedule", "计划"),
+    ("Scheduled", "已计划"),
+    ("Scheduled limit (KiB/s):", "计划限制 (KiB/s)："),
+    ("Scheduled speed limit", "计划速度限制"),
+    ("Search", "搜索"),
+    ("Search downloads", "搜索下载"),
+    ("Search:", "搜索："),
+    ("Select &all\tCtrl+A", "全选(&A)\tCtrl+A"),
+    ("Select a completion action", "选择完成操作"),
+    ("Select a download job. Press Ctrl+N to add a URL or drag a link onto the window.", "选择下载任务。按 Ctrl+N 添加 URL，或将链接拖到窗口。"),
+    ("Select a job.", "选择任务。"),
+    ("Select a queue", "选择队列"),
+    ("Select a single download.", "选择单个下载。"),
+    ("Select at least one usage mode.", "至少选择一种使用模式。"),
+    ("Select at least one usage purpose.", "至少选择一种使用目的。"),
+    ("Select one or more downloads in the list first.", "先在列表中选择一个或多个下载。"),
+    ("Select the job to move in the main list first", "先在主列表中选择要移动的任务"),
+    ("Select the queue to update", "选择要更新的队列"),
+    ("Select the record to check", "选择要检查的记录"),
+    ("Select the record to remove", "选择要移除的记录"),
+    ("Select the rule to delete", "选择要删除的规则"),
+    ("Select the target queue", "选择目标队列"),
+    ("Separate audio tracks can only be merged with a video format that has no audio", "分离的音频轨道只能与不含音频的视频格式合并"),
+    ("Server busy (429/503)", "服务器繁忙（429/503）"),
+    ("Settings", "设置"),
+    ("Settings saved.", "设置已保存。"),
+    ("Settings...", "设置..."),
+    ("Show a notification when a download completes", "下载完成时显示通知"),
+    ("Show an open card at the bottom right when a download completes", "下载完成时在右下角显示打开卡片"),
+    ("Show details", "显示详情"),
+    ("Show in folder", "在文件夹中显示"),
+    ("Show job log...", "显示任务日志..."),
+    ("Show site download entries in the browser", "在浏览器中显示网站下载条目"),
+    ("Show the &tour", "显示导览(&T)"),
+    ("Shut down the computer", "关闭计算机"),
+    ("Shut down when done", "完成后关机"),
+    ("Single and multiple audio selections cannot be combined.", "单个音频选择与多个音频选择不能组合。"),
+    ("Site e&xplorer...", "网站浏览(&X)..."),
+    ("Site lo&gins...", "网站登录(&G)..."),
+    ("Site logins", "网站登录"),
+    ("Site permission is required; allow this site in the browser extension.", "需要网站权限；请在浏览器扩展中允许此网站。"),
+    ("Site session: included", "网站会话：已包含"),
+    ("Site session: none", "网站会话：无"),
+    ("Site-crawl session not found", "未找到网站抓取会话"),
+    ("Size or SHA-256 verification failed", "大小或 SHA-256 校验失败"),
+    ("Skip", "跳过"),
+    ("Skip this version", "跳过此版本"),
+    ("Source preparation was stopped", "源准备已停止"),
+    ("Source refresh stopped", "源刷新已停止"),
+    ("Space", "空格"),
+    ("Speed", "速度"),
+    ("Speed &limit...", "速度限制(&L)..."),
+    ("Speed limit", "速度限制"),
+    ("Speed limit (KiB/s, 0 = unlimited):", "速度限制 (KiB/s，0 = 不限制)："),
+    ("Speed limit for the selected download (KiB/s, 0 = global limit):", "所选下载的速度限制 (KiB/s，0 = 全局限制)："),
+    ("Start", "开始"),
+    ("Start (HH:MM):", "开始时间 (HH:MM)："),
+    ("Start at Windows sign-in", "Windows 登录时启动"),
+    ("Start now", "立即开始"),
+    ("Start:", "开始时间："),
+    ("Starting URL:", "起始 URL："),
+    ("Starting now", "立即开始"),
+    ("Starting the installation; the application will reopen", "正在开始安装，应用程序将重新打开"),
+    ("State", "状态"),
+    ("States", "状态"),
+    ("Status of the media components for video/audio downloads:", "视频/音频下载的媒体组件状态："),
+    ("Status:", "状态："),
+    ("Stream integrity could not be verified", "无法验证流完整性"),
+    ("Subtitle embedding is only supported for video output", "仅视频输出支持嵌入字幕"),
+    ("Subtitle language", "字幕语言"),
+    ("Syn&c manager...", "同步管理器(&C)..."),
+    ("Sync policies:", "同步策略："),
+    ("Synchronization IDs must be unique.", "同步 ID 必须唯一。"),
+    ("Synchronization is already running.", "同步已在运行。"),
+    ("Synchronization not found", "未找到同步"),
+    ("Synchronization requires an HTTP/HTTPS URL without user credentials.", "同步需要使用不含用户凭据的 HTTP/HTTPS URL。"),
+    ("Take over browser downloads (by file type)", "接管浏览器下载 (按文件类型)"),
+    ("Takes effect after a restart", "重启后生效"),
+    ("Target file:", "目标文件："),
+    ("Target folder:", "目标文件夹："),
+    ("Target queue not found.", "未找到目标队列。"),
+    ("Text files (*.txt)|*.txt|All files (*.*)|*.*|", "文本文件 (*.txt)|*.txt|所有文件 (*.*)|*.*|"),
+    ("The Chrome Native Messaging manifest could not be written", "无法写入 Chrome 原生消息传递清单"),
+    ("The Chrome extension folder could not be converted to a URL", "无法将 Chrome 扩展文件夹转换为 URL"),
+    ("The FTP connection was stopped while waiting for capacity", "FTP 连接在等待容量时被停止"),
+    ("The FTP partial file's identity could not be proven; it cannot be reused and the next attempt restarts the download from the beginning", "无法确认 FTP 部分文件的身份；它无法被复用，下次尝试将从头重新开始下载"),
+    ("The FTP server information could not be retrieved", "无法获取 FTP 服务器信息"),
+    ("The FTP server refused to resume; the next attempt restarts the download from the beginning", "FTP 服务器拒绝继续；下次尝试将从头重新开始下载"),
+    ("The FTP transfer did not complete", "FTP 传输未完成"),
+    ("The Firefox Native Messaging manifest could not be written", "无法写入 Firefox 原生消息传递清单"),
+    ("The Firefox add-on manifest could not be converted to a URL", "无法将 Firefox 扩展清单转换为 URL"),
+    ("The HLS URI attribute is not closed", "HLS URI 属性未闭合"),
+    ("The HLS segment URL is outside the safe HTTP/HTTPS scope", "HLS 分片 URL 超出安全的 HTTP/HTTPS 范围"),
+    ("The HLS/DASH source refresh handover record does not match the existing workspace", "HLS/DASH 源刷新交接记录与现有工作区不匹配"),
+    ("The HTTPS protocol limit could not be applied", "无法应用 HTTPS 协议限制"),
+    ("The HTTPS transfer failed", "HTTPS 传输失败"),
+    ("The Native Messaging folder could not be created", "无法创建原生消息传递文件夹"),
+    ("The Native Messaging input could not be read", "无法读取原生消息传递输入"),
+    ("The Native Messaging length header was cut off", "原生消息传递长度头被截断"),
+    ("The Native Messaging message was cut off", "原生消息传递消息被截断"),
+    ("The Native Messaging sender start time could not be read", "无法读取原生消息传递发送方启动时间"),
+    ("The Retry-After delay exceeds the supported time range", "Retry-After 延迟超出支持的时间范围"),
+    ("The Retry-After duration exceeds the supported time range", "Retry-After 时长超出支持的时间范围"),
+    ("The SHA-256 checksum must be 64 hexadecimal characters", "SHA-256 校验和必须为 64 个十六进制字符"),
+    ("The SHA-256 value must be exactly 64 hexadecimal characters.", "SHA-256 值必须正好是 64 个十六进制字符。"),
+    ("The SOCKS5 credentials are too long", "SOCKS5 凭据过长"),
+    ("The SOCKS5 reply is invalid", "SOCKS5 回复无效"),
+    ("The SOCKS5 server offered no supported authentication method", "SOCKS5 服务器未提供受支持的身份验证方法"),
+    ("The SOCKS5 server sent an invalid reply", "SOCKS5 服务器发送了无效回复"),
+    ("The SOCKS5 target host name is too long", "SOCKS5 目标主机名过长"),
+    ("The SSDownload desktop interface is available only on Windows", "SSDownload 桌面界面仅在 Windows 上可用"),
+    ("The SSDownload executable was not found", "未找到 SSDownload 可执行文件"),
+    ("The SSDownload local communication channel could not be created", "无法创建 SSDownload 本地通信通道"),
+    ("The SSDownload local communication reply is invalid", "SSDownload 本地通信回复无效"),
+    ("The SSDownload local pipe is served by a process of another user; nothing was sent", "SSDownload 本地管道由其他用户的进程提供；未发送任何内容"),
+    ("The URL contains an invalid line character", "URL 包含无效的换行字符"),
+    ("The URL does not contain a host name", "URL 不包含主机名"),
+    ("The URL is invalid", "URL 无效"),
+    ("The Windows Job could not be created", "无法创建 Windows 作业"),
+    ("The Windows Job limit could not be set", "无法设置 Windows 作业限制"),
+    ("The Windows message loop failed", "Windows 消息循环失败"),
+    ("The Zone.Identifier data could not be saved", "无法保存 Zone.Identifier 数据"),
+    ("The Zone.Identifier data could not be written", "无法写入 Zone.Identifier 数据"),
+    ("The action JSON file could not be read", "无法读取操作 JSON 文件"),
+    ("The active tool manifest could not be replaced atomically", "无法原子替换活动工具清单"),
+    ("The active-job limit for this server is reached.", "已达此服务器的活动任务上限。"),
+    ("The active-job or queue concurrency limit is reached.", "已达活动任务或队列并发上限。"),
+    ("The address is invalid or unsupported", "地址无效或不受支持"),
+    ("The alert window class could not be registered", "无法注册警报窗口类"),
+    ("The analysis has no resolution information.", "分析结果没有分辨率信息。"),
+    ("The application data folder could not be created", "无法创建应用数据文件夹"),
+    ("The application is closing; waiting for the running downloads to stop.", "应用正在关闭，等待正在运行的下载停止。"),
+    ("The application is shutting down", "应用正在关闭"),
+    ("The application path could not be found", "无法找到应用路径"),
+    ("The application's shutdown could not be monitored", "无法监视应用程序的关闭"),
+    ("The archive contains a path that escapes the target folder", "压缩包中包含跳出目标文件夹的路径"),
+    ("The archive contains too many entries", "压缩包中的条目过多"),
+    ("The archive size overflowed", "压缩包大小溢出"),
+    ("The archive's expanded size exceeds the security limit", "压缩包解压后的大小超出安全限制"),
+    ("The atomic handover record of the refreshed HLS/DASH source is corrupt", "刷新后的 HLS/DASH 源的原子交接记录已损坏"),
+    ("The atomic handover record of the refreshed HLS/DASH source was not found; work files were kept", "未找到刷新后的 HLS/DASH 源的原子交接记录；工作文件已保留"),
+    ("The automatic source resolved to a download type that is not allowed by your usage purpose settings", "自动源解析出的下载类型不被你的使用目的设置允许"),
+    ("The browser Native Messaging registration could not be made", "无法创建浏览器本机消息传递注册"),
+    ("The browser Native Messaging registration could not be removed", "无法移除浏览器本机消息传递注册"),
+    ("The browser audio stream does not match the selected format id", "浏览器音频流与所选格式 id 不匹配"),
+    ("The browser audio stream does not match the selected language", "浏览器音频流与所选语言不匹配"),
+    ("The browser chunk hash or size is not valid", "浏览器分块的哈希或大小无效"),
+    ("The browser chunk sequence or offset does not match", "浏览器分块的序号或偏移不匹配"),
+    ("The browser connection could not be registered", "无法注册浏览器连接"),
+    ("The browser connection permit does not match the transfer generation", "浏览器连接许可与传输代次不匹配"),
+    ("The browser connection permit is not valid", "浏览器连接许可无效"),
+    ("The browser connection was lost; resume it explicitly", "浏览器连接已丢失；请显式继续"),
+    ("The browser data exceeds the expected size", "浏览器数据超出预期大小"),
+    ("The browser extension could not be registered for Chrome/Edge", "无法为 Chrome/Edge 注册浏览器扩展"),
+    ("The browser extension files were not found. Repair the installation or unpack the portable package again.", "未找到浏览器扩展文件。请修复安装或重新解压便携包。"),
+    ("The browser extension registration could not be removed", "无法移除浏览器扩展注册"),
+    ("The browser job ID is not valid", "浏览器任务 ID 无效"),
+    ("The browser manifest duration is not valid", "浏览器清单时长无效"),
+    ("The browser media output to verify was not found", "未找到待校验的浏览器媒体输出"),
+    ("The browser media stream was not found in the working file", "在工作文件中未找到浏览器媒体流"),
+    ("The browser media target already exists; the existing user file was not overwritten", "浏览器媒体目标已存在；未覆盖已有的用户文件"),
+    ("The browser media target folder is missing", "浏览器媒体目标文件夹缺失"),
+    ("The browser request id cannot be reused.", "浏览器请求 id 无法复用。"),
+    ("The browser request no longer belongs to this job.", "浏览器请求已不再属于此任务。"),
+    ("The browser resume checkpoint is too large", "浏览器续传检查点过大"),
+    ("The browser sent a video stream in an audio-only transfer", "浏览器在仅音频传输中发送了视频流"),
+    ("The browser sent an unknown media stream role", "浏览器发送了未知的媒体流角色"),
+    ("The browser setup page could not be opened", "无法打开浏览器设置页面"),
+    ("The browser setup page could not be placed atomically", "无法以原子方式放置浏览器设置页面"),
+    ("The browser setup page could not be prepared", "无法准备浏览器设置页面"),
+    ("The browser stream definition is not valid", "浏览器流定义无效"),
+    ("The browser stream failed SHA-256 verification", "浏览器流未通过 SHA-256 校验"),
+    ("The browser stream is incomplete", "浏览器流不完整"),
+    ("The browser transfer authorization is not valid or was cancelled", "浏览器传输授权无效或已取消"),
+    ("The browser transfer can no longer write to this job.", "浏览器传输无法再写入此任务。"),
+    ("The browser transfer chunk exceeds its size limit", "浏览器传输数据块超出其大小限制"),
+    ("The browser transfer does not contain exactly one selected video stream", "浏览器传输未包含恰好一个选定的视频流"),
+    ("The browser transfer does not match the verified size", "浏览器传输与已验证的大小不符"),
+    ("The browser transfer file was not found", "未找到浏览器传输文件"),
+    ("The browser transfer record is too large", "浏览器传输记录过大"),
+    ("The browser transfer record version is not valid", "浏览器传输记录版本无效"),
+    ("The browser transfer sender exited; 1 network permit is kept safely until the Chrome request is confirmed", "浏览器传输发送方已退出；在 Chrome 请求确认前，1 个网络许可将被安全保留"),
+    ("The browser transfer sender exited; a new request cannot be authorized.", "浏览器传输发送方已退出；无法授权新请求。"),
+    ("The browser transfer sender exited; the authorization was revoked", "浏览器传输发送方已退出；授权已被撤销"),
+    ("The browser transfer sender identity is missing", "缺少浏览器传输发送方标识"),
+    ("The browser transfer sender identity is not exposed to the extension", "浏览器传输发送方标识未向扩展公开"),
+    ("The browser transfer sender is no longer the same process", "浏览器传输发送方已不是同一进程"),
+    ("The browser transfer sender process could not be opened", "无法打开浏览器传输发送方进程"),
+    ("The browser transfer sender release command is not exposed to the extension", "浏览器传输发送方释放命令未向扩展公开"),
+    ("The browser transfer sender start time could not be read", "无法读取浏览器传输发送方启动时间"),
+    ("The browser transfer size could not be verified.", "无法验证浏览器传输大小。"),
+    ("The browser transfer stopped at the queue quota, time, or concurrency limit", "浏览器传输因队列配额、时间或并发限制而停止"),
+    ("The browser transfer was paused", "浏览器传输已暂停"),
+    ("The browser video stream does not match the selected format id", "浏览器视频流与选定的格式 ID 不符"),
+    ("The browser work folder contains a reparse point", "浏览器工作文件夹包含重解析点"),
+    ("The candidate selection is empty or contains duplicates.", "候选项选择为空或包含重复项。"),
+    ("The card window class could not be registered", "无法注册卡片窗口类"),
+    ("The child process stderr could not be captured", "无法捕获子进程标准错误"),
+    ("The child process stdout could not be captured", "无法捕获子进程标准输出"),
+    ("The chunk encoding is not valid", "数据块编码无效"),
+    ("The chunk offset overflowed", "数据块偏移溢出"),
+    ("The chunk sequence overflowed", "数据块序号溢出"),
+    ("The client access token could not be read", "无法读取客户端访问令牌"),
+    ("The clipboard does not contain a valid HTTP/HTTPS link.", "剪贴板中没有有效的 HTTP/HTTPS 链接。"),
+    ("The command-line output could not be written", "无法写入命令行输出"),
+    ("The completed file could not be moved safely", "无法安全移动已完成的文件"),
+    ("The completed media file was not found", "未找到已完成的媒体文件"),
+    ("The completed playlist file has changed", "已完成的播放列表文件已发生变化"),
+    ("The completed playlist file was not found", "未找到已完成的播放列表文件"),
+    ("The completion action countdown cannot exceed one hour.", "完成操作倒计时不能超过一小时。"),
+    ("The completion action was cancelled by the user.", "完成操作已被用户取消。"),
+    ("The completion program must use an absolute path and accept no more than 64 arguments.", "完成程序必须使用绝对路径，且参数不能超过 64 个。"),
+    ("The completion record owner does not match", "完成记录的所有者不匹配"),
+    ("The connection count must be a number", "连接数必须是数字"),
+    ("The connection timed out", "连接超时"),
+    ("The connection was reset by the peer", "连接被对端重置"),
+    ("The converter archive could not be extracted", "无法解压转换器压缩包"),
+    ("The converter release does not include an upstream SHA-256 checksum file", "转换器版本不包含上游 SHA-256 校验和文件"),
+    ("The converter version information could not be retrieved", "无法获取转换器版本信息"),
+    ("The converter was not found in its archive", "压缩包中未找到转换器"),
+    ("The cookie folder could not be created", "无法创建 Cookie 文件夹"),
+    ("The cookie limit for the selected source chain was exceeded", "超出了所选来源链的 Cookie 上限"),
+    ("The cookie partition key does not match the source page context", "Cookie 分区键与来源页面上下文不匹配"),
+    ("The cookie partition key is not a complete URL", "Cookie 分区键不是完整的 URL"),
+    ("The daily check gate is in effect", "每日检查门控正在生效"),
+    ("The default queue cannot be deleted.", "无法删除默认队列。"),
+    ("The default queue is missing or duplicated.", "默认队列缺失或重复。"),
+    ("The destination file is locked", "目标文件已锁定"),
+    ("The deterministic synchronization version target carries different content; files were kept", "确定性同步版本目标包含不同内容；已保留文件"),
+    ("The diagnostics package could not be completed", "诊断包无法完成"),
+    ("The dialog window class could not be registered", "无法注册对话框窗口类"),
+    ("The digest did not match; downloading the file again", "摘要不匹配，正在重新下载文件"),
+    ("The download database was created by a newer SSDownload; install the current version.", "下载数据库由更新版本的 SSDownload 创建；请安装当前版本。"),
+    ("The download directory could not be created", "无法创建下载目录"),
+    ("The download engine could not be started", "无法启动下载引擎"),
+    ("The download engine did not respond", "下载引擎没有响应"),
+    ("The download engine hit an unexpected error and keeps running. Create a diagnostic package and report it.", "下载引擎遇到意外错误，但仍在运行。请创建诊断包并报告。"),
+    ("The download engine is closed", "下载引擎已关闭"),
+    ("The download folder cannot be empty.", "下载文件夹不能为空。"),
+    ("The download folder is not accessible. Choose a new destination in Settings; the current destination was unchanged.", "下载文件夹无法访问。请在设置中选择新的目标位置；当前目标位置未更改。"),
+    ("The download folder must be a safe, absolute path.", "下载文件夹必须是安全的绝对路径。"),
+    ("The download source address cannot be empty", "下载源地址不能为空"),
+    ("The download source address is invalid", "下载源地址无效"),
+    ("The download source address is not a safe Zone.Identifier value", "下载源地址不是安全的 Zone.Identifier 值"),
+    ("The download source is not a supported Internet address", "下载源不是受支持的互联网地址"),
+    ("The download thread closed unexpectedly", "下载线程意外关闭"),
+    ("The download ticket did not match", "下载凭据不匹配"),
+    ("The download was cancelled", "下载已取消"),
+    ("The download was paused", "下载已暂停"),
+    ("The download worker could not be started", "无法启动下载工作线程"),
+    ("The download worker stopped unexpectedly", "下载工作线程意外停止"),
+    ("The downloaded installer is not a valid Windows installer package.", "下载的安装程序不是有效的 Windows 安装程序包。"),
+    ("The downloaded installer's SHA-256 does not match", "下载的安装程序的 SHA-256 不匹配"),
+    ("The downloaded stream has no readable audio", "下载的流没有可读取的音频"),
+    ("The dropped text files exceed the combined 1 MiB limit.", "拖入的文本文件超过合计 1 MiB 限制。"),
+    ("The embedded public key is invalid", "内嵌的公钥无效"),
+    ("The embedded public key is not 32 bytes", "内嵌的公钥不是 32 字节"),
+    ("The embedded public key is not an Ed25519 key", "内嵌的公钥不是 Ed25519 密钥"),
+    ("The end time must be valid and in HH:MM format.", "结束时间必须有效且为 HH:MM 格式。"),
+    ("The entries could not be copied to the clipboard.", "无法将条目复制到剪贴板。"),
+    ("The event host field must contain only a host name", "事件主机字段只能包含主机名"),
+    ("The exact resolution is invalid", "精确分辨率无效"),
+    ("The executable path could not be obtained", "无法获取可执行文件路径"),
+    ("The executable path could not be read", "无法读取可执行文件路径"),
+    ("The existing HLS/DASH workspace does not match the previous job and selection identity; work files were kept", "现有 HLS/DASH 工作区与上一任务及选择标识不匹配；工作文件已保留"),
+    ("The existing language tag of the audio output conflicts with the selected language; the tag was not changed", "音频输出的现有语言标记与所选语言冲突；标记未更改"),
+    ("The existing work has HLS/DASH segment evidence but the new source offers no complete segment timeline; work files were kept. An explicit restart is required", "现有工作包含 HLS/DASH 分片证据，但新来源未提供完整分片时间线；工作文件已保留。需要显式重启"),
+    ("The extension context is stale (extension was reloaded)", "扩展上下文已过期（扩展已重新加载）"),
+    ("The extension talks only to SSDownload on this computer. If it cannot connect, open SSDownload and run <b>Tools → Browser setup</b> again, or use <code>ssdownload.exe --register-host</code>. The extension never runs downloaded files.", "扩展只与本机上的 SSDownload 通信。如果无法连接，请打开 SSDownload 并再次运行 <b>工具 → 浏览器设置</b>，或使用 <code>ssdownload.exe --register-host</code>。扩展绝不会运行下载的文件。"),
+    ("The extension was added to Chrome and Edge: click \"Enable extension\" on the notice the next time you open the browser.", "扩展已添加到 Chrome 和 Edge：下次打开浏览器时，在通知中点击“启用扩展”。"),
+    ("The extension was added to Chrome and Edge: click \"Enable extension\" on the notice the next time you open the browser.\n\nThe Chrome Web Store page is open too; you can add the extension there right away.", "扩展已添加到 Chrome 和 Edge：下次打开浏览器时，在通知中点击“启用扩展”。\n\nChrome 网上应用店页面也已打开；你可以立即在那里添加扩展。"),
+    ("The external subtitle URL is invalid", "外部字幕 URL 无效"),
+    ("The external subtitle came back empty", "外部字幕返回为空"),
+    ("The external subtitle could not be downloaded", "无法下载外部字幕"),
+    ("The external subtitle download was stopped", "外部字幕下载已停止"),
+    ("The external subtitle end time is invalid", "外部字幕结束时间无效"),
+    ("The external subtitle exceeded the safety size limit", "外部字幕超出安全大小限制"),
+    ("The external subtitle is not UTF-8", "外部字幕不是 UTF-8"),
+    ("The external subtitle label is invalid", "外部字幕标签无效"),
+    ("The external subtitle language code cannot be empty.", "外部字幕语言代码不能为空。"),
+    ("The external subtitle start time is invalid", "外部字幕开始时间无效"),
+    ("The external subtitle time range is invalid", "外部字幕时间范围无效"),
+    ("The external subtitle timing line is invalid", "外部字幕时间轴行无效"),
+    ("The external subtitle was redirected to another server; target-specific headers could not be forwarded safely", "外部字幕被重定向到另一台服务器；无法安全转发目标专用请求头"),
+    ("The external track is not a valid VTT or SRT subtitle", "外部轨道不是有效的 VTT 或 SRT 字幕"),
+    ("The external track kind can only be subtitles or captions", "外部轨道类型只能是字幕或隐藏式字幕"),
+    ("The failure report could not be started", "无法启动失败报告"),
+    ("The file contains no HTTP, HTTPS or FTP address.", "文件中不包含 HTTP、HTTPS 或 FTP 地址。"),
+    ("The file could not be renamed", "无法重命名文件"),
+    ("The file could not be written; the disk is full or access was denied", "无法写入文件；磁盘已满或访问被拒绝"),
+    ("The file identity could not be verified", "无法验证文件标识"),
+    ("The file in the completion record is missing or changed; automatic re-download was stopped", "完成记录中的文件缺失或已更改；自动重新下载已停止"),
+    ("The file name cannot be empty.", "文件名不能为空。"),
+    ("The file name cannot contain a folder separator.", "文件名不能包含文件夹分隔符。"),
+    ("The file name is missing", "文件名缺失"),
+    ("The file name is too long", "文件名过长"),
+    ("The file size is unknown", "文件大小未知"),
+    ("The file system capabilities could not be read", "无法读取文件系统能力"),
+    ("The final file could not be moved", "无法移动最终文件"),
+    ("The final file has changed; it was not deleted", "最终文件已更改；未删除"),
+    ("The folder contains other files; it was kept", "文件夹包含其他文件；已保留"),
+    ("The folder rule destination must be a safe absolute path.", "文件夹规则目标必须是安全的绝对路径。"),
+    ("The foreground permission could not be passed to the desktop", "无法将前台权限传递给桌面"),
+    ("The handover thread to the running instance could not be started", "无法启动向正在运行实例交接的线程"),
+    ("The history period must be 0 or a positive integer.", "历史记录周期必须为 0 或正整数。"),
+    ("The install helper could not be started", "无法启动安装助手"),
+    ("The integrity of the installed media components could not be verified; the app downloads them again", "无法验证已安装媒体组件的完整性；应用将重新下载它们"),
+    ("The job ID is invalid", "任务 ID 无效"),
+    ("The job failed; retry from the row menu or open the error details.", "任务失败；从行菜单重试或打开错误详情。"),
+    ("The job id is invalid", "任务 ID 无效"),
+    ("The job is no longer found", "找不到该任务"),
+    ("The job is no longer in the queue", "任务已不在队列中"),
+    ("The job is no longer waiting for a source refresh.", "任务已不再等待来源刷新。"),
+    ("The job is paused", "任务已暂停"),
+    ("The job record could not be decrypted", "无法解密任务记录"),
+    ("The job record could not be encoded", "无法编码任务记录"),
+    ("The job record could not be encrypted", "无法加密任务记录"),
+    ("The job record could not be read", "无法读取任务记录"),
+    ("The job was cancelled by the user", "任务已被用户取消"),
+    ("The job work folder is missing", "任务工作文件夹缺失"),
+    ("The job work folder was not found", "找不到任务工作文件夹"),
+    ("The job's start time, daily window, or queue policy does not allow it to run yet.", "任务的开始时间、每日时间窗口或队列策略尚不允许其运行。"),
+    ("The kind must be auto/file/video/audio.", "类型必须为 auto/file/video/audio。"),
+    ("The language of the selected audio track changed", "所选音频轨道的语言已更改"),
+    ("The legacy and new working files collide; the files were kept", "旧版与新工作文件冲突；文件已保留"),
+    ("The legacy extension policy entry could not be removed without administrator rights.", "没有管理员权限时无法删除旧版扩展策略条目。"),
+    ("The legacy extension policy entry was removed.", "已移除旧版扩展策略条目。"),
+    ("The legacy part exceeds its range; the files were kept", "旧版分块超出其范围；文件已保留"),
+    ("The legacy part is unexpectedly short", "旧版分块长度异常偏短"),
+    ("The legacy partial file cannot be moved safely", "无法安全移动旧版部分文件"),
+    ("The legacy partial file exceeds the expected size; the file was kept", "旧版部分文件超出预期大小；文件已保留"),
+    ("The libcurl redirect protocols could not be restricted", "无法限制 libcurl 重定向协议"),
+    ("The libcurl socket lifecycle data could not be set", "无法设置 libcurl 套接字生命周期数据"),
+    ("The libcurl socket lifecycle hook could not be enabled", "无法启用 libcurl 套接字生命周期钩子"),
+    ("The list file exceeds the 8 MiB limit.", "列表文件超出 8 MiB 限制。"),
+    ("The live recording was finished, but nothing had been recorded yet", "直播录制已结束，但尚未录制到任何内容"),
+    ("The local communication thread could not be started", "无法启动本地通信线程"),
+    ("The local media proxy address could not be read", "无法读取本地媒体代理地址"),
+    ("The local media proxy could not be set to listening mode", "无法将本地媒体代理设为监听模式"),
+    ("The local media proxy could not be started", "无法启动本地媒体代理"),
+    ("The local media proxy thread could not be started", "无法启动本地媒体代理线程"),
+    ("The local network proxy CONNECT IPv6 target is invalid", "本地网络代理 CONNECT IPv6 目标无效"),
+    ("The local network proxy CONNECT port is invalid", "本地网络代理 CONNECT 端口无效"),
+    ("The local network proxy CONNECT port is missing", "本地网络代理 CONNECT 端口缺失"),
+    ("The local network proxy CONNECT target is invalid", "本地网络代理 CONNECT 目标无效"),
+    ("The local network proxy HTTP host is missing", "本地网络代理 HTTP 主机缺失"),
+    ("The local network proxy HTTP port is invalid", "本地网络代理 HTTP 端口无效"),
+    ("The local network proxy HTTP target is invalid", "本地网络代理 HTTP 目标无效"),
+    ("The local network proxy HTTP version is missing", "本地网络代理 HTTP 版本缺失"),
+    ("The local network proxy accepts only HTTP or CONNECT targets", "本地网络代理仅接受 HTTP 或 CONNECT 目标"),
+    ("The local network proxy authentication failed", "本地网络代理认证失败"),
+    ("The local network proxy authentication header is duplicated", "本地网络代理认证头重复"),
+    ("The local network proxy connection header is invalid", "本地网络代理连接头无效"),
+    ("The local network proxy could not be started", "无法启动本地网络代理"),
+    ("The local network proxy could not open the tunnel", "本地网络代理无法打开隧道"),
+    ("The local network proxy header is invalid", "本地网络代理头无效"),
+    ("The local network proxy header is not UTF-8", "本地网络代理头不是 UTF-8"),
+    ("The local network proxy header limit was exceeded", "本地网络代理头超出限制"),
+    ("The local network proxy is full", "本地网络代理已满"),
+    ("The local network proxy method is missing", "本地网络代理方法缺失"),
+    ("The local network proxy rejected the request", "本地网络代理拒绝了请求"),
+    ("The local network proxy request closed early", "本地网络代理请求提前关闭"),
+    ("The local network proxy request could not be read", "无法读取本地网络代理请求"),
+    ("The local network proxy request line is invalid", "本地网络代理请求行无效"),
+    ("The local network proxy request line is missing", "本地网络代理请求行缺失"),
+    ("The local network proxy target is missing", "本地网络代理目标缺失"),
+    ("The local network proxy was stopped", "本地网络代理已停止"),
+    ("The log folder could not be opened.", "无法打开日志文件夹。"),
+    ("The log folder could not be read", "无法读取日志文件夹"),
+    ("The logging level must be off, error, normal or detailed.", "日志级别必须为关闭、错误、普通或详细。"),
+    ("The main manifest URL is invalid", "主清单 URL 无效"),
+    ("The main window class could not be registered", "无法注册主窗口类"),
+    ("The main window could not be created", "无法创建主窗口"),
+    ("The manifest is not UTF-8", "清单不是 UTF-8"),
+    ("The media component did not return valid media information", "媒体组件未返回有效的媒体信息"),
+    ("The media component failed without giving details", "媒体组件失败，未提供详细信息"),
+    ("The media component printed no output file line", "媒体组件未输出文件行"),
+    ("The media component printed no post-processor line", "媒体组件未输出后处理行"),
+    ("The media component printed no progress line", "媒体组件未输出进度行"),
+    ("The media component version information could not be retrieved", "无法获取媒体组件版本信息"),
+    ("The media components folder could not be created", "无法创建媒体组件文件夹"),
+    ("The media could not be analyzed.", "无法分析媒体。"),
+    ("The media extractor failed", "媒体提取器失败"),
+    ("The media file type is missing", "缺少媒体文件类型"),
+    ("The media input worker stopped", "媒体输入工作线程已停止"),
+    ("The media inspector did not print JSON", "媒体检查器未输出 JSON"),
+    ("The media inspector was not found in the converter archive", "转换器压缩包中未找到媒体检查器"),
+    ("The media is geo restricted, removed, or requires sign-in", "媒体受地区限制、已被删除或需要登录"),
+    ("The media output queue limit was exceeded; the incomplete playlist was not published", "已超出媒体输出队列限制；不完整的播放列表未发布"),
+    ("The media process could not be assigned to the owned Windows Job object", "无法将媒体进程分配到所属的 Windows 作业对象"),
+    ("The media source lists a local file or network share address; it was not downloaded for safety", "媒体源列出了本地文件或网络共享地址；出于安全考虑未下载"),
+    ("The media source/segment identity record is corrupt", "媒体源/分片标识记录已损坏"),
+    ("The media source/segment identity record version is not supported", "不支持该媒体源/分片标识记录版本"),
+    ("The media tool could not finish the download", "媒体工具无法完成下载"),
+    ("The media tool installation lock is corrupted", "媒体工具安装锁已损坏"),
+    ("The media tool returned an output outside the expected folder", "媒体工具返回了预期文件夹之外的输出"),
+    ("The media tools' path is longer than the 259 characters Windows allows for programs; move the profile to a shorter folder and start SSDownload with --data-dir pointing at it", "媒体工具的路径超过 Windows 允许的 259 个字符；请将配置文件移到更短的文件夹，并用 --data-dir 指向该文件夹启动 SSDownload"),
+    ("The media working folder is missing", "缺少媒体工作文件夹"),
+    ("The named pipe client could not be verified", "无法验证命名管道客户端"),
+    ("The named pipe client does not belong to the current user", "命名管道客户端不属于当前用户"),
+    ("The named pipe data could not be read", "无法读取命名管道数据"),
+    ("The named pipe identity could not be reverted", "无法还原命名管道标识"),
+    ("The named pipe message could not be read", "无法读取命名管道消息"),
+    ("The named pipe read mode could not be set", "无法设置命名管道读取模式"),
+    ("The named pipe reply could not be written", "无法写入命名管道回复"),
+    ("The named pipe reply was written incompletely", "命名管道回复写入不完整"),
+    ("The named pipe security descriptor could not be created", "无法创建命名管道安全描述符"),
+    ("The named pipe server does not belong to the current user", "命名管道服务器不属于当前用户"),
+    ("The named pipe server process could not be determined", "无法确定命名管道服务器进程"),
+    ("The named pipe server process could not be opened", "无法打开命名管道服务器进程"),
+    ("The native host path is not valid Unicode", "本地主机路径不是有效的 Unicode"),
+    ("The native host profile path is invalid", "本地主机配置文件路径无效"),
+    ("The network address has no host name", "网络地址没有主机名"),
+    ("The network connection was stopped before opening", "网络连接在打开前已停止"),
+    ("The network connection was stopped while opening", "网络连接在打开时已停止"),
+    ("The network connection was stopped while waiting for capacity", "网络连接在等待容量时已停止"),
+    ("The network socket could not be opened", "无法打开网络套接字"),
+    ("The network transfer did not complete", "网络传输未完成"),
+    ("The new source belongs to a different page, player, browser profile, or download selection.", "新来源属于不同的页面、播放器、浏览器配置文件或下载选择。"),
+    ("The new tool installation could not be activated; the previous installation was kept", "无法激活新的工具安装；已保留之前的安装"),
+    ("The number of selected audio streams does not match the output", "所选音频流的数量与输出不匹配"),
+    ("The old part could not be moved to the working folder", "无法将旧分片移动到工作文件夹"),
+    ("The old playlist has no ownership record; delete it from the folder manually", "旧播放列表没有归属记录；请从文件夹中手动删除"),
+    ("The operation could not be completed", "无法完成操作"),
+    ("The operation is still running in the background; follow it with --status. The CLI wait time ran out.", "操作仍在后台运行；请用 --status 跟踪。CLI 等待时间已到。"),
+    ("The output could not be published", "无法发布输出"),
+    ("The output folder was not found", "未找到输出文件夹"),
+    ("The output lock could not be opened", "无法打开输出锁"),
+    ("The output name is missing", "缺少输出名称"),
+    ("The output path is invalid or too long", "输出路径无效或过长"),
+    ("The output reservation belongs to another job", "输出预留属于另一个任务"),
+    ("The page URL must be HTTP or HTTPS", "页面 URL 必须为 HTTP 或 HTTPS"),
+    ("The page address is invalid", "页面地址无效"),
+    ("The page contains more than one independent video; to avoid picking a trailer or ad, play the video in the browser and use the button on the video", "页面包含不止一个独立视频；为避免选中预告片或广告，请在浏览器中播放视频并使用视频上的按钮"),
+    ("The page could not be scanned", "无法扫描页面"),
+    ("The page document has changed", "页面文档已更改"),
+    ("The page markup is too large", "页面标记过大"),
+    ("The page markup may contain session-bound data; the report stays only in this folder.", "页面标记可能包含会话绑定数据；报告仅保留在此文件夹中。"),
+    ("The part name is missing", "缺少分片名称"),
+    ("The partial file could not be written to disk", "无法将部分文件写入磁盘"),
+    ("The partial file's source identity could not be proven; it cannot be reused and the next attempt restarts the download from the beginning", "无法证明部分文件的来源身份；无法复用它，下次尝试将从头重新开始下载"),
+    ("The partial files have no source identity record; the artifacts were preserved", "部分文件没有来源身份记录；已保留产物"),
+    ("The partial files have no state record, so their identity cannot be proven; the next attempt restarts the download from the beginning", "部分文件没有状态记录，因此无法证明其身份；下次尝试将从头重新开始下载"),
+    ("The parts could not be merged", "无法合并分片"),
+    ("The path to open is empty", "要打开的路径为空"),
+    ("The paused FTP file could not be written to disk", "无法将暂停的 FTP 文件写入磁盘"),
+    ("The paused partial file could not be written to disk", "无法将暂停的部分文件写入磁盘"),
+    ("The permanent range map has overlapping ranges", "永久范围映射存在重叠范围"),
+    ("The permanent range map is invalid", "永久范围映射无效"),
+    ("The playlist contains a DRM protected entry", "播放列表包含受 DRM 保护的条目"),
+    ("The playlist file has changed; it was not deleted", "播放列表文件已更改；未删除"),
+    ("The playlist folder could not be read", "无法读取播放列表文件夹"),
+    ("The previous browser data could not be preserved", "无法保留之前的浏览器数据"),
+    ("The previous verification output could not be preserved", "无法保留之前的校验输出"),
+    ("The previous work artifact could not be archived", "无法归档之前的工作产物"),
+    ("The previous work data could not be archived", "无法归档之前的工作数据"),
+    ("The profile folder could not be accessed", "无法访问配置文件夹"),
+    ("The proxy address has no host name", "代理地址没有主机名"),
+    ("The proxy address has no port", "代理地址没有端口"),
+    ("The proxy address is not valid", "代理地址无效"),
+    ("The proxy address must be http://host:port or socks5://host:port; enter the user name and password in their own fields.", "代理地址必须为 http://host:port 或 socks5://host:port；用户名和密码请在各自字段中填写。"),
+    ("The proxy closed the connection", "代理关闭了连接"),
+    ("The proxy password could not be decrypted", "无法解密代理密码"),
+    ("The proxy response header is too large", "代理响应头过大"),
+    ("The proxy setting could not be applied", "无法应用代理设置"),
+    ("The proxy tunnel could not be established", "无法建立代理隧道"),
+    ("The proxy user name cannot contain ':'.", "代理用户名不能包含 ':'。"),
+    ("The publication journal does not match", "发布日志不匹配"),
+    ("The queue completion program was started.", "队列完成程序已启动。"),
+    ("The queue data could not be protected with Windows DPAPI", "无法使用 Windows DPAPI 保护队列数据"),
+    ("The queue end time must use HH:MM format", "队列结束时间必须使用 HH:MM 格式"),
+    ("The queue quota cannot be zero.", "队列配额不能为零。"),
+    ("The queue quota is full", "队列配额已满"),
+    ("The queue record could not be opened; it may belong to a different Windows user", "无法打开队列记录；它可能属于其他 Windows 用户"),
+    ("The queue record is corrupted", "队列记录已损坏"),
+    ("The queue record is not valid UTF-8", "队列记录不是有效的 UTF-8"),
+    ("The queue record is too large", "队列记录过大"),
+    ("The queue start time must use HH:MM format", "队列开始时间必须使用 HH:MM 格式"),
+    ("The range could not be written to disk", "无法将范围写入磁盘"),
+    ("The range map's sparse file is missing or short; the next attempt restarts the download from the beginning", "范围映射的稀疏文件缺失或过短；下次尝试将从头重新开始下载"),
+    ("The range request was not accepted", "范围请求未被接受"),
+    ("The reason is below. Report problem writes a report on it and opens its folder.", "原因如下。报告问题会就此生成报告并打开其文件夹。"),
+    ("The record folder is missing", "记录文件夹缺失"),
+    ("The redirect address has no host name", "重定向地址没有主机名"),
+    ("The redirect target is invalid", "重定向目标无效"),
+    ("The redirect target is missing", "重定向目标缺失"),
+    ("The refreshed HLS source handover record is corrupt", "刷新后的 HLS 源交接记录已损坏"),
+    ("The refreshed HLS/DASH source changed the segment identity or timeline of the selected streams; work files were kept. An explicit restart is required", "刷新后的 HLS/DASH 源更改了所选流的分片标识或时间线；工作文件已保留。需要显式重启"),
+    ("The refreshed HLS/DASH source/stream/segment timeline does not match the existing work; work files were kept. An explicit restart is required", "刷新后的 HLS/DASH 源/流/分片时间线与现有工作不匹配；工作文件已保留。需要显式重启"),
+    ("The refreshed source changed size; partial files were kept", "刷新后的源大小已更改；部分文件已保留"),
+    ("The refreshed source does not offer HLS/DASH segment information that can be pinned for the downloader; work files were kept. An explicit restart is required", "刷新后的源未提供可供下载器固定的 HLS/DASH 分片信息；工作文件已保留。需要显式重启"),
+    ("The refreshed source does not offer a supported, complete, budget-verified finite HLS/DASH segment timeline; work files were kept. An explicit restart is required", "刷新后的源未提供受支持、完整且预算已校验的有限 HLS/DASH 分片时间线；工作文件已保留。需要显式重启"),
+    ("The refreshed source's strong ETag or full SHA-256 identity did not match; partial files were kept", "刷新后的源的强 ETag 或完整 SHA-256 标识不匹配；部分文件已保留"),
+    ("The refreshed verified media source bundle is corrupt", "刷新后的已验证媒体源包已损坏"),
+    ("The refreshed verified media source bundle was not found", "未找到刷新后的已验证媒体源包"),
+    ("The related page was opened. The SSDownload button in the browser will safely link it to this pending job.", "相关页面已打开。浏览器中的 SSDownload 按钮会将其安全关联到此待处理任务。"),
+    ("The remote host has no address", "远程主机没有地址"),
+    ("The remote host name could not be resolved", "无法解析远程主机名"),
+    ("The remote network connection could not be opened", "无法打开远程网络连接"),
+    ("The remote network connection was stopped", "远程网络连接已停止"),
+    ("The remote network request could not be sent", "无法发送远程网络请求"),
+    ("The request JSON file could not be read", "无法读取请求 JSON 文件"),
+    ("The request was already queued", "请求已在队列中"),
+    ("The resolution is invalid", "分辨率无效"),
+    ("The resolution must be a number", "分辨率必须是数字"),
+    ("The resume identity could not be verified; the previous data was kept", "无法验证继续标识；之前的数据已保留"),
+    ("The resume record could not be read; the partial files were kept as they are", "无法读取继续记录；部分文件已按原样保留"),
+    ("The resume response did not prove the source identity; the partial file cannot be reused and the next attempt restarts the download from the beginning", "继续响应未证明源标识；部分文件无法复用，下次尝试将从头重新开始下载"),
+    ("The retry backoff duration exceeds the supported time range", "重试退避时长超出支持的时间范围"),
+    ("The retry limit cannot exceed 20.", "重试次数上限不能超过 20。"),
+    ("The runtime archive could not be extracted", "无法解压运行时压缩包"),
+    ("The runtime version information could not be retrieved", "无法获取运行时版本信息"),
+    ("The runtime was not found in its archive", "未在其压缩包中找到运行时"),
+    ("The same external subtitle cannot be selected more than once", "同一外部字幕不能重复选择"),
+    ("The same libcurl transfer cannot wait for additional connection capacity", "同一 libcurl 传输不能等待额外的连接容量"),
+    ("The same request id is already queued", "同一请求 ID 已在队列中"),
+    ("The saved settings could not be read; a copy is in quarantine and the defaults are in use.", "无法读取已保存的设置；副本已在隔离区，当前使用默认值。"),
+    ("The scan result is missing", "缺少扫描结果"),
+    ("The schedule must be in YYYY-MM-DD HH:MM format.", "计划时间必须采用 YYYY-MM-DD HH:MM 格式。"),
+    ("The schedule time must use HH:MM format (e.g. 23:30)", "计划时间必须使用 HH:MM 格式（例如 23:30）"),
+    ("The scheduled speed limit must be 0 or a positive integer.", "计划速度限制必须为 0 或正整数。"),
+    ("The secure connection (TLS) could not be established", "无法建立安全连接 (TLS)"),
+    ("The selected audio language tag could not be written to the output", "无法将所选音频语言标签写入输出"),
+    ("The selected audio or subtitle track was not found", "未找到所选音频或字幕轨道"),
+    ("The selected audio streams could not be verified without tagging", "无法在未加标签的情况下验证所选音频流"),
+    ("The selected candidate does not belong to this crawl", "所选候选项不属于本次抓取"),
+    ("The selected codec combination cannot be remuxed into MP4 without loss; choose MKV. No silent re-encoding was done", "所选编解码器组合无法无损封装为 MP4；请选择 MKV。未进行静默重新编码"),
+    ("The selected format has no audio stream", "所选格式没有音频流"),
+    ("The selected format has no video stream", "所选格式没有视频流"),
+    ("The selected format was not found for MP4 compatibility", "未找到用于 MP4 兼容性的所选格式"),
+    ("The selected media stream cannot use the direct file-refresh path", "所选媒体流无法使用直接文件刷新路径"),
+    ("The selected media streams could not be resolved conclusively for source evidence", "无法确定所选媒体流的来源证据"),
+    ("The selected quality is no longer available at the source", "所选质量在源站已不可用"),
+    ("The selected quality or container is incompatible with this source", "所选质量或容器与此源不兼容"),
+    ("The selected queue was not found.", "未找到所选队列。"),
+    ("The selected sub-manifest URL is invalid", "所选子清单 URL 无效"),
+    ("The selected usage modes do not allow automatic downloads.", "所选使用模式不允许自动下载。"),
+    ("The selected video format is no longer available; no automatic switch to another format was made", "所选视频格式已不可用；未自动切换到其他格式"),
+    ("The selected video format was not found", "未找到所选视频格式"),
+    ("The selected video stream was not found in the browser transfer", "在浏览器传输中未找到所选视频流"),
+    ("The server access token could not be read", "无法读取服务器访问令牌"),
+    ("The server could not be reached", "无法连接到服务器"),
+    ("The server does not support the request (501)", "服务器不支持该请求 (501)"),
+    ("The server failed to handle the request (5xx)", "服务器处理请求失败 (5xx)"),
+    ("The server information could not be retrieved", "无法获取服务器信息"),
+    ("The server refused access (401/403)", "服务器拒绝访问 (401/403)"),
+    ("The server rejected the byte range; the verified parts cannot be reused and the next attempt restarts the download from the beginning", "服务器拒绝了字节范围；已校验的部分无法复用，下次尝试将从开头重新下载"),
+    ("The server rejected the request (4xx)", "服务器拒绝了请求 (4xx)"),
+    ("The server returned 403; retrying the same source once with a browser-compatible connection", "服务器返回 403；正使用浏览器兼容连接重试同一源站一次"),
+    ("The server sent an invalid or changed response", "服务器发送了无效或已更改的响应"),
+    ("The server timed out waiting for the request (408)", "服务器等待请求超时(408)"),
+    ("The server's certificate has been revoked", "服务器证书已被吊销"),
+    ("The server's certificate has expired or is not valid yet", "服务器证书已过期或尚未生效"),
+    ("The server's certificate or security settings were not accepted", "服务器证书或安全设置未被接受"),
+    ("The server's certificate was issued by an authority this computer does not trust", "服务器证书由本计算机不信任的机构颁发"),
+    ("The server's certificate was not issued for this address", "服务器证书不是为此地址颁发的"),
+    ("The server's retry delay exceeds the supported range", "服务器的重试延迟超出支持范围"),
+    ("The session cookie could not be converted to a safe Netscape file", "无法将会话 Cookie 转换为安全的 Netscape 文件"),
+    ("The session cookie's host scope is invalid", "会话 Cookie 的主机范围无效"),
+    ("The session cookie's path scope is invalid", "会话 Cookie 的路径范围无效"),
+    ("The session cookie's store scope is invalid", "会话 Cookie 的存储范围无效"),
+    ("The session cookies exceed the limit", "会话 Cookie 超出限制"),
+    ("The session headers are too large", "会话标头过大"),
+    ("The settings could not be encoded", "无法编码设置"),
+    ("The shutdown countdown cannot exceed one hour.", "关机倒计时不能超过一小时。"),
+    ("The shutdown request was sent to Windows.", "关机请求已发送到 Windows。"),
+    ("The signature document is not UTF-8", "签名文档不是 UTF-8"),
+    ("The signature document is not base64", "签名文档不是 base64"),
+    ("The signature is not a 64-byte Ed25519 signature", "签名不是 64 字节的 Ed25519 签名"),
+    ("The single-instance lock could not be created", "无法创建单实例锁"),
+    ("The site browser cannot request a disabled usage purpose.", "网站浏览器无法请求已禁用的用途。"),
+    ("The site browser does not open addresses carrying credentials.", "网站浏览器不会打开携带凭据的地址。"),
+    ("The site crawler must select at least one explicit file, video or audio type.", "网站爬虫必须至少选择一种明确的文件、视频或音频类型。"),
+    ("The site does not offer the stream's beginning; recording it from now on", "网站未提供流的开头;从现在开始录制"),
+    ("The site host name is missing", "缺少网站主机名"),
+    ("The site login user name cannot be empty or contain ':'.", "网站登录用户名不能为空或包含 ':'。"),
+    ("The site reported bot protection or an access block (403)", "网站报告了机器人防护或访问阻止(403)"),
+    ("The site scan worker exited; the operation was not counted as complete.", "网站扫描工作线程已退出;该操作未计为完成。"),
+    ("The site-crawl session changed or expired.", "网站爬取会话已更改或过期。"),
+    ("The source URL is not valid", "源 URL 无效"),
+    ("The source URL must be refreshed before this job can continue.", "必须刷新源 URL 才能继续此任务。"),
+    ("The source URL needs to be refreshed", "源 URL 需要刷新"),
+    ("The source address has no host name", "源地址没有主机名"),
+    ("The source address must be refreshed; start a refresh from the row menu.", "必须刷新源地址;请从行菜单启动刷新。"),
+    ("The source answered with a sign-in or web page instead of the file. Download it in the browser, or choose Allow session cookies for this site in the extension's context menu and add the link again from the browser (Download link with SSDownload).", "源返回的是登录页或网页而不是文件。请在浏览器中下载,或在扩展的右键菜单中选择允许此网站使用会话 Cookie,再从浏览器重新添加链接(使用 SSDownload 下载链接)。"),
+    ("The source has changed", "源已更改"),
+    ("The source has no stream combination that can be remuxed into MP4 without loss; choose MKV", "源没有可以无损封装为 MP4 的流组合；请选择 MKV"),
+    ("The source has no video/audio combination that can be remuxed into MP4 without loss; choose MKV. No silent re-encoding was done", "源没有可以无损封装为 MP4 的视频/音频组合；请选择 MKV。未进行静默重新编码"),
+    ("The source identity changed; the verified parts cannot be reused and the next attempt restarts the download from the beginning", "源标识已更改；已校验的部分无法复用，下次尝试将从头开始下载"),
+    ("The source identity could not be proven; restarting from the beginning", "无法确认源标识；正在从头重新开始"),
+    ("The source identity record could not be backed up", "无法备份源标识记录"),
+    ("The source of an active, completed, or removed job cannot be refreshed.", "活动、已完成或已移除的任务的源无法刷新。"),
+    ("The source or selection changed; the previous transfer was kept. An explicit restart is required.", "源或选择已更改；已保留之前的传输。需要显式重启。"),
+    ("The source page context contains an invalid line character", "源页面上下文包含无效的换行字符"),
+    ("The source page context is missing for the partitioned cookie", "分区 cookie 缺少源页面上下文"),
+    ("The source page context is not a complete URL", "源页面上下文不是完整的 URL"),
+    ("The source page context is not a valid web address", "源页面上下文不是有效的网址"),
+    ("The source refresh archive folder was not found", "未找到源刷新归档文件夹"),
+    ("The source refresh authorization is invalid", "源刷新授权无效"),
+    ("The source refresh could not be saved atomically", "无法原子保存源刷新"),
+    ("The source refresh link could not be obtained.", "无法获取源刷新链接。"),
+    ("The source refresh output folder is missing", "缺少源刷新输出文件夹"),
+    ("The source refresh output name is missing", "缺少源刷新输出名称"),
+    ("The source refresh record could not be finished; the job was safely paused", "无法完成源刷新记录；任务已安全暂停"),
+    ("The source refresh request is no longer valid", "源刷新请求已失效"),
+    ("The source refresh request was not found", "未找到源刷新请求"),
+    ("The source refresh worker could not be started", "无法启动源刷新工作进程"),
+    ("The source refresh worker could not be started.", "无法启动源刷新工作进程。"),
+    ("The source refresh worker stopped unexpectedly", "源刷新工作进程意外停止"),
+    ("The source request ID is missing", "缺少源请求 ID"),
+    ("The source selection changed. Select the source again.", "源选择已更改。请重新选择源。"),
+    ("The source was refreshed; the download was rescheduled.", "源已刷新；下载已重新安排。"),
+    ("The source was refreshed; the previous parts were archived and the download will start over", "源已刷新；之前的部分已归档，下载将重新开始"),
+    ("The source-refresh grant is invalid or expired.", "源刷新授权无效或已过期。"),
+    ("The source-refresh preparation is no longer valid; work data was not modified.", "源刷新准备已失效；工作数据未被修改。"),
+    ("The source-refresh work folder does not belong to this job; artifacts were kept", "源刷新工作文件夹不属于此任务；已保留产物"),
+    ("The sparse temporary file could not be allocated", "无法分配稀疏临时文件"),
+    ("The speed limit could not be saved", "无法保存速度限制"),
+    ("The speed limit is too large.", "速度限制过大。"),
+    ("The speed limit must be 0 or a positive integer.", "速度限制必须为 0 或正整数。"),
+    ("The speed limit time must be valid and in HH:MM format.", "速度限制时间必须有效且为 HH:MM 格式。"),
+    ("The speed limit time must use HH:MM format (e.g. 09:00)", "速度限制时间必须使用 HH:MM 格式（例如 09:00）"),
+    ("The start time must be Unix seconds or RFC3339", "开始时间必须是 Unix 秒或 RFC3339"),
+    ("The start time must be valid and in HH:MM format.", "开始时间必须有效且为 HH:MM 格式。"),
+    ("The state of this job cannot be changed", "无法更改此任务的状态"),
+    ("The status summary shows the latest jobs; the full history is available on the desktop.", "状态摘要显示最新任务；完整历史可在桌面端查看。"),
+    ("The stored state is corrupted", "存储的状态已损坏"),
+    ("The stream ID or stream count exceeds its limit", "流 ID 或流数量超出限制"),
+    ("The stream identity changed; the existing part is kept", "流标识已更改；保留现有分片"),
+    ("The stream was not opened", "流未打开"),
+    ("The subtitle type is invalid", "字幕类型无效"),
+    ("The synchronization data could not be written to disk", "无法将同步数据写入磁盘"),
+    ("The synchronization destination must be a safe absolute file path.", "同步目标必须是安全的绝对文件路径。"),
+    ("The synchronization error record is too long.", "同步错误记录过长。"),
+    ("The synchronization file could not be published atomically", "无法原子发布同步文件"),
+    ("The synchronization server returned an empty body; the previous output was kept", "同步服务器返回空响应体；已保留先前的输出"),
+    ("The synchronization source redirected an HTTPS connection to an insecure address; refused", "同步源将 HTTPS 连接重定向到不安全的地址；已拒绝"),
+    ("The synchronization target file name is invalid", "同步目标文件名无效"),
+    ("The synchronization target folder is missing", "同步目标文件夹不存在"),
+    ("The synchronization target must be a file", "同步目标必须是文件"),
+    ("The synchronization temporary file could not be created", "无法创建同步临时文件"),
+    ("The synchronization temporary file size could not be verified", "无法验证同步临时文件大小"),
+    ("The synchronization transfer could not be completed", "无法完成同步传输"),
+    ("The synchronization version could not be published safely", "无法安全发布同步版本"),
+    ("The synchronization worker could not be started", "无法启动同步工作线程"),
+    ("The tab was closed", "选项卡已关闭"),
+    ("The target folder is missing", "目标文件夹不存在"),
+    ("The target name could not be reserved; check folder access", "无法保留目标名称，请检查文件夹访问权限"),
+    ("The target reappeared while restoring the archived work data", "恢复归档工作数据时目标再次出现"),
+    ("The temporary file could not be written", "无法写入临时文件"),
+    ("The temporary files for this target belong to another download. Choose a new file name.", "此目标的临时文件属于另一个下载。请选择新的文件名。"),
+    ("The temporary setup page could not be written", "无法写入临时安装页面"),
+    ("The temporary tool installation folder could not be created", "无法创建工具临时安装文件夹"),
+    ("The times of the video could not be restored reliably, so the file was not published", "无法可靠恢复视频时间信息，因此未发布文件"),
+    ("The tool could not be started", "无法启动工具"),
+    ("The tool download could not be written to disk", "无法将工具下载写入磁盘"),
+    ("The tool download exceeded the expected size limit", "工具下载超出预期大小限制"),
+    ("The tool file record is invalid", "工具文件记录无效"),
+    ("The tool folder contains a link", "工具文件夹包含链接"),
+    ("The tool manifest is missing or invalid", "工具清单缺失或无效"),
+    ("The tool operation is running in the background; you can leave this window open or close it.", "工具操作正在后台运行，你可以保持此窗口打开或关闭它。"),
+    ("The tool path is outside the installation folder", "工具路径位于安装文件夹之外"),
+    ("The tool version is not supported", "不支持该工具版本"),
+    ("The tools operation ID is missing", "缺少工具操作 ID"),
+    ("The tools operation changed", "工具操作已更改"),
+    ("The total transfer size overflowed", "传输总大小溢出"),
+    ("The transfer cannot finish before every stream is verified by hash", "每个流都通过哈希校验前，传输无法完成"),
+    ("The transfer file could not be read", "无法读取传输文件"),
+    ("The transfer protocol limit for reading the page could not be applied", "无法应用读取页面的传输协议限制"),
+    ("The transfer result is not a regular file", "传输结果不是常规文件"),
+    ("The transfer was interrupted; the partial file was kept", "传输已中断，部分文件已保留"),
+    ("The update could not be written to disk", "无法将更新写入磁盘"),
+    ("The update download failed", "更新下载失败"),
+    ("The update feed could not be accessed", "无法访问更新源"),
+    ("The update feed does not contain valid JSON", "更新源不包含有效的 JSON"),
+    ("The update feed signature could not be verified", "无法验证更新源签名"),
+    ("The update feed signature could not be verified; the update was rejected", "无法验证更新源签名，更新已拒绝"),
+    ("The update transfer protocol limit could not be applied", "无法应用更新传输协议限制"),
+    ("The user access token could not be opened", "无法打开用户访问令牌"),
+    ("The user security ID contains invalid UTF-16", "用户安全 ID 包含无效的 UTF-16"),
+    ("The user security ID could not be converted", "无法转换用户安全 ID"),
+    ("The user security ID could not be read", "无法读取用户安全 ID"),
+    ("The verification target already exists; the old file was kept", "校验目标已存在，已保留旧文件"),
+    ("The verification target has no file name", "校验目标没有文件名"),
+    ("The verified DASH bundle contains a duplicate stream", "已验证的 DASH 包包含重复的流"),
+    ("The verified DASH bundle does not contain a finite segment list", "已验证的 DASH 包不包含有限分片列表"),
+    ("The verified DASH bundle does not contain a pinned finite segment graph", "已验证的 DASH 包不包含固定的有限分片图"),
+    ("The verified DASH bundle does not contain the selected stream", "已验证的 DASH 包不包含所选流"),
+    ("The verified DASH bundle's stream URL does not match its segment graph", "已验证的 DASH 包的流 URL 与其分片图不匹配"),
+    ("The verified HLS manifest bundle does not match the selected stream", "已验证的 HLS 清单包与所选流不匹配"),
+    ("The verified manifest could not be converted to a file URL", "无法将已验证的清单转换为文件 URL"),
+    ("The verified media source bundle does not contain the selected stream", "已验证的媒体源包不包含所选流"),
+    ("The verified media source bundle has a missing manifest", "已验证的媒体源包缺少清单"),
+    ("The verified media source bundle is corrupt", "已验证的媒体源包已损坏"),
+    ("The verified media source bundle is not text", "已验证的媒体源包不是文本"),
+    ("The verified tool installation could not be moved to the activation area", "无法将已验证的工具安装移动到激活区"),
+    ("The version and license provenance record could not be written", "无法写入版本和许可来源记录"),
+    ("The video container must be MP4 or MKV", "视频容器必须为 MP4 或 MKV"),
+    ("The volume of the downloaded file could not be opened", "无法打开已下载文件的卷"),
+    ("The weekday must be between 0 and 6.", "星期必须介于 0 和 6 之间。"),
+    ("The window layout changes direction the next time SSDownload starts.", "窗口布局将在 SSDownload 下次启动时改变方向。"),
+    ("The window needs a start and an end", "窗口需要起始和结束"),
+    ("The work files belong to another job", "工作文件属于其他任务"),
+    ("The work folder is missing", "缺少工作文件夹"),
+    ("The working folder contains a redirect", "工作文件夹包含重定向"),
+    ("The working folder is missing", "缺少工作文件夹"),
+    ("Theme:", "主题："),
+    ("There are no downloads to export.", "没有可导出的下载。"),
+    ("There is no active browser transfer for this job.", "此任务没有活动的浏览器传输。"),
+    ("There is no active completion countdown for this queue.", "此队列没有活动的完成倒计时。"),
+    ("There is no audio stream information", "没有音频流信息"),
+    ("There is no authorized browser transfer for this job.", "此任务没有已授权的浏览器传输。"),
+    ("There is no pending job whose source can be refreshed.", "没有可刷新来源的待处理任务。"),
+    ("This URL protocol is not supported. Use an HTTP/HTTPS URL.", "不支持此 URL 协议。请使用 HTTP/HTTPS URL。"),
+    ("This action cannot be used from the browser context", "无法从浏览器上下文使用此操作"),
+    ("This action must be called through the result-producing command path.", "必须通过产生结果的命令路径调用此操作。"),
+    ("This address does not contain a single media item (it may be a playlist or landing page). Open the video's own page and start the download there", "此地址不包含单个媒体项（可能是播放列表或落地页）。请打开视频自身的页面并在那里开始下载"),
+    ("This address is already in the download list.\n\nUse the existing job, or download a new copy?", "此地址已在下载列表中。\n\n使用现有任务，还是下载新副本？"),
+    ("This file is in use by another SSDownload process.", "此文件正被另一个 SSDownload 进程使用。"),
+    ("This installation is registered for a different data profile; the other profile's registration is kept", "此安装已注册到其他数据配置；保留另一配置的注册信息"),
+    ("This is the download list. Double-click a row to open the file; the right-click menu has pause, move up, copy address and more. Drag rows to change their order.", "这是下载列表。双击一行可打开文件；右键菜单包含暂停、上移、复制地址等。拖动行可更改顺序。"),
+    ("This job cannot be set aside for a browser transfer.", "此任务无法交予浏览器传输。"),
+    ("This job cannot be started now", "此任务现在无法启动"),
+    ("This job cannot continue through a browser transfer", "此任务无法通过浏览器传输继续"),
+    ("This job is not recording a live stream right now", "此任务当前未录制直播流"),
+    ("This local time is ambiguous/invalid because of a daylight saving transition.", "由于夏令时转换，此本地时间存在歧义或无效。"),
+    ("This media is DRM protected and not supported", "此媒体受 DRM 保护，不受支持"),
+    ("This operation is not available to the browser extension", "此操作不适用于浏览器扩展"),
+    ("This output name is reserved for another job", "此输出名称已被其他任务保留"),
+    ("This player's media request could not be captured", "无法捕获此播放器的媒体请求"),
+    ("This request id was already used for different download options", "此请求 ID 已用于不同的下载选项"),
+    ("This selection was replaced by a newer analysis; the window is closing.", "此选择已被更新的分析替换；窗口即将关闭。"),
+    ("This source is not supported; try another source", "不支持此来源；请尝试其他来源"),
+    ("This source or format is not supported; make a different choice.", "不支持此来源或格式；请做其他选择。"),
+    ("This usage mode is disabled", "此使用模式已禁用"),
+    ("Time left:", "剩余时间："),
+    ("Time windows: days per line HH:MM-HH:MM · Mon=0, Sun=6 · empty: always", "时间窗口：每天一行 HH:MM-HH:MM · 周一=0，周日=6 · 留空：始终"),
+    ("Too many HTTP headers", "HTTP 头过多"),
+    ("Too many HTTP redirects", "HTTP 重定向过多"),
+    ("Too many redirects", "重定向过多"),
+    ("Tool installation stopped", "工具安装已停止"),
+    ("Tool integrity verification failed", "工具完整性校验失败"),
+    ("Tool verification stopped", "工具校验已停止"),
+    ("Total speed", "总速度"),
+    ("Transfer rate:", "传输速率："),
+    ("Try again; refresh the source if the same error persists", "请重试；若错误持续，请刷新来源"),
+    ("Type", "类型"),
+    ("URL", "URL"),
+    ("URL links (one link per line):", "URL 链接（每行一个链接）："),
+    ("Unknown bridge action", "未知的桥接操作"),
+    ("Unknown error", "未知错误"),
+    ("Unknown error code", "未知错误代码"),
+    ("Unlimited", "无限制"),
+    ("Unpin", "取消固定"),
+    ("Unsafe redirect rejected", "已拒绝不安全的重定向"),
+    ("Unsupported or unprotected queue record", "不支持或未受保护的队列记录"),
+    ("Unsupported proxy type", "不支持的代理类型"),
+    ("Unsupported redirect address", "不支持的重定向地址"),
+    ("Unsupported tool manifest version", "不支持的工具清单版本"),
+    ("Untitled media", "无标题媒体"),
+    ("Update all", "全部更新"),
+    ("Update now?", "现在更新？"),
+    ("Update the application and extension", "更新应用和扩展"),
+    ("Usage mode:", "使用模式："),
+    ("Usage modes (applies in Advanced mode):", "使用模式（适用于高级模式）："),
+    ("Use existing", "使用现有"),
+    ("User name:", "用户名："),
+    ("Verification stopped", "校验已停止"),
+    ("Verify full content after the download finishes", "下载完成后校验完整内容"),
+    ("Verifying the downloaded executable files", "正在校验下载的可执行文件"),
+    ("Verifying the update", "正在校验更新"),
+    ("Video", "视频"),
+    ("Video - quality, tracks, subtitles", "视频 - 画质、轨道、字幕"),
+    ("Video and audio inspection is disabled for your usage purpose.", "当前使用用途已禁用视频和音频检测。"),
+    ("Video and audio support could not be downloaded · Tools > Install media support", "无法下载视频和音频支持 · 工具 > 安装媒体支持"),
+    ("Video and audio support could not be downloaded. Try again via Tools > Install media support.", "无法下载视频和音频支持。请通过 工具 > 安装媒体支持 重试。"),
+    ("Video and audio support is not ready yet; the app downloads the required components itself.", "视频和音频支持尚未就绪；应用会自行下载所需组件。"),
+    ("Video and audio support is ready.", "视频和音频支持已就绪。"),
+    ("Video download", "视频下载"),
+    ("Video downloads are disabled in Settings.", "设置中已禁用视频下载。"),
+    ("Video format id", "视频格式标识"),
+    ("Video or audio downloading is disabled in Settings.", "设置中已禁用视频或音频下载。"),
+    ("Video preferences", "视频首选项"),
+    ("Video/audio setup stopped because of an unexpected error.", "视频/音频设置因意外错误而停止。"),
+    ("Video/audio support is already being prepared.", "视频/音频支持已在准备中。"),
+    ("Wait for the media analysis to finish first.", "请先等待媒体分析完成。"),
+    ("Wait for the media tools installation to finish first.", "请先等待媒体工具安装完成。"),
+    ("Waiting for authorized browser transfer", "正在等待已授权的浏览器传输"),
+    ("Waiting for the completion record", "正在等待完成记录"),
+    ("Waiting for the server, which is limiting requests", "正在等待服务器，服务器正在限制请求数"),
+    ("Waiting for the source address to be refreshed", "正在等待源地址刷新"),
+    ("Will continue when the app is reopened", "重新打开应用后将继续"),
+    ("Window format: 0,1,2,3,4 22:00-06:00 or * 09:00-17:00", "窗口格式：0,1,2,3,4 22:00-06:00 或 * 09:00-17:00"),
+    ("Windows common controls could not be initialized", "无法初始化 Windows 常用控件"),
+    ("Windows setting", "Windows 设置"),
+    ("Without the store, you can load the bundled copy temporarily:", "没有应用商店时，可临时加载随附副本："),
+    ("Work folder ownership could not be verified", "无法验证工作文件夹的所有权"),
+    ("Yes", "是"),
+    ("[address hidden]", "[地址已隐藏]"),
+    ("[hidden]", "[已隐藏]"),
+    ("[redacted]", "[已隐去]"),
+    ("[referrer]", "[引荐来源]"),
+    ("[source address]", "[源地址]"),
+    ("active", "活动"),
+    ("audio", "音频"),
+    ("automatic", "自动"),
+    ("automatic file/video", "自动文件/视频"),
+    ("cancelled", "已取消"),
+    ("completed", "已完成"),
+    ("converter", "转换器"),
+    ("could not be decoded", "无法解码"),
+    ("discovery", "发现"),
+    ("error", "错误"),
+    ("error detail truncated", "错误详情已截断"),
+    ("errors", "错误"),
+    ("failed", "失败"),
+    ("file", "文件"),
+    ("https://example.com/file[001-010].zip", "https://example.com/file[001-010].zip"),
+    ("initialization segment", "初始化分段"),
+    ("items: 1-10,15", "项目：1-10,15"),
+    ("job", "任务"),
+    ("jobs", "任务"),
+    ("jobs selected.", "已选择任务。"),
+    ("language unknown", "语言未知"),
+    ("libcurl could not suppress the CONNECT headers", "libcurl 无法抑制 CONNECT 头"),
+    ("libcurl requested an unregistered socket option", "libcurl 请求了未注册的套接字选项"),
+    ("libcurl requested an unsupported network socket type", "libcurl 请求了不支持的网络套接字类型"),
+    ("libcurl requested an unsupported socket option", "libcurl 请求了不支持的套接字选项"),
+    ("libcurl requested an unsupported socket type", "libcurl 请求了不支持的套接字类型"),
+    ("libcurl reused a socket handle", "libcurl 重用了套接字句柄"),
+    ("main playlist", "主播放列表"),
+    ("manual", "手动"),
+    ("media component", "媒体组件"),
+    ("media inspector", "媒体检查器"),
+    ("media segment", "媒体分段"),
+    ("media source", "媒体源"),
+    ("not in the queue", "不在队列中"),
+    ("pages could not be fetched", "无法获取页面"),
+    ("queued", "已排队"),
+    ("resolution unknown", "分辨率未知"),
+    ("running", "运行中"),
+    ("runtime", "运行时间"),
+    ("selected", "已选择"),
+    ("selected audio", "已选音频"),
+    ("source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.", "已打开源刷新页面。浏览器中的 SSDownload 按钮会将它们安全地关联到待处理任务。"),
+    ("ssdownload-list.txt", "ssdownload-list.txt"),
+    ("ssdownload.exe was not found next to this program", "未在此程序旁边找到 ssdownload.exe"),
+    ("sub-playlist", "子播放列表"),
+    ("subtitle", "字幕"),
+    ("the job's saved page is not a safe HTTP/HTTPS address.", "该任务保存的页面不是安全的 HTTP/HTTPS 地址。"),
+    ("the main window was not found either", "也未找到主窗口"),
+    ("the related page could not be opened. Open this page:", "无法打开相关页面。请打开此页面："),
+    ("the source refresh could not be started", "无法启动来源刷新"),
+    ("the source refresh link could not be obtained.", "无法获取来源刷新链接。"),
+    ("the window is not raised for a background request", "后台请求不将窗口置前"),
+    ("this site", "此网站"),
+    ("unknown", "未知"),
+    ("unknown reason", "未知原因"),
+    ("untitled item", "未命名项目"),
+    ("update", "更新"),
+    ("verification", "验证"),
+    ("video", "视频"),
+];
+
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __ui_template_ar {
@@ -11928,6 +16476,2613 @@ macro_rules! __ui_template_de {
     };
     ("{v}, video only") => {
         "{v}, nur Video"
+    };
+    ($english:tt) => {
+        $english
+    };
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __ui_template_id {
+    ("\n\nThe file was moved to this folder (you can inspect and delete it yourself):\n{0}") => {
+        "\n\nFile dipindahkan ke folder ini (Anda dapat memeriksa dan menghapusnya sendiri):\n{0}"
+    };
+    ("\n\nThe file was moved to this folder:\n{0}") => {
+        "\n\nFile dipindahkan ke folder ini:\n{0}"
+    };
+    ("\n\nThe installer file was moved to this folder:\n{0}") => {
+        "\n\nFile penginstal dipindahkan ke folder ini:\n{0}"
+    };
+    ("\n\nThe partial download was moved to this folder (you can review and delete it if you wish):\n{0}") => {
+        "\n\nUnduhan sebagian dipindahkan ke folder ini (Anda dapat memeriksa dan menghapusnya jika mau):\n{0}"
+    };
+    ("\n\nThe release page could not be opened; paste this address into your browser:\n{RELEASES_PAGE}") => {
+        "\n\nHalaman rilis tidak dapat dibuka; tempelkan alamat ini ke browser Anda:\n{RELEASES_PAGE}"
+    };
+    ("\n\nThe release page was opened in your browser:\n{RELEASES_PAGE}") => {
+        "\n\nHalaman rilis dibuka di browser Anda:\n{RELEASES_PAGE}"
+    };
+    ("\r\n{0}: {1}\r\nDownloaded: {2}{3}") => {
+        "\r\n{0}: {1}\r\nDiunduh: {2}{3}"
+    };
+    (" · Analyzed page: {0}") => {
+        " · Halaman dianalisis: {0}"
+    };
+    (" · Duration {0:02}:{1:02}:{2:02}") => {
+        " · Durasi {0:02}:{1:02}:{2:02}"
+    };
+    (" · Playlist: {n} items") => {
+        " · Daftar putar: {n} item"
+    };
+    (" · Update available ({candidate})") => {
+        " · Pembaruan tersedia ({candidate})"
+    };
+    (" · verification tolerance ±{value:.1} s") => {
+        " · toleransi verifikasi ±{value:.1} s"
+    };
+    (" · {channels} ch") => {
+        " · {channels} saluran"
+    };
+    ("&Install update ({version})...") => {
+        "Pasang pembaruan ({version}) (&I)..."
+    };
+    (", 1 page could not be fetched: {0}") => {
+        ", 1 halaman tidak dapat diambil: {0}"
+    };
+    (", {0} pages could not be fetched: {1}") => {
+        ", {0} halaman tidak dapat diambil: {1}"
+    };
+    ("1 address exported: {0}") => {
+        "1 alamat diekspor: {0}"
+    };
+    ("A fragment was skipped; unfinished files discarded: {0} ({1:.1} MB). The stream restarts (attempt {2}, connections: {3}).") => {
+        "Sebuah fragmen dilewati; file yang belum selesai dibuang: {0} ({1:.1} MB). Aliran dimulai ulang (percobaan {2}, koneksi: {3})."
+    };
+    ("A redirect to another site was not followed: {host}") => {
+        "Pengalihan ke situs lain tidak diikuti: {host}"
+    };
+    ("An unreadable job record was quarantined: {id}. Other downloads were kept.") => {
+        "Catatan tugas yang tidak terbaca dikarantina: {id}. Unduhan lain dipertahankan."
+    };
+    ("Analysis could not be started:\n{e:#}") => {
+        "Analisis tidak dapat dimulai:\n{e:#}"
+    };
+    ("Browser setup could not be opened: {e:#}") => {
+        "Penyiapan browser tidak dapat dibuka: {e:#}"
+    };
+    ("Byte range incomplete: {0}/{1}") => {
+        "Rentang byte tidak lengkap: {0}/{1}"
+    };
+    ("Cancel the download \"{name}\"?\n\nFragment files are deleted; finished output is kept.") => {
+        "Batalkan unduhan \"{name}\"?\n\nFile fragmen dihapus; keluaran yang selesai dipertahankan."
+    };
+    ("Checksum ({0})") => {
+        "Checksum ({0})"
+    };
+    ("Completed · {0}") => {
+        "Selesai · {0}"
+    };
+    ("Converting the audio to {0}: {1}%") => {
+        "Mengonversi audio ke {0}: {1}%"
+    };
+    ("Copying the audio into {0}: {1}%") => {
+        "Menyalin audio ke {0}: {1}%"
+    };
+    ("Copying to quarantine failed: {0}") => {
+        "Gagal menyalin ke karantina: {0}"
+    };
+    ("Could not apply the Windows download mark: {error:#}") => {
+        "Tidak dapat menerapkan tanda unduhan Windows: {error:#}"
+    };
+    ("Could not cancel: {e:#}") => {
+        "Tidak dapat membatalkan: {e:#}"
+    };
+    ("Could not connect to the running SSDownload instance (Windows error code {code})") => {
+        "Tidak dapat terhubung ke instans SSDownload yang berjalan (kode kesalahan Windows {code})"
+    };
+    ("Delete the login for \"{host}\"?") => {
+        "Hapus login untuk \"{host}\"?"
+    };
+    ("Delete the queue \"{name}\"?") => {
+        "Hapus antrean \"{name}\"?"
+    };
+    ("Delete the rule for \"{host}\"?") => {
+        "Hapus aturan untuk \"{host}\"?"
+    };
+    ("Delete the sync record for \"{url}\"?") => {
+        "Hapus catatan sinkronisasi untuk \"{url}\"?"
+    };
+    ("Diagnostic package ready. Folder: {0} · ZIP: {1}") => {
+        "Paket diagnostik siap. Folder: {0} · ZIP: {1}"
+    };
+    ("Download - {0}") => {
+        "Unduhan - {0}"
+    };
+    ("Download - {0} items") => {
+        "Unduhan - {0} item"
+    };
+    ("Download not found: {id}") => {
+        "Unduhan tidak ditemukan: {id}"
+    };
+    ("Downloadable video options could not be verified for this source.{status}") => {
+        "Opsi video yang dapat diunduh tidak dapat diverifikasi untuk sumber ini.{status}"
+    };
+    ("Downloads ({total})") => {
+        "Unduhan ({total})"
+    };
+    ("Dry run: the installation was not started. The verified Setup file was moved to this folder:\n{0}") => {
+        "Uji coba: penginstalan tidak dimulai. File Setup terverifikasi dipindahkan ke folder ini:\n{0}"
+    };
+    ("Error: {message}\r\n") => {
+        "Kesalahan: {message}\r\n"
+    };
+    ("FTP transfer incomplete: {bytes}/{total} bytes") => {
+        "Transfer FTP tidak lengkap: {bytes}/{total} byte"
+    };
+    ("Failure report ready. Folder: {0} · ZIP: {1}") => {
+        "Laporan kegagalan siap. Folder: {0} · ZIP: {1}"
+    };
+    ("Getting the video information from the source.{status}") => {
+        "Mengambil informasi video dari sumber.{status}"
+    };
+    ("GitHub returned HTTP {status}: {0}") => {
+        "GitHub mengembalikan HTTP {status}: {0}"
+    };
+    ("GitHub returned an invalid release response: {error}; {0}") => {
+        "GitHub mengembalikan respons rilis yang tidak valid: {error}; {0}"
+    };
+    ("HTTP {status}; retrying in {0} s using {1} connections") => {
+        "HTTP {status}; mencoba lagi dalam {0} s menggunakan {1} koneksi"
+    };
+    ("HTTP {status}; retrying single connection in {0} s") => {
+        "HTTP {status}; mencoba lagi dengan satu koneksi dalam {0} s"
+    };
+    ("Install update ({version})...") => {
+        "Pasang pembaruan ({version})..."
+    };
+    ("Invalid Native Messaging message: {error}") => {
+        "Pesan Native Messaging tidak valid: {error}"
+    };
+    ("Invalid local message: {error}") => {
+        "Pesan lokal tidak valid: {error}"
+    };
+    ("Invalid subtitle language selection: {value}") => {
+        "Pilihan bahasa subjudul tidak valid: {value}"
+    };
+    ("Invalid synchronization {label} validator.") => {
+        "Validator {label} sinkronisasi tidak valid."
+    };
+    ("Job log - {name}") => {
+        "Log tugas - {name}"
+    };
+    ("Manual and automatic subtitles for the same language cannot be selected together or twice: {0}") => {
+        "Subjudul manual dan otomatis untuk bahasa yang sama tidak dapat dipilih bersamaan atau dua kali: {0}"
+    };
+    ("Media analysis failed: {detail}") => {
+        "Analisis media gagal: {detail}"
+    };
+    ("Media download failed at the {0} stage (compatibility attempt: {1}/1): {2}") => {
+        "Unduhan media gagal pada tahap {0} (percobaan kompatibilitas: {1}/1): {2}"
+    };
+    ("Media found: {0}") => {
+        "Media ditemukan: {0}"
+    };
+    ("Media verification: the file's content ({0}) does not match its .{1} extension") => {
+        "Verifikasi media: konten file ({0}) tidak cocok dengan ekstensinya .{1}"
+    };
+    ("Media verification: the output duration does not match the source (early-end tolerance {tolerance:.3} s; late end {0:.3} s)") => {
+        "Verifikasi media: durasi keluaran tidak cocok dengan sumber (toleransi akhir lebih awal {tolerance:.3} s; akhir lebih lambat {0:.3} s)"
+    };
+    ("Media verification: the selected subtitle is not in the output: {0}") => {
+        "Verifikasi media: subjudul yang dipilih tidak ada di keluaran: {0}"
+    };
+    ("Media verification: the selected subtitle is not in the output: {language}") => {
+        "Verifikasi media: subjudul yang dipilih tidak ada di keluaran: {language}"
+    };
+    ("Media verification: the video is {height} pixels high, above the requested limit of {max}") => {
+        "Verifikasi media: tinggi video {height} piksel, melebihi batas yang diminta {max}"
+    };
+    ("Media verification: the {stream} stream lasts {length:.1} s, its source playlist declares {declared} s (missing or duplicated fragment).") => {
+        "Verifikasi media: aliran {stream} berdurasi {length:.1} s, daftar putar sumbernya menyatakan {declared} s (fragmen hilang atau ganda)."
+    };
+    ("Media verification: video {0:.1} s, audio stream {1}: {2:.1} s; the stream lengths do not match (missing or duplicated fragment).") => {
+        "Verifikasi media: video {0:.1} s, aliran audio {1}: {2:.1} s; panjang aliran tidak cocok (fragmen hilang atau ganda)."
+    };
+    ("Missing value for {flag}") => {
+        "Nilai untuk {flag} tidak ada"
+    };
+    ("No stable release of the runtime {0}.x is among the newest {1} releases; this version of the application is tied to a runtime version that is too old") => {
+        "Tidak ada rilis stabil runtime {0}.x di antara {1} rilis terbaru; versi aplikasi ini terikat pada versi runtime yang terlalu lama"
+    };
+    ("No stable release of the runtime {0}.x was found") => {
+        "Tidak ada rilis stabil runtime {0}.x yang ditemukan"
+    };
+    ("No valid SHA-256 for {filename} was found in the upstream checksum file") => {
+        "Tidak ada SHA-256 yang valid untuk {filename} di file checksum upstream"
+    };
+    ("Not enough free space: {0} MiB needed, {1} MiB available. The downloaded parts were kept.") => {
+        "Ruang kosong tidak cukup: {0} MiB diperlukan, {1} MiB tersedia. Bagian yang diunduh dipertahankan."
+    };
+    ("Not enough space on the destination disk: {0} MiB needed, {1} MiB free. Free some space and resume.") => {
+        "Ruang di disk tujuan tidak cukup: {0} MiB diperlukan, {1} MiB kosong. Kosongkan sebagian ruang lalu lanjutkan."
+    };
+    ("Old tool files kept: {error}") => {
+        "File alat lama dipertahankan: {error}"
+    };
+    ("Pause: {0}") => {
+        "Jeda: {0}"
+    };
+    ("Pending job: {0} · use Advanced options to refresh the source") => {
+        "Tugas tertunda: {0} · gunakan Opsi lanjutan untuk menyegarkan sumber"
+    };
+    ("Pending job: {name}") => {
+        "Tugas tertunda: {name}"
+    };
+    ("Phase: {0}\r\n") => {
+        "Fase: {0}\r\n"
+    };
+    ("Preparing videos and resolutions.{status}") => {
+        "Menyiapkan video dan resolusi.{status}"
+    };
+    ("Program arguments must be a JSON array of strings, e.g. [\"-x\"]: {error}") => {
+        "Argumen program harus berupa larik string JSON, mis. [\"-x\"]: {error}"
+    };
+    ("Queue could not be saved: {error}. Last recovery record was kept.") => {
+        "Antrean tidak dapat disimpan: {error}. Catatan pemulihan terakhir dipertahankan."
+    };
+    ("Remaining quota: {0} / {1}. ") => {
+        "Kuota tersisa: {0} / {1}. "
+    };
+    ("Remember this choice for {0} and don't ask again") => {
+        "Ingat pilihan ini untuk {0} dan jangan tanya lagi"
+    };
+    ("Remove \"{name}\" from the queue?\n\nYes: also delete the downloaded/partial file\nNo: keep the file on disk\nCancel: do nothing") => {
+        "Hapus \"{name}\" dari antrean?\n\nYa: juga hapus file yang diunduh/sebagian\nTidak: pertahankan file di disk\nBatal: jangan lakukan apa pun"
+    };
+    ("Remove {0} downloads from the queue?\n\nYes: also delete the downloaded/partial files\nNo: keep the files on disk\nCancel: do nothing") => {
+        "Hapus {0} unduhan dari antrean?\n\nYa: juga hapus file yang diunduh/sebagian\nTidak: pertahankan file di disk\nBatal: jangan lakukan apa pun"
+    };
+    ("Resolutions seen in the analysis: {list}") => {
+        "Resolusi yang terlihat dalam analisis: {list}"
+    };
+    ("Resume: {0}") => {
+        "Lanjutkan: {0}"
+    };
+    ("Retrying in {0} seconds") => {
+        "Mencoba lagi dalam {0} detik"
+    };
+    ("Running as administrator was denied (code {0})") => {
+        "Menjalankan sebagai administrator ditolak (kode {0})"
+    };
+    ("SHA-256 digest does not match. The downloaded installer is not safe.\nExpected: {expected}\nReceived: {actual}{moved}") => {
+        "Digest SHA-256 tidak cocok. Penginstal yang diunduh tidak aman.\nDiharapkan: {expected}\nDiterima: {actual}{moved}"
+    };
+    ("SSDownload could not start:\n\n{error:#}") => {
+        "SSDownload tidak dapat dimulai:\n\n{error:#}"
+    };
+    ("SSDownload is running but not responding ({pipe}; {window}).") => {
+        "SSDownload berjalan tetapi tidak merespons ({pipe}; {window})."
+    };
+    ("SSDownload is up to date; version {0} is in use.") => {
+        "SSDownload sudah mutakhir; versi {0} sedang digunakan."
+    };
+    ("SSDownload started but local communication did not become ready: {first_error}") => {
+        "SSDownload dimulai tetapi komunikasi lokal tidak menjadi siap: {first_error}"
+    };
+    ("SSDownload tour ({0}/{1})") => {
+        "Tur SSDownload ({0}/{1})"
+    };
+    ("SSDownload {0} is installing. The application will restart shortly. The installer file will move to the quarantine folder when the application reopens.") => {
+        "SSDownload {0} sedang dipasang. Aplikasi akan segera dimulai ulang. File penginstal akan dipindahkan ke folder karantina saat aplikasi dibuka kembali."
+    };
+    ("SSDownload {new} is available. You have {current}.") => {
+        "SSDownload {new} tersedia. Anda memiliki {current}."
+    };
+    ("Save to: {0}") => {
+        "Simpan ke: {0}"
+    };
+    ("Saved: {0}\r\n") => {
+        "Disimpan: {0}\r\n"
+    };
+    ("Scanned {0} pages, {1} candidates, {2} bytes{truncated_note}{failed_note}; only the selected candidates are added.") => {
+        "Dipindai {0} halaman, {1} kandidat, {2} byte{truncated_note}{failed_note}; hanya kandidat yang dipilih yang ditambahkan."
+    };
+    ("Segment {0} of the {1} stream failed after {attempts} attempts: {reason}") => {
+        "Segmen {0} dari aliran {1} gagal setelah {attempts} percobaan: {reason}"
+    };
+    ("Settings could not be saved: {e:#}") => {
+        "Pengaturan tidak dapat disimpan: {e:#}"
+    };
+    ("Settings limits were corrected: {error}") => {
+        "Batas pengaturan telah dikoreksi: {error}"
+    };
+    ("ShellExecuteW failed (code {0})") => {
+        "ShellExecuteW gagal (kode {0})"
+    };
+    ("Site could not be scanned: {0}") => {
+        "Situs tidak dapat dipindai: {0}"
+    };
+    ("Source: {0}") => {
+        "Sumber: {0}"
+    };
+    ("Speed limit for the {0} selected downloads (KiB/s, 0 = global limit):") => {
+        "Batas kecepatan untuk {0} unduhan yang dipilih (KiB/s, 0 = batas global):"
+    };
+    ("Startup setting could not be applied: {error}") => {
+        "Pengaturan startup tidak dapat diterapkan: {error}"
+    };
+    ("Temporary files could not be cleaned up: {error}") => {
+        "File sementara tidak dapat dibersihkan: {error}"
+    };
+    ("The Native Messaging message has an invalid size: {length}") => {
+        "Pesan Native Messaging memiliki ukuran tidak valid: {length}"
+    };
+    ("The SOCKS5 connection was refused (code {0})") => {
+        "Koneksi SOCKS5 ditolak (kode {0})"
+    };
+    ("The SSDownload browser extension is older than this app (the extension speaks protocol {version}, the app {supported}). The browser updates it on its own; to update it now, turn on Developer mode on the browser's extensions page and click Update.") => {
+        "Ekstensi browser SSDownload lebih lama daripada aplikasi ini (ekstensi menggunakan protokol {version}, aplikasi {supported}). Browser memperbaruinya sendiri; untuk memperbarui sekarang, aktifkan Developer mode di halaman ekstensi browser dan klik Update."
+    };
+    ("The SSDownload{version} update could not be installed; the current version was restarted.\n\nReason: {reason}\n\nYou can retry the update from the Help menu.") => {
+        "Pembaruan SSDownload{version} tidak dapat dipasang; versi saat ini dimulai ulang.\n\nAlasan: {reason}\n\nAnda dapat mencoba lagi pembaruan dari menu Bantuan."
+    };
+    ("The Windows download source mark could not be written: {0}") => {
+        "Tanda sumber unduhan Windows tidak dapat ditulis: {0}"
+    };
+    ("The action could not be applied: {e:#}") => {
+        "Tindakan tidak dapat diterapkan: {e:#}"
+    };
+    ("The archive contains an unsafe Windows file name: {entry_name}") => {
+        "Arsip berisi nama file Windows yang tidak aman: {entry_name}"
+    };
+    ("The archive contains an unsafe path: {entry_name}") => {
+        "Arsip berisi jalur yang tidak aman: {entry_name}"
+    };
+    ("The archive contains an unsupported link or special file: {entry_name}") => {
+        "Arsip berisi tautan atau file khusus yang tidak didukung: {entry_name}"
+    };
+    ("The archived work data could not be restored: {0}") => {
+        "Data kerja yang diarsipkan tidak dapat dipulihkan: {0}"
+    };
+    ("The audio conversion did not finish within {0} seconds") => {
+        "Konversi audio tidak selesai dalam {0} detik"
+    };
+    ("The audio could not be converted: {0}") => {
+        "Audio tidak dapat dikonversi: {0}"
+    };
+    ("The browser bridge could not start; the app continues without browser integration: {0}") => {
+        "Jembatan browser tidak dapat dimulai; aplikasi berlanjut tanpa integrasi browser: {0}"
+    };
+    ("The browser data could not be written to disk: {error}") => {
+        "Data browser tidak dapat ditulis ke disk: {error}"
+    };
+    ("The browser media streams could not be merged losslessly: {0}") => {
+        "Aliran media browser tidak dapat digabungkan tanpa kehilangan data: {0}"
+    };
+    ("The browser transfer sender exited; {newly_orphaned} network permits are kept safely until the Chrome request is confirmed") => {
+        "Pengirim transfer browser keluar; {newly_orphaned} izin jaringan disimpan dengan aman hingga permintaan Chrome dikonfirmasi"
+    };
+    ("The closed browser transfer could not be paused: {error}") => {
+        "Transfer browser yang ditutup tidak dapat dijeda: {error}"
+    };
+    ("The compatibility evidence for the existing HLS/DASH segments is missing or corrupt; work files were kept. An explicit restart is required: {error}") => {
+        "Bukti kompatibilitas untuk segmen HLS/DASH yang ada hilang atau rusak; file kerja dipertahankan. Perlu mulai ulang secara eksplisit: {error}"
+    };
+    ("The completed media was not found: {0}") => {
+        "Media yang selesai tidak ditemukan: {0}"
+    };
+    ("The completion action could not be started: {error}") => {
+        "Tindakan penyelesaian tidak dapat dimulai: {error}"
+    };
+    ("The converter did not generate the test clip ({0}): {1}") => {
+        "Konverter tidak menghasilkan klip uji ({0}): {1}"
+    };
+    ("The damaged database could not be moved aside: {0}") => {
+        "Basis data yang rusak tidak dapat disingkirkan: {0}"
+    };
+    ("The database folder could not be created: {0}") => {
+        "Folder basis data tidak dapat dibuat: {0}"
+    };
+    ("The destination folder could not be created: {0}") => {
+        "Folder tujuan tidak dapat dibuat: {0}"
+    };
+    ("The diagnostic package could not be created: {e:#}") => {
+        "Paket diagnostik tidak dapat dibuat: {e:#}"
+    };
+    ("The diagnostics package could not be created: {0}") => {
+        "Paket diagnostik tidak dapat dibuat: {0}"
+    };
+    ("The diagnostics package could not be written: {0}") => {
+        "Paket diagnostik tidak dapat ditulis: {0}"
+    };
+    ("The dialog window could not be opened (Win32 {error}).") => {
+        "Jendela dialog tidak dapat dibuka (Win32 {error})."
+    };
+    ("The download could not be added: {e:#}") => {
+        "Unduhan tidak dapat ditambahkan: {e:#}"
+    };
+    ("The download database could not be opened: {0}") => {
+        "Basis data unduhan tidak dapat dibuka: {0}"
+    };
+    ("The download database could not be read; the damaged file was kept as {0} and an empty queue was opened.") => {
+        "Basis data unduhan tidak dapat dibaca; file yang rusak disimpan sebagai {0} dan antrean kosong dibuka."
+    };
+    ("The download file could not be created: {0}") => {
+        "File unduhan tidak dapat dibuat: {0}"
+    };
+    ("The download folder could not be created: {0}") => {
+        "Folder unduhan tidak dapat dibuat: {0}"
+    };
+    ("The download is not a regular file: {0}") => {
+        "Unduhan bukan file biasa: {0}"
+    };
+    ("The download mark cannot be applied to a symbolic link: {0}") => {
+        "Tanda unduhan tidak dapat diterapkan ke tautan simbolik: {0}"
+    };
+    ("The download to mark was not found: {0}") => {
+        "Unduhan yang akan ditandai tidak ditemukan: {0}"
+    };
+    ("The download was added; preferences could not be saved: {error}") => {
+        "Unduhan ditambahkan; preferensi tidak dapat disimpan: {error}"
+    };
+    ("The event log could not be started: {error:#}") => {
+        "Log peristiwa tidak dapat dimulai: {error:#}"
+    };
+    ("The executable was not found: {0}") => {
+        "Executable tidak ditemukan: {0}"
+    };
+    ("The extension could not be registered with Chrome/Edge: {error:#}") => {
+        "Ekstensi tidak dapat didaftarkan di Chrome/Edge: {error:#}"
+    };
+    ("The external subtitle server returned HTTP {status}") => {
+        "Server subjudul eksternal mengembalikan HTTP {status}"
+    };
+    ("The external subtitle timings fall outside the media duration: {0}") => {
+        "Waktu subjudul eksternal berada di luar durasi media: {0}"
+    };
+    ("The failure report could not be created: {error:#}") => {
+        "Laporan kegagalan tidak dapat dibuat: {error:#}"
+    };
+    ("The file could not be opened: {e:#}") => {
+        "File tidak dapat dibuka: {e:#}"
+    };
+    ("The file could not be read: {0}") => {
+        "File tidak dapat dibaca: {0}"
+    };
+    ("The file does not match the SHA-256 digest its source publishes ({0}), and two downloads gave different bytes; the partial file was deleted and a retry downloads it again") => {
+        "File tidak cocok dengan digest SHA-256 yang diterbitkan sumbernya ({0}), dan dua unduhan memberikan byte berbeda; file sebagian dihapus dan percobaan ulang akan mengunduhnya lagi"
+    };
+    ("The file path contains a redirection: {0}") => {
+        "Jalur file berisi pengalihan: {0}"
+    };
+    ("The file was saved, but it does not match the SHA-256 digest its source publishes ({0}); two downloads gave the same bytes") => {
+        "File disimpan, tetapi tidak cocok dengan digest SHA-256 yang diterbitkan sumbernya ({0}); dua unduhan memberikan byte yang sama"
+    };
+    ("The file/folder could not be opened (Windows code {code}).") => {
+        "File/folder tidak dapat dibuka (kode Windows {code})."
+    };
+    ("The folder could not be opened: {e:#}") => {
+        "Folder tidak dapat dibuka: {e:#}"
+    };
+    ("The install path could not be determined: {error:#}{moved}") => {
+        "Jalur pemasangan tidak dapat ditentukan: {error:#}{moved}"
+    };
+    ("The installation could not be started: {e:#}") => {
+        "Penginstalan tidak dapat dimulai: {e:#}"
+    };
+    ("The installation could not be started: {error:#}{moved}") => {
+        "Penginstalan tidak dapat dimulai: {error:#}{moved}"
+    };
+    ("The language of the selected audio track changed: {0}") => {
+        "Bahasa trek audio yang dipilih berubah: {0}"
+    };
+    ("The limit of {limit} connections per server applies to new connections; it is not fully in effect until open transfer sockets close") => {
+        "Batas {limit} koneksi per server berlaku untuk koneksi baru; belum sepenuhnya berlaku sampai soket transfer yang terbuka ditutup"
+    };
+    ("The list contains a DRM-protected item and cannot be downloaded safely: {title}") => {
+        "Daftar berisi item yang dilindungi DRM dan tidak dapat diunduh dengan aman: {title}"
+    };
+    ("The local message exceeds the {0} byte limit") => {
+        "Pesan lokal melebihi batas {0} byte"
+    };
+    ("The local reply exceeds the {0} byte limit") => {
+        "Balasan lokal melebihi batas {0} byte"
+    };
+    ("The media analysis did not finish within {0} seconds") => {
+        "Analisis media tidak selesai dalam {0} detik"
+    };
+    ("The media analysis output exceeded the {0} MB limit") => {
+        "Keluaran analisis media melebihi batas {0} MB"
+    };
+    ("The media component failed ({0}): {1}") => {
+        "Komponen media gagal ({0}): {1}"
+    };
+    ("The media could not be queued: {e:#}") => {
+        "Media tidak dapat dimasukkan ke antrean: {e:#}"
+    };
+    ("The media inspector could not read the output ({0})") => {
+        "Pemeriksa media tidak dapat membaca keluaran ({0})"
+    };
+    ("The media process could not be started after the Windows Job assignment (NTSTATUS 0x{0:08x})") => {
+        "Proses media tidak dapat dimulai setelah penetapan Windows Job (NTSTATUS 0x{0:08x})"
+    };
+    ("The media self-test failed: {0}") => {
+        "Uji mandiri media gagal: {0}"
+    };
+    ("The native host registry key could not be created (Windows error code {status})") => {
+        "Kunci registri host native tidak dapat dibuat (kode kesalahan Windows {status})"
+    };
+    ("The native host registry key could not be deleted (Windows error code {status})") => {
+        "Kunci registri host native tidak dapat dihapus (kode kesalahan Windows {status})"
+    };
+    ("The native host registry value could not be written (Windows error code {status})") => {
+        "Nilai registri host native tidak dapat ditulis (kode kesalahan Windows {status})"
+    };
+    ("The network connection could not be opened: {error:#}") => {
+        "Koneksi jaringan tidak dapat dibuka: {error:#}"
+    };
+    ("The old completion record could not be deleted: {error}") => {
+        "Catatan penyelesaian lama tidak dapat dihapus: {error}"
+    };
+    ("The owner of the process serving the SSDownload local pipe could not be verified; nothing was sent ({error:#})") => {
+        "Pemilik proses yang melayani pipa lokal SSDownload tidak dapat diverifikasi; tidak ada yang dikirim ({error:#})"
+    };
+    ("The path to open is invalid: {plain}") => {
+        "Jalur yang akan dibuka tidak valid: {plain}"
+    };
+    ("The persistent source/stream/segment evidence for the existing HLS/DASH segments is missing; work files were kept. An explicit restart is required: {error}") => {
+        "Bukti sumber/aliran/segmen persisten untuk segmen HLS/DASH yang ada hilang; file kerja dipertahankan. Perlu mulai ulang secara eksplisit: {error}"
+    };
+    ("The previous update file was moved to quarantine:\n{0}") => {
+        "File pembaruan sebelumnya dipindahkan ke karantina:\n{0}"
+    };
+    ("The problem could not be reported: {e:#}") => {
+        "Masalah tidak dapat dilaporkan: {e:#}"
+    };
+    ("The proxy setting could not be applied; connecting directly: {error:#}") => {
+        "Pengaturan proxy tidak dapat diterapkan; menghubungkan langsung: {error:#}"
+    };
+    ("The proxy tunnel could not be opened (HTTP {other})") => {
+        "Terowongan proxy tidak dapat dibuka (HTTP {other})"
+    };
+    ("The quarantine folder could not be created: {0}") => {
+        "Folder karantina tidak dapat dibuat: {0}"
+    };
+    ("The queue could not be saved: {error}") => {
+        "Antrean tidak dapat disimpan: {error}"
+    };
+    ("The queue could not be saved: {error}. Downloads were stopped.") => {
+        "Antrean tidak dapat disimpan: {error}. Unduhan dihentikan."
+    };
+    ("The recorded part of the live stream could not be written to a file: {0}") => {
+        "Bagian aliran langsung yang direkam tidak dapat ditulis ke file: {0}"
+    };
+    ("The report folder could not be opened: {error:#}") => {
+        "Folder laporan tidak dapat dibuka: {error:#}"
+    };
+    ("The required {0} asset was not found in release {1}") => {
+        "Aset {0} yang diperlukan tidak ditemukan di rilis {1}"
+    };
+    ("The selected audio track is no longer available: {id}") => {
+        "Trek audio yang dipilih tidak lagi tersedia: {id}"
+    };
+    ("The selected audio/subtitle streams could not be merged losslessly: {0}") => {
+        "Aliran audio/subjudul yang dipilih tidak dapat digabungkan tanpa kehilangan data: {0}"
+    };
+    ("The selected quality was not in the source's list at download time; the source may have been refreshed. Analyze the source again and pick an available quality. {0}") => {
+        "Kualitas yang dipilih tidak ada dalam daftar sumber saat unduhan; sumber mungkin telah disegarkan. Analisis sumber lagi dan pilih kualitas yang tersedia. {0}"
+    };
+    ("The selected quality/format is not among the available DRM-free formats: {id}") => {
+        "Kualitas/format yang dipilih tidak termasuk format bebas DRM yang tersedia: {id}"
+    };
+    ("The selected subtitle is no longer available: {0}") => {
+        "Subjudul yang dipilih tidak lagi tersedia: {0}"
+    };
+    ("The selected subtitle was not found: {language}") => {
+        "Subjudul yang dipilih tidak ditemukan: {language}"
+    };
+    ("The selected {height}p quality is no longer available; no automatic switch to another quality was made") => {
+        "Kualitas {height}p yang dipilih tidak lagi tersedia; tidak ada peralihan otomatis ke kualitas lain"
+    };
+    ("The server response exceeded the allowed {limit} byte limit") => {
+        "Respons server melebihi batas {limit} byte yang diizinkan"
+    };
+    ("The server returned an HTTP {0} response") => {
+        "Server mengembalikan respons HTTP {0}"
+    };
+    ("The server returned an HTTP {0} response (Retry-After {1} s)") => {
+        "Server mengembalikan respons HTTP {0} (Retry-After {1} s)"
+    };
+    ("The setup choice could not be saved: {error:#}") => {
+        "Pilihan penyiapan tidak dapat disimpan: {error:#}"
+    };
+    ("The setup helper could not be started: {error}") => {
+        "Pembantu penyiapan tidak dapat dimulai: {error}"
+    };
+    ("The source kept dropping fragments; the stream was restarted {0} times and integrity could not be ensured. Try the source again later.") => {
+        "Sumber terus menjatuhkan fragmen; aliran dimulai ulang {0} kali dan integritas tidak dapat dipastikan. Coba sumber lagi nanti."
+    };
+    ("The source refresh could not be saved and the work state could not be restored: {error:#}") => {
+        "Penyegaran sumber tidak dapat disimpan dan status pekerjaan tidak dapat dipulihkan: {error:#}"
+    };
+    ("The source refresh was saved but the media work record is not finished yet: {error:#}") => {
+        "Penyegaran sumber disimpan tetapi catatan kerja media belum selesai: {error:#}"
+    };
+    ("The streams could not be merged within {0} seconds") => {
+        "Aliran tidak dapat digabungkan dalam {0} detik"
+    };
+    ("The subprocess did not respond within {0} s") => {
+        "Subproses tidak merespons dalam {0} s"
+    };
+    ("The synchronization server returned HTTP {status}; the previous output was kept") => {
+        "Server sinkronisasi mengembalikan HTTP {status}; keluaran sebelumnya dipertahankan"
+    };
+    ("The synchronization source is gone (HTTP {status}); the previous output was kept") => {
+        "Sumber sinkronisasi hilang (HTTP {status}); keluaran sebelumnya dipertahankan"
+    };
+    ("The temporary file could not be created: {0}") => {
+        "File sementara tidak dapat dibuat: {0}"
+    };
+    ("The temporary file could not be opened: {0}") => {
+        "File sementara tidak dapat dibuka: {0}"
+    };
+    ("The transfer stalled; reconnecting ({0}).") => {
+        "Transfer macet; menghubungkan kembali ({0})."
+    };
+    ("The update check failed: {error:#}") => {
+        "Pemeriksaan pembaruan gagal: {error:#}"
+    };
+    ("The update could not be downloaded: {error:#}") => {
+        "Pembaruan tidak dapat diunduh: {error:#}"
+    };
+    ("The update could not be started: {e:#}") => {
+        "Pembaruan tidak dapat dimulai: {e:#}"
+    };
+    ("The update feed could not be reached: {error}") => {
+        "Feed pembaruan tidak dapat dijangkau: {error}"
+    };
+    ("The update feed returned HTTP {status}") => {
+        "Feed pembaruan mengembalikan HTTP {status}"
+    };
+    ("The update folder could not be reconciled: {error:#}") => {
+        "Folder pembaruan tidak dapat direkonsiliasi: {error:#}"
+    };
+    ("The update server returned HTTP {status}") => {
+        "Server pembaruan mengembalikan HTTP {status}"
+    };
+    ("The update verification could not be read: {error:#}{moved}") => {
+        "Verifikasi pembaruan tidak dapat dibaca: {error:#}{moved}"
+    };
+    ("The video and audio streams could not be merged losslessly: {0}") => {
+        "Aliran video dan audio tidak dapat digabungkan tanpa kehilangan data: {0}"
+    };
+    ("The {0} queue has finished.") => {
+        "Antrean {0} telah selesai."
+    };
+    ("This SSDownload app is older than the browser extension (the extension speaks protocol {version}, the app {supported}). Update the app: Help → Check for updates.") => {
+        "Aplikasi SSDownload ini lebih lama daripada ekstensi browser (ekstensi menggunakan protokol {version}, aplikasi {supported}). Perbarui aplikasi: Bantuan → Periksa pembaruan."
+    };
+    ("This copy is portable, not installed. A portable copy is updated by downloading the new portable ZIP: download the SSDownload {0} package from the release page and extract it over this folder.") => {
+        "Salinan ini portabel, tidak terpasang. Salinan portabel diperbarui dengan mengunduh ZIP portabel baru: unduh paket SSDownload {0} dari halaman rilis dan ekstrak ke folder ini."
+    };
+    ("This job is no longer in the queue.\r\nId: {0}\r\n\r\nIt may have been removed from another window, or completed entries may have been cleaned up.") => {
+        "Tugas ini tidak lagi berada di antrean.\r\nId: {0}\r\n\r\nMungkin tugas dihapus dari jendela lain, atau entri yang selesai telah dibersihkan."
+    };
+    ("Total size: {size}") => {
+        "Ukuran total: {size}"
+    };
+    ("Transfer incomplete: {bytes}/{total} bytes") => {
+        "Transfer tidak lengkap: {bytes}/{total} byte"
+    };
+    ("Transient network error; retrying in {0} s using {1} connections") => {
+        "Kesalahan jaringan sementara; mencoba lagi dalam {0} s menggunakan {1} koneksi"
+    };
+    ("Transient network error; retrying single connection in {0} s") => {
+        "Kesalahan jaringan sementara; mencoba lagi dengan satu koneksi dalam {0} s"
+    };
+    ("Unknown option: {item}. Use --help.") => {
+        "Opsi tidak dikenal: {item}. Gunakan --help."
+    };
+    ("Unsupported audio output: {other}. Available options: original, MP3, M4A, Opus, FLAC") => {
+        "Keluaran audio tidak didukung: {other}. Opsi yang tersedia: asli, MP3, M4A, Opus, FLAC"
+    };
+    ("Version output is empty: {name}") => {
+        "Keluaran versi kosong: {name}"
+    };
+    ("Video and audio support: {error:#}") => {
+        "Dukungan video dan audio: {error:#}"
+    };
+    ("Waiting for the file lock failed with a Windows error (Win32 error code {code}: {error}).") => {
+        "Menunggu kunci file gagal dengan kesalahan Windows (kode kesalahan Win32 {code}: {error})."
+    };
+    ("What's new in {0}") => {
+        "Yang baru di {0}"
+    };
+    ("exit code {0}") => {
+        "kode keluar {0}"
+    };
+    ("expected {0}, received {1}") => {
+        "diharapkan {0}, diterima {1}"
+    };
+    ("the local channel did not answer for {0} seconds") => {
+        "saluran lokal tidak menjawab selama {0} detik"
+    };
+    ("the local channel was tried {attempts} times") => {
+        "saluran lokal dicoba {attempts} kali"
+    };
+    ("the local channel was tried {attempts} times, last reply: {error}") => {
+        "saluran lokal dicoba {attempts} kali, balasan terakhir: {error}"
+    };
+    ("the output file {0} does not exist") => {
+        "file keluaran {0} tidak ada"
+    };
+    ("{0}\r\n  Status: {1}\r\n  Version: {2}\r\n  Location: {3}\r\n\r\n") => {
+        "{0}\r\n  Status: {1}\r\n  Versi: {2}\r\n  Lokasi: {3}\r\n\r\n"
+    };
+    ("{0} addresses exported: {1}") => {
+        "{0} alamat diekspor: {1}"
+    };
+    ("{0} connections") => {
+        "{0} koneksi"
+    };
+    ("{0} could not be created") => {
+        "{0} tidak dapat dibuat"
+    };
+    ("{0} could not be opened") => {
+        "{0} tidak dapat dibuka"
+    };
+    ("{0} could not be read") => {
+        "{0} tidak dapat dibaca"
+    };
+    ("{0} could not be started: {error}") => {
+        "{0} tidak dapat dimulai: {error}"
+    };
+    ("{0} downloading · {1}") => {
+        "{0} mengunduh · {1}"
+    };
+    ("{0} downloads") => {
+        "{0} unduhan"
+    };
+    ("{0} is not a file address") => {
+        "{0} bukan alamat file"
+    };
+    ("{0} stage: {error:#}") => {
+        "Tahap {0}: {error:#}"
+    };
+    ("{0} was modified or corrupted") => {
+        "{0} dimodifikasi atau rusak"
+    };
+    ("{0}{1}{2}\r\nSource: {3}{live_note}{playlist_note}{status}") => {
+        "{0}{1}{2}\r\nSumber: {3}{live_note}{playlist_note}{status}"
+    };
+    ("{a}, audio only") => {
+        "{a}, hanya audio"
+    };
+    ("{code} has occurred three times in this session: {advice}") => {
+        "{code} telah terjadi tiga kali dalam sesi ini: {advice}"
+    };
+    ("{context} (Windows error code {code})") => {
+        "{context} (kode kesalahan Windows {code})"
+    };
+    ("{count} addresses are already in the list") => {
+        "{count} alamat sudah ada di daftar"
+    };
+    ("{count} downloads added") => {
+        "{count} unduhan ditambahkan"
+    };
+    ("{count} downloads added to the queue.") => {
+        "{count} unduhan ditambahkan ke antrean."
+    };
+    ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
+        "{duplicates} alamat sudah ada di daftar unduhan.\n\nGunakan tugas yang ada, atau unduh salinan baru?"
+    };
+    ("{id}: not in the queue\r\n") => {
+        "{id}: tidak ada di antrean\r\n"
+    };
+    ("{kind} downloads are disabled for your usage purpose. Enable them in Settings > Usage purpose.") => {
+        "Unduhan {kind} dinonaktifkan untuk tujuan penggunaan Anda. Aktifkan di Pengaturan > Tujuan penggunaan."
+    };
+    ("{label} HTTPS download failed") => {
+        "Unduhan HTTPS {label} gagal"
+    };
+    ("{label} SHA-256 verification failed (expected {expected}, received {actual})") => {
+        "Verifikasi SHA-256 {label} gagal (diharapkan {expected}, diterima {actual})"
+    };
+    ("{label} could not be downloaded") => {
+        "{label} tidak dapat diunduh"
+    };
+    ("{label} download returned HTTP {status}") => {
+        "Unduhan {label} mengembalikan HTTP {status}"
+    };
+    ("{label} download size differs from the expected size (expected {0}, received {seen})") => {
+        "Ukuran unduhan {label} berbeda dari ukuran yang diharapkan (diharapkan {0}, diterima {seen})"
+    };
+    ("{label} is invalid") => {
+        "{label} tidak valid"
+    };
+    ("{label} is not UTF-8") => {
+        "{label} bukan UTF-8"
+    };
+    ("{label} must be a number.") => {
+        "{label} harus berupa angka."
+    };
+    ("{label} must be a valid number.") => {
+        "{label} harus berupa angka yang valid."
+    };
+    ("{label} must be between {min} and {max}.") => {
+        "{label} harus antara {min} dan {max}."
+    };
+    ("{message}\r\n\r\n(Click to copy)") => {
+        "{message}\r\n\r\n(Klik untuk menyalin)"
+    };
+    ("{message} The safe pause could not be saved either: {error:#}") => {
+        "{message} Jeda aman juga tidak dapat disimpan: {error:#}"
+    };
+    ("{name} could not be started") => {
+        "{name} tidak dapat dimulai"
+    };
+    ("{name} is missing from the tool manifest") => {
+        "{name} tidak ada di manifest alat"
+    };
+    ("{name} version verification failed: {0}") => {
+        "{name} verifikasi versi gagal: {0}"
+    };
+    ("{name} was not found in the active tool manifest") => {
+        "{name} tidak ditemukan di manifest alat aktif"
+    };
+    ("{name} was not found in the verified file list") => {
+        "{name} tidak ditemukan di daftar file terverifikasi"
+    };
+    ("{quota}No completion countdown is active.") => {
+        "{quota}Tidak ada hitung mundur penyelesaian yang aktif."
+    };
+    ("{quota}The completion action will run in {remaining} seconds; you can cancel it.") => {
+        "{quota}Tindakan penyelesaian akan berjalan dalam {remaining} detik; Anda dapat membatalkannya."
+    };
+    ("{restored} quarantined job records could be read again and were restored.") => {
+        "{restored} catatan tugas karantina dapat dibaca lagi dan dipulihkan."
+    };
+    ("{v}, video only") => {
+        "{v}, hanya video"
+    };
+    ($english:tt) => {
+        $english
+    };
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __ui_template_ro {
+    ("\n\nThe file was moved to this folder (you can inspect and delete it yourself):\n{0}") => {
+        "\n\nFișierul a fost mutat în acest dosar (îl puteți verifica și șterge singur):\n{0}"
+    };
+    ("\n\nThe file was moved to this folder:\n{0}") => {
+        "\n\nFișierul a fost mutat în acest dosar:\n{0}"
+    };
+    ("\n\nThe installer file was moved to this folder:\n{0}") => {
+        "\n\nFișierul de instalare a fost mutat în acest dosar:\n{0}"
+    };
+    ("\n\nThe partial download was moved to this folder (you can review and delete it if you wish):\n{0}") => {
+        "\n\nDescărcarea parțială a fost mutată în acest dosar (o puteți verifica și șterge dacă doriți):\n{0}"
+    };
+    ("\n\nThe release page could not be opened; paste this address into your browser:\n{RELEASES_PAGE}") => {
+        "\n\nPagina de lansare nu a putut fi deschisă; lipiți această adresă în browser:\n{RELEASES_PAGE}"
+    };
+    ("\n\nThe release page was opened in your browser:\n{RELEASES_PAGE}") => {
+        "\n\nPagina de lansare a fost deschisă în browser:\n{RELEASES_PAGE}"
+    };
+    ("\r\n{0}: {1}\r\nDownloaded: {2}{3}") => {
+        "\r\n{0}: {1}\r\nDescărcat: {2}{3}"
+    };
+    (" · Analyzed page: {0}") => {
+        " · Pagină analizată: {0}"
+    };
+    (" · Duration {0:02}:{1:02}:{2:02}") => {
+        " · Durată {0:02}:{1:02}:{2:02}"
+    };
+    (" · Playlist: {n} items") => {
+        " · Listă de redare: {n} elemente"
+    };
+    (" · Update available ({candidate})") => {
+        " · Actualizare disponibilă ({candidate})"
+    };
+    (" · verification tolerance ±{value:.1} s") => {
+        " · toleranță de verificare ±{value:.1} s"
+    };
+    (" · {channels} ch") => {
+        " · {channels} canale"
+    };
+    ("&Install update ({version})...") => {
+        "&Instalați actualizarea ({version})..."
+    };
+    (", 1 page could not be fetched: {0}") => {
+        ", 1 pagină nu a putut fi preluată: {0}"
+    };
+    (", {0} pages could not be fetched: {1}") => {
+        ", {0} pagini nu au putut fi preluate: {1}"
+    };
+    ("1 address exported: {0}") => {
+        "1 adresă exportată: {0}"
+    };
+    ("A fragment was skipped; unfinished files discarded: {0} ({1:.1} MB). The stream restarts (attempt {2}, connections: {3}).") => {
+        "Un fragment a fost omis; fișierele neterminate au fost eliminate: {0} ({1:.1} MB). Fluxul repornește (încercarea {2}, conexiuni: {3})."
+    };
+    ("A redirect to another site was not followed: {host}") => {
+        "O redirecționare către alt site nu a fost urmată: {host}"
+    };
+    ("An unreadable job record was quarantined: {id}. Other downloads were kept.") => {
+        "O înregistrare de activitate necitibilă a fost pusă în carantină: {id}. Celelalte descărcări au fost păstrate."
+    };
+    ("Analysis could not be started:\n{e:#}") => {
+        "Analiza nu a putut fi pornită:\n{e:#}"
+    };
+    ("Browser setup could not be opened: {e:#}") => {
+        "Configurarea browserului nu a putut fi deschisă: {e:#}"
+    };
+    ("Byte range incomplete: {0}/{1}") => {
+        "Interval de octeți incomplet: {0}/{1}"
+    };
+    ("Cancel the download \"{name}\"?\n\nFragment files are deleted; finished output is kept.") => {
+        "Anulați descărcarea „{name}”?\n\nFișierele fragment sunt șterse; rezultatul finalizat este păstrat."
+    };
+    ("Checksum ({0})") => {
+        "Sumă de control ({0})"
+    };
+    ("Completed · {0}") => {
+        "Finalizat · {0}"
+    };
+    ("Converting the audio to {0}: {1}%") => {
+        "Se convertește audio în {0}: {1}%"
+    };
+    ("Copying the audio into {0}: {1}%") => {
+        "Se copiază audio în {0}: {1}%"
+    };
+    ("Copying to quarantine failed: {0}") => {
+        "Copierea în carantină a eșuat: {0}"
+    };
+    ("Could not apply the Windows download mark: {error:#}") => {
+        "Marcajul de descărcare Windows nu a putut fi aplicat: {error:#}"
+    };
+    ("Could not cancel: {e:#}") => {
+        "Nu s-a putut anula: {e:#}"
+    };
+    ("Could not connect to the running SSDownload instance (Windows error code {code})") => {
+        "Conexiunea la instanța SSDownload în execuție a eșuat (cod de eroare Windows {code})"
+    };
+    ("Delete the login for \"{host}\"?") => {
+        "Ștergeți autentificarea pentru „{host}”?"
+    };
+    ("Delete the queue \"{name}\"?") => {
+        "Ștergeți coada „{name}”?"
+    };
+    ("Delete the rule for \"{host}\"?") => {
+        "Ștergeți regula pentru „{host}”?"
+    };
+    ("Delete the sync record for \"{url}\"?") => {
+        "Ștergeți înregistrarea de sincronizare pentru „{url}”?"
+    };
+    ("Diagnostic package ready. Folder: {0} · ZIP: {1}") => {
+        "Pachetul de diagnostic este gata. Dosar: {0} · ZIP: {1}"
+    };
+    ("Download - {0}") => {
+        "Descărcare - {0}"
+    };
+    ("Download - {0} items") => {
+        "Descărcare - {0} elemente"
+    };
+    ("Download not found: {id}") => {
+        "Descărcarea nu a fost găsită: {id}"
+    };
+    ("Downloadable video options could not be verified for this source.{status}") => {
+        "Opțiunile video descărcabile nu au putut fi verificate pentru această sursă.{status}"
+    };
+    ("Downloads ({total})") => {
+        "Descărcări ({total})"
+    };
+    ("Dry run: the installation was not started. The verified Setup file was moved to this folder:\n{0}") => {
+        "Simulare: instalarea nu a fost pornită. Fișierul Setup verificat a fost mutat în acest dosar:\n{0}"
+    };
+    ("Error: {message}\r\n") => {
+        "Eroare: {message}\r\n"
+    };
+    ("FTP transfer incomplete: {bytes}/{total} bytes") => {
+        "Transfer FTP incomplet: {bytes}/{total} octeți"
+    };
+    ("Failure report ready. Folder: {0} · ZIP: {1}") => {
+        "Raportul de eroare este gata. Dosar: {0} · ZIP: {1}"
+    };
+    ("Getting the video information from the source.{status}") => {
+        "Se obțin informațiile video de la sursă.{status}"
+    };
+    ("GitHub returned HTTP {status}: {0}") => {
+        "GitHub a răspuns cu HTTP {status}: {0}"
+    };
+    ("GitHub returned an invalid release response: {error}; {0}") => {
+        "GitHub a returnat un răspuns de lansare invalid: {error}; {0}"
+    };
+    ("HTTP {status}; retrying in {0} s using {1} connections") => {
+        "HTTP {status}; se reîncearcă în {0} s folosind {1} conexiuni"
+    };
+    ("HTTP {status}; retrying single connection in {0} s") => {
+        "HTTP {status}; se reîncearcă cu o singură conexiune în {0} s"
+    };
+    ("Install update ({version})...") => {
+        "Instalați actualizarea ({version})..."
+    };
+    ("Invalid Native Messaging message: {error}") => {
+        "Mesaj Native Messaging invalid: {error}"
+    };
+    ("Invalid local message: {error}") => {
+        "Mesaj local invalid: {error}"
+    };
+    ("Invalid subtitle language selection: {value}") => {
+        "Selecție invalidă a limbii subtitrării: {value}"
+    };
+    ("Invalid synchronization {label} validator.") => {
+        "Validator invalid pentru sincronizarea {label}."
+    };
+    ("Job log - {name}") => {
+        "Jurnalul activității - {name}"
+    };
+    ("Manual and automatic subtitles for the same language cannot be selected together or twice: {0}") => {
+        "Subtitrările manuale și automate pentru aceeași limbă nu pot fi selectate împreună sau de două ori: {0}"
+    };
+    ("Media analysis failed: {detail}") => {
+        "Analiza media a eșuat: {detail}"
+    };
+    ("Media download failed at the {0} stage (compatibility attempt: {1}/1): {2}") => {
+        "Descărcarea media a eșuat în etapa {0} (încercare de compatibilitate: {1}/1): {2}"
+    };
+    ("Media found: {0}") => {
+        "Media găsită: {0}"
+    };
+    ("Media verification: the file's content ({0}) does not match its .{1} extension") => {
+        "Verificare media: conținutul fișierului ({0}) nu corespunde extensiei .{1}"
+    };
+    ("Media verification: the output duration does not match the source (early-end tolerance {tolerance:.3} s; late end {0:.3} s)") => {
+        "Verificare media: durata ieșirii nu corespunde sursei (toleranță pentru sfârșit timpuriu {tolerance:.3} s; sfârșit târziu {0:.3} s)"
+    };
+    ("Media verification: the selected subtitle is not in the output: {0}") => {
+        "Verificare media: subtitrarea selectată nu este în ieșire: {0}"
+    };
+    ("Media verification: the selected subtitle is not in the output: {language}") => {
+        "Verificare media: subtitrarea selectată nu este în ieșire: {language}"
+    };
+    ("Media verification: the video is {height} pixels high, above the requested limit of {max}") => {
+        "Verificare media: videoclipul are {height} pixeli înălțime, peste limita solicitată de {max}"
+    };
+    ("Media verification: the {stream} stream lasts {length:.1} s, its source playlist declares {declared} s (missing or duplicated fragment).") => {
+        "Verificare media: fluxul {stream} durează {length:.1} s, iar lista de redare sursă declară {declared} s (fragment lipsă sau duplicat)."
+    };
+    ("Media verification: video {0:.1} s, audio stream {1}: {2:.1} s; the stream lengths do not match (missing or duplicated fragment).") => {
+        "Verificare media: video {0:.1} s, flux audio {1}: {2:.1} s; lungimile fluxurilor nu corespund (fragment lipsă sau duplicat)."
+    };
+    ("Missing value for {flag}") => {
+        "Valoare lipsă pentru {flag}"
+    };
+    ("No stable release of the runtime {0}.x is among the newest {1} releases; this version of the application is tied to a runtime version that is too old") => {
+        "Nicio lansare stabilă a runtime-ului {0}.x nu se află între cele mai noi {1} lansări; această versiune a aplicației este legată de o versiune de runtime prea veche"
+    };
+    ("No stable release of the runtime {0}.x was found") => {
+        "Nu s-a găsit nicio lansare stabilă a runtime-ului {0}.x"
+    };
+    ("No valid SHA-256 for {filename} was found in the upstream checksum file") => {
+        "Nu s-a găsit nicio valoare SHA-256 validă pentru {filename} în fișierul de sume de control upstream"
+    };
+    ("Not enough free space: {0} MiB needed, {1} MiB available. The downloaded parts were kept.") => {
+        "Spațiu liber insuficient: sunt necesare {0} MiB, sunt disponibili {1} MiB. Părțile descărcate au fost păstrate."
+    };
+    ("Not enough space on the destination disk: {0} MiB needed, {1} MiB free. Free some space and resume.") => {
+        "Spațiu insuficient pe discul destinație: sunt necesare {0} MiB, sunt liberi {1} MiB. Eliberați spațiu și reluați."
+    };
+    ("Old tool files kept: {error}") => {
+        "Fișierele vechi ale uneltei au fost păstrate: {error}"
+    };
+    ("Pause: {0}") => {
+        "Pauză: {0}"
+    };
+    ("Pending job: {0} · use Advanced options to refresh the source") => {
+        "Activitate în așteptare: {0} · folosiți Opțiuni avansate pentru a reîmprospăta sursa"
+    };
+    ("Pending job: {name}") => {
+        "Activitate în așteptare: {name}"
+    };
+    ("Phase: {0}\r\n") => {
+        "Etapă: {0}\r\n"
+    };
+    ("Preparing videos and resolutions.{status}") => {
+        "Se pregătesc videoclipurile și rezoluțiile.{status}"
+    };
+    ("Program arguments must be a JSON array of strings, e.g. [\"-x\"]: {error}") => {
+        "Argumentele programului trebuie să fie o matrice JSON de șiruri, de ex. [\"-x\"]: {error}"
+    };
+    ("Queue could not be saved: {error}. Last recovery record was kept.") => {
+        "Coada nu a putut fi salvată: {error}. Ultima înregistrare de recuperare a fost păstrată."
+    };
+    ("Remaining quota: {0} / {1}. ") => {
+        "Cotă rămasă: {0} / {1}. "
+    };
+    ("Remember this choice for {0} and don't ask again") => {
+        "Rețineți această alegere pentru {0} și nu mai întrebați"
+    };
+    ("Remove \"{name}\" from the queue?\n\nYes: also delete the downloaded/partial file\nNo: keep the file on disk\nCancel: do nothing") => {
+        "Eliminați „{name}” din coadă?\n\nDa: ștergeți și fișierul descărcat/parțial\nNu: păstrați fișierul pe disc\nAnulați: nu faceți nimic"
+    };
+    ("Remove {0} downloads from the queue?\n\nYes: also delete the downloaded/partial files\nNo: keep the files on disk\nCancel: do nothing") => {
+        "Eliminați {0} descărcări din coadă?\n\nDa: ștergeți și fișierele descărcate/parțiale\nNu: păstrați fișierele pe disc\nAnulați: nu faceți nimic"
+    };
+    ("Resolutions seen in the analysis: {list}") => {
+        "Rezoluții găsite în analiză: {list}"
+    };
+    ("Resume: {0}") => {
+        "Reluați: {0}"
+    };
+    ("Retrying in {0} seconds") => {
+        "Se reîncearcă în {0} secunde"
+    };
+    ("Running as administrator was denied (code {0})") => {
+        "Rularea ca administrator a fost refuzată (cod {0})"
+    };
+    ("SHA-256 digest does not match. The downloaded installer is not safe.\nExpected: {expected}\nReceived: {actual}{moved}") => {
+        "Digestul SHA-256 nu corespunde. Fișierul de instalare descărcat nu este sigur.\nAșteptat: {expected}\nPrimit: {actual}{moved}"
+    };
+    ("SSDownload could not start:\n\n{error:#}") => {
+        "SSDownload nu a putut porni:\n\n{error:#}"
+    };
+    ("SSDownload is running but not responding ({pipe}; {window}).") => {
+        "SSDownload rulează, dar nu răspunde ({pipe}; {window})."
+    };
+    ("SSDownload is up to date; version {0} is in use.") => {
+        "SSDownload este actualizat; versiunea {0} este în uz."
+    };
+    ("SSDownload started but local communication did not become ready: {first_error}") => {
+        "SSDownload a pornit, dar comunicația locală nu a devenit disponibilă: {first_error}"
+    };
+    ("SSDownload tour ({0}/{1})") => {
+        "Turul SSDownload ({0}/{1})"
+    };
+    ("SSDownload {0} is installing. The application will restart shortly. The installer file will move to the quarantine folder when the application reopens.") => {
+        "SSDownload {0} se instalează. Aplicația se va reporni în scurt timp. Fișierul de instalare va fi mutat în dosarul de carantină la redeschiderea aplicației."
+    };
+    ("SSDownload {new} is available. You have {current}.") => {
+        "SSDownload {new} este disponibil. Aveți {current}."
+    };
+    ("Save to: {0}") => {
+        "Salvați în: {0}"
+    };
+    ("Saved: {0}\r\n") => {
+        "Salvat: {0}\r\n"
+    };
+    ("Scanned {0} pages, {1} candidates, {2} bytes{truncated_note}{failed_note}; only the selected candidates are added.") => {
+        "Scanate {0} pagini, {1} candidați, {2} octeți{truncated_note}{failed_note}; se adaugă doar candidații selectați."
+    };
+    ("Segment {0} of the {1} stream failed after {attempts} attempts: {reason}") => {
+        "Segmentul {0} al fluxului {1} a eșuat după {attempts} încercări: {reason}"
+    };
+    ("Settings could not be saved: {e:#}") => {
+        "Setările nu au putut fi salvate: {e:#}"
+    };
+    ("Settings limits were corrected: {error}") => {
+        "Limitele setărilor au fost corectate: {error}"
+    };
+    ("ShellExecuteW failed (code {0})") => {
+        "ShellExecuteW a eșuat (cod {0})"
+    };
+    ("Site could not be scanned: {0}") => {
+        "Site-ul nu a putut fi scanat: {0}"
+    };
+    ("Source: {0}") => {
+        "Sursă: {0}"
+    };
+    ("Speed limit for the {0} selected downloads (KiB/s, 0 = global limit):") => {
+        "Limită de viteză pentru cele {0} descărcări selectate (KiB/s, 0 = limita globală):"
+    };
+    ("Startup setting could not be applied: {error}") => {
+        "Setarea de pornire nu a putut fi aplicată: {error}"
+    };
+    ("Temporary files could not be cleaned up: {error}") => {
+        "Fișierele temporare nu au putut fi curățate: {error}"
+    };
+    ("The Native Messaging message has an invalid size: {length}") => {
+        "Mesajul Native Messaging are o dimensiune invalidă: {length}"
+    };
+    ("The SOCKS5 connection was refused (code {0})") => {
+        "Conexiunea SOCKS5 a fost refuzată (cod {0})"
+    };
+    ("The SSDownload browser extension is older than this app (the extension speaks protocol {version}, the app {supported}). The browser updates it on its own; to update it now, turn on Developer mode on the browser's extensions page and click Update.") => {
+        "Extensia de browser SSDownload este mai veche decât această aplicație (extensia folosește protocolul {version}, aplicația {supported}). Browserul o actualizează singur; pentru a o actualiza acum, activați Modul dezvoltator pe pagina de extensii a browserului și faceți clic pe Actualizare."
+    };
+    ("The SSDownload{version} update could not be installed; the current version was restarted.\n\nReason: {reason}\n\nYou can retry the update from the Help menu.") => {
+        "Actualizarea SSDownload{version} nu a putut fi instalată; versiunea curentă a fost repornită.\n\nMotiv: {reason}\n\nPuteți reîncerca actualizarea din meniul Ajutor."
+    };
+    ("The Windows download source mark could not be written: {0}") => {
+        "Marcajul sursei de descărcare Windows nu a putut fi scris: {0}"
+    };
+    ("The action could not be applied: {e:#}") => {
+        "Acțiunea nu a putut fi aplicată: {e:#}"
+    };
+    ("The archive contains an unsafe Windows file name: {entry_name}") => {
+        "Arhiva conține un nume de fișier Windows nesigur: {entry_name}"
+    };
+    ("The archive contains an unsafe path: {entry_name}") => {
+        "Arhiva conține o cale nesigură: {entry_name}"
+    };
+    ("The archive contains an unsupported link or special file: {entry_name}") => {
+        "Arhiva conține un link sau un fișier special neacceptat: {entry_name}"
+    };
+    ("The archived work data could not be restored: {0}") => {
+        "Datele de lucru arhivate nu au putut fi restaurate: {0}"
+    };
+    ("The audio conversion did not finish within {0} seconds") => {
+        "Conversia audio nu s-a încheiat în {0} secunde"
+    };
+    ("The audio could not be converted: {0}") => {
+        "Audio-ul nu a putut fi convertit: {0}"
+    };
+    ("The browser bridge could not start; the app continues without browser integration: {0}") => {
+        "Puntea de browser nu a putut porni; aplicația continuă fără integrarea cu browserul: {0}"
+    };
+    ("The browser data could not be written to disk: {error}") => {
+        "Datele browserului nu au putut fi scrise pe disc: {error}"
+    };
+    ("The browser media streams could not be merged losslessly: {0}") => {
+        "Fluxurile media ale browserului nu au putut fi combinate fără pierderi: {0}"
+    };
+    ("The browser transfer sender exited; {newly_orphaned} network permits are kept safely until the Chrome request is confirmed") => {
+        "Expeditorul transferului din browser s-a închis; {newly_orphaned} permise de rețea sunt păstrate în siguranță până la confirmarea cererii Chrome"
+    };
+    ("The closed browser transfer could not be paused: {error}") => {
+        "Transferul din browser închis nu a putut fi pus pe pauză: {error}"
+    };
+    ("The compatibility evidence for the existing HLS/DASH segments is missing or corrupt; work files were kept. An explicit restart is required: {error}") => {
+        "Dovezile de compatibilitate pentru segmentele HLS/DASH existente lipsesc sau sunt corupte; fișierele de lucru au fost păstrate. Este necesară o repornire explicită: {error}"
+    };
+    ("The completed media was not found: {0}") => {
+        "Media finalizată nu a fost găsită: {0}"
+    };
+    ("The completion action could not be started: {error}") => {
+        "Acțiunea de finalizare nu a putut fi pornită: {error}"
+    };
+    ("The converter did not generate the test clip ({0}): {1}") => {
+        "Convertorul nu a generat clipul de test ({0}): {1}"
+    };
+    ("The damaged database could not be moved aside: {0}") => {
+        "Baza de date deteriorată nu a putut fi mutată: {0}"
+    };
+    ("The database folder could not be created: {0}") => {
+        "Dosarul bazei de date nu a putut fi creat: {0}"
+    };
+    ("The destination folder could not be created: {0}") => {
+        "Dosarul destinație nu a putut fi creat: {0}"
+    };
+    ("The diagnostic package could not be created: {e:#}") => {
+        "Pachetul de diagnostic nu a putut fi creat: {e:#}"
+    };
+    ("The diagnostics package could not be created: {0}") => {
+        "Pachetul de diagnostic nu a putut fi creat: {0}"
+    };
+    ("The diagnostics package could not be written: {0}") => {
+        "Pachetul de diagnostic nu a putut fi scris: {0}"
+    };
+    ("The dialog window could not be opened (Win32 {error}).") => {
+        "Fereastra de dialog nu a putut fi deschisă (Win32 {error})."
+    };
+    ("The download could not be added: {e:#}") => {
+        "Descărcarea nu a putut fi adăugată: {e:#}"
+    };
+    ("The download database could not be opened: {0}") => {
+        "Baza de date a descărcărilor nu a putut fi deschisă: {0}"
+    };
+    ("The download database could not be read; the damaged file was kept as {0} and an empty queue was opened.") => {
+        "Baza de date a descărcărilor nu a putut fi citită; fișierul deteriorat a fost păstrat ca {0} și a fost deschisă o coadă goală."
+    };
+    ("The download file could not be created: {0}") => {
+        "Fișierul de descărcare nu a putut fi creat: {0}"
+    };
+    ("The download folder could not be created: {0}") => {
+        "Dosarul de descărcare nu a putut fi creat: {0}"
+    };
+    ("The download is not a regular file: {0}") => {
+        "Descărcarea nu este un fișier obișnuit: {0}"
+    };
+    ("The download mark cannot be applied to a symbolic link: {0}") => {
+        "Marcajul de descărcare nu poate fi aplicat unui link simbolic: {0}"
+    };
+    ("The download to mark was not found: {0}") => {
+        "Descărcarea de marcat nu a fost găsită: {0}"
+    };
+    ("The download was added; preferences could not be saved: {error}") => {
+        "Descărcarea a fost adăugată; preferințele nu au putut fi salvate: {error}"
+    };
+    ("The event log could not be started: {error:#}") => {
+        "Jurnalul de evenimente nu a putut fi pornit: {error:#}"
+    };
+    ("The executable was not found: {0}") => {
+        "Executabilul nu a fost găsit: {0}"
+    };
+    ("The extension could not be registered with Chrome/Edge: {error:#}") => {
+        "Extensia nu a putut fi înregistrată în Chrome/Edge: {error:#}"
+    };
+    ("The external subtitle server returned HTTP {status}") => {
+        "Serverul de subtitrări externe a răspuns cu HTTP {status}"
+    };
+    ("The external subtitle timings fall outside the media duration: {0}") => {
+        "Sincronizarea subtitrării externe se află în afara duratei media: {0}"
+    };
+    ("The failure report could not be created: {error:#}") => {
+        "Raportul de eroare nu a putut fi creat: {error:#}"
+    };
+    ("The file could not be opened: {e:#}") => {
+        "Fișierul nu a putut fi deschis: {e:#}"
+    };
+    ("The file could not be read: {0}") => {
+        "Fișierul nu a putut fi citit: {0}"
+    };
+    ("The file does not match the SHA-256 digest its source publishes ({0}), and two downloads gave different bytes; the partial file was deleted and a retry downloads it again") => {
+        "Fișierul nu corespunde digestului SHA-256 publicat de sursa sa ({0}), iar două descărcări au dat octeți diferiți; fișierul parțial a fost șters, iar o reîncercare îl descarcă din nou"
+    };
+    ("The file path contains a redirection: {0}") => {
+        "Calea fișierului conține o redirecționare: {0}"
+    };
+    ("The file was saved, but it does not match the SHA-256 digest its source publishes ({0}); two downloads gave the same bytes") => {
+        "Fișierul a fost salvat, dar nu corespunde digestului SHA-256 publicat de sursa sa ({0}); două descărcări au dat aceiași octeți"
+    };
+    ("The file/folder could not be opened (Windows code {code}).") => {
+        "Fișierul/dosarul nu a putut fi deschis (cod Windows {code})."
+    };
+    ("The folder could not be opened: {e:#}") => {
+        "Dosarul nu a putut fi deschis: {e:#}"
+    };
+    ("The install path could not be determined: {error:#}{moved}") => {
+        "Calea de instalare nu a putut fi determinată: {error:#}{moved}"
+    };
+    ("The installation could not be started: {e:#}") => {
+        "Instalarea nu a putut fi pornită: {e:#}"
+    };
+    ("The installation could not be started: {error:#}{moved}") => {
+        "Instalarea nu a putut fi pornită: {error:#}{moved}"
+    };
+    ("The language of the selected audio track changed: {0}") => {
+        "Limba pistei audio selectate s-a schimbat: {0}"
+    };
+    ("The limit of {limit} connections per server applies to new connections; it is not fully in effect until open transfer sockets close") => {
+        "Limita de {limit} conexiuni pe server se aplică noilor conexiuni; nu este pe deplin în vigoare până când socketurile de transfer deschise nu se închid"
+    };
+    ("The list contains a DRM-protected item and cannot be downloaded safely: {title}") => {
+        "Lista conține un element protejat prin DRM și nu poate fi descărcată în siguranță: {title}"
+    };
+    ("The local message exceeds the {0} byte limit") => {
+        "Mesajul local depășește limita de {0} octeți"
+    };
+    ("The local reply exceeds the {0} byte limit") => {
+        "Răspunsul local depășește limita de {0} octeți"
+    };
+    ("The media analysis did not finish within {0} seconds") => {
+        "Analiza media nu s-a încheiat în {0} secunde"
+    };
+    ("The media analysis output exceeded the {0} MB limit") => {
+        "Ieșirea analizei media a depășit limita de {0} MB"
+    };
+    ("The media component failed ({0}): {1}") => {
+        "Componenta media a eșuat ({0}): {1}"
+    };
+    ("The media could not be queued: {e:#}") => {
+        "Media nu a putut fi adăugată în coadă: {e:#}"
+    };
+    ("The media inspector could not read the output ({0})") => {
+        "Inspectorul media nu a putut citi ieșirea ({0})"
+    };
+    ("The media process could not be started after the Windows Job assignment (NTSTATUS 0x{0:08x})") => {
+        "Procesul media nu a putut fi pornit după atribuirea Windows Job (NTSTATUS 0x{0:08x})"
+    };
+    ("The media self-test failed: {0}") => {
+        "Autotestul media a eșuat: {0}"
+    };
+    ("The native host registry key could not be created (Windows error code {status})") => {
+        "Cheia de registru a gazdei native nu a putut fi creată (cod de eroare Windows {status})"
+    };
+    ("The native host registry key could not be deleted (Windows error code {status})") => {
+        "Cheia de registru a gazdei native nu a putut fi ștearsă (cod de eroare Windows {status})"
+    };
+    ("The native host registry value could not be written (Windows error code {status})") => {
+        "Valoarea de registru a gazdei native nu a putut fi scrisă (cod de eroare Windows {status})"
+    };
+    ("The network connection could not be opened: {error:#}") => {
+        "Conexiunea de rețea nu a putut fi deschisă: {error:#}"
+    };
+    ("The old completion record could not be deleted: {error}") => {
+        "Înregistrarea veche de finalizare nu a putut fi ștearsă: {error}"
+    };
+    ("The owner of the process serving the SSDownload local pipe could not be verified; nothing was sent ({error:#})") => {
+        "Proprietarul procesului care deservește conducta locală SSDownload nu a putut fi verificat; nu s-a trimis nimic ({error:#})"
+    };
+    ("The path to open is invalid: {plain}") => {
+        "Calea de deschis este invalidă: {plain}"
+    };
+    ("The persistent source/stream/segment evidence for the existing HLS/DASH segments is missing; work files were kept. An explicit restart is required: {error}") => {
+        "Dovezile persistente despre sursă/flux/segment pentru segmentele HLS/DASH existente lipsesc; fișierele de lucru au fost păstrate. Este necesară o repornire explicită: {error}"
+    };
+    ("The previous update file was moved to quarantine:\n{0}") => {
+        "Fișierul de actualizare anterior a fost mutat în carantină:\n{0}"
+    };
+    ("The problem could not be reported: {e:#}") => {
+        "Problema nu a putut fi raportată: {e:#}"
+    };
+    ("The proxy setting could not be applied; connecting directly: {error:#}") => {
+        "Setarea proxy nu a putut fi aplicată; se conectează direct: {error:#}"
+    };
+    ("The proxy tunnel could not be opened (HTTP {other})") => {
+        "Tunelul proxy nu a putut fi deschis (HTTP {other})"
+    };
+    ("The quarantine folder could not be created: {0}") => {
+        "Dosarul de carantină nu a putut fi creat: {0}"
+    };
+    ("The queue could not be saved: {error}") => {
+        "Coada nu a putut fi salvată: {error}"
+    };
+    ("The queue could not be saved: {error}. Downloads were stopped.") => {
+        "Coada nu a putut fi salvată: {error}. Descărcările au fost oprite."
+    };
+    ("The recorded part of the live stream could not be written to a file: {0}") => {
+        "Partea înregistrată a fluxului live nu a putut fi scrisă într-un fișier: {0}"
+    };
+    ("The report folder could not be opened: {error:#}") => {
+        "Dosarul raportului nu a putut fi deschis: {error:#}"
+    };
+    ("The required {0} asset was not found in release {1}") => {
+        "Activul necesar {0} nu a fost găsit în lansarea {1}"
+    };
+    ("The selected audio track is no longer available: {id}") => {
+        "Pista audio selectată nu mai este disponibilă: {id}"
+    };
+    ("The selected audio/subtitle streams could not be merged losslessly: {0}") => {
+        "Fluxurile audio/subtitrare selectate nu au putut fi combinate fără pierderi: {0}"
+    };
+    ("The selected quality was not in the source's list at download time; the source may have been refreshed. Analyze the source again and pick an available quality. {0}") => {
+        "Calitatea selectată nu se afla în lista sursei la momentul descărcării; este posibil ca sursa să fi fost reîmprospătată. Analizați din nou sursa și alegeți o calitate disponibilă. {0}"
+    };
+    ("The selected quality/format is not among the available DRM-free formats: {id}") => {
+        "Calitatea/formatul selectat nu se află între formatele disponibile fără DRM: {id}"
+    };
+    ("The selected subtitle is no longer available: {0}") => {
+        "Subtitrarea selectată nu mai este disponibilă: {0}"
+    };
+    ("The selected subtitle was not found: {language}") => {
+        "Subtitrarea selectată nu a fost găsită: {language}"
+    };
+    ("The selected {height}p quality is no longer available; no automatic switch to another quality was made") => {
+        "Calitatea {height}p selectată nu mai este disponibilă; nu s-a făcut nicio trecere automată la altă calitate"
+    };
+    ("The server response exceeded the allowed {limit} byte limit") => {
+        "Răspunsul serverului a depășit limita permisă de {limit} octeți"
+    };
+    ("The server returned an HTTP {0} response") => {
+        "Serverul a returnat un răspuns HTTP {0}"
+    };
+    ("The server returned an HTTP {0} response (Retry-After {1} s)") => {
+        "Serverul a returnat un răspuns HTTP {0} (Retry-After {1} s)"
+    };
+    ("The setup choice could not be saved: {error:#}") => {
+        "Alegerea din configurare nu a putut fi salvată: {error:#}"
+    };
+    ("The setup helper could not be started: {error}") => {
+        "Asistentul de configurare nu a putut fi pornit: {error}"
+    };
+    ("The source kept dropping fragments; the stream was restarted {0} times and integrity could not be ensured. Try the source again later.") => {
+        "Sursa a pierdut în mod repetat fragmente; fluxul a fost repornit de {0} ori și integritatea nu a putut fi asigurată. Încercați din nou sursa mai târziu."
+    };
+    ("The source refresh could not be saved and the work state could not be restored: {error:#}") => {
+        "Reîmprospătarea sursei nu a putut fi salvată, iar starea de lucru nu a putut fi restaurată: {error:#}"
+    };
+    ("The source refresh was saved but the media work record is not finished yet: {error:#}") => {
+        "Reîmprospătarea sursei a fost salvată, dar înregistrarea de lucru media nu este încă finalizată: {error:#}"
+    };
+    ("The streams could not be merged within {0} seconds") => {
+        "Fluxurile nu au putut fi combinate în {0} secunde"
+    };
+    ("The subprocess did not respond within {0} s") => {
+        "Subprocesul nu a răspuns în {0} s"
+    };
+    ("The synchronization server returned HTTP {status}; the previous output was kept") => {
+        "Serverul de sincronizare a răspuns cu HTTP {status}; ieșirea anterioară a fost păstrată"
+    };
+    ("The synchronization source is gone (HTTP {status}); the previous output was kept") => {
+        "Sursa de sincronizare nu mai există (HTTP {status}); ieșirea anterioară a fost păstrată"
+    };
+    ("The temporary file could not be created: {0}") => {
+        "Fișierul temporar nu a putut fi creat: {0}"
+    };
+    ("The temporary file could not be opened: {0}") => {
+        "Fișierul temporar nu a putut fi deschis: {0}"
+    };
+    ("The transfer stalled; reconnecting ({0}).") => {
+        "Transferul s-a blocat; se reconectează ({0})."
+    };
+    ("The update check failed: {error:#}") => {
+        "Verificarea actualizărilor a eșuat: {error:#}"
+    };
+    ("The update could not be downloaded: {error:#}") => {
+        "Actualizarea nu a putut fi descărcată: {error:#}"
+    };
+    ("The update could not be started: {e:#}") => {
+        "Actualizarea nu a putut fi pornită: {e:#}"
+    };
+    ("The update feed could not be reached: {error}") => {
+        "Fluxul de actualizare nu a putut fi contactat: {error}"
+    };
+    ("The update feed returned HTTP {status}") => {
+        "Fluxul de actualizare a răspuns cu HTTP {status}"
+    };
+    ("The update folder could not be reconciled: {error:#}") => {
+        "Dosarul de actualizare nu a putut fi reconciliat: {error:#}"
+    };
+    ("The update server returned HTTP {status}") => {
+        "Serverul de actualizare a răspuns cu HTTP {status}"
+    };
+    ("The update verification could not be read: {error:#}{moved}") => {
+        "Verificarea actualizării nu a putut fi citită: {error:#}{moved}"
+    };
+    ("The video and audio streams could not be merged losslessly: {0}") => {
+        "Fluxurile video și audio nu au putut fi combinate fără pierderi: {0}"
+    };
+    ("The {0} queue has finished.") => {
+        "Coada {0} s-a încheiat."
+    };
+    ("This SSDownload app is older than the browser extension (the extension speaks protocol {version}, the app {supported}). Update the app: Help → Check for updates.") => {
+        "Această aplicație SSDownload este mai veche decât extensia de browser (extensia folosește protocolul {version}, aplicația {supported}). Actualizați aplicația: Ajutor → Verificați actualizările."
+    };
+    ("This copy is portable, not installed. A portable copy is updated by downloading the new portable ZIP: download the SSDownload {0} package from the release page and extract it over this folder.") => {
+        "Această copie este portabilă, nu instalată. O copie portabilă este actualizată descărcând noul ZIP portabil: descărcați pachetul SSDownload {0} de pe pagina de lansare și extrageți-l peste acest dosar."
+    };
+    ("This job is no longer in the queue.\r\nId: {0}\r\n\r\nIt may have been removed from another window, or completed entries may have been cleaned up.") => {
+        "Această activitate nu mai este în coadă.\r\nID: {0}\r\n\r\nEste posibil să fi fost eliminată din altă fereastră sau intrările finalizate să fi fost curățate."
+    };
+    ("Total size: {size}") => {
+        "Dimensiune totală: {size}"
+    };
+    ("Transfer incomplete: {bytes}/{total} bytes") => {
+        "Transfer incomplet: {bytes}/{total} octeți"
+    };
+    ("Transient network error; retrying in {0} s using {1} connections") => {
+        "Eroare de rețea temporară; se reîncearcă în {0} s folosind {1} conexiuni"
+    };
+    ("Transient network error; retrying single connection in {0} s") => {
+        "Eroare de rețea temporară; se reîncearcă cu o singură conexiune în {0} s"
+    };
+    ("Unknown option: {item}. Use --help.") => {
+        "Opțiune necunoscută: {item}. Folosiți --help."
+    };
+    ("Unsupported audio output: {other}. Available options: original, MP3, M4A, Opus, FLAC") => {
+        "Ieșire audio neacceptată: {other}. Opțiuni disponibile: original, MP3, M4A, Opus, FLAC"
+    };
+    ("Version output is empty: {name}") => {
+        "Ieșirea versiunii este goală: {name}"
+    };
+    ("Video and audio support: {error:#}") => {
+        "Suport video și audio: {error:#}"
+    };
+    ("Waiting for the file lock failed with a Windows error (Win32 error code {code}: {error}).") => {
+        "Așteptarea blocării fișierului a eșuat cu o eroare Windows (cod de eroare Win32 {code}: {error})."
+    };
+    ("What's new in {0}") => {
+        "Ce este nou în {0}"
+    };
+    ("exit code {0}") => {
+        "cod de ieșire {0}"
+    };
+    ("expected {0}, received {1}") => {
+        "așteptat {0}, primit {1}"
+    };
+    ("the local channel did not answer for {0} seconds") => {
+        "canalul local nu a răspuns timp de {0} secunde"
+    };
+    ("the local channel was tried {attempts} times") => {
+        "canalul local a fost încercat de {attempts} ori"
+    };
+    ("the local channel was tried {attempts} times, last reply: {error}") => {
+        "canalul local a fost încercat de {attempts} ori, ultimul răspuns: {error}"
+    };
+    ("the output file {0} does not exist") => {
+        "fișierul de ieșire {0} nu există"
+    };
+    ("{0}\r\n  Status: {1}\r\n  Version: {2}\r\n  Location: {3}\r\n\r\n") => {
+        "{0}\r\n  Stare: {1}\r\n  Versiune: {2}\r\n  Locație: {3}\r\n\r\n"
+    };
+    ("{0} addresses exported: {1}") => {
+        "{0} adrese exportate: {1}"
+    };
+    ("{0} connections") => {
+        "{0} conexiuni"
+    };
+    ("{0} could not be created") => {
+        "{0} nu a putut fi creat"
+    };
+    ("{0} could not be opened") => {
+        "{0} nu a putut fi deschis"
+    };
+    ("{0} could not be read") => {
+        "{0} nu a putut fi citit"
+    };
+    ("{0} could not be started: {error}") => {
+        "{0} nu a putut fi pornit: {error}"
+    };
+    ("{0} downloading · {1}") => {
+        "{0} se descarcă · {1}"
+    };
+    ("{0} downloads") => {
+        "{0} descărcări"
+    };
+    ("{0} is not a file address") => {
+        "{0} nu este o adresă de fișier"
+    };
+    ("{0} stage: {error:#}") => {
+        "Etapa {0}: {error:#}"
+    };
+    ("{0} was modified or corrupted") => {
+        "{0} a fost modificat sau corupt"
+    };
+    ("{0}{1}{2}\r\nSource: {3}{live_note}{playlist_note}{status}") => {
+        "{0}{1}{2}\r\nSursă: {3}{live_note}{playlist_note}{status}"
+    };
+    ("{a}, audio only") => {
+        "{a}, doar audio"
+    };
+    ("{code} has occurred three times in this session: {advice}") => {
+        "{code} a apărut de trei ori în această sesiune: {advice}"
+    };
+    ("{context} (Windows error code {code})") => {
+        "{context} (cod de eroare Windows {code})"
+    };
+    ("{count} addresses are already in the list") => {
+        "{count} adrese sunt deja în listă"
+    };
+    ("{count} downloads added") => {
+        "{count} descărcări adăugate"
+    };
+    ("{count} downloads added to the queue.") => {
+        "{count} descărcări adăugate în coadă."
+    };
+    ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
+        "{duplicates} adrese sunt deja în lista de descărcări.\n\nFolosiți activitățile existente sau descărcați copii noi?"
+    };
+    ("{id}: not in the queue\r\n") => {
+        "{id}: nu este în coadă\r\n"
+    };
+    ("{kind} downloads are disabled for your usage purpose. Enable them in Settings > Usage purpose.") => {
+        "Descărcările {kind} sunt dezactivate pentru scopul dvs. de utilizare. Activați-le în Setări > Scop de utilizare."
+    };
+    ("{label} HTTPS download failed") => {
+        "Descărcarea HTTPS {label} a eșuat"
+    };
+    ("{label} SHA-256 verification failed (expected {expected}, received {actual})") => {
+        "Verificarea SHA-256 {label} a eșuat (așteptat {expected}, primit {actual})"
+    };
+    ("{label} could not be downloaded") => {
+        "{label} nu a putut fi descărcat"
+    };
+    ("{label} download returned HTTP {status}") => {
+        "Descărcarea {label} a răspuns cu HTTP {status}"
+    };
+    ("{label} download size differs from the expected size (expected {0}, received {seen})") => {
+        "Dimensiunea descărcării {label} diferă de dimensiunea așteptată (așteptat {0}, primit {seen})"
+    };
+    ("{label} is invalid") => {
+        "{label} este invalid"
+    };
+    ("{label} is not UTF-8") => {
+        "{label} nu este în UTF-8"
+    };
+    ("{label} must be a number.") => {
+        "{label} trebuie să fie un număr."
+    };
+    ("{label} must be a valid number.") => {
+        "{label} trebuie să fie un număr valid."
+    };
+    ("{label} must be between {min} and {max}.") => {
+        "{label} trebuie să fie între {min} și {max}."
+    };
+    ("{message}\r\n\r\n(Click to copy)") => {
+        "{message}\r\n\r\n(Faceți clic pentru a copia)"
+    };
+    ("{message} The safe pause could not be saved either: {error:#}") => {
+        "{message} Nici pauza în siguranță nu a putut fi salvată: {error:#}"
+    };
+    ("{name} could not be started") => {
+        "{name} nu a putut fi pornit"
+    };
+    ("{name} is missing from the tool manifest") => {
+        "{name} lipsește din manifestul uneltei"
+    };
+    ("{name} version verification failed: {0}") => {
+        "{name}: verificarea versiunii a eșuat: {0}"
+    };
+    ("{name} was not found in the active tool manifest") => {
+        "{name} nu a fost găsit în manifestul uneltelor active"
+    };
+    ("{name} was not found in the verified file list") => {
+        "{name} nu a fost găsit în lista de fișiere verificate"
+    };
+    ("{quota}No completion countdown is active.") => {
+        "{quota}Nu este activă nicio numărătoare inversă de finalizare."
+    };
+    ("{quota}The completion action will run in {remaining} seconds; you can cancel it.") => {
+        "{quota}Acțiunea de finalizare va rula în {remaining} secunde; o puteți anula."
+    };
+    ("{restored} quarantined job records could be read again and were restored.") => {
+        "{restored} înregistrări de activitate din carantină au putut fi citite din nou și au fost restaurate."
+    };
+    ("{v}, video only") => {
+        "{v}, doar video"
+    };
+    ($english:tt) => {
+        $english
+    };
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __ui_template_zh {
+    ("\n\nThe file was moved to this folder (you can inspect and delete it yourself):\n{0}") => {
+        "\n\n文件已移动到以下文件夹（你可以自行检查和删除）：\n{0}"
+    };
+    ("\n\nThe file was moved to this folder:\n{0}") => {
+        "\n\n文件已移动到以下文件夹：\n{0}"
+    };
+    ("\n\nThe installer file was moved to this folder:\n{0}") => {
+        "\n\n安装程序文件已移动到以下文件夹：\n{0}"
+    };
+    ("\n\nThe partial download was moved to this folder (you can review and delete it if you wish):\n{0}") => {
+        "\n\n未完成的下载已移动到以下文件夹（你可以查看并按需删除）：\n{0}"
+    };
+    ("\n\nThe release page could not be opened; paste this address into your browser:\n{RELEASES_PAGE}") => {
+        "\n\n无法打开发布页面；请将此地址粘贴到浏览器：\n{RELEASES_PAGE}"
+    };
+    ("\n\nThe release page was opened in your browser:\n{RELEASES_PAGE}") => {
+        "\n\n发布页面已在浏览器中打开：\n{RELEASES_PAGE}"
+    };
+    ("\r\n{0}: {1}\r\nDownloaded: {2}{3}") => {
+        "\r\n{0}: {1}\r\n已下载：{2}{3}"
+    };
+    (" · Analyzed page: {0}") => {
+        " · 已分析页面：{0}"
+    };
+    (" · Duration {0:02}:{1:02}:{2:02}") => {
+        " · 时长 {0:02}:{1:02}:{2:02}"
+    };
+    (" · Playlist: {n} items") => {
+        " · 播放列表：{n} 项"
+    };
+    (" · Update available ({candidate})") => {
+        " · 有可用更新（{candidate}）"
+    };
+    (" · verification tolerance ±{value:.1} s") => {
+        " · 校验容差 ±{value:.1} 秒"
+    };
+    (" · {channels} ch") => {
+        " · {channels} 声道"
+    };
+    ("&Install update ({version})...") => {
+        "安装更新(&I)（{version}）..."
+    };
+    (", 1 page could not be fetched: {0}") => {
+        "，1 个页面无法获取：{0}"
+    };
+    (", {0} pages could not be fetched: {1}") => {
+        "，{0} 个页面无法获取：{1}"
+    };
+    ("1 address exported: {0}") => {
+        "已导出 1 个地址：{0}"
+    };
+    ("A fragment was skipped; unfinished files discarded: {0} ({1:.1} MB). The stream restarts (attempt {2}, connections: {3}).") => {
+        "已跳过某个分片；已丢弃未完成的文件：{0}（{1:.1} MB）。流将重新开始（尝试 {2}，连接数：{3}）。"
+    };
+    ("A redirect to another site was not followed: {host}") => {
+        "未跟随到其他网站的跳转：{host}"
+    };
+    ("An unreadable job record was quarantined: {id}. Other downloads were kept.") => {
+        "无法读取的任务记录已隔离：{id}。其他下载已保留。"
+    };
+    ("Analysis could not be started:\n{e:#}") => {
+        "无法开始分析：\n{e:#}"
+    };
+    ("Browser setup could not be opened: {e:#}") => {
+        "无法打开浏览器设置：{e:#}"
+    };
+    ("Byte range incomplete: {0}/{1}") => {
+        "字节范围不完整：{0}/{1}"
+    };
+    ("Cancel the download \"{name}\"?\n\nFragment files are deleted; finished output is kept.") => {
+        "取消下载“{name}”？\n\n分片文件将被删除；已完成的输出会保留。"
+    };
+    ("Checksum ({0})") => {
+        "校验和({0})"
+    };
+    ("Completed · {0}") => {
+        "已完成 · {0}"
+    };
+    ("Converting the audio to {0}: {1}%") => {
+        "正在将音频转换为 {0}：{1}%"
+    };
+    ("Copying the audio into {0}: {1}%") => {
+        "正在将音频复制到 {0}：{1}%"
+    };
+    ("Copying to quarantine failed: {0}") => {
+        "复制到隔离区失败：{0}"
+    };
+    ("Could not apply the Windows download mark: {error:#}") => {
+        "无法应用 Windows 下载标记：{error:#}"
+    };
+    ("Could not cancel: {e:#}") => {
+        "无法取消：{e:#}"
+    };
+    ("Could not connect to the running SSDownload instance (Windows error code {code})") => {
+        "无法连接到正在运行的 SSDownload 实例（Windows 错误代码 {code}）"
+    };
+    ("Delete the login for \"{host}\"?") => {
+        "删除“{host}”的登录信息？"
+    };
+    ("Delete the queue \"{name}\"?") => {
+        "删除队列“{name}”？"
+    };
+    ("Delete the rule for \"{host}\"?") => {
+        "删除“{host}”的规则？"
+    };
+    ("Delete the sync record for \"{url}\"?") => {
+        "删除“{url}”的同步记录？"
+    };
+    ("Diagnostic package ready. Folder: {0} · ZIP: {1}") => {
+        "诊断包已就绪。文件夹：{0} · ZIP：{1}"
+    };
+    ("Download - {0}") => {
+        "下载 - {0}"
+    };
+    ("Download - {0} items") => {
+        "下载 - {0} 项"
+    };
+    ("Download not found: {id}") => {
+        "找不到下载：{id}"
+    };
+    ("Downloadable video options could not be verified for this source.{status}") => {
+        "无法验证此来源的可下载视频选项。{status}"
+    };
+    ("Downloads ({total})") => {
+        "下载 ({total})"
+    };
+    ("Dry run: the installation was not started. The verified Setup file was moved to this folder:\n{0}") => {
+        "演练：未开始安装。已验证的安装文件已移至此文件夹：\n{0}"
+    };
+    ("Error: {message}\r\n") => {
+        "错误：{message}\r\n"
+    };
+    ("FTP transfer incomplete: {bytes}/{total} bytes") => {
+        "FTP 传输未完成：{bytes}/{total} 字节"
+    };
+    ("Failure report ready. Folder: {0} · ZIP: {1}") => {
+        "故障报告已就绪。文件夹：{0} · ZIP: {1}"
+    };
+    ("Getting the video information from the source.{status}") => {
+        "正在从源获取视频信息。{status}"
+    };
+    ("GitHub returned HTTP {status}: {0}") => {
+        "GitHub 返回 HTTP {status}：{0}"
+    };
+    ("GitHub returned an invalid release response: {error}; {0}") => {
+        "GitHub 返回了无效的发布响应：{error}；{0}"
+    };
+    ("HTTP {status}; retrying in {0} s using {1} connections") => {
+        "HTTP {status}；将在 {0} 秒后使用 {1} 个连接重试"
+    };
+    ("HTTP {status}; retrying single connection in {0} s") => {
+        "HTTP {status}；将在 {0} 秒后重试单个连接"
+    };
+    ("Install update ({version})...") => {
+        "安装更新（{version}）..."
+    };
+    ("Invalid Native Messaging message: {error}") => {
+        "无效的 Native Messaging 消息：{error}"
+    };
+    ("Invalid local message: {error}") => {
+        "无效的本地消息：{error}"
+    };
+    ("Invalid subtitle language selection: {value}") => {
+        "无效的字幕语言选择：{value}"
+    };
+    ("Invalid synchronization {label} validator.") => {
+        "无效的同步 {label} 校验器。"
+    };
+    ("Job log - {name}") => {
+        "任务日志 - {name}"
+    };
+    ("Manual and automatic subtitles for the same language cannot be selected together or twice: {0}") => {
+        "同一语言的手动字幕和自动字幕不能同时选择，也不能重复选择：{0}"
+    };
+    ("Media analysis failed: {detail}") => {
+        "媒体分析失败：{detail}"
+    };
+    ("Media download failed at the {0} stage (compatibility attempt: {1}/1): {2}") => {
+        "媒体下载在 {0} 阶段失败（兼容性尝试：{1}/1）: {2}"
+    };
+    ("Media found: {0}") => {
+        "已找到媒体：{0}"
+    };
+    ("Media verification: the file's content ({0}) does not match its .{1} extension") => {
+        "媒体校验：文件内容（{0}）与其 .{1} 扩展名不匹配"
+    };
+    ("Media verification: the output duration does not match the source (early-end tolerance {tolerance:.3} s; late end {0:.3} s)") => {
+        "媒体校验：输出时长与源不匹配（提前结束容差 {tolerance:.3} 秒；结束偏晚 {0:.3} 秒）"
+    };
+    ("Media verification: the selected subtitle is not in the output: {0}") => {
+        "媒体校验：输出中不含所选字幕：{0}"
+    };
+    ("Media verification: the selected subtitle is not in the output: {language}") => {
+        "媒体校验：输出中不含所选字幕：{language}"
+    };
+    ("Media verification: the video is {height} pixels high, above the requested limit of {max}") => {
+        "媒体校验：视频高度为 {height} 像素，超过请求上限 {max}"
+    };
+    ("Media verification: the {stream} stream lasts {length:.1} s, its source playlist declares {declared} s (missing or duplicated fragment).") => {
+        "媒体校验：{stream} 流持续 {length:.1} 秒，其源播放列表声明 {declared} 秒（分片缺失或重复）。"
+    };
+    ("Media verification: video {0:.1} s, audio stream {1}: {2:.1} s; the stream lengths do not match (missing or duplicated fragment).") => {
+        "媒体校验：视频 {0:.1} 秒，音频流 {1}：{2:.1} 秒；流长度不匹配（分片缺失或重复）。"
+    };
+    ("Missing value for {flag}") => {
+        "{flag} 缺少值"
+    };
+    ("No stable release of the runtime {0}.x is among the newest {1} releases; this version of the application is tied to a runtime version that is too old") => {
+        "最新 {1} 个发布中不含运行时 {0}.x 的稳定版本；此应用版本绑定的运行时版本过旧"
+    };
+    ("No stable release of the runtime {0}.x was found") => {
+        "未找到运行时 {0}.x 的稳定版本"
+    };
+    ("No valid SHA-256 for {filename} was found in the upstream checksum file") => {
+        "上游校验和文件中未找到 {filename} 的有效 SHA-256"
+    };
+    ("Not enough free space: {0} MiB needed, {1} MiB available. The downloaded parts were kept.") => {
+        "可用空间不足：需要 {0} MiB，可用 {1} MiB。已保留下载的部分。"
+    };
+    ("Not enough space on the destination disk: {0} MiB needed, {1} MiB free. Free some space and resume.") => {
+        "目标磁盘空间不足：需要 {0} MiB，可用 {1} MiB。请释放空间后继续。"
+    };
+    ("Old tool files kept: {error}") => {
+        "已保留旧工具文件：{error}"
+    };
+    ("Pause: {0}") => {
+        "暂停：{0}"
+    };
+    ("Pending job: {0} · use Advanced options to refresh the source") => {
+        "待处理任务：{0} · 使用高级选项刷新来源"
+    };
+    ("Pending job: {name}") => {
+        "待处理任务：{name}"
+    };
+    ("Phase: {0}\r\n") => {
+        "阶段：{0}\r\n"
+    };
+    ("Preparing videos and resolutions.{status}") => {
+        "正在准备视频和分辨率。{status}"
+    };
+    ("Program arguments must be a JSON array of strings, e.g. [\"-x\"]: {error}") => {
+        "程序参数必须是字符串的 JSON 数组，例如 [\"-x\"]：{error}"
+    };
+    ("Queue could not be saved: {error}. Last recovery record was kept.") => {
+        "无法保存队列：{error}。已保留上次恢复记录。"
+    };
+    ("Remaining quota: {0} / {1}. ") => {
+        "剩余配额：{0} / {1}。 "
+    };
+    ("Remember this choice for {0} and don't ask again") => {
+        "对 {0} 记住此选择且不再询问"
+    };
+    ("Remove \"{name}\" from the queue?\n\nYes: also delete the downloaded/partial file\nNo: keep the file on disk\nCancel: do nothing") => {
+        "从队列中移除“{name}”?\n\n是：同时删除已下载/部分下载的文件\n否：保留磁盘上的文件\n取消：不执行任何操作"
+    };
+    ("Remove {0} downloads from the queue?\n\nYes: also delete the downloaded/partial files\nNo: keep the files on disk\nCancel: do nothing") => {
+        "从队列中移除 {0} 个下载？\n\n是：同时删除已下载或未完成的文件\n否：保留磁盘上的文件\n取消：不做任何操作"
+    };
+    ("Resolutions seen in the analysis: {list}") => {
+        "分析中出现的分辨率：{list}"
+    };
+    ("Resume: {0}") => {
+        "继续：{0}"
+    };
+    ("Retrying in {0} seconds") => {
+        "{0} 秒后重试"
+    };
+    ("Running as administrator was denied (code {0})") => {
+        "以管理员身份运行被拒绝（代码 {0}）"
+    };
+    ("SHA-256 digest does not match. The downloaded installer is not safe.\nExpected: {expected}\nReceived: {actual}{moved}") => {
+        "SHA-256 摘要不匹配。下载的安装程序不安全。\n预期：{expected}\n实际：{actual}{moved}"
+    };
+    ("SSDownload could not start:\n\n{error:#}") => {
+        "SSDownload 无法启动：\n\n{error:#}"
+    };
+    ("SSDownload is running but not responding ({pipe}; {window}).") => {
+        "SSDownload 正在运行但无响应（{pipe}；{window}）。"
+    };
+    ("SSDownload is up to date; version {0} is in use.") => {
+        "SSDownload 已是最新版本；当前使用 {0} 版。"
+    };
+    ("SSDownload started but local communication did not become ready: {first_error}") => {
+        "SSDownload 已启动，但本地通信未就绪：{first_error}"
+    };
+    ("SSDownload tour ({0}/{1})") => {
+        "SSDownload 导览（{0}/{1}）"
+    };
+    ("SSDownload {0} is installing. The application will restart shortly. The installer file will move to the quarantine folder when the application reopens.") => {
+        "SSDownload {0} 正在安装。应用即将重启。应用重新打开后，安装文件将移至隔离文件夹。"
+    };
+    ("SSDownload {new} is available. You have {current}.") => {
+        "SSDownload {new} 已可用。当前为 {current}。"
+    };
+    ("Save to: {0}") => {
+        "保存到：{0}"
+    };
+    ("Saved: {0}\r\n") => {
+        "已保存：{0}\r\n"
+    };
+    ("Scanned {0} pages, {1} candidates, {2} bytes{truncated_note}{failed_note}; only the selected candidates are added.") => {
+        "已扫描 {0} 个页面、{1} 个候选项、{2} 字节{truncated_note}{failed_note}；仅添加选中的候选项。"
+    };
+    ("Segment {0} of the {1} stream failed after {attempts} attempts: {reason}") => {
+        "{1} 流的第 {0} 段在 {attempts} 次尝试后失败：{reason}"
+    };
+    ("Settings could not be saved: {e:#}") => {
+        "设置无法保存：{e:#}"
+    };
+    ("Settings limits were corrected: {error}") => {
+        "设置限制已修正：{error}"
+    };
+    ("ShellExecuteW failed (code {0})") => {
+        "ShellExecuteW 失败（代码 {0}）"
+    };
+    ("Site could not be scanned: {0}") => {
+        "无法扫描网站：{0}"
+    };
+    ("Source: {0}") => {
+        "源：{0}"
+    };
+    ("Speed limit for the {0} selected downloads (KiB/s, 0 = global limit):") => {
+        "{0} 个所选下载的速度限制 (KiB/s，0 = 全局限制)："
+    };
+    ("Startup setting could not be applied: {error}") => {
+        "无法应用启动设置：{error}"
+    };
+    ("Temporary files could not be cleaned up: {error}") => {
+        "无法清理临时文件：{error}"
+    };
+    ("The Native Messaging message has an invalid size: {length}") => {
+        "原生消息传递消息的大小无效：{length}"
+    };
+    ("The SOCKS5 connection was refused (code {0})") => {
+        "SOCKS5 连接被拒绝（代码 {0}）"
+    };
+    ("The SSDownload browser extension is older than this app (the extension speaks protocol {version}, the app {supported}). The browser updates it on its own; to update it now, turn on Developer mode on the browser's extensions page and click Update.") => {
+        "SSDownload 浏览器扩展比此应用旧（扩展使用协议 {version}，应用使用 {supported}）。浏览器会自动更新它；如需立即更新，请在浏览器的扩展页面开启开发者模式并点击更新。"
+    };
+    ("The SSDownload{version} update could not be installed; the current version was restarted.\n\nReason: {reason}\n\nYou can retry the update from the Help menu.") => {
+        "无法安装 SSDownload{version} 更新；已重启当前版本。\n\n原因：{reason}\n\n你可以从帮助菜单重试更新。"
+    };
+    ("The Windows download source mark could not be written: {0}") => {
+        "无法写入 Windows 下载来源标记：{0}"
+    };
+    ("The action could not be applied: {e:#}") => {
+        "无法应用操作：{e:#}"
+    };
+    ("The archive contains an unsafe Windows file name: {entry_name}") => {
+        "压缩包中包含不安全的 Windows 文件名：{entry_name}"
+    };
+    ("The archive contains an unsafe path: {entry_name}") => {
+        "压缩包中包含不安全的路径：{entry_name}"
+    };
+    ("The archive contains an unsupported link or special file: {entry_name}") => {
+        "压缩包中包含不支持的链接或特殊文件：{entry_name}"
+    };
+    ("The archived work data could not be restored: {0}") => {
+        "无法恢复归档的工作数据：{0}"
+    };
+    ("The audio conversion did not finish within {0} seconds") => {
+        "音频转换未在 {0} 秒内完成"
+    };
+    ("The audio could not be converted: {0}") => {
+        "无法转换音频：{0}"
+    };
+    ("The browser bridge could not start; the app continues without browser integration: {0}") => {
+        "浏览器桥接无法启动；应用将在没有浏览器集成的情况下继续：{0}"
+    };
+    ("The browser data could not be written to disk: {error}") => {
+        "无法将浏览器数据写入磁盘：{error}"
+    };
+    ("The browser media streams could not be merged losslessly: {0}") => {
+        "无法无损合并浏览器媒体流：{0}"
+    };
+    ("The browser transfer sender exited; {newly_orphaned} network permits are kept safely until the Chrome request is confirmed") => {
+        "浏览器传输发送方已退出；在 Chrome 请求确认前，{newly_orphaned} 个网络许可将被安全保留"
+    };
+    ("The closed browser transfer could not be paused: {error}") => {
+        "已关闭的浏览器传输无法暂停：{error}"
+    };
+    ("The compatibility evidence for the existing HLS/DASH segments is missing or corrupt; work files were kept. An explicit restart is required: {error}") => {
+        "现有 HLS/DASH 分段的兼容性证据缺失或损坏；已保留工作文件。需要显式重新开始：{error}"
+    };
+    ("The completed media was not found: {0}") => {
+        "未找到已完成的媒体：{0}"
+    };
+    ("The completion action could not be started: {error}") => {
+        "无法启动完成操作：{error}"
+    };
+    ("The converter did not generate the test clip ({0}): {1}") => {
+        "转换器未生成测试片段（{0}）：{1}"
+    };
+    ("The damaged database could not be moved aside: {0}") => {
+        "无法移走损坏的数据库：{0}"
+    };
+    ("The database folder could not be created: {0}") => {
+        "无法创建数据库文件夹：{0}"
+    };
+    ("The destination folder could not be created: {0}") => {
+        "无法创建目标文件夹：{0}"
+    };
+    ("The diagnostic package could not be created: {e:#}") => {
+        "无法创建诊断包：{e:#}"
+    };
+    ("The diagnostics package could not be created: {0}") => {
+        "无法创建诊断包：{0}"
+    };
+    ("The diagnostics package could not be written: {0}") => {
+        "无法写入诊断包：{0}"
+    };
+    ("The dialog window could not be opened (Win32 {error}).") => {
+        "无法打开对话框窗口（Win32 {error}）。"
+    };
+    ("The download could not be added: {e:#}") => {
+        "无法添加下载：{e:#}"
+    };
+    ("The download database could not be opened: {0}") => {
+        "无法打开下载数据库：{0}"
+    };
+    ("The download database could not be read; the damaged file was kept as {0} and an empty queue was opened.") => {
+        "无法读取下载数据库；损坏的文件已保留为 {0}，并已打开空队列。"
+    };
+    ("The download file could not be created: {0}") => {
+        "无法创建下载文件：{0}"
+    };
+    ("The download folder could not be created: {0}") => {
+        "无法创建下载文件夹：{0}"
+    };
+    ("The download is not a regular file: {0}") => {
+        "下载项不是普通文件：{0}"
+    };
+    ("The download mark cannot be applied to a symbolic link: {0}") => {
+        "无法将下载标记应用到符号链接：{0}"
+    };
+    ("The download to mark was not found: {0}") => {
+        "未找到要标记的下载：{0}"
+    };
+    ("The download was added; preferences could not be saved: {error}") => {
+        "下载已添加；无法保存首选项：{error}"
+    };
+    ("The event log could not be started: {error:#}") => {
+        "无法启动事件日志：{error:#}"
+    };
+    ("The executable was not found: {0}") => {
+        "找不到可执行文件：{0}"
+    };
+    ("The extension could not be registered with Chrome/Edge: {error:#}") => {
+        "无法在 Chrome/Edge 中注册扩展：{error:#}"
+    };
+    ("The external subtitle server returned HTTP {status}") => {
+        "外部字幕服务器返回 HTTP {status}"
+    };
+    ("The external subtitle timings fall outside the media duration: {0}") => {
+        "外部字幕时间点超出媒体时长：{0}"
+    };
+    ("The failure report could not be created: {error:#}") => {
+        "无法创建失败报告：{error:#}"
+    };
+    ("The file could not be opened: {e:#}") => {
+        "无法打开文件：{e:#}"
+    };
+    ("The file could not be read: {0}") => {
+        "无法读取文件：{0}"
+    };
+    ("The file does not match the SHA-256 digest its source publishes ({0}), and two downloads gave different bytes; the partial file was deleted and a retry downloads it again") => {
+        "文件与其来源发布的 SHA-256 摘要（{0}）不匹配，且两次下载得到不同字节；未完成文件已删除，重试会重新下载"
+    };
+    ("The file path contains a redirection: {0}") => {
+        "文件路径包含重定向：{0}"
+    };
+    ("The file was saved, but it does not match the SHA-256 digest its source publishes ({0}); two downloads gave the same bytes") => {
+        "文件已保存，但与来源发布的 SHA-256 摘要不匹配（{0}）；两次下载得到的字节相同"
+    };
+    ("The file/folder could not be opened (Windows code {code}).") => {
+        "无法打开文件/文件夹（Windows 代码 {code}）。"
+    };
+    ("The folder could not be opened: {e:#}") => {
+        "无法打开文件夹：{e:#}"
+    };
+    ("The install path could not be determined: {error:#}{moved}") => {
+        "无法确定安装路径：{error:#}{moved}"
+    };
+    ("The installation could not be started: {e:#}") => {
+        "无法启动安装：{e:#}"
+    };
+    ("The installation could not be started: {error:#}{moved}") => {
+        "无法启动安装：{error:#}{moved}"
+    };
+    ("The language of the selected audio track changed: {0}") => {
+        "所选音频轨道的语言已更改：{0}"
+    };
+    ("The limit of {limit} connections per server applies to new connections; it is not fully in effect until open transfer sockets close") => {
+        "每服务器 {limit} 个连接的限制仅对新连接生效；需等待已打开的传输套接字关闭后才会完全生效"
+    };
+    ("The list contains a DRM-protected item and cannot be downloaded safely: {title}") => {
+        "列表包含受 DRM 保护的项目，无法安全下载：{title}"
+    };
+    ("The local message exceeds the {0} byte limit") => {
+        "本地消息超出 {0} 字节限制"
+    };
+    ("The local reply exceeds the {0} byte limit") => {
+        "本地回复超过 {0} 字节限制"
+    };
+    ("The media analysis did not finish within {0} seconds") => {
+        "媒体分析未在 {0} 秒内完成"
+    };
+    ("The media analysis output exceeded the {0} MB limit") => {
+        "媒体分析输出超过 {0} MB 限制"
+    };
+    ("The media component failed ({0}): {1}") => {
+        "媒体组件失败（{0}）：{1}"
+    };
+    ("The media could not be queued: {e:#}") => {
+        "无法将媒体加入队列：{e:#}"
+    };
+    ("The media inspector could not read the output ({0})") => {
+        "媒体检查器无法读取输出 ({0})"
+    };
+    ("The media process could not be started after the Windows Job assignment (NTSTATUS 0x{0:08x})") => {
+        "分配 Windows 作业后无法启动媒体进程 (NTSTATUS 0x{0:08x})"
+    };
+    ("The media self-test failed: {0}") => {
+        "媒体自检失败：{0}"
+    };
+    ("The native host registry key could not be created (Windows error code {status})") => {
+        "无法创建本地主机注册表项 (Windows 错误代码 {status})"
+    };
+    ("The native host registry key could not be deleted (Windows error code {status})") => {
+        "无法删除本地主机注册表项 (Windows 错误代码 {status})"
+    };
+    ("The native host registry value could not be written (Windows error code {status})") => {
+        "无法写入本地主机注册表值 (Windows 错误代码 {status})"
+    };
+    ("The network connection could not be opened: {error:#}") => {
+        "无法打开网络连接：{error:#}"
+    };
+    ("The old completion record could not be deleted: {error}") => {
+        "无法删除旧的完成记录：{error}"
+    };
+    ("The owner of the process serving the SSDownload local pipe could not be verified; nothing was sent ({error:#})") => {
+        "无法验证为 SSDownload 本地管道提供服务的进程所有者；未发送任何内容 ({error:#})"
+    };
+    ("The path to open is invalid: {plain}") => {
+        "要打开的路径无效：{plain}"
+    };
+    ("The persistent source/stream/segment evidence for the existing HLS/DASH segments is missing; work files were kept. An explicit restart is required: {error}") => {
+        "现有 HLS/DASH 分段缺少持久的来源/流/分段证据；工作文件已保留。需要明确重启：{error}"
+    };
+    ("The previous update file was moved to quarantine:\n{0}") => {
+        "之前的更新文件已移至隔离区：\n{0}"
+    };
+    ("The problem could not be reported: {e:#}") => {
+        "无法报告该问题：{e:#}"
+    };
+    ("The proxy setting could not be applied; connecting directly: {error:#}") => {
+        "无法应用代理设置；正在直接连接：{error:#}"
+    };
+    ("The proxy tunnel could not be opened (HTTP {other})") => {
+        "无法打开代理隧道 (HTTP {other})"
+    };
+    ("The quarantine folder could not be created: {0}") => {
+        "无法创建隔离文件夹：{0}"
+    };
+    ("The queue could not be saved: {error}") => {
+        "无法保存队列：{error}"
+    };
+    ("The queue could not be saved: {error}. Downloads were stopped.") => {
+        "无法保存队列：{error}。下载已停止。"
+    };
+    ("The recorded part of the live stream could not be written to a file: {0}") => {
+        "直播流已录制的部分无法写入文件：{0}"
+    };
+    ("The report folder could not be opened: {error:#}") => {
+        "无法打开报告文件夹：{error:#}"
+    };
+    ("The required {0} asset was not found in release {1}") => {
+        "在版本 {1} 中未找到所需的 {0} 资源"
+    };
+    ("The selected audio track is no longer available: {id}") => {
+        "所选音频轨道已不可用：{id}"
+    };
+    ("The selected audio/subtitle streams could not be merged losslessly: {0}") => {
+        "无法无损合并所选音频/字幕流：{0}"
+    };
+    ("The selected quality was not in the source's list at download time; the source may have been refreshed. Analyze the source again and pick an available quality. {0}") => {
+        "下载时所选质量不在源站的列表中；源站可能已刷新。请重新分析源站并选择可用的质量。{0}"
+    };
+    ("The selected quality/format is not among the available DRM-free formats: {id}") => {
+        "所选质量/格式不在可用的无 DRM 格式中：{id}"
+    };
+    ("The selected subtitle is no longer available: {0}") => {
+        "所选字幕已不可用：{0}"
+    };
+    ("The selected subtitle was not found: {language}") => {
+        "未找到所选字幕：{language}"
+    };
+    ("The selected {height}p quality is no longer available; no automatic switch to another quality was made") => {
+        "所选的 {height}p 质量已不可用；未自动切换到其他质量"
+    };
+    ("The server response exceeded the allowed {limit} byte limit") => {
+        "服务器响应超出允许的 {limit} 字节限制"
+    };
+    ("The server returned an HTTP {0} response") => {
+        "服务器返回了 HTTP {0} 响应"
+    };
+    ("The server returned an HTTP {0} response (Retry-After {1} s)") => {
+        "服务器返回了 HTTP {0} 响应(Retry-After {1} 秒)"
+    };
+    ("The setup choice could not be saved: {error:#}") => {
+        "无法保存安装选项：{error:#}"
+    };
+    ("The setup helper could not be started: {error}") => {
+        "无法启动安装助手：{error}"
+    };
+    ("The source kept dropping fragments; the stream was restarted {0} times and integrity could not be ensured. Try the source again later.") => {
+        "源不断丢失分片；流已重启 {0} 次，无法保证完整性。请稍后重试该源。"
+    };
+    ("The source refresh could not be saved and the work state could not be restored: {error:#}") => {
+        "无法保存源刷新，也无法恢复工作状态：{error:#}"
+    };
+    ("The source refresh was saved but the media work record is not finished yet: {error:#}") => {
+        "源刷新已保存，但媒体工作记录尚未完成：{error:#}"
+    };
+    ("The streams could not be merged within {0} seconds") => {
+        "无法在 {0} 秒内合并流"
+    };
+    ("The subprocess did not respond within {0} s") => {
+        "子进程在 {0} 秒内未响应"
+    };
+    ("The synchronization server returned HTTP {status}; the previous output was kept") => {
+        "同步服务器返回 HTTP {status}；已保留先前的输出"
+    };
+    ("The synchronization source is gone (HTTP {status}); the previous output was kept") => {
+        "同步源已不存在（HTTP {status}）；已保留先前的输出"
+    };
+    ("The temporary file could not be created: {0}") => {
+        "无法创建临时文件：{0}"
+    };
+    ("The temporary file could not be opened: {0}") => {
+        "无法打开临时文件：{0}"
+    };
+    ("The transfer stalled; reconnecting ({0}).") => {
+        "传输停滞，正在重新连接（{0}）。"
+    };
+    ("The update check failed: {error:#}") => {
+        "检查更新失败：{error:#}"
+    };
+    ("The update could not be downloaded: {error:#}") => {
+        "无法下载更新：{error:#}"
+    };
+    ("The update could not be started: {e:#}") => {
+        "无法启动更新：{e:#}"
+    };
+    ("The update feed could not be reached: {error}") => {
+        "无法连接更新源：{error}"
+    };
+    ("The update feed returned HTTP {status}") => {
+        "更新源返回 HTTP {status}"
+    };
+    ("The update folder could not be reconciled: {error:#}") => {
+        "无法同步更新文件夹：{error:#}"
+    };
+    ("The update server returned HTTP {status}") => {
+        "更新服务器返回 HTTP {status}"
+    };
+    ("The update verification could not be read: {error:#}{moved}") => {
+        "无法读取更新校验信息：{error:#}{moved}"
+    };
+    ("The video and audio streams could not be merged losslessly: {0}") => {
+        "无法无损合并视频和音频流：{0}"
+    };
+    ("The {0} queue has finished.") => {
+        "{0} 队列已完成。"
+    };
+    ("This SSDownload app is older than the browser extension (the extension speaks protocol {version}, the app {supported}). Update the app: Help → Check for updates.") => {
+        "此 SSDownload 应用低于浏览器扩展的版本（扩展使用的协议为 {version}，应用为 {supported}）。请更新应用：帮助 → 检查更新。"
+    };
+    ("This copy is portable, not installed. A portable copy is updated by downloading the new portable ZIP: download the SSDownload {0} package from the release page and extract it over this folder.") => {
+        "此副本为便携版，未安装。便携版通过下载新的便携 ZIP 更新：从发布页面下载 SSDownload {0} 包并解压覆盖此文件夹。"
+    };
+    ("This job is no longer in the queue.\r\nId: {0}\r\n\r\nIt may have been removed from another window, or completed entries may have been cleaned up.") => {
+        "此任务已不在队列中。\r\nId: {0}\r\n\r\n它可能已从另一个窗口移除，或已完成的条目已被清理。"
+    };
+    ("Total size: {size}") => {
+        "总大小：{size}"
+    };
+    ("Transfer incomplete: {bytes}/{total} bytes") => {
+        "传输未完成：{bytes}/{total} 字节"
+    };
+    ("Transient network error; retrying in {0} s using {1} connections") => {
+        "临时网络错误；{0} 秒后使用 {1} 个连接重试"
+    };
+    ("Transient network error; retrying single connection in {0} s") => {
+        "临时网络错误；{0} 秒后使用单连接重试"
+    };
+    ("Unknown option: {item}. Use --help.") => {
+        "未知选项：{item}。请使用 --help。"
+    };
+    ("Unsupported audio output: {other}. Available options: original, MP3, M4A, Opus, FLAC") => {
+        "不支持的音频输出：{other}。可用选项：原始、MP3、M4A、Opus、FLAC"
+    };
+    ("Version output is empty: {name}") => {
+        "版本输出为空: {name}"
+    };
+    ("Video and audio support: {error:#}") => {
+        "视频和音频支持：{error:#}"
+    };
+    ("Waiting for the file lock failed with a Windows error (Win32 error code {code}: {error}).") => {
+        "等待文件锁定失败，出现 Windows 错误（Win32 错误代码 {code}：{error}）。"
+    };
+    ("What's new in {0}") => {
+        "{0} 的新功能"
+    };
+    ("exit code {0}") => {
+        "退出代码 {0}"
+    };
+    ("expected {0}, received {1}") => {
+        "预期 {0}，收到 {1}"
+    };
+    ("the local channel did not answer for {0} seconds") => {
+        "本地通道 {0} 秒内未响应"
+    };
+    ("the local channel was tried {attempts} times") => {
+        "本地通道已尝试 {attempts} 次"
+    };
+    ("the local channel was tried {attempts} times, last reply: {error}") => {
+        "本地通道已尝试 {attempts} 次，最后回复：{error}"
+    };
+    ("the output file {0} does not exist") => {
+        "输出文件 {0} 不存在"
+    };
+    ("{0}\r\n  Status: {1}\r\n  Version: {2}\r\n  Location: {3}\r\n\r\n") => {
+        "{0}\r\n  状态：{1}\r\n  版本：{2}\r\n  位置：{3}\r\n\r\n"
+    };
+    ("{0} addresses exported: {1}") => {
+        "已导出 {0} 个地址：{1}"
+    };
+    ("{0} connections") => {
+        "{0} 个连接"
+    };
+    ("{0} could not be created") => {
+        "无法创建 {0}"
+    };
+    ("{0} could not be opened") => {
+        "无法打开 {0}"
+    };
+    ("{0} could not be read") => {
+        "无法读取 {0}"
+    };
+    ("{0} could not be started: {error}") => {
+        "无法启动 {0}：{error}"
+    };
+    ("{0} downloading · {1}") => {
+        "{0} 正在下载 · {1}"
+    };
+    ("{0} downloads") => {
+        "{0} 个下载"
+    };
+    ("{0} is not a file address") => {
+        "{0} 不是文件地址"
+    };
+    ("{0} stage: {error:#}") => {
+        "{0} 阶段：{error:#}"
+    };
+    ("{0} was modified or corrupted") => {
+        "{0} 已被修改或损坏"
+    };
+    ("{0}{1}{2}\r\nSource: {3}{live_note}{playlist_note}{status}") => {
+        "{0}{1}{2}\r\n来源：{3}{live_note}{playlist_note}{status}"
+    };
+    ("{a}, audio only") => {
+        "{a}，仅音频"
+    };
+    ("{code} has occurred three times in this session: {advice}") => {
+        "本次会话中 {code} 已出现三次：{advice}"
+    };
+    ("{context} (Windows error code {code})") => {
+        "{context}（Windows 错误代码 {code}）"
+    };
+    ("{count} addresses are already in the list") => {
+        "列表中已有 {count} 个地址"
+    };
+    ("{count} downloads added") => {
+        "已添加 {count} 个下载"
+    };
+    ("{count} downloads added to the queue.") => {
+        "已将 {count} 个下载添加到队列。"
+    };
+    ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
+        "{duplicates} 个地址已在下载列表中。\n\n使用现有任务，还是下载新副本？"
+    };
+    ("{id}: not in the queue\r\n") => {
+        "{id}：不在队列中\r\n"
+    };
+    ("{kind} downloads are disabled for your usage purpose. Enable them in Settings > Usage purpose.") => {
+        "{kind} 下载已针对你的用途禁用。请在“设置 > 用途”中启用。"
+    };
+    ("{label} HTTPS download failed") => {
+        "{label} HTTPS 下载失败"
+    };
+    ("{label} SHA-256 verification failed (expected {expected}, received {actual})") => {
+        "{label} SHA-256 验证失败（预期 {expected}，收到 {actual}）"
+    };
+    ("{label} could not be downloaded") => {
+        "{label} 无法下载"
+    };
+    ("{label} download returned HTTP {status}") => {
+        "{label} 下载返回 HTTP {status}"
+    };
+    ("{label} download size differs from the expected size (expected {0}, received {seen})") => {
+        "{label} 下载大小与预期大小不符（预期 {0}，实际 {seen}）"
+    };
+    ("{label} is invalid") => {
+        "{label} 无效"
+    };
+    ("{label} is not UTF-8") => {
+        "{label} 不是 UTF-8"
+    };
+    ("{label} must be a number.") => {
+        "{label} 必须是数字。"
+    };
+    ("{label} must be a valid number.") => {
+        "{label} 必须是有效数字。"
+    };
+    ("{label} must be between {min} and {max}.") => {
+        "{label} 必须介于 {min} 和 {max} 之间。"
+    };
+    ("{message}\r\n\r\n(Click to copy)") => {
+        "{message}\r\n\r\n（点击复制）"
+    };
+    ("{message} The safe pause could not be saved either: {error:#}") => {
+        "{message} 安全暂停也无法保存：{error:#}"
+    };
+    ("{name} could not be started") => {
+        "{name} 无法启动"
+    };
+    ("{name} is missing from the tool manifest") => {
+        "{name} 在工具清单中缺失"
+    };
+    ("{name} version verification failed: {0}") => {
+        "{name} 版本验证失败：{0}"
+    };
+    ("{name} was not found in the active tool manifest") => {
+        "当前工具清单中未找到 {name}"
+    };
+    ("{name} was not found in the verified file list") => {
+        "已验证文件列表中未找到 {name}"
+    };
+    ("{quota}No completion countdown is active.") => {
+        "{quota}没有正在进行的完成倒计时。"
+    };
+    ("{quota}The completion action will run in {remaining} seconds; you can cancel it.") => {
+        "{quota}完成操作将在 {remaining} 秒后执行；可以取消。"
+    };
+    ("{restored} quarantined job records could be read again and were restored.") => {
+        "已重新读取并恢复 {restored} 条隔离的任务记录。"
+    };
+    ("{v}, video only") => {
+        "{v}，仅视频"
     };
     ($english:tt) => {
         $english

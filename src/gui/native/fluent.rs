@@ -463,16 +463,34 @@ unsafe fn ui_settings_shades() -> Option<AccentShades> {
     shades.map(|(dark1, light2)| AccentShades { dark1, light2 })
 }
 
+/// Faces that cover Simplified Chinese: Microsoft YaHei UI (Windows 10 and 11), its earlier
+/// spelling without the UI suffix and, last, Segoe UI. Neither Segoe UI Variable nor Segoe UI
+/// carries the Han script, so Chinese text in them would draw boxes.
+pub(super) const CHINESE_FACES: [&str; 3] = ["Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI"];
+
 /// Faces for the Body and Caption styles of the type ramp. Segoe UI Variable
-/// covers Latin, Greek and Cyrillic only, so Arabic stays on Segoe UI; Windows
-/// 10 has no Segoe UI Variable and gets Segoe UI through the same fallback.
+/// covers Latin, Greek and Cyrillic only, so Arabic and Simplified Chinese keep
+/// faces that carry their script; Windows 10 has no Segoe UI Variable and gets
+/// Segoe UI through the same fallback.
 pub(super) fn ramp_faces(language: Language, caption: bool) -> &'static [&'static str] {
     match (language, caption) {
         (Language::Arabic, _) => &["Segoe UI"],
+        (Language::Chinese, _) => &CHINESE_FACES,
         (_, false) => &["Segoe UI Variable Text", "Segoe UI"],
         (_, true) => &["Segoe UI Variable Small", "Segoe UI"],
     }
 }
+
+/// Faces for the application's control and dialog text, created outside the type ramp by
+/// `make_font`: Simplified Chinese needs a face that carries the Han script, every other
+/// language keeps the Segoe UI that path has always asked for.
+pub(super) fn control_faces(language: Language) -> &'static [&'static str] {
+    match language {
+        Language::Chinese => &CHINESE_FACES,
+        _ => &["Segoe UI"],
+    }
+}
+
 /// A type ramp font `px` effective pixels high.
 pub(super) unsafe fn ramp_font(dpi: u32, px: i32, caption: bool) -> HFONT {
     ramp_font_weight(dpi, px, caption, FW_NORMAL as i32)
@@ -2440,7 +2458,7 @@ pub(super) const CARD_PAD: i32 = 6;
 pub(super) const CARD_TITLE: i32 = 20;
 // An Arabic explanation's lines are taller than a Latin one's.
 pub(super) const CARD_LINE: i32 = 17;
-pub(super) const WIZARD_CARD: i32 = 2 * CARD_PAD + CARD_TITLE + CARD_LINE;
+pub(super) const WIZARD_CARD: i32 = 2 * CARD_PAD + CARD_TITLE + CARD_LINE + 2;
 /// The wizard's space under a label, before the cards it introduces.
 pub(super) const fn wizard_label_gap(modern: bool) -> i32 {
     if modern {
@@ -4076,10 +4094,21 @@ mod tests {
     }
 
     #[test]
-    fn arabic_never_asks_for_segoe_ui_variable() {
+    fn arabic_and_chinese_never_ask_for_segoe_ui_variable() {
         for caption in [false, true] {
             assert_eq!(ramp_faces(Language::Arabic, caption), ["Segoe UI"]);
-            for language in [Language::Turkish, Language::English, Language::German] {
+            assert_eq!(
+                ramp_faces(Language::Chinese, caption),
+                ["Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI"],
+                "Chinese asks for a Han face first"
+            );
+            for language in [
+                Language::Turkish,
+                Language::English,
+                Language::German,
+                Language::Indonesian,
+                Language::Romanian,
+            ] {
                 let faces = ramp_faces(language, caption);
                 assert!(faces[0].starts_with("Segoe UI Variable"));
                 assert_eq!(faces.last(), Some(&"Segoe UI"));

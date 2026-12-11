@@ -1070,8 +1070,21 @@ unsafe fn apply_font(hwnd: HWND, font: HFONT) {
     SendMessageW(hwnd, WM_SETFONT, font as usize, 1);
 }
 unsafe fn make_font(dpi: u32, points: i32, weight: i32) -> HFONT {
+    let height = -((points * dpi as i32) / 72);
+    // Segoe UI carries no Han glyphs, so Simplified Chinese control text takes the YaHei
+    // faces `control_faces` lists. Every other language, Indonesian and Romanian included,
+    // asks that helper for Segoe UI; a machine without any of the listed faces falls back to
+    // the CreateFontW path below.
+    if let Some(font) = face_font(
+        height,
+        weight,
+        CLEARTYPE_QUALITY,
+        control_faces(crate::i18n::language()),
+    ) {
+        return font;
+    }
     CreateFontW(
-        -((points * dpi as i32) / 72),
+        height,
         0,
         0,
         0,
@@ -10942,7 +10955,7 @@ mod tests {
     #[test]
     fn the_job_view_s_status_names_a_phase_that_repeats_the_state_once() {
         use crate::model::JobState;
-        for language in ["en", "tr", "de", "es", "fr", "pt", "ar"] {
+        for language in ["en", "tr", "de", "es", "fr", "pt", "ar", "id", "ro", "zh"] {
             crate::i18n::with_language(language, || {
                 let mut job = sample_job("job", JobState::Downloading);
                 job.phase = crate::i18n::ui("Medya indiriliyor", "Downloading media").into();
@@ -13697,7 +13710,7 @@ mod tests {
                 (area.right, area.bottom)
             };
             let mut cut = Vec::new();
-            for code in ["tr", "en", "ar", "de", "es", "fr", "pt"] {
+            for code in ["tr", "en", "ar", "de", "es", "fr", "pt", "id", "ro", "zh"] {
                 for modern in [false, true] {
                     crate::i18n::with_language(code, || unsafe {
                         let (raw, hwnd, root) = advanced_wizard(modern);
