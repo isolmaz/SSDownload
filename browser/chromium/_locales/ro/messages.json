@@ -1,0 +1,10 @@
+{
+  "extName": {
+    "message": "SSDownload – Descărcare video și manager de descărcări",
+    "description": "Store name and the name on the extensions page (at most 75 characters)."
+  },
+  "extDescription": {
+    "message": "Manager de descărcări Windows: videoclipuri, audio și fișiere, calitate la alegere și reluare. Necesită aplicația SSDownload.",
+    "description": "Store summary and the description on the extensions page (at most 132 characters)."
+  }
+}
