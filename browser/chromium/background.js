@@ -15,6 +15,7 @@ const MAX_MEDIA_PER_TAB = 200;
 const REQUEST_CONTEXT_MAX_AGE = 120000;
 const CAPABILITY_CACHE_AGE = 60000;
 const CAPABILITY_ERROR_AGE = 5000;
+const CAPABILITY_MISMATCH = "SSD-BRG-006";
 const SESSION_SAVE_DELAY = 750;
 const DUPLICATE_ADD_WINDOW = 10000;
 // The page markup a handoff may carry for the error report, bounded in bytes: a truncated
@@ -996,7 +997,7 @@ function validateCapabilities(response) {
     // extension the side to update; anything else asks for the app's update.
     const laterApp=value?.protocol>2 || (value?.protocol===2 && value?.capability_version>3);
     const error=new Error(laterApp?t("capabilityExtensionOutdated"):t("capabilityProtocolMismatch"));
-    error.code="SSD-BRG-006";
+    error.code=CAPABILITY_MISMATCH;
     throw error;
   }
   // Authorized source refreshes are the only jobs the browser transfer may start;
@@ -1059,7 +1060,7 @@ async function refreshCapabilities() {
     } catch(error) {
       const raw=String(error?.message||error);
       capabilityState={status:"error",usageModes:null,sourceRefreshJobs:[],checkedAt:Date.now(),
-        error:error?.code==="SSD-BRG-006"?raw:nativeErrorMessage(error),
+        error:error?.code===CAPABILITY_MISMATCH?raw:nativeErrorMessage(error),
         appMissing:APP_MISSING.test(raw)&&!/forbidden/i.test(raw)};
     }
     // A tab switch or a debounced discovery refresh re-reads facts the tabs
