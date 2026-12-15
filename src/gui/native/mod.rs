@@ -7497,9 +7497,6 @@ unsafe fn clipboard_text() -> String {
 unsafe fn clipboard_urls() -> Vec<String> {
     extract_urls(&clipboard_text())
 }
-/// Announces a link on the clipboard that was not announced or copied by the window itself.
-/// The caller decides that the clipboard is watched: `refresh` does so from the settings it is
-/// about to apply, before `ui.snapshot` holds them.
 unsafe fn handle_clipboard_change(ui: &mut MainUi) {
     if clipboard_link_to_announce(clipboard_text(), &mut ui.clipboard_sequence_text) {
         announce_clipboard_link(ui);
@@ -9598,10 +9595,6 @@ unsafe extern "system" fn dialog_proc(
     }
 }
 
-/// Lays a dialog out for the page its tabs now select and paints it once. Showing, hiding or
-/// moving a child of a shown window paints the child and erases the dialog under it on the
-/// spot, so the page would change control by control, on a surface painted again each time,
-/// and Modern's input frames of the page that left would stay behind.
 unsafe fn show_dialog_page(dlg: &DialogUi) {
     if IsWindowVisible(dlg.hwnd) == 0 {
         layout_dialog(dlg);
@@ -9618,8 +9611,6 @@ unsafe fn show_dialog_page(dlg: &DialogUi) {
     );
 }
 
-/// Paints a dialog in the `dark` or the light scheme. The system scroll bar shows only in the
-/// light scheme, so a scheme that changed lays the page out again.
 unsafe fn apply_dialog_scheme(dlg: &DialogUi, dark: bool) {
     let changed = dark != scheme_dark(dlg.hwnd);
     apply_dark_mode(dlg.hwnd, dark);

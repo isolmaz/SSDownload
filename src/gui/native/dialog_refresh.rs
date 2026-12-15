@@ -24,8 +24,6 @@ pub(super) fn failed_pages_note(pages: u32, last_failure: &str) -> String {
 
 pub(super) unsafe fn dialog_timer(dlg: &mut DialogUi) {
     let snapshot = dlg.app.snapshot();
-    // The main window applies a colour mode saved in Settings to itself only; a window that
-    // stays open beside it, such as the picker or a download window, follows here.
     let dark = settings_dark(&snapshot.settings);
     if dark != scheme_dark(dlg.hwnd) {
         apply_dialog_scheme(dlg, dark);
