@@ -162,9 +162,18 @@ function toggleDetection() {
   }).catch(() => {});
   return toggleTask;
 }
+// The manifests also inject into blob:, data: and filesystem: frames (match_origin_as_fallback):
+// the browser ran the script there for the origin that created the frame, so only a frame this
+// extension's own pages created is refused. A data: frame has an opaque origin and names no creator.
+function fallbackFrame(sender) {
+  const scheme = /^(?:blob|data|filesystem):/i.exec(String(sender.url || ""))?.[0];
+  if (!scheme) return false;
+  const creator = typeof sender.origin === "string" ? sender.origin : String(sender.url).slice(scheme.length);
+  return !`${creator}/`.startsWith(api.runtime.getURL(""));
+}
 function isExtensionContent(sender) {
   return sender?.id===api.runtime?.id && Number.isInteger(sender.tab?.id)
-    && (!!safeUrl(sender.url) || sender.url==="about:blank" || sender.url==="about:srcdoc");
+    && (!!safeUrl(sender.url) || sender.url==="about:blank" || sender.url==="about:srcdoc" || fallbackFrame(sender));
 }
 function validBrowserTabId(value) { return Number.isInteger(value) && value >= 0; }
 function validTicket(key, value) {
