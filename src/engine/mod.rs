@@ -120,7 +120,7 @@ enum WorkerEvent {
         result: std::result::Result<PreparedSourceRefresh, String>,
     },
     SynchronizationFinished {
-        id: String,
+        policy: SyncPolicy,
         result: std::result::Result<SyncOutcome, String>,
     },
 }
@@ -1113,7 +1113,7 @@ impl Actor {
             }
         }
         if let Some(checksum) = request.checksum.as_deref() {
-            validate_checksum_text(checksum)?;
+            checksum_hex(checksum)?;
         }
         let id = Uuid::new_v4().to_string();
         if request.request_id.is_none() {
@@ -1511,21 +1511,21 @@ impl Actor {
         if target == job.path {
             return Ok(());
         }
-        if target.exists() {
-            bail!(
-                "{}",
-                crate::i18n::ui(
-                    "Bu adla bir dosya zaten var.",
-                    "A file with this name already exists."
-                )
-            );
-        }
-        std::fs::rename(&job.path, &target).with_context(|| {
-            crate::i18n::ui(
+        if let Err(error) = move_file(&job.path, &target, false) {
+            if target.exists() {
+                bail!(
+                    "{}",
+                    crate::i18n::ui(
+                        "Bu adla bir dosya zaten var.",
+                        "A file with this name already exists."
+                    )
+                );
+            }
+            return Err(error).context(crate::i18n::ui(
                 "Dosya yeniden adlandırılamadı",
                 "The file could not be renamed",
-            )
-        })?;
+            ));
+        }
         if let Err(error) = crate::recovery::retarget(&self.paths, id, &target) {
             self.warning = Some(error.to_string());
         }
@@ -1593,6 +1593,7 @@ impl Actor {
         if self.store.delete_jobs(&old).is_ok() {
             for id in old {
                 self.jobs.remove(&id);
+                self.quota_accounted.remove(&id);
                 let _ = crate::recovery::forget(&self.paths, &id);
             }
             self.publish();
@@ -1667,7 +1668,6 @@ impl Actor {
             .get(id)
             .cloned()
             .context(crate::i18n::ui("İş bulunamadı", "Job not found"))?;
-        let queue_id = job_queue_id(&job).to_owned();
         job.legacy_completed |= job.work_dir.is_none() && job.state == JobState::Completed;
         job.remove_requested = Some(delete_file);
         job.state = JobState::Cancelled;
@@ -1695,14 +1695,6 @@ impl Actor {
         self.source_refresh.remove(id);
         self.remove_browser_transfer(id);
         self.quota_accounted.remove(id);
-        self.completion_armed.remove(&queue_id);
-        if self
-            .completion_countdown
-            .as_ref()
-            .is_some_and(|countdown| countdown.queue_id == queue_id)
-        {
-            self.completion_countdown = None;
-        }
         if let Some(active) = self.active.get_mut(id) {
             active.control.cancel();
             active.desired = DesiredStop::Remove { delete_file };
@@ -1737,6 +1729,7 @@ impl Actor {
         }
         self.store.delete_job(id)?;
         self.jobs.remove(id);
+        self.disarm_if_empty(job_queue_id(&job));
         if let Err(error) = crate::recovery::forget(&self.paths, id) {
             self.warning = Some(crate::i18n::ui_format!(
                 "Eski tamamlama kaydı silinemedi: {error}",
@@ -1747,6 +1740,20 @@ impl Actor {
         self.maybe_begin_completions();
         self.publish();
         Ok(())
+    }
+
+    fn disarm_if_empty(&mut self, queue_id: &str) {
+        if self.jobs.values().any(|job| job_queue_id(job) == queue_id) {
+            return;
+        }
+        self.completion_armed.remove(queue_id);
+        if self
+            .completion_countdown
+            .as_ref()
+            .is_some_and(|countdown| countdown.queue_id == queue_id)
+        {
+            self.completion_countdown = None;
+        }
     }
 
     fn clear_completed(&mut self) -> Result<()> {
@@ -1761,18 +1768,10 @@ impl Actor {
             .map(|(id, _)| id.clone())
             .collect::<Vec<_>>();
         self.store.delete_jobs(&ids)?;
-        for queue_id in completed.iter().map(|(_, queue_id)| queue_id) {
-            self.completion_armed.remove(queue_id);
-            if self
-                .completion_countdown
-                .as_ref()
-                .is_some_and(|countdown| countdown.queue_id == queue_id.as_str())
-            {
-                self.completion_countdown = None;
-            }
-        }
-        for (id, _) in completed {
+        for (id, queue_id) in completed {
             self.jobs.remove(&id);
+            self.quota_accounted.remove(&id);
+            self.disarm_if_empty(&queue_id);
             if let Err(error) = crate::recovery::forget(&self.paths, &id) {
                 self.warning = Some(crate::i18n::ui_format!(
                     "Eski tamamlama kaydı silinemedi: {error}",
@@ -1810,11 +1809,12 @@ impl Actor {
             }
         }
         for policy in &mut settings.synchronization_policies {
-            if let Some(saved) = self.settings.synchronization_policies.iter().find(|saved| {
-                saved.id == policy.id
-                    && saved.url == policy.url
-                    && saved.destination == policy.destination
-            }) {
+            if let Some(saved) = self
+                .settings
+                .synchronization_policies
+                .iter()
+                .find(|saved| same_sync_source(saved, policy))
+            {
                 policy.etag = saved.etag.clone();
                 policy.last_modified = saved.last_modified.clone();
                 policy.content_sha256 = saved.content_sha256.clone();
@@ -2483,18 +2483,12 @@ impl Actor {
             .into_iter()
             .filter(|source| source != queue_id)
         {
-            self.completion_armed.remove(&source_queue);
-            if self
-                .completion_countdown
-                .as_ref()
-                .is_some_and(|countdown| countdown.queue_id == source_queue)
-            {
-                self.completion_countdown = None;
-            }
+            self.disarm_if_empty(&source_queue);
         }
         if moved_pending {
             self.completion_armed.insert(queue_id.into());
         }
+        self.maybe_begin_completions();
         self.publish();
         Ok(())
     }
@@ -3297,7 +3291,6 @@ impl Actor {
         }
         crate::validation::validate_url(&policy.url, true)?;
         let id = policy.id.clone();
-        let worker_id = id.clone();
         let sender = self.sender.clone();
         let network = self.network.clone();
         thread::Builder::new()
@@ -3306,7 +3299,7 @@ impl Actor {
                 let result = perform_synchronization(&policy, &network)
                     .map_err(|error| format!("{error:#}"));
                 let _ = sender.send(Message::Worker(WorkerEvent::SynchronizationFinished {
-                    id: worker_id,
+                    policy,
                     result,
                 }));
             })
@@ -3659,13 +3652,16 @@ impl Actor {
                     }
                 }
             }
-            WorkerEvent::SynchronizationFinished { id, result } => {
-                self.synchronization_running.remove(&id);
+            WorkerEvent::SynchronizationFinished {
+                policy: started,
+                result,
+            } => {
+                self.synchronization_running.remove(&started.id);
                 if let Some(policy) = self
                     .settings
                     .synchronization_policies
                     .iter_mut()
-                    .find(|policy| policy.id == id)
+                    .find(|policy| same_sync_source(policy, &started))
                 {
                     policy.last_checked_at = Some(Utc::now().timestamp());
                     match result {
@@ -3893,6 +3889,8 @@ impl Actor {
                 // the beginning: a new download, which its queue's quota counts again.
                 if job.state == JobState::Failed && failure.kept_nothing {
                     job.downloaded = 0;
+                    job.ranges = None;
+                    job.resumable = None;
                     self.quota_accounted.insert(id.into(), 0);
                 }
             }
@@ -5066,7 +5064,7 @@ fn validate_request_headers(request: &AddRequest) -> Result<()> {
     Ok(())
 }
 
-fn validate_checksum_text(value: &str) -> Result<()> {
+fn checksum_hex(value: &str) -> Result<&str> {
     let value = value
         .trim()
         .strip_prefix("sha256:")
@@ -5080,6 +5078,25 @@ fn validate_checksum_text(value: &str) -> Result<()> {
                 "The SHA-256 checksum must be 64 hexadecimal characters"
             )
         );
+    }
+    Ok(value)
+}
+
+/// Moves `source` to `destination` on the same volume. Without `replace` the move fails while
+/// `destination` exists, where `fs::rename` would replace it.
+fn move_file(source: &Path, destination: &Path, replace: bool) -> std::io::Result<()> {
+    use windows_sys::Win32::Storage::FileSystem::{
+        MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
+    };
+    let flags = if replace {
+        MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH
+    } else {
+        MOVEFILE_WRITE_THROUGH
+    };
+    let source = crate::winpath::wide_long(source);
+    let destination = crate::winpath::wide_long(destination);
+    if unsafe { MoveFileExW(source.as_ptr(), destination.as_ptr(), flags) } == 0 {
+        return Err(std::io::Error::last_os_error());
     }
     Ok(())
 }
