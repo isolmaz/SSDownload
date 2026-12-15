@@ -299,6 +299,19 @@ function hasSkipAdControl(media) {
   return false;
 }
 
+// The smallest player a tile is drawn on: an audio control is a thin bar, a video shows a picture.
+const TILE_MIN_WIDTH = 100;
+const TILE_MIN_AUDIO_HEIGHT = 24;
+const TILE_MIN_VIDEO_HEIGHT = 60;
+// With video off in the desktop, every player's tile hands over its sound.
+function audioOnlyMode() {
+  return !!usageModes && !usageModes.video;
+}
+function tileFits(media, rect) {
+  const audio = media.tagName === "AUDIO" || audioOnlyMode();
+  return rect.width >= TILE_MIN_WIDTH && rect.height >= (audio ? TILE_MIN_AUDIO_HEIGHT : TILE_MIN_VIDEO_HEIGHT);
+}
+
 function players() {
   return [...queryMediaRoots("video, audio")].map(media => {
     const current = media.currentSrc || media.src || "";
@@ -322,7 +335,7 @@ function players() {
     return {id:identity.id, urls:[current, ...[...media.querySelectorAll("source[src]")].map(s=>s.src)].map(absoluteUrl).filter(Boolean),
       title:elementTitle || pageTitle(), explicitTitle:!!elementTitle, titleSource:elementTitle?"element":"page",
       poster:media.poster || "", active:media.paused === false, played:media.currentTime>0 || media.readyState>=2,
-      visible:!rect || (rect.width>=100 && rect.height>=60 && media.checkVisibility?.()!==false), concealed,
+      visible:!rect || (tileFits(media, rect) && media.checkVisibility?.()!==false), concealed,
       since:identity.since, duration:Number.isFinite(media.duration)?media.duration:null,
       loop:media.loop===true, muted:media.muted===true || media.volume===0,
       userActivated:Date.now()-lastUserGestureAt<15000, adSignals,tracks:playerTracks(media,identity.id)};
@@ -869,7 +882,7 @@ function paintOverlays() {
   const descriptions=players();
   for (const [node, button] of overlays) if (!media.includes(node)) { hideTile(button, true); button.remove(); overlays.delete(node); }
   for (const node of media) {
-    const mediaKind=node.tagName==="AUDIO"||!usageModes.video?"audio":"video";
+    const mediaKind=node.tagName==="AUDIO"||audioOnlyMode()?"audio":"video";
     let button = overlays.get(node);
     if (!button) {
       button = createTile(() => handOver(() => ({channel:"ssdownload-content",event:"download-video",mediaKind:node.tagName==="AUDIO"||!usageModes?.video?"audio":"video",playerId:playerIds.get(node)?.id,documentId,pageUrl:pageUrl(),siteNames:siteNames(),players:players(),sources:collectSources()})), () => hideChoices(node));
@@ -879,11 +892,10 @@ function paintOverlays() {
     button.title=usageModeTitle();
     const rect = node.getBoundingClientRect();
     const description=descriptions.find(p=>p.id===playerIds.get(node)?.id);
-    const minimumHeight=mediaKind==="audio"?24:60;
     // An element with no address of its own, never started, is no source producer: its tile
     // could only fail, and a document with recognised player markup keeps the page-level tile
     // for that case instead.
-    const withdrawn = (description && !description.urls.length && !description.active && !description.played) || rect.width < 100 || rect.height < minimumHeight || rect.bottom < 0 || rect.top > innerHeight
+    const withdrawn = (description && !description.urls.length && !description.active && !description.played) || !tileFits(node, rect) || rect.bottom < 0 || rect.top > innerHeight
       || rect.right < 0 || rect.left > innerWidth
       || node.checkVisibility?.()===false || description?.concealed || description?.adSignals.length>=2 || hiddenMedia.has(node) || pageHidden();
     hideTile(button, withdrawn);

@@ -142,9 +142,9 @@ function backgroundHarness({ native = async request => request?.action?.type==="
       onRemoved: events.removed, onUpdated: events.updated, onActivated: events.activated,
       // The worker asks the page for its own markup at the moment of a handoff; a tab that
       // cannot answer (a restarted worker, an about:blank frame) is the omitted field.
-      async sendMessage(tabId, message) {
+      async sendMessage(tabId, message, options) {
         if (message?.channel !== "ssdownload-background") return undefined;
-        if (message.command !== "page-html") { tabMessages.push({ tabId, ...message }); return undefined; }
+        if (message.command !== "page-html") { tabMessages.push({ tabId, ...message, ...(options?.frameId === undefined ? {} : { frameId: options.frameId }) }); return undefined; }
         return typeof pageHtml === "function" ? pageHtml(message) : pageHtml === undefined ? undefined : { html: pageHtml };
       },
       query: tabsQuery([{ id: 7, url: "https://site.example/watch", active: true, incognito: false }]),
@@ -723,8 +723,6 @@ test("the tab's address is left out when the tab cannot give an http(s) one", as
 
 test("only the host of the tab's address is kept with a frame", async () => {
   const h = backgroundHarness();
-  // A tab that holds media is the one whose frames the session keeps.
-  await h.events.headers.listeners[0]({ tabId: 7, frameId: 2, statusCode: 200, url: "https://cdn.example/a.m3u8", responseHeaders: [{ name: "content-type", value: "application/vnd.apple.mpegurl" }] });
   const message = { channel: "ssdownload-content", event: "scan", documentId: "df", pageUrl: "https://player.example/embed/frame.html", players: [], sources: [] };
   await h.content(message, 7, 2, "A Film", "https://clips.example/private/watch?token=SECRET-TOKEN#part");
   const kept = JSON.stringify(JSON.parse(vm.runInContext('JSON.stringify(frames.get("7\\n2"))', h.context)));
@@ -1616,7 +1614,7 @@ for (const [label, reply, code] of [
     assert.equal(returned.code, code);
     assert.equal(returned.host, "files.example");
     assert.deepEqual(plain(h.tabMessages.filter(message => message.command === "status")), [{ tabId: 7, channel: "ssdownload-background",
-      command: "status", message: "SSDownload bu dosyayı alamadı; indirmeyi tarayıcı sürdürüyor.", error: false }]);
+      command: "status", message: "SSDownload bu dosyayı alamadı; indirmeyi tarayıcı sürdürüyor.", error: false, frameId: 0 }]);
   });
 }
 
@@ -3566,4 +3564,125 @@ test("the in-page tiles follow the stored language live and fall back to the bro
   assert.equal(vm.runInContext("usageModeTitle()", unverified.context), "Desktop capabilities have not been verified yet.");
   unverified.storageListener()({ uiLanguage: { newValue: "tr" } }, "local");
   assert.equal(vm.runInContext("usageModeTitle()", unverified.context), "Masaüstü özellikleri henüz doğrulanmadı.");
+});
+
+test("a player in a blob: or data: frame is discovered, one the extension's own pages made is not", async () => {
+  const tree = { 3: { url: "data:text/html,<video>", parentFrameId: 0 }, 0: { url: "https://site.example/watch", parentFrameId: -1 } };
+  const h = backgroundHarness({ navigation: { async getFrame({ frameId }) { return tree[frameId] ?? null; } } });
+  const report = (frameId, url, sender) => new Promise(resolve => h.events.message.listeners.at(-1)({
+    channel: "ssdownload-content", event: "scan", documentId: `doc-${frameId}`, pageUrl: "",
+    players: [{ id: "p", urls: [url] }], sources: [{ url, contentType: "video/mp4", playerId: "p" }] },
+  { id: "test-extension", tab: { id: 7, title: "Site" }, frameId, ...sender }, resolve));
+  const blob = await report(2, "https://cdn.example/blob-frame.mp4", { url: "blob:https://site.example/7b1c", origin: "https://site.example" });
+  const data = await report(3, "https://cdn.example/data-frame.mp4", { url: "data:text/html,<video>", origin: "null" });
+  const own = await report(4, "https://cdn.example/own.mp4", { url: "blob:chrome-extension://test-extension/9f2a", origin: "chrome-extension://test-extension" });
+  assert.equal(blob.error, undefined);
+  assert.equal(data.error, undefined);
+  assert.match(String(own.error), /Geçersiz içerik göndericisi/);
+  assert.deepEqual((await h.state(7)).items.map(item => item.url).sort(), ["https://cdn.example/blob-frame.mp4", "https://cdn.example/data-frame.mp4"]);
+});
+
+test("a refusal for a player in a frame reaches only that frame", async () => {
+  const topUrl = "https://site.example/watch", frameUrl = "https://player.example/embed/1", blob = "blob:https://player.example/inner";
+  const h = backgroundHarness({ native: async request => request?.action?.type === "capabilities" ? nativeCapabilities
+    : request?.action?.type === "browser_media" ? { ok: false, message: "SSD-MED-002 Bu sayfada tek bir video yok" } : { ok: true, message: "Tamam" } });
+  await h.content({ channel: "ssdownload-content", event: "scan", documentId: "df", pageUrl: frameUrl,
+    players: [{ id: "inner", title: "", urls: [blob], active: true }], sources: [] }, 7, 2);
+  await h.menu("ssdownload-video", { tab: { id: 7, url: topUrl }, info: { srcUrl: blob, frameUrl, pageUrl: topUrl, frameId: 2 } });
+  await h.waitFor(() => h.tabMessages.some(message => message.command === "status"));
+  assert.deepEqual(h.tabMessages.filter(message => ["no-single-media", "status"].includes(message.command)).map(message => [message.command, message.frameId]),
+    [["no-single-media", 2], ["status", 2]]);
+});
+
+test("the tile of a small audio control hands its source to the picker", async () => {
+  const audio = { srcObject: null, currentSrc: "https://cdn.example/song.mp3", src: "https://cdn.example/song.mp3", tagName: "AUDIO",
+    paused: true, currentTime: 0, readyState: 1, duration: 180, loop: false, muted: false, volume: 1, poster: "",
+    getAttribute() { return null; }, querySelectorAll() { return []; },
+    getBoundingClientRect() { return { left: 10, top: 20, right: 310, bottom: 74, width: 300, height: 54 }; },
+    checkVisibility() { return true; } };
+  const page = contentHarness({ nodes: { "video, audio": [audio] }, reply: { status: "ready", usageModes: { video: true, file: true, audio: true } } });
+  await vm.runInContext("refreshUsageModes()", page.context);
+  const [tile] = page.buttons;
+  assert.equal(tile.hidden, false, "the control carries its tile");
+  page.gesture(tile);
+  const gesture = page.sent.find(message => message.event === "download-video");
+  const h = backgroundHarness();
+  const reply = await h.content(gesture);
+  assert.equal(reply?.error, undefined);
+  const handoff = h.nativeRequests.find(request => request?.action?.type === "browser_media");
+  assert.equal(handoff?.action.request.url, "https://cdn.example/song.mp3");
+  assert.equal(handoff.action.request.kind, "audio");
+});
+
+test("the picker entry works in every mode that registers it", async () => {
+  const modes = usage => async request => request?.action?.type === "capabilities"
+    ? { ok: true, result: { capabilities: { ...nativeCapabilities.result.capabilities, usage_modes: usage } } } : { ok: true, message: "Tamam" };
+  const audioOnly = backgroundHarness({ native: modes({ video: false, file: true, audio: true }) });
+  await audioOnly.waitFor(() => audioOnly.menuEntries.some(entry => entry.id === "ssdownload-media"));
+  await audioOnly.content({ channel: "ssdownload-content", event: "scan", documentId: "d", pageUrl: "https://site.example/watch",
+    players: [{ id: "p1", title: "Film", urls: ["https://cdn.example/movie.mp4"], active: true }],
+    sources: [{ url: "https://cdn.example/movie.mp4", contentType: "video/mp4", playerId: "p1" }] });
+  await audioOnly.menu("ssdownload-media", { info: { srcUrl: "https://cdn.example/movie.mp4" } });
+  await audioOnly.waitFor(() => audioOnly.nativeRequests.some(request => request?.action?.type === "browser_media"));
+  const handoff = audioOnly.nativeRequests.find(request => request?.action?.type === "browser_media");
+  assert.equal(handoff.action.request.url, "https://cdn.example/movie.mp4");
+  assert.equal(handoff.action.request.kind, "audio");
+
+  const fileOnly = backgroundHarness({ native: modes({ video: false, file: true, audio: false }) });
+  await fileOnly.waitFor(() => fileOnly.menuEntries.some(entry => entry.id === "ssdownload-link"));
+  assert.equal(fileOnly.menuEntries.some(entry => entry.id === "ssdownload-media"), false);
+});
+
+test("page-level candidates are offered only while the desktop offers site entries", async () => {
+  const pageUrl = "https://watch.example/film";
+  const capability = siteEntries => async request => request?.action?.type === "capabilities"
+    ? { ok: true, result: { capabilities: { ...nativeCapabilities.result.capabilities, site_entries: siteEntries } } } : { ok: true, message: "Tamam" };
+  const offered = async siteEntries => {
+    const h = backgroundHarness({ native: capability(siteEntries) });
+    await h.settle();
+    await h.content({ channel: "ssdownload-content", event: "scan", documentId: "d", pageUrl, pageTitle: "Film", players: [], sources: [],
+      playerSignals: { embeds: [{ url: "https://player.example/embed/1", title: "Film" }], containers: true, playerScripts: true } });
+    h.runTimers(250);
+    await h.settle();
+    const popup = (await popupState(h)).media.length;
+    const submenu = h.menuEntries.filter(entry => entry.parentId === "ssdownload-candidates").length;
+    const handoffs = () => h.nativeRequests.filter(request => request?.action?.type === "browser_media").length;
+    await h.menu("ssdownload-media", { tab: { id: 7, url: pageUrl } });
+    await h.waitFor(() => handoffs() > 0 || h.tabMessages.some(message => message.command === "status"));
+    return { popup, submenu, handoffs: handoffs() };
+  };
+  assert.deepEqual(await offered(false), { popup: 0, submenu: 0, handoffs: 0 });
+  assert.deepEqual(await offered(true), { popup: 2, submenu: 2, handoffs: 1 });
+});
+
+test("a page candidate of a tab without media records survives a worker restart", async () => {
+  const pageUrl = "https://watch.example/film";
+  const h = backgroundHarness();
+  await h.content({ channel: "ssdownload-content", event: "scan", documentId: "d", pageUrl, pageTitle: "Film", players: [], sources: [],
+    playerSignals: { embeds: [], containers: true, playerScripts: true } });
+  await h.settle();
+  const restarted = backgroundHarness({ session: h.storage.session });
+  assert.deepEqual((await restarted.state(7)).videos.map(item => [item.kind, item.url]), [["page", pageUrl]]);
+});
+
+test("a request context of a tab without media records survives a worker restart", async () => {
+  const url = "https://cdn.example/list/opaque", pageUrl = "https://player.example/watch";
+  const h = backgroundHarness();
+  await h.events.beforeHeaders.listeners[0]({ tabId: 7, requestId: "r", frameId: 2, documentId: "doc", url,
+    requestHeaders: [{ name: "Accept", value: "*/*" }, { name: "Referer", value: pageUrl }] });
+  await h.settle();
+  const restarted = backgroundHarness({ session: h.storage.session });
+  const message = { channel: "ssdownload-content", event: "manifest", documentId: "local", pageUrl,
+    sources: [{ url, contentType: "application/vnd.apple.mpegurl", pageUrl }], manifest: { url, children: [] } };
+  await new Promise(resolve => restarted.events.message.listeners.at(-1)(message,
+    { id: "test-extension", tab: { id: 7 }, frameId: 2, documentId: "doc", url: pageUrl }, resolve));
+  const item = (await restarted.state(7)).items[0];
+  assert.deepEqual(JSON.parse(JSON.stringify(item?.requestHeaders ?? null)), { accept: "*/*", referer: pageUrl });
+});
+
+test("a capability mismatch is reported as such, not as a connection error", async () => {
+  const h = backgroundHarness({ local: { uiLanguage: "en" }, native: async request => request?.action?.type === "capabilities"
+    ? { ok: true, result: { capabilities: { ...nativeCapabilities.result.capabilities, capability_version: 2 } } } : { ok: true, message: "Tamam" } });
+  await h.settle();
+  assert.equal((await popupState(h)).capabilityError, "The desktop app's capability protocol is incompatible. Update the SSDownload desktop app.");
 });

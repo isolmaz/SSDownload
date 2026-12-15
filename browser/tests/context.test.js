@@ -337,6 +337,24 @@ test("explicit HLS ancestry retains stage contexts while init and segments stay 
   assert.equal(stages.segment.responseStatus,404);
 });
 
+test("a subtitle of the manifest travels with the headers observed for its request",async()=>{
+  const h=backgroundHarness();
+  const master="https://cdn.example/master.m3u8",subtitle="https://cdn.example/subs/tr.m3u8";
+  await h.events.before.listeners[0](before([["Referer","https://site.example/watch"],["User-Agent","Fixture/1.0"]],subtitle,"subtitle"));
+  await h.events.before.listeners[0](before([["Accept","*/*"]],master,"master"));
+  await h.events.headers.listeners[0](response(master,"master",200,"application/vnd.apple.mpegurl"));
+  const players=[{id:"p",title:"Film",urls:[master],active:true,tracks:[{url:subtitle,language:"tr",label:"Türkçe",kind:"subtitles"}]}];
+  await h.content(playerMessage(players));
+  await h.content({channel:"ssdownload-content",event:"manifest",manifest:{url:master,kind:"hls",relations:[{url:subtitle,role:"variant"}]},sources:[]});
+  await h.content({...playerMessage(players),event:"download-video",mediaKind:"video",playerId:"p"});
+  const request=h.nativeRequests.find(value=>value.action?.type==="browser_media")?.action.request;
+  assert.equal(request?.url,master);
+  const [track]=request.external_subtitles;
+  assert.equal(track.url,subtitle);
+  assert.equal(track.referer,"https://site.example/watch");
+  assert.equal(track.headers["user-agent"],"Fixture/1.0");
+});
+
 test("page-world manifest commands cannot invent an unobserved source",async()=>{
   const h=backgroundHarness();
   await h.content({channel:"ssdownload-content",event:"manifest",manifest:{url:"https://attacker.example/fake.m3u8",relations:[
