@@ -23659,4 +23659,40 @@ mod tests {
             assert!(wrong.is_empty(), "{} problems: {wrong:#?}", wrong.len());
         }
     }
+
+    #[test]
+    fn turning_clipboard_watching_on_announces_a_link_already_on_the_clipboard() {
+        use super::link_on_watching_turned_on;
+        use crate::model::Settings;
+
+        let off = Settings {
+            clipboard_watch: false,
+            ..Settings::default()
+        };
+        let on = Settings {
+            clipboard_watch: true,
+            ..Settings::default()
+        };
+        let copied = || "https://media.example/clip.mp4".to_owned();
+        let unread = || -> String { panic!("the clipboard is read only when watching turns on") };
+
+        // The refresh that turns watching on runs while the window still shows it off.
+        let mut announced = String::new();
+        assert!(
+            link_on_watching_turned_on(&off, &on, copied, &mut announced),
+            "a link copied before watching was turned on"
+        );
+        assert!(
+            !link_on_watching_turned_on(&off, &on, copied, &mut announced),
+            "the same link when watching is turned on again"
+        );
+        let mut announced = String::new();
+        assert!(
+            !link_on_watching_turned_on(&off, &on, || "no link".to_owned(), &mut announced),
+            "text without a link"
+        );
+        for (shown, next) in [(&on, &on), (&off, &off), (&on, &off)] {
+            assert!(!link_on_watching_turned_on(shown, next, unread, &mut String::new()));
+        }
+    }
 }
