@@ -5066,7 +5066,8 @@ fn validate_request_headers(request: &AddRequest) -> Result<()> {
     Ok(())
 }
 
-fn validate_checksum_text(value: &str) -> Result<()> {
+/// The hex digits of a SHA-256 checksum written with or without its `sha256:` prefix.
+fn validate_checksum_text(value: &str) -> Result<&str> {
     let value = value
         .trim()
         .strip_prefix("sha256:")
@@ -5081,7 +5082,7 @@ fn validate_checksum_text(value: &str) -> Result<()> {
             )
         );
     }
-    Ok(())
+    Ok(value)
 }
 
 /// Unicode format characters (category Cf) that draw nothing or reorder what is drawn, so a name
