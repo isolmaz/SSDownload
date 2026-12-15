@@ -1075,7 +1075,9 @@ async function refreshCapabilities() {
 }
 function modeAllows(kind) {
   const modes=capabilityState.status==="ready"?capabilityState.usageModes:null;
-  if(kind==="media"||kind==="inspect"||kind==="relay") return !!modes&&(modes.video||modes.audio||modes.file);
+  // The picker opens a video or an audio request, so it needs one of those two modes.
+  if(kind==="media") return !!modes&&(modes.video||modes.audio);
+  if(kind==="inspect"||kind==="relay") return !!modes&&(modes.video||modes.audio||modes.file);
   return !!modes?.[kind];
 }
 
@@ -1694,7 +1696,15 @@ api.contextMenus.onClicked.addListener((info, tab) => {
     runGuarded(tabId, "file", () => contextAdd(tabId, target, "file", pageUrl, null, info.frameId), urlHost(target), frameId).catch(() => {});
     return;
   }
-  if (menuId === "ssdownload-media" || menuId === "ssdownload-video" || menuId === "ssdownload-page" || menuId === "ssdownload-audio") {
+  if (menuId === "ssdownload-media") {
+    // Judged by the mode that registered the entry; with video off the picker opens for audio.
+    runGuarded(tabId, "media", () => {
+      const kind = modeAllows("video") ? "video" : "audio";
+      return openMediaPicker(tabId, mediaCandidate(tabId, info, tab, kind), null, kind);
+    }, urlHost(target), frameId).catch(() => {});
+    return;
+  }
+  if (menuId === "ssdownload-video" || menuId === "ssdownload-page" || menuId === "ssdownload-audio") {
     const kind = menuId === "ssdownload-audio" ? "audio" : "video";
     runGuarded(tabId, kind, () => openMediaPicker(tabId, mediaCandidate(tabId, info, tab, kind), null, kind), urlHost(target), frameId).catch(() => {});
     return;
