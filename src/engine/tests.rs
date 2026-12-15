@@ -3071,32 +3071,89 @@ fn synchronization_refuses_a_redirect_to_a_non_http_protocol() {
 fn serve_sync_once(body: &'static [u8]) -> (String, thread::JoinHandle<String>) {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
-    let server = thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        let mut head = Vec::new();
-        let mut buffer = [0u8; 1024];
-        while !head.windows(4).any(|window| window == b"\r\n\r\n") {
-            let count = std::io::Read::read(&mut stream, &mut buffer).unwrap();
-            assert!(count > 0, "the client closed before sending its request");
-            head.extend_from_slice(&buffer[..count]);
-        }
-        let head = String::from_utf8(head).unwrap();
-        let lower = head.to_ascii_lowercase();
-        let reply = if lower.contains("if-none-match:") || lower.contains("if-modified-since:") {
-            b"HTTP/1.1 304 Not Modified\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n".to_vec()
-        } else {
-            let mut reply = format!(
-                "HTTP/1.1 200 OK\r\nETag: \"v1\"\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                body.len()
-            )
-            .into_bytes();
-            reply.extend_from_slice(body);
-            reply
-        };
-        std::io::Write::write_all(&mut stream, &reply).unwrap();
-        head
-    });
+    let server = thread::spawn(move || answer_sync_request(&listener, body, || {}));
     (format!("http://{address}"), server)
+}
+
+/// Answers the next request on `listener` like `serve_sync_once`, once `before_reply` returns.
+fn answer_sync_request(
+    listener: &std::net::TcpListener,
+    body: &[u8],
+    before_reply: impl FnOnce(),
+) -> String {
+    let (mut stream, _) = listener.accept().unwrap();
+    let mut head = Vec::new();
+    let mut buffer = [0u8; 1024];
+    while !head.windows(4).any(|window| window == b"\r\n\r\n") {
+        let count = std::io::Read::read(&mut stream, &mut buffer).unwrap();
+        assert!(count > 0, "the client closed before sending its request");
+        head.extend_from_slice(&buffer[..count]);
+    }
+    let head = String::from_utf8(head).unwrap();
+    before_reply();
+    let lower = head.to_ascii_lowercase();
+    let reply = if lower.contains("if-none-match:") || lower.contains("if-modified-since:") {
+        b"HTTP/1.1 304 Not Modified\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n".to_vec()
+    } else {
+        let mut reply = format!(
+            "HTTP/1.1 200 OK\r\nETag: \"v1\"\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        )
+        .into_bytes();
+        reply.extend_from_slice(body);
+        reply
+    };
+    std::io::Write::write_all(&mut stream, &reply).unwrap();
+    head
+}
+
+#[test]
+fn a_synchronization_run_that_ends_after_its_target_was_edited_vouches_for_nothing_new() {
+    let root = std::env::temp_dir().join(format!("ssdownload-engine-sync-{}", Uuid::new_v4()));
+    let engine = Engine::open(AppPaths::new(root.clone()).unwrap()).unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/mirror.bin", listener.local_addr().unwrap());
+    let (started_tx, started_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel::<()>();
+    let server = thread::spawn(move || {
+        answer_sync_request(&listener, b"mirror content", || {
+            started_tx.send(()).unwrap();
+            release_rx.recv().unwrap();
+        });
+        answer_sync_request(&listener, b"mirror content", || {})
+    });
+    let id = Uuid::new_v4().to_string();
+    let mut settings = engine.snapshot().settings;
+    settings.synchronization_policies.push(SyncPolicy {
+        id: id.clone(),
+        url,
+        destination: root.join("first.bin"),
+        interval_minutes: 60,
+        overwrite: true,
+        ..Default::default()
+    });
+    engine.update_settings(settings).unwrap();
+    engine.run_synchronization(id.clone()).unwrap();
+    started_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+
+    // The new target already holds other content, so a run sends every validator it has.
+    let second = root.join("second.bin");
+    fs::write(&second, b"other content").unwrap();
+    let mut settings = engine.snapshot().settings;
+    settings.synchronization_policies[0].destination = second.clone();
+    engine.update_settings(settings).unwrap();
+    release_tx.send(()).unwrap();
+
+    wait_until("the first run to end", || {
+        engine.run_synchronization(id.clone()).is_ok()
+    });
+    let head = server.join().unwrap().to_ascii_lowercase();
+    assert!(!head.contains("if-none-match"), "{head}");
+    wait_until("the new target to be synchronized", || {
+        fs::read(&second).unwrap() == b"mirror content"
+    });
+    engine.shutdown();
+    fs::remove_dir_all(root).unwrap();
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
