@@ -116,7 +116,10 @@ pub(super) fn native_streams(
                 format_id: codec("format_id")?.to_owned(),
                 language: codec("language").map(str::to_owned),
                 headers: stream_headers(format, request)?,
-                segments: plain_segments(&manifest.body)?,
+                segments: with_segment_query(
+                    plain_segments(&manifest.body)?,
+                    codec("extra_param_to_segment_url"),
+                ),
                 length: finished_hls_fragments(&manifest.body).map(|lengths| lengths.iter().sum()),
             })
         })
@@ -219,6 +222,37 @@ fn plain_segments(body: &str) -> Option<Vec<Url>> {
     }
     (finished && durations > 0 && segments.len() == durations + usize::from(initialization))
         .then_some(segments)
+}
+
+/// `segments` with the query yt-dlp joins to every segment address of the format, the
+/// extractor's `extra_param_to_segment_url`: its parameters replace those of the same name, and
+/// the others stay as the playlist gives them.
+fn with_segment_query(mut segments: Vec<Url>, extra: Option<&str>) -> Vec<Url> {
+    let Some(extra) = extra.filter(|extra| !extra.is_empty()) else {
+        return segments;
+    };
+    let name = |part: &str| {
+        url::form_urlencoded::parse(part.as_bytes())
+            .next()
+            .map(|(name, _)| name.into_owned())
+    };
+    let added = extra
+        .split('&')
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>();
+    let replaced = added.iter().map(|&part| name(part)).collect::<Vec<_>>();
+    for segment in &mut segments {
+        let query = segment
+            .query()
+            .unwrap_or_default()
+            .split('&')
+            .filter(|&part| !part.is_empty() && !replaced.contains(&name(part)))
+            .chain(added.iter().copied())
+            .collect::<Vec<_>>()
+            .join("&");
+        segment.set_query(Some(&query));
+    }
+    segments
 }
 
 fn web_url(value: &str) -> Option<Url> {
