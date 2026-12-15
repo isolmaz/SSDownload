@@ -2026,6 +2026,51 @@ mod tests {
     }
 
     #[test]
+    fn every_segment_request_carries_the_query_the_extractor_gives_for_segments() {
+        let audio = AddRequest {
+            kind: DownloadKind::Audio,
+            audio_format: Some("mp3".into()),
+            ..AddRequest::default()
+        };
+        let mut source = single(json!({"format_id": "aud", "url": "pinned-0", "ext": "mp4",
+            "vcodec": "none", "acodec": null,
+            "extra_param_to_segment_url": "hdnts=exp%3D1~hmac%3Dab&x=2"}));
+        source.manifests[0].body = PLAIN
+            .replace(
+                "#EXT-X-MEDIA-SEQUENCE:0\n",
+                "#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-MAP:URI=\"https://cdn.example/a/init.mp4\"\n",
+            )
+            .replace("a/1.ts", "a/1.ts?token=1&x=1");
+        let streams = native_streams(&source, &audio).unwrap();
+        let requested = streams[0]
+            .segments
+            .iter()
+            .map(|url| {
+                let mut query = url
+                    .query_pairs()
+                    .map(|(name, value)| format!("{name}={value}"))
+                    .collect::<Vec<_>>();
+                query.sort();
+                (url.path(), query)
+            })
+            .collect::<Vec<_>>();
+        let extra = ["hdnts=exp=1~hmac=ab".to_owned(), "x=2".to_owned()];
+        // The initialization section gets it too; a parameter of the same name in the playlist's
+        // address gives way to the extractor's, and the others stay.
+        assert_eq!(
+            requested,
+            [
+                ("/a/init.mp4", extra.to_vec()),
+                ("/a/0.ts", extra.to_vec()),
+                (
+                    "/a/1.ts",
+                    vec![extra[0].clone(), "token=1".to_owned(), extra[1].clone()]
+                ),
+            ]
+        );
+    }
+
+    #[test]
     fn the_audio_is_converted_as_yt_dlp_converts_it() {
         let options = |conversion: Option<&str>, codec: &str| {
             let output = audio_output(conversion, codec);
