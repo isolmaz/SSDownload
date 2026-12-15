@@ -2301,8 +2301,6 @@ fn a_finish_request_stops_the_tool_with_its_own_outcome() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// Once the tool post-processes, the stream has ended and its `.part` files are already renamed
-/// into the file the tool is finishing, so a finish request then keeps that file.
 #[test]
 fn a_finish_request_during_post_processing_keeps_the_file_the_tool_finishes() {
     let root = std::env::temp_dir().join(format!("ssdownload-live-test-{}", uuid::Uuid::new_v4()));
@@ -2373,8 +2371,6 @@ fn the_beginning_is_recorded_only_where_the_site_offers_it() {
     assert!(!from_start_formats(&json!({"title": "no formats"})));
 }
 
-/// A live stream the tool answers as a playlist keeps its formats in the entries; their
-/// beginning is recorded as that of a single stream is.
 #[test]
 fn the_beginning_of_a_live_playlist_entry_is_recorded_where_the_site_offers_it() {
     let offered = json!({"_type": "playlist", "entries": [
@@ -3277,7 +3273,6 @@ fn dash_format_ids_with_an_equals_sign_are_selectable_and_selector_syntax_stays_
     }
 }
 
-/// A format id names a stream of one entry; a playlist would ask every entry for it.
 #[test]
 fn a_playlist_refuses_an_audio_format_id_with_a_code() {
     let mut request = AddRequest {
@@ -3813,8 +3808,6 @@ fn a_converted_audio_file_is_not_compared_with_the_source_track() {
     );
 }
 
-/// The M4A muxer keeps only a three-letter language code, as the MP4 one does: a two-letter tag
-/// is dropped and the selected language then fails the output check.
 #[test]
 fn an_m4a_output_tags_the_selected_language_with_its_three_letter_code() {
     let request = AddRequest {

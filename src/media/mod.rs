@@ -1831,7 +1831,7 @@ fn live_from_start_request(request: &AddRequest) -> AddRequest {
 }
 
 /// Whether yt-dlp answered with formats that begin at a live stream's start: it keeps only
-/// those when asked for them and the site offers them. A playlist holds them in its entries.
+/// those when asked for them and the site offers them.
 fn from_start_formats(inspection: &Value) -> bool {
     std::iter::once(inspection)
         .chain(inspection["entries"].as_array().into_iter().flatten())
@@ -2805,9 +2805,8 @@ fn marked_download_failure_phase(error: &str) -> Option<&'static str> {
     .find_map(|(marker, phase)| (last == marker).then_some(phase))
 }
 
-/// Every ISO 639-1 language with the ISO 639-2/T code an MP4 file is tagged with and the other
-/// codes that name it, so each language has one row. ISO 639-2/T pairs: yt-dlp 2026.08.19
-/// ISO639Utils; bibliographic and deprecated aliases: Unicode CLDR 48 supplementalMetadata.xml.
+/// ISO 639-2/T pairs: yt-dlp 2026.08.19 ISO639Utils; bibliographic and deprecated aliases:
+/// Unicode CLDR 48 supplementalMetadata.xml.
 const LANGUAGES: &[(&str, &str, &[&str])] = &[
     ("aa", "aar", &[]),
     ("ab", "abk", &[]),
@@ -4591,8 +4590,6 @@ mod extractor_error_tests {
 
     #[test]
     fn every_iso_639_1_language_gets_a_three_letter_mp4_tag_of_the_same_language() {
-        // A code left at two letters never reaches an MP4 file, so the selected language reads
-        // back as undetermined and fails the output check with SSD-MED-016.
         let iso_639_1 = "aa ab ae af ak am an ar as av ay az ba be bg bh bi bm bn bo br bs ca \
                          ce ch co cr cs cu cv cy da de dv dz ee el en eo es et eu fa ff fi fj \
                          fo fr fy ga gd gl gn gu gv ha he hi ho hr ht hu hy hz ia id ie ig ii \

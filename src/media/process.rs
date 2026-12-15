@@ -400,7 +400,6 @@ pub(super) struct ActivityWatch {
     pub(super) pings: Vec<Arc<std::sync::atomic::AtomicU64>>,
     /// A yt-dlp post-processor (FFmpeg merge, remux or audio conversion) is running.
     pub(super) postprocessing: bool,
-    /// A post-processor has started in this run: the tool has finished downloading.
     pub(super) postprocessed: bool,
 }
 
