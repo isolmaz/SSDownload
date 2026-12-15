@@ -6098,7 +6098,12 @@ mod retry_budget {
         let root = TempDir::new("retry-checksum");
         let limit = 1u8;
         let engine = engine_with_retry_limit(&root.0, limit);
-        let id = add_download(&engine, &server, &root.0.join("out"), Some(NEVER_MATCHING_CHECKSUM));
+        let id = add_download(
+            &engine,
+            &server,
+            &root.0.join("out"),
+            Some(NEVER_MATCHING_CHECKSUM),
+        );
 
         let job = finished_job(&engine, &id);
         assert_eq!(job.state, JobState::Failed);
@@ -6186,7 +6191,12 @@ mod retry_budget {
         let root = TempDir::new("retry-quota-again");
         let engine = engine_with_retry_limit(&root.0, 1);
         let queue = give_the_default_queue_a_quota(&engine);
-        let id = add_download(&engine, &server, &root.0.join("out"), Some(NEVER_MATCHING_CHECKSUM));
+        let id = add_download(
+            &engine,
+            &server,
+            &root.0.join("out"),
+            Some(NEVER_MATCHING_CHECKSUM),
+        );
         assert_eq!(finished_job(&engine, &id).state, JobState::Failed);
         assert_eq!(consumed_quota_bytes(&engine, &queue), size);
 
