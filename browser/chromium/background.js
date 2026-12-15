@@ -1591,10 +1591,15 @@ async function runGuarded(tabId, purpose, task, host, frameId = 0) {
     throw error;
   }
 }
+// The document itself or an embed it loads, owned by no player: a site-level entry, which the
+// desktop offers only with site entries. A player's own page candidate is no such entry.
+function isPageLevel(item) {
+  return item.kind === "page" && item.playerId === null;
+}
 // Every selectable source of one tab, flags included, so the submenu can list them.
 function selectableRecords(tabId) {
   return videoRecords(tabId).filter(item => item.selectable === true && item.downloadable === true
-    && (capabilityState.siteEntries === true || item.kind !== "page" || item.playerId !== null));
+    && (capabilityState.siteEntries === true || !isPageLevel(item)));
 }
 // One exact source for a context-menu gesture. The acted-on address wins when exactly one
 // source has it; a page with exactly one selectable source is unambiguous; anything else
@@ -1930,7 +1935,7 @@ async function handleContentMessage(message, sender) {
     // for - no genuine player evidence, preview-only, a blocked response - has no such
     // record, and its refusal states what discovery knows instead of handing the page
     // address over as if it were the film.
-    const page=videoRecords(tabId).find(item=>item.playerId===null && item.kind==="page" && item.frameId===frameId && item.url===frame.url);
+    const page=videoRecords(tabId).find(item=>isPageLevel(item) && item.frameId===frameId && item.url===frame.url);
     if (!page) throw new Error(t("pageNoVerifiedSource"));
     if (page.downloadable !== true) throw new Error(page.note || t("pageNotDownloadable"));
     const response = await openMediaPicker(tabId, page, frameId, mediaKind);
