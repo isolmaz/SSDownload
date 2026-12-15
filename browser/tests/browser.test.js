@@ -142,9 +142,9 @@ function backgroundHarness({ native = async request => request?.action?.type==="
       onRemoved: events.removed, onUpdated: events.updated, onActivated: events.activated,
       // The worker asks the page for its own markup at the moment of a handoff; a tab that
       // cannot answer (a restarted worker, an about:blank frame) is the omitted field.
-      async sendMessage(tabId, message) {
+      async sendMessage(tabId, message, options) {
         if (message?.channel !== "ssdownload-background") return undefined;
-        if (message.command !== "page-html") { tabMessages.push({ tabId, ...message }); return undefined; }
+        if (message.command !== "page-html") { tabMessages.push({ tabId, ...message, ...(options?.frameId === undefined ? {} : { frameId: options.frameId }) }); return undefined; }
         return typeof pageHtml === "function" ? pageHtml(message) : pageHtml === undefined ? undefined : { html: pageHtml };
       },
       query: tabsQuery([{ id: 7, url: "https://site.example/watch", active: true, incognito: false }]),
@@ -3584,4 +3584,18 @@ test("a player in a blob: or data: frame is discovered, one the extension's own 
   assert.equal(data.error, undefined);
   assert.match(String(own.error), /Geçersiz içerik göndericisi/);
   assert.deepEqual((await h.state(7)).items.map(item => item.url).sort(), ["https://cdn.example/blob-frame.mp4", "https://cdn.example/data-frame.mp4"]);
+});
+
+// Every frame of a tab is a document of its own: the refusal of a gesture in one frame, and the
+// withdrawal of that page's offer, reach only the frame the gesture came from.
+test("a refusal for a player in a frame reaches only that frame", async () => {
+  const topUrl = "https://site.example/watch", frameUrl = "https://player.example/embed/1", blob = "blob:https://player.example/inner";
+  const h = backgroundHarness({ native: async request => request?.action?.type === "capabilities" ? nativeCapabilities
+    : request?.action?.type === "browser_media" ? { ok: false, message: "SSD-MED-002 Bu sayfada tek bir video yok" } : { ok: true, message: "Tamam" } });
+  await h.content({ channel: "ssdownload-content", event: "scan", documentId: "df", pageUrl: frameUrl,
+    players: [{ id: "inner", title: "", urls: [blob], active: true }], sources: [] }, 7, 2);
+  await h.menu("ssdownload-video", { tab: { id: 7, url: topUrl }, info: { srcUrl: blob, frameUrl, pageUrl: topUrl, frameId: 2 } });
+  await h.waitFor(() => h.tabMessages.some(message => message.command === "status"));
+  assert.deepEqual(h.tabMessages.filter(message => ["no-single-media", "status"].includes(message.command)).map(message => [message.command, message.frameId]),
+    [["no-single-media", 2], ["status", 2]]);
 });
