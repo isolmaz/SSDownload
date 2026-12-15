@@ -3316,6 +3316,38 @@ fn synchronization_accepts_an_empty_body_when_the_file_was_empty_before() {
 }
 
 #[test]
+fn synchronization_without_overwrite_keeps_a_target_that_appears_during_the_run() {
+    let root = std::env::temp_dir().join(format!("ssdownload-engine-sync-{}", Uuid::new_v4()));
+    fs::create_dir_all(&root).unwrap();
+    let destination = root.join("mirror.bin");
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/mirror.bin", listener.local_addr().unwrap());
+    let server = {
+        let destination = destination.clone();
+        thread::spawn(move || {
+            answer_sync_request(&listener, b"mirror content", || {
+                fs::write(&destination, b"made meanwhile").unwrap()
+            })
+        })
+    };
+    let policy = SyncPolicy {
+        id: Uuid::new_v4().to_string(),
+        url,
+        destination: destination.clone(),
+        enabled: true,
+        interval_minutes: 60,
+        ..Default::default()
+    };
+    let outcome = perform_synchronization(&policy, &NetworkGovernor::new(4)).unwrap();
+    server.join().unwrap();
+    assert!(outcome.changed);
+    assert_eq!(fs::read(&destination).unwrap(), b"made meanwhile");
+    let version = root.join(format!("mirror.{}.bin", sha256_hex(b"mirror content")));
+    assert_eq!(fs::read(version).unwrap(), b"mirror content");
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn a_file_result_matches_a_checksum_written_with_a_space_after_its_algorithm() {
     let root = std::env::temp_dir().join(format!("ssdownload-engine-checksum-{}", Uuid::new_v4()));
     fs::create_dir_all(&root).unwrap();
@@ -3701,6 +3733,33 @@ fn renaming_a_completed_file_replaces_bidirectional_controls() {
     fs::remove_dir_all(root).unwrap();
     assert_eq!(renamed.file_name().unwrap(), "_txt.exe");
     assert_eq!(on_disk, ["_txt.exe"]);
+}
+
+#[test]
+fn renaming_a_completed_file_to_a_name_taken_meanwhile_keeps_both_files() {
+    let root = std::env::temp_dir().join(format!("ssdownload-engine-rename-{}", Uuid::new_v4()));
+    let server = FileServer::start(vec![("/plain.bin".into(), vec![3; 2048], false)]);
+    let engine = Engine::open(AppPaths::new(root.clone()).unwrap()).unwrap();
+    let id = engine
+        .add(file_request(server.url("/plain.bin"), &root.join("out")))
+        .unwrap()
+        .remove(0);
+    wait_until("the download", || {
+        job_state(&engine, &id) == JobState::Completed
+    });
+    let downloaded = job_of(&engine, &id).path;
+    let taken = downloaded.with_file_name("taken.bin");
+    fs::write(&taken, b"made meanwhile").unwrap();
+
+    assert!(engine.rename(&id, "taken.bin").is_err());
+
+    let path = job_of(&engine, &id).path;
+    engine.shutdown();
+    let contents = (fs::read(&downloaded).unwrap(), fs::read(&taken).unwrap());
+    fs::remove_dir_all(root).unwrap();
+    assert_eq!(path, downloaded);
+    assert_eq!(contents.0, vec![3; 2048]);
+    assert_eq!(contents.1, b"made meanwhile");
 }
 
 /// The job log is read by people who do not share the interface language: its words are English
