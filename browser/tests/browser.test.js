@@ -3667,3 +3667,32 @@ test("page-level candidates are offered only while the desktop offers site entri
   assert.deepEqual(await offered(false), { popup: 0, submenu: 0, handoffs: 0 });
   assert.deepEqual(await offered(true), { popup: 2, submenu: 2, handoffs: 1 });
 });
+
+// A page candidate lives in its frame's record alone, so the worker restarts of MV3 must find that
+// record again even on a tab where the network showed no media.
+test("a page candidate of a tab without media records survives a worker restart", async () => {
+  const pageUrl = "https://watch.example/film";
+  const h = backgroundHarness();
+  await h.content({ channel: "ssdownload-content", event: "scan", documentId: "d", pageUrl, pageTitle: "Film", players: [], sources: [],
+    playerSignals: { embeds: [], containers: true, playerScripts: true } });
+  await h.settle();
+  const restarted = backgroundHarness({ session: h.storage.session });
+  assert.deepEqual((await restarted.state(7)).videos.map(item => [item.kind, item.url]), [["page", pageUrl]]);
+});
+
+// A text/plain manifest is recognised only once its player reports it, which may be after a restart:
+// the request context the browser observed before it must still be there to join.
+test("a request context of a tab without media records survives a worker restart", async () => {
+  const url = "https://cdn.example/list/opaque", pageUrl = "https://player.example/watch";
+  const h = backgroundHarness();
+  await h.events.beforeHeaders.listeners[0]({ tabId: 7, requestId: "r", frameId: 2, documentId: "doc", url,
+    requestHeaders: [{ name: "Accept", value: "*/*" }, { name: "Referer", value: pageUrl }] });
+  await h.settle();
+  const restarted = backgroundHarness({ session: h.storage.session });
+  const message = { channel: "ssdownload-content", event: "manifest", documentId: "local", pageUrl,
+    sources: [{ url, contentType: "application/vnd.apple.mpegurl", pageUrl }], manifest: { url, children: [] } };
+  await new Promise(resolve => restarted.events.message.listeners.at(-1)(message,
+    { id: "test-extension", tab: { id: 7 }, frameId: 2, documentId: "doc", url: pageUrl }, resolve));
+  const item = (await restarted.state(7)).items[0];
+  assert.deepEqual(JSON.parse(JSON.stringify(item?.requestHeaders ?? null)), { accept: "*/*", referer: pageUrl });
+});
