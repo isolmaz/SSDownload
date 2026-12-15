@@ -18,7 +18,7 @@ pub(crate) fn verify_file_result(path: &Path, checksum: Option<&str>) -> Result<
     }
     let bytes = metadata.len();
     if let Some(expected) = checksum {
-        let expected = validate_checksum_text(expected)?;
+        let expected = checksum_hex(expected)?;
         let actual = digest_file(path)?;
         if !actual.eq_ignore_ascii_case(expected) {
             bail!(

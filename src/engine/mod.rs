@@ -1113,7 +1113,7 @@ impl Actor {
             }
         }
         if let Some(checksum) = request.checksum.as_deref() {
-            validate_checksum_text(checksum)?;
+            checksum_hex(checksum)?;
         }
         let id = Uuid::new_v4().to_string();
         if request.request_id.is_none() {
@@ -5064,7 +5064,7 @@ fn validate_request_headers(request: &AddRequest) -> Result<()> {
     Ok(())
 }
 
-fn validate_checksum_text(value: &str) -> Result<&str> {
+fn checksum_hex(value: &str) -> Result<&str> {
     let value = value
         .trim()
         .strip_prefix("sha256:")
