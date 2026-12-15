@@ -5836,19 +5836,19 @@ fn a_repr_digest_that_only_the_get_answer_carries_verifies_the_file() {
     }
 }
 
-/// Downloads `payload.bin` from `server` over one connection, pauses once the whole body has
-/// arrived, so that the pause stops the verification, and resumes. Returns what the resumed
-/// attempt gave and the requests it sent.
+/// Downloads `request` from `server` into `payload.bin` over one connection, pauses once the
+/// whole body has arrived, so that the pause stops the verification, and resumes. Returns what
+/// the resumed attempt gave and the requests it sent to `server`.
 fn resumed_after_a_pause_in_verification(
     server: &Server,
+    request: &AddRequest,
     size: u64,
 ) -> (Result<TransferResult>, TempDir, Vec<Logged>) {
     let directory = TempDir::new("digest-paused");
     let output = directory.0.join("payload.bin");
-    let request = request_for(server);
     let control = TransferControl::default();
     let pausing = control.clone();
-    let error = fetch(&request, &output, &control, 1, 1, &mut |progress| {
+    let error = fetch(request, &output, &control, 1, 1, &mut |progress| {
         if progress.downloaded == size {
             pausing.pause();
         }
@@ -5860,7 +5860,7 @@ fn resumed_after_a_pause_in_verification(
     let first_attempt = server.log().len();
     forget_verified();
     let result = fetch(
-        &request,
+        request,
         &output,
         &TransferControl::default(),
         1,
@@ -5881,7 +5881,8 @@ fn a_pause_during_verification_still_checks_the_digest_the_response_sent() {
         extra_headers: vec![repr_digest_header(1, size)],
         ..Config::default()
     });
-    let (result, directory, log) = resumed_after_a_pause_in_verification(&server, size);
+    let (result, directory, log) =
+        resumed_after_a_pause_in_verification(&server, &request_for(&server), size);
     assert_published(result, &directory, 1, size);
     assert_eq!(verified_by(), [digest::Source::ReprDigest]);
     assert_eq!(data_gets(&log).count(), 0, "{log:?}");
@@ -5894,9 +5895,55 @@ fn a_pause_during_verification_still_checks_the_digest_the_response_sent() {
         switch_version_at_head: Some(1),
         ..Config::default()
     });
-    let (result, directory, _) = resumed_after_a_pause_in_verification(&server, size);
+    let (result, directory, _) =
+        resumed_after_a_pause_in_verification(&server, &request_for(&server), size);
     assert_published(result, &directory, 2, size);
     assert_eq!(verified_by(), [digest::Source::ReprDigest]);
+}
+
+#[test]
+fn a_pause_during_verification_keeps_the_name_the_response_gave() {
+    // Only the `GET` answer names the file, in its `Content-Disposition`.
+    let size = 3 * MIB + 5;
+    let server = Server::start(Config {
+        size,
+        head_bare: true,
+        content_disposition: Some("attachment; filename=\"named.bin\"".into()),
+        extra_headers: vec![repr_digest_header(1, size)],
+        ..Config::default()
+    });
+    let (result, directory, log) =
+        resumed_after_a_pause_in_verification(&server, &request_for(&server), size);
+    let result = result.unwrap_or_else(|error| panic!("{error:#}"));
+    assert_eq!(file_sha256(&result.path), pattern_sha256(1, size));
+    assert_eq!(left_in(&directory), ["named.bin"]);
+    assert_eq!(data_gets(&log).count(), 0, "{log:?}");
+
+    // Only the `GET` is redirected, to an address that names the file.
+    let target = Server::start(Config {
+        size,
+        extra_headers: vec![repr_digest_header(1, size)],
+        ..Config::default()
+    });
+    let server = Server::start(Config {
+        size,
+        head_bare: true,
+        redirect_to: Some(target.url("/files/moved.bin")),
+        head_not_redirected: true,
+        ..Config::default()
+    });
+    let request = AddRequest {
+        url: server.url("/get"),
+        ..Default::default()
+    };
+    let (result, directory, log) = resumed_after_a_pause_in_verification(&server, &request, size);
+    let result = result.unwrap_or_else(|error| panic!("{error:#}"));
+    assert_eq!(file_sha256(&result.path), pattern_sha256(1, size));
+    assert_eq!(left_in(&directory), ["moved.bin"]);
+    assert_eq!(data_gets(&log).count(), 0, "{log:?}");
+    target.wait_idle();
+    let delivered = target.log();
+    assert_eq!(data_gets(&delivered).count(), 1, "{delivered:?}");
 }
 
 #[test]
