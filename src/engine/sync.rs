@@ -97,24 +97,20 @@ pub(super) fn synchronized_version_path(destination: &Path, sha256: &str) -> Res
     Ok(destination.with_file_name(name))
 }
 
-pub(super) fn replace_sync_file(source: &Path, destination: &Path) -> Result<()> {
-    let source = crate::winpath::wide_long(source);
-    let destination = crate::winpath::wide_long(destination);
-    let result = unsafe {
-        windows_sys::Win32::Storage::FileSystem::MoveFileExW(
-            source.as_ptr(),
-            destination.as_ptr(),
-            windows_sys::Win32::Storage::FileSystem::MOVEFILE_REPLACE_EXISTING
-                | windows_sys::Win32::Storage::FileSystem::MOVEFILE_WRITE_THROUGH,
-        )
-    };
-    if result == 0 {
-        return Err(std::io::Error::last_os_error()).context(crate::i18n::ui(
-            "Senkronizasyon dosyası atomik yayımlanamadı",
-            "The synchronization file could not be published atomically",
-        ));
+/// Publishes the temporary file as `target` unless `target` exists; reports whether it did.
+fn publish_if_absent(temporary: &mut TemporarySyncFile, target: &Path) -> Result<bool> {
+    let _lock = crate::output::OutputLock::acquire(target)?;
+    match move_file(temporary.path(), target, false) {
+        Ok(()) => {
+            temporary.published();
+            Ok(true)
+        }
+        Err(_) if target.exists() => Ok(false),
+        Err(error) => Err(error).context(crate::i18n::ui(
+            "Senkronizasyon sürümü güvenle yayımlanamadı",
+            "The synchronization version could not be published safely",
+        )),
     }
-    Ok(())
 }
 
 pub(super) fn perform_synchronization(
@@ -335,14 +331,18 @@ pub(super) fn perform_synchronization(
         });
     }
 
-    let target = if policy.overwrite || !destination.exists() {
-        destination.clone()
-    } else {
-        synchronized_version_path(destination, &sha256)?
-    };
-    let _lock = crate::output::OutputLock::acquire(&target)?;
-    if target.exists() && !policy.overwrite {
-        if !target.is_file() || digest_file(&target)? != sha256 {
+    if policy.overwrite {
+        let _lock = crate::output::OutputLock::acquire(destination)?;
+        move_file(temporary.path(), destination, true).context(crate::i18n::ui(
+            "Senkronizasyon dosyası atomik yayımlanamadı",
+            "The synchronization file could not be published atomically",
+        ))?;
+        temporary.published();
+    } else if !publish_if_absent(&mut temporary, destination)? {
+        let version = synchronized_version_path(destination, &sha256)?;
+        if !publish_if_absent(&mut temporary, &version)?
+            && (!version.is_file() || digest_file(&version)? != sha256)
+        {
             bail!(
                 "{}",
                 crate::i18n::ui(
@@ -351,22 +351,7 @@ pub(super) fn perform_synchronization(
                 )
             );
         }
-        return Ok(SyncOutcome {
-            etag: headers.etag,
-            last_modified: headers.last_modified,
-            content_sha256: Some(sha256),
-            changed: true,
-        });
     }
-    if policy.overwrite {
-        replace_sync_file(temporary.path(), &target)?;
-    } else {
-        fs::rename(temporary.path(), &target).context(crate::i18n::ui(
-            "Senkronizasyon sürümü güvenle yayımlanamadı",
-            "The synchronization version could not be published safely",
-        ))?;
-    }
-    temporary.published();
     Ok(SyncOutcome {
         etag: headers.etag,
         last_modified: headers.last_modified,

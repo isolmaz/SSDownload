@@ -1511,21 +1511,21 @@ impl Actor {
         if target == job.path {
             return Ok(());
         }
-        if target.exists() {
-            bail!(
-                "{}",
-                crate::i18n::ui(
-                    "Bu adla bir dosya zaten var.",
-                    "A file with this name already exists."
-                )
-            );
-        }
-        std::fs::rename(&job.path, &target).with_context(|| {
-            crate::i18n::ui(
+        if let Err(error) = move_file(&job.path, &target, false) {
+            if target.exists() {
+                bail!(
+                    "{}",
+                    crate::i18n::ui(
+                        "Bu adla bir dosya zaten var.",
+                        "A file with this name already exists."
+                    )
+                );
+            }
+            return Err(error).context(crate::i18n::ui(
                 "Dosya yeniden adlandırılamadı",
                 "The file could not be renamed",
-            )
-        })?;
+            ));
+        }
         if let Err(error) = crate::recovery::retarget(&self.paths, id, &target) {
             self.warning = Some(error.to_string());
         }
@@ -5080,6 +5080,25 @@ fn validate_checksum_text(value: &str) -> Result<&str> {
         );
     }
     Ok(value)
+}
+
+/// Moves `source` to `destination` on the same volume. Without `replace` the move fails while
+/// `destination` exists, where `fs::rename` would replace it.
+fn move_file(source: &Path, destination: &Path, replace: bool) -> std::io::Result<()> {
+    use windows_sys::Win32::Storage::FileSystem::{
+        MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
+    };
+    let flags = if replace {
+        MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH
+    } else {
+        MOVEFILE_WRITE_THROUGH
+    };
+    let source = crate::winpath::wide_long(source);
+    let destination = crate::winpath::wide_long(destination);
+    if unsafe { MoveFileExW(source.as_ptr(), destination.as_ptr(), flags) } == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 /// Unicode format characters (category Cf) that draw nothing or reorder what is drawn, so a name
