@@ -3567,3 +3567,21 @@ test("the in-page tiles follow the stored language live and fall back to the bro
   unverified.storageListener()({ uiLanguage: { newValue: "tr" } }, "local");
   assert.equal(vm.runInContext("usageModeTitle()", unverified.context), "Masaüstü özellikleri henüz doğrulanmadı.");
 });
+
+// The manifests inject into blob:, data: and filesystem: frames as well (match_origin_as_fallback):
+// a player there reports like any other frame, and only a frame the extension's own pages made is refused.
+test("a player in a blob: or data: frame is discovered, one the extension's own pages made is not", async () => {
+  const tree = { 3: { url: "data:text/html,<video>", parentFrameId: 0 }, 0: { url: "https://site.example/watch", parentFrameId: -1 } };
+  const h = backgroundHarness({ navigation: { async getFrame({ frameId }) { return tree[frameId] ?? null; } } });
+  const report = (frameId, url, sender) => new Promise(resolve => h.events.message.listeners.at(-1)({
+    channel: "ssdownload-content", event: "scan", documentId: `doc-${frameId}`, pageUrl: "",
+    players: [{ id: "p", urls: [url] }], sources: [{ url, contentType: "video/mp4", playerId: "p" }] },
+  { id: "test-extension", tab: { id: 7, title: "Site" }, frameId, ...sender }, resolve));
+  const blob = await report(2, "https://cdn.example/blob-frame.mp4", { url: "blob:https://site.example/7b1c", origin: "https://site.example" });
+  const data = await report(3, "https://cdn.example/data-frame.mp4", { url: "data:text/html,<video>", origin: "null" });
+  const own = await report(4, "https://cdn.example/own.mp4", { url: "blob:chrome-extension://test-extension/9f2a", origin: "chrome-extension://test-extension" });
+  assert.equal(blob.error, undefined);
+  assert.equal(data.error, undefined);
+  assert.match(String(own.error), /Geçersiz içerik göndericisi/);
+  assert.deepEqual((await h.state(7)).items.map(item => item.url).sort(), ["https://cdn.example/blob-frame.mp4", "https://cdn.example/data-frame.mp4"]);
+});
