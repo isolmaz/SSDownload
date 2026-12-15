@@ -2240,7 +2240,9 @@ unsafe extern "system" fn main_proc(
             0
         }
         WM_CLIPBOARDUPDATE => {
-            handle_clipboard_change(ui);
+            if ui.snapshot.settings.clipboard_watch {
+                handle_clipboard_change(ui);
+            }
             0
         }
         WM_TRAY => {
@@ -7490,10 +7492,10 @@ unsafe fn clipboard_text() -> String {
 unsafe fn clipboard_urls() -> Vec<String> {
     extract_urls(&clipboard_text())
 }
+/// Announces a link on the clipboard that was not announced or copied by the window itself.
+/// The caller decides that the clipboard is watched: `refresh` does so from the settings it is
+/// about to apply, before `ui.snapshot` holds them.
 unsafe fn handle_clipboard_change(ui: &mut MainUi) {
-    if !ui.snapshot.settings.clipboard_watch {
-        return;
-    }
     let value = clipboard_text();
     if value.is_empty() || value == ui.clipboard_sequence_text {
         return;
