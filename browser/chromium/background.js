@@ -1591,9 +1591,12 @@ async function runGuarded(tabId, purpose, task, host, frameId = 0) {
     throw error;
   }
 }
-// Every selectable source of one tab, flags included, so the submenu can list them.
+// Every selectable source of one tab, flags included, so the submenu can list them. A page-level
+// entry (the document itself or an embed it loads, owned by no player) is the desktop's to offer,
+// exactly like the page tile and the page's context entry.
 function selectableRecords(tabId) {
-  return videoRecords(tabId).filter(item => item.selectable === true && item.downloadable === true);
+  return videoRecords(tabId).filter(item => item.selectable === true && item.downloadable === true
+    && (capabilityState.siteEntries === true || item.kind !== "page" || item.playerId !== null));
 }
 // One exact source for a context-menu gesture. The acted-on address wins when exactly one
 // source has it; a page with exactly one selectable source is unambiguous; anything else
