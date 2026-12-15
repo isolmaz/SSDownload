@@ -1378,7 +1378,7 @@ async function mediaRequest(tabId, item, session, kind, pageHtml) {
   const tracks = (item.tracks || []).filter(track => ["subtitles", "captions"].includes(track.kind) && safeUrl(track.url) && track.language);
   for (const track of tracks) {
     const context = item.requestChain?.find(entry => entry.url === track.url);
-    const access = await sessionMetadata(tabId, { ...item, url: track.url, requestHeaders: context?.headers || {}, requestContext: context || item.requestContext, requestChain: [] });
+    const access = await sessionMetadata(tabId, { ...item, url: track.url, requestHeaders: context?.requestHeaders || {}, requestContext: context || item.requestContext, requestChain: [] });
     (request.external_subtitles ||= []).push({ url: track.url, language: track.language, label: track.label || track.language,
       kind: track.kind, is_default: Boolean(track.isDefault), headers: access.headers, referer: access.referer });
     if (access.session_cookies?.length) (request.session_cookies ||= []).push(...access.session_cookies);
