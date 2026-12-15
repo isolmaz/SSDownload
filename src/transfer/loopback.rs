@@ -2333,9 +2333,20 @@ fn a_restart_that_cannot_delete_the_partial_file_fails_with_what_kept_it() {
 
 #[test]
 fn a_one_connection_download_paused_while_it_is_verified_keeps_every_byte_it_received() {
+    keeps_every_byte_when_paused_while_it_is_verified(true);
+}
+
+#[test]
+fn a_body_without_a_length_paused_while_it_is_verified_keeps_every_byte_it_received() {
+    // Only the `HEAD` answer states the length; the `GET` body ends with its connection.
+    keeps_every_byte_when_paused_while_it_is_verified(false);
+}
+
+fn keeps_every_byte_when_paused_while_it_is_verified(get_length_header: bool) {
     let size = 256 * 1024 + 7;
     let server = Server::start(Config {
         size,
+        get_length_header,
         ..Config::default()
     });
     let mut request = request_for(&server);
