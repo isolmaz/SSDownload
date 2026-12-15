@@ -2322,7 +2322,10 @@ fn a_finish_request_during_post_processing_keeps_the_file_the_tool_finishes() {
         "-Command".into(),
         script,
     ];
-    std::env::set_var(&variable, serde_json::to_string(&finished.to_string_lossy()).unwrap());
+    std::env::set_var(
+        &variable,
+        serde_json::to_string(&finished.to_string_lossy()).unwrap(),
+    );
     let mut running =
         RunningDownload::spawn_with_proxy(Path::new("powershell.exe"), &args, b"", None).unwrap();
     std::env::remove_var(&variable);
