@@ -675,13 +675,11 @@ pub(crate) fn validate_options(request: &AddRequest) -> Result<()> {
     if request.playlist
         && (legacy_format
             || request.video_format_id.is_some()
+            || request.audio_format_id.is_some()
             || !request.audio_tracks.is_empty()
             || !request.external_subtitles.is_empty())
     {
-        bail!(crate::i18n::ui(
-            "Playlist için öğeye özel biçim/ses/harici altyazı seçimi kullanılamaz",
-            "Per-item format/audio/external subtitle selection cannot be used for a playlist"
-        ));
+        crate::bail_code!(crate::error_codes::MED_018);
     }
     if request.kind != DownloadKind::File {
         reject_unsafe_media_headers(&request.headers)?;
