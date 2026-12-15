@@ -3725,6 +3725,30 @@ fn a_converted_audio_file_is_not_compared_with_the_source_track() {
     );
 }
 
+/// The M4A muxer keeps only a three-letter language code, as the MP4 one does: a two-letter tag
+/// is dropped and the selected language then fails the output check.
+#[test]
+fn an_m4a_output_tags_the_selected_language_with_its_three_letter_code() {
+    let request = AddRequest {
+        kind: DownloadKind::Audio,
+        audio_format_id: Some("audio-tr".into()),
+        audio_language: Some("tr".into()),
+        ..AddRequest::default()
+    };
+    let args = selected_output_args(
+        Path::new("media.m4a"),
+        &[],
+        Path::new("selected-output.m4a"),
+        &request,
+        1,
+    );
+    let tag = args
+        .windows(2)
+        .find(|pair| pair[0] == "-metadata:s:a:0")
+        .map(|pair| pair[1].as_str());
+    assert_eq!(tag, Some("language=tur"), "{args:?}");
+}
+
 #[test]
 fn every_ffmpeg_input_carries_its_own_protocol_whitelist() {
     fn assert_each_input_is_guarded(args: &[String], whitelist: &str, inputs: usize) {
