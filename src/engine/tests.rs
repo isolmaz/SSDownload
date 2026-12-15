@@ -3259,6 +3259,17 @@ fn synchronization_accepts_an_empty_body_when_the_file_was_empty_before() {
 }
 
 #[test]
+fn a_file_result_matches_a_checksum_written_with_a_space_after_its_algorithm() {
+    let root = std::env::temp_dir().join(format!("ssdownload-engine-checksum-{}", Uuid::new_v4()));
+    fs::create_dir_all(&root).unwrap();
+    let path = root.join("result.bin");
+    fs::write(&path, b"verified content").unwrap();
+    let checksum = format!("sha256: {}", sha256_hex(b"verified content"));
+    assert_eq!(verify_file_result(&path, Some(&checksum)).unwrap(), 16);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn a_stored_profile_with_two_spellings_of_one_login_host_keeps_the_first_and_saves() {
     let root = std::env::temp_dir().join(format!("ssdownload-engine-logins-{}", Uuid::new_v4()));
     let paths = AppPaths::new(root.clone()).unwrap();
