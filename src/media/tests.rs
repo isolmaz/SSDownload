@@ -3206,6 +3206,23 @@ fn dash_format_ids_with_an_equals_sign_are_selectable_and_selector_syntax_stays_
     }
 }
 
+/// A format id names a stream of one entry; a playlist would ask every entry for it.
+#[test]
+fn a_playlist_refuses_an_audio_format_id_with_a_code() {
+    let mut request = AddRequest {
+        kind: DownloadKind::Audio,
+        audio_format_id: Some("140".into()),
+        ..AddRequest::default()
+    };
+    validate_options(&request).unwrap();
+    request.playlist = true;
+    let error = validate_options(&request).unwrap_err();
+    assert_eq!(
+        crate::error_codes::code_of(&error),
+        Some(crate::error_codes::Code("SSD-MED-018"))
+    );
+}
+
 #[test]
 fn a_separate_audio_track_is_refused_for_a_video_format_that_already_has_audio() {
     let info = media_info_from_json(&json!({"formats": [
