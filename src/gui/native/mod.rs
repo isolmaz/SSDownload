@@ -17465,6 +17465,28 @@ mod tests {
         );
     }
 
+    #[test]
+    fn an_open_download_window_follows_the_colour_mode_saved_in_settings() {
+        use crate::model::ColorMode;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{SendMessageW, WM_TIMER};
+
+        with_themed_dialog(false, progress_kind, 640, 420, |dialog| unsafe {
+            assert!(!super::scheme_dark(dialog.hwnd), "the window opens light");
+            for (mode, dark) in [(ColorMode::Dark, true), (ColorMode::Light, false)] {
+                let mut settings = dialog.app().snapshot().settings.clone();
+                settings.set_color_mode(mode);
+                dialog.app().update_settings_quiet(settings).unwrap();
+                SendMessageW(dialog.hwnd, WM_TIMER, super::TIMER_DIALOG, 0);
+                assert_eq!(super::scheme_dark(dialog.hwnd), dark, "{mode:?}: the scheme");
+                assert_eq!(
+                    dark_caption::stored(dialog.hwnd),
+                    Some(dark as i32),
+                    "{mode:?}: the title bar"
+                );
+            }
+        });
+    }
+
     /// A dialog that closes with a commit row, and what that row holds.
     struct CommitCase {
         name: &'static str,
