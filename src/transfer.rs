@@ -1420,10 +1420,10 @@ fn restart_from_zero(
     control: &TransferControl,
     progress: &mut dyn FnMut(TransferProgress),
 ) -> Result<()> {
-    remove_existing(&part_path(output))?;
-    remove_existing(&state_path(output))?;
+    remove_unless_missing(&part_path(output))?;
+    remove_unless_missing(&state_path(output))?;
     for index in 0..16 {
-        remove_existing(&segment_path(output, index))?;
+        remove_unless_missing(&segment_path(output, index))?;
     }
     control.mark_restarted();
     progress(TransferProgress {
@@ -5507,7 +5507,7 @@ fn append_suffix(path: &Path, suffix: &str) -> PathBuf {
 fn remove_if_exists(path: &Path) {
     let _ = fs::remove_file(path);
 }
-fn remove_existing(path: &Path) -> std::io::Result<()> {
+fn remove_unless_missing(path: &Path) -> std::io::Result<()> {
     match fs::remove_file(path) {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
         _ => Ok(()),
