@@ -1390,7 +1390,7 @@ fn download_http(
     ) {
         Err(error) if preserves_partial(&error) && !control.stop_requested() => {
             let ranges_ignored = ranges_ignored(&error);
-            restart_from_zero(output, remote.total, control, progress);
+            restart_from_zero(output, remote.total, control, progress)?;
             download_http_resuming(
                 request,
                 output,
@@ -1407,16 +1407,19 @@ fn download_http(
 }
 
 /// Drops every retained part of `output` and reports that the transfer starts over from byte zero.
+/// A part that cannot be deleted fails the restart: the next pass would find it again.
 fn restart_from_zero(
     output: &Path,
     total: Option<u64>,
     control: &TransferControl,
     progress: &mut dyn FnMut(TransferProgress),
-) {
+) -> Result<()> {
+    remove_existing(&part_path(output))?;
+    remove_existing(&state_path(output))?;
+    for index in 0..16 {
+        remove_existing(&segment_path(output, index))?;
+    }
     control.mark_restarted();
-    remove_if_exists(&part_path(output));
-    remove_if_exists(&state_path(output));
-    cleanup_legacy_segments(output);
     progress(TransferProgress {
         ranges: None,
         resumable: None,
@@ -1432,6 +1435,7 @@ fn restart_from_zero(
         )
         .into(),
     });
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -4126,7 +4130,7 @@ fn download_ftp(
     let remote = probe_ftp(request, url, control, network)?;
     match download_ftp_resuming(request, output, &remote, control, network, progress) {
         Err(error) if preserves_partial(&error) && !control.stop_requested() => {
-            restart_from_zero(output, remote.total, control, progress);
+            restart_from_zero(output, remote.total, control, progress)?;
             download_ftp_resuming(request, output, &remote, control, network, progress)
         }
         other => other,
@@ -5489,6 +5493,13 @@ fn append_suffix(path: &Path, suffix: &str) -> PathBuf {
 }
 fn remove_if_exists(path: &Path) {
     let _ = fs::remove_file(path);
+}
+/// Deletes `path` unless it is already gone.
+fn remove_existing(path: &Path) -> std::io::Result<()> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
 }
 
 pub(crate) fn redirected_url(current: &Url, location: Option<&str>) -> Result<Url> {
