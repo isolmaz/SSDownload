@@ -1667,7 +1667,6 @@ impl Actor {
             .get(id)
             .cloned()
             .context(crate::i18n::ui("İş bulunamadı", "Job not found"))?;
-        let queue_id = job_queue_id(&job).to_owned();
         job.legacy_completed |= job.work_dir.is_none() && job.state == JobState::Completed;
         job.remove_requested = Some(delete_file);
         job.state = JobState::Cancelled;
@@ -1695,14 +1694,6 @@ impl Actor {
         self.source_refresh.remove(id);
         self.remove_browser_transfer(id);
         self.quota_accounted.remove(id);
-        self.completion_armed.remove(&queue_id);
-        if self
-            .completion_countdown
-            .as_ref()
-            .is_some_and(|countdown| countdown.queue_id == queue_id)
-        {
-            self.completion_countdown = None;
-        }
         if let Some(active) = self.active.get_mut(id) {
             active.control.cancel();
             active.desired = DesiredStop::Remove { delete_file };
@@ -1737,6 +1728,7 @@ impl Actor {
         }
         self.store.delete_job(id)?;
         self.jobs.remove(id);
+        self.disarm_if_empty(job_queue_id(&job));
         if let Err(error) = crate::recovery::forget(&self.paths, id) {
             self.warning = Some(crate::i18n::ui_format!(
                 "Eski tamamlama kaydı silinemedi: {error}",
@@ -1747,6 +1739,21 @@ impl Actor {
         self.maybe_begin_completions();
         self.publish();
         Ok(())
+    }
+
+    /// Disarms the completion of a queue once no job is left in it to wait for.
+    fn disarm_if_empty(&mut self, queue_id: &str) {
+        if self.jobs.values().any(|job| job_queue_id(job) == queue_id) {
+            return;
+        }
+        self.completion_armed.remove(queue_id);
+        if self
+            .completion_countdown
+            .as_ref()
+            .is_some_and(|countdown| countdown.queue_id == queue_id)
+        {
+            self.completion_countdown = None;
+        }
     }
 
     fn clear_completed(&mut self) -> Result<()> {
@@ -1761,18 +1768,9 @@ impl Actor {
             .map(|(id, _)| id.clone())
             .collect::<Vec<_>>();
         self.store.delete_jobs(&ids)?;
-        for queue_id in completed.iter().map(|(_, queue_id)| queue_id) {
-            self.completion_armed.remove(queue_id);
-            if self
-                .completion_countdown
-                .as_ref()
-                .is_some_and(|countdown| countdown.queue_id == queue_id.as_str())
-            {
-                self.completion_countdown = None;
-            }
-        }
-        for (id, _) in completed {
+        for (id, queue_id) in completed {
             self.jobs.remove(&id);
+            self.disarm_if_empty(&queue_id);
             if let Err(error) = crate::recovery::forget(&self.paths, &id) {
                 self.warning = Some(crate::i18n::ui_format!(
                     "Eski tamamlama kaydı silinemedi: {error}",
@@ -2483,18 +2481,12 @@ impl Actor {
             .into_iter()
             .filter(|source| source != queue_id)
         {
-            self.completion_armed.remove(&source_queue);
-            if self
-                .completion_countdown
-                .as_ref()
-                .is_some_and(|countdown| countdown.queue_id == source_queue)
-            {
-                self.completion_countdown = None;
-            }
+            self.disarm_if_empty(&source_queue);
         }
         if moved_pending {
             self.completion_armed.insert(queue_id.into());
         }
+        self.maybe_begin_completions();
         self.publish();
         Ok(())
     }
