@@ -1616,7 +1616,7 @@ for (const [label, reply, code] of [
     assert.equal(returned.code, code);
     assert.equal(returned.host, "files.example");
     assert.deepEqual(plain(h.tabMessages.filter(message => message.command === "status")), [{ tabId: 7, channel: "ssdownload-background",
-      command: "status", message: "SSDownload bu dosyayı alamadı; indirmeyi tarayıcı sürdürüyor.", error: false }]);
+      command: "status", message: "SSDownload bu dosyayı alamadı; indirmeyi tarayıcı sürdürüyor.", error: false, frameId: 0 }]);
   });
 }
 

@@ -1403,7 +1403,7 @@ async function openMediaPicker(tabId, item, frameId, requestedKind) {
     return response;
   } catch (error) {
     logEvent("ext.media.fail", { level: "warn", outcome: "failed", code: replyCode(error) || "SSD-BRG-005", host: urlHost(source.url), detail: String(error?.message || error).slice(0,300) });
-    if (replyCode(error) === "SSD-MED-002") notifyNoSingleMedia(tabId);
+    if (replyCode(error) === "SSD-MED-002") notifyNoSingleMedia(tabId, frame);
     throw error;
   }
 }
@@ -1549,14 +1549,16 @@ async function createMenus() {
   return menuTask;
 }
 // The desktop window may be hidden behind the browser; a status line on the page
-// affordance is the only feedback a context-menu action can produce.
-function notifyTab(tabId, message, error = false) {
+// affordance is the only feedback a context-menu action can produce. Every frame is a document
+// of its own, so both messages reach only the frame the gesture came from; one without a frame
+// (the popup, a takeover) speaks to the top document.
+function notifyTab(tabId, message, error = false, frameId = 0) {
   if (!api.tabs?.sendMessage || !Number.isInteger(tabId)) return;
-  invoke(api.tabs, "sendMessage", tabId, { channel: "ssdownload-background", command: "status", message, error }).catch(() => {});
+  invoke(api.tabs, "sendMessage", tabId, { channel: "ssdownload-background", command: "status", message, error }, { frameId }).catch(() => {});
 }
-function notifyNoSingleMedia(tabId) {
+function notifyNoSingleMedia(tabId, frameId) {
   if (!api.tabs?.sendMessage || !Number.isInteger(tabId)) return;
-  invoke(api.tabs, "sendMessage", tabId, { channel: "ssdownload-background", command: "no-single-media" }).catch(() => {});
+  invoke(api.tabs, "sendMessage", tabId, { channel: "ssdownload-background", command: "no-single-media" }, { frameId }).catch(() => {});
 }
 // Candidate flags change while the page runs, so the explicit-selection submenu is
 // rebuilt on a short debounce; the menu signature keeps an unchanged list free.
@@ -1565,7 +1567,7 @@ function scheduleMenuRefresh() {
   if (menuRefreshTimer) return;
   menuRefreshTimer = setTimeout(() => { menuRefreshTimer = null; createMenus().catch(() => {}); }, 250);
 }
-async function runGuarded(tabId, purpose, task, host) {
+async function runGuarded(tabId, purpose, task, host, frameId = 0) {
   try {
     // A click that wakes a suspended worker is handled before the stored switch has been
     // read; the default would let a submission through while the switch is off.
@@ -1583,7 +1585,7 @@ async function runGuarded(tabId, purpose, task, host) {
   } catch (error) {
     tabStatus.set(tabId, { message: error.message, error: true });
     logEvent("ext.menu.fail", { level: "warn", outcome: "failed", code: replyCode(error) || "SSD-EXT-010", host, detail: purpose });
-    notifyTab(tabId, String(error?.message || error), true);
+    notifyTab(tabId, String(error?.message || error), true, frameId);
     throw error;
   }
 }
@@ -1652,27 +1654,28 @@ api.contextMenus.onClicked.addListener((info, tab) => {
   const menuId = String(info.menuItemId || "");
   const pageUrl = info.pageUrl || (tab && tab.url) || null;
   const target = info.linkUrl || info.srcUrl || pageUrl;
+  const frameId = Number.isInteger(info.frameId) ? info.frameId : 0;
   if (menuId.startsWith("ssdownload-candidate:")) {
     const chosen = candidateMenus.get(tabId)?.[Number(menuId.slice("ssdownload-candidate:".length))];
-    if (!chosen) { notifyTab(tabId, t("candidateListRefreshed"), true); return; }
+    if (!chosen) { notifyTab(tabId, t("candidateListRefreshed"), true, frameId); return; }
     const chosenKind = chosen.kind === "audio" ? "audio" : "video";
-    runGuarded(tabId, chosenKind, () => openMediaPicker(tabId, { ...chosen, confirmed: true }, chosen.frameId, chosenKind), urlHost(chosen.url)).catch(() => {});
+    runGuarded(tabId, chosenKind, () => openMediaPicker(tabId, { ...chosen, confirmed: true }, chosen.frameId, chosenKind), urlHost(chosen.url), frameId).catch(() => {});
     return;
   }
   if (menuId.startsWith("ssdownload-relay-restart:") || menuId.startsWith("ssdownload-relay:")) {
     const restart = menuId.startsWith("ssdownload-relay-restart:");
     const index = Number(menuId.slice((restart ? "ssdownload-relay-restart:" : "ssdownload-relay:").length));
     const job = relayMenus.get(tabId)?.[index];
-    if (!job) { notifyTab(tabId, t("relayListRefreshed"), true); return; }
-    runGuarded(tabId, "relay", () => startRelayForJob(tabId, job, restart), urlHost(job.pageUrl)).catch(() => {});
+    if (!job) { notifyTab(tabId, t("relayListRefreshed"), true, frameId); return; }
+    runGuarded(tabId, "relay", () => startRelayForJob(tabId, job, restart), urlHost(job.pageUrl), frameId).catch(() => {});
     return;
   }
   if (menuId === "ssdownload-session-grant") {
-    grantSessionConsent(tabId, pageUrl || target).then(result => notifyTab(tabId, t("sessionGranted", result.site))).catch(error => notifyTab(tabId, error.message, true));
+    grantSessionConsent(tabId, pageUrl || target).then(result => notifyTab(tabId, t("sessionGranted", result.site), false, frameId)).catch(error => notifyTab(tabId, error.message, true, frameId));
     return;
   }
   if (menuId === "ssdownload-session-revoke") {
-    revokeSessionConsent(tabId, pageUrl || target).then(result => notifyTab(tabId, t("sessionRevoked", result.site))).catch(error => notifyTab(tabId, error.message, true));
+    revokeSessionConsent(tabId, pageUrl || target).then(result => notifyTab(tabId, t("sessionRevoked", result.site), false, frameId)).catch(error => notifyTab(tabId, error.message, true, frameId));
     return;
   }
   if (menuId === "ssdownload-app") {
@@ -1680,7 +1683,7 @@ api.contextMenus.onClicked.addListener((info, tab) => {
       .then(() => { tabStatus.set(tabId, { message: null, error: false }); })
       .catch(error => {
         tabStatus.set(tabId, { message: error.message, error: true });
-        notifyTab(tabId, error.message, true);
+        notifyTab(tabId, error.message, true, frameId);
         logEvent("ext.app.open", { level: "warn", outcome: "failed", code: replyCode(error) || "SSD-BRG-005", detail: String(error?.message || error).slice(0,300) });
       });
     return;
@@ -1688,12 +1691,12 @@ api.contextMenus.onClicked.addListener((info, tab) => {
   if (menuId === "ssdownload-link") {
     if (!safeUrl(target)) return;
     // A normal file is the only direct submission left; media always opens the picker.
-    runGuarded(tabId, "file", () => contextAdd(tabId, target, "file", pageUrl, null, info.frameId), urlHost(target)).catch(() => {});
+    runGuarded(tabId, "file", () => contextAdd(tabId, target, "file", pageUrl, null, info.frameId), urlHost(target), frameId).catch(() => {});
     return;
   }
   if (menuId === "ssdownload-media" || menuId === "ssdownload-video" || menuId === "ssdownload-page" || menuId === "ssdownload-audio") {
     const kind = menuId === "ssdownload-audio" ? "audio" : "video";
-    runGuarded(tabId, kind, () => openMediaPicker(tabId, mediaCandidate(tabId, info, tab, kind), null, kind), urlHost(target)).catch(() => {});
+    runGuarded(tabId, kind, () => openMediaPicker(tabId, mediaCandidate(tabId, info, tab, kind), null, kind), urlHost(target), frameId).catch(() => {});
     return;
   }
   if (!safeUrl(target)) return;
