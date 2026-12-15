@@ -2301,6 +2301,60 @@ fn a_finish_request_stops_the_tool_with_its_own_outcome() {
     fs::remove_dir_all(&root).unwrap();
 }
 
+#[test]
+fn a_finish_request_during_post_processing_keeps_the_file_the_tool_finishes() {
+    let root = std::env::temp_dir().join(format!("ssdownload-live-test-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&root).unwrap();
+    let finished = root.join("media.mp4");
+    fs::write(&finished, b"merged").unwrap();
+    let variable = format!("SSDOWNLOAD_TEST_FILE_{}", uuid::Uuid::new_v4().simple());
+    let script = format!(
+        "[Console]::Error.WriteLine('{POSTPROCESS_PREFIX}started'); \
+         Start-Sleep -Milliseconds 1500; \
+         [Console]::Error.WriteLine('{POSTPROCESS_PREFIX}finished'); \
+         [Console]::Out.WriteLine('{FILE_PREFIX}' + $env:{variable})"
+    );
+    let args = vec![
+        "-NoProfile".into(),
+        "-NonInteractive".into(),
+        "-Command".into(),
+        script,
+    ];
+    std::env::set_var(
+        &variable,
+        serde_json::to_string(&finished.to_string_lossy()).unwrap(),
+    );
+    let mut running =
+        RunningDownload::spawn_with_proxy(Path::new("powershell.exe"), &args, b"", None).unwrap();
+    std::env::remove_var(&variable);
+    let control = TransferControl::default();
+    let mut last_path = None;
+
+    let result = monitor_download(
+        &mut running,
+        &control,
+        0,
+        &mut |update| {
+            if update.processing {
+                control.finish_recording();
+            }
+        },
+        &mut HashSet::new(),
+        &mut last_path,
+        None,
+    )
+    .unwrap();
+
+    assert!(control.finish_requested());
+    assert!(
+        matches!(result, MonitorOutcome::Exited(status) if status.success()),
+        "the tool was stopped before it finished its file"
+    );
+    assert_eq!(last_path, Some(finished));
+    drop(running);
+    fs::remove_dir_all(&root).unwrap();
+}
+
 /// The beginning is recorded only where yt-dlp answered with formats that start there; a
 /// site without them is recorded from now on.
 #[test]
@@ -2315,6 +2369,19 @@ fn the_beginning_is_recorded_only_where_the_site_offers_it() {
     let marked_false = json!({"formats": [{"format_id": "160p", "is_from_start": false}]});
     assert!(!from_start_formats(&marked_false));
     assert!(!from_start_formats(&json!({"title": "no formats"})));
+}
+
+#[test]
+fn the_beginning_of_a_live_playlist_entry_is_recorded_where_the_site_offers_it() {
+    let offered = json!({"_type": "playlist", "entries": [
+        null,
+        {"is_live": true, "formats": [{"format_id": "160p", "is_from_start": true}]}
+    ]});
+    assert!(from_start_formats(&offered));
+    let live_only = json!({"_type": "playlist", "entries": [
+        {"is_live": true, "formats": [{"format_id": "160p"}]}
+    ]});
+    assert!(!from_start_formats(&live_only));
 }
 
 /// A stopped recording keeps its `.part` outputs; the per-fragment pieces and empty files
@@ -3207,6 +3274,22 @@ fn dash_format_ids_with_an_equals_sign_are_selectable_and_selector_syntax_stays_
 }
 
 #[test]
+fn a_playlist_refuses_an_audio_format_id_with_a_code() {
+    let mut request = AddRequest {
+        kind: DownloadKind::Audio,
+        audio_format_id: Some("140".into()),
+        ..AddRequest::default()
+    };
+    validate_options(&request).unwrap();
+    request.playlist = true;
+    let error = validate_options(&request).unwrap_err();
+    assert_eq!(
+        crate::error_codes::code_of(&error),
+        Some(crate::error_codes::Code("SSD-MED-018"))
+    );
+}
+
+#[test]
 fn a_separate_audio_track_is_refused_for_a_video_format_that_already_has_audio() {
     let info = media_info_from_json(&json!({"formats": [
         {"format_id": "muxed", "height": 720, "vcodec": "avc1.64001f", "acodec": "mp4a.40.2"},
@@ -3723,6 +3806,28 @@ fn a_converted_audio_file_is_not_compared_with_the_source_track() {
         crate::error_codes::code_of(&untagged),
         Some(crate::error_codes::MED_016)
     );
+}
+
+#[test]
+fn an_m4a_output_tags_the_selected_language_with_its_three_letter_code() {
+    let request = AddRequest {
+        kind: DownloadKind::Audio,
+        audio_format_id: Some("audio-tr".into()),
+        audio_language: Some("tr".into()),
+        ..AddRequest::default()
+    };
+    let args = selected_output_args(
+        Path::new("media.m4a"),
+        &[],
+        Path::new("selected-output.m4a"),
+        &request,
+        1,
+    );
+    let tag = args
+        .windows(2)
+        .find(|pair| pair[0] == "-metadata:s:a:0")
+        .map(|pair| pair[1].as_str());
+    assert_eq!(tag, Some("language=tur"), "{args:?}");
 }
 
 #[test]
