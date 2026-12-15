@@ -531,24 +531,24 @@ pub(super) fn rational_value(value: &Value) -> Option<f64> {
 }
 
 pub(super) fn codec_equivalent(expected: &str, actual: &str) -> bool {
-    fn family(value: &str) -> &str {
-        let value = value.split('.').next().unwrap_or(value);
-        match value.to_ascii_lowercase().as_str() {
+    fn family(value: &str) -> String {
+        let value = value
+            .split('.')
+            .next()
+            .unwrap_or(value)
+            .to_ascii_lowercase();
+        let family = match value.as_str() {
             "avc1" | "avc" | "h264" => "h264",
             "hev1" | "hvc1" | "dvh1" | "dvhe" | "hevc" | "h265" => "hevc",
             "av01" | "av1" => "av1",
             "vp09" | "vp9" => "vp9",
             "mp4v" | "mpeg4" => "mpeg4",
             "mp4a" | "aac" => "aac",
-            "opus" => "opus",
-            "vorbis" => "vorbis",
-            "mp3" => "mp3",
-            "flac" => "flac",
-            "alac" => "alac",
             "ac3" | "ac-3" => "ac3",
             "eac3" | "ec-3" => "eac3",
-            _ => "",
-        }
+            _ => return value,
+        };
+        family.to_owned()
     }
     let expected_family = family(expected);
     !expected_family.is_empty() && expected_family == family(actual)
@@ -868,4 +868,34 @@ pub(super) fn verify_media_output(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_selected_codec_without_an_alias_matches_the_same_codec_in_the_output() {
+        let info = media_info_from_json(&json!({"duration": 10, "formats": [
+            {"format_id": "v", "height": 360, "vcodec": "vp8", "acodec": "none"},
+            {"format_id": "a", "vcodec": "none", "acodec": "mp2"}
+        ]}))
+        .unwrap();
+        let request = AddRequest {
+            kind: DownloadKind::Video,
+            video_format_id: Some("v".into()),
+            audio_format_id: Some("a".into()),
+            ..AddRequest::default()
+        };
+        let probe = |video: &str, audio: &str| {
+            json!({"streams": [
+                {"codec_type": "video", "codec_name": video, "height": 360},
+                {"codec_type": "audio", "codec_name": audio}
+            ], "format": {"duration": "10"}})
+        };
+        validate_probe(&probe("vp8", "mp2"), &request, &info).unwrap();
+        assert!(validate_probe(&probe("vp9", "mp2"), &request, &info).is_err());
+        assert!(validate_probe(&probe("vp8", "mp3"), &request, &info).is_err());
+    }
 }

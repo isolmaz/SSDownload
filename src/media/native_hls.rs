@@ -116,7 +116,10 @@ pub(super) fn native_streams(
                 format_id: codec("format_id")?.to_owned(),
                 language: codec("language").map(str::to_owned),
                 headers: stream_headers(format, request)?,
-                segments: plain_segments(&manifest.body)?,
+                segments: with_segment_query(
+                    plain_segments(&manifest.body)?,
+                    codec("extra_param_to_segment_url"),
+                ),
                 length: finished_hls_fragments(&manifest.body).map(|lengths| lengths.iter().sum()),
             })
         })
@@ -219,6 +222,37 @@ fn plain_segments(body: &str) -> Option<Vec<Url>> {
     }
     (finished && durations > 0 && segments.len() == durations + usize::from(initialization))
         .then_some(segments)
+}
+
+/// `segments` with the query yt-dlp joins to every segment address of the format, the
+/// extractor's `extra_param_to_segment_url`: its parameters replace those of the same name, and
+/// the others stay as the playlist gives them.
+fn with_segment_query(mut segments: Vec<Url>, extra: Option<&str>) -> Vec<Url> {
+    let Some(extra) = extra.filter(|extra| !extra.is_empty()) else {
+        return segments;
+    };
+    let name = |part: &str| {
+        url::form_urlencoded::parse(part.as_bytes())
+            .next()
+            .map(|(name, _)| name.into_owned())
+    };
+    let added = extra
+        .split('&')
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>();
+    let replaced = added.iter().map(|&part| name(part)).collect::<Vec<_>>();
+    for segment in &mut segments {
+        let query = segment
+            .query()
+            .unwrap_or_default()
+            .split('&')
+            .filter(|&part| !part.is_empty() && !replaced.contains(&name(part)))
+            .chain(added.iter().copied())
+            .collect::<Vec<_>>()
+            .join("&");
+        segment.set_query(Some(&query));
+    }
+    segments
 }
 
 fn web_url(value: &str) -> Option<Url> {
@@ -2023,6 +2057,49 @@ mod tests {
         };
         assert_eq!(taken(&single(rendition), &automatic), None);
         assert_eq!(taken(&separate(), &automatic), None);
+    }
+
+    #[test]
+    fn every_segment_request_carries_the_query_the_extractor_gives_for_segments() {
+        let audio = AddRequest {
+            kind: DownloadKind::Audio,
+            audio_format: Some("mp3".into()),
+            ..AddRequest::default()
+        };
+        let mut source = single(json!({"format_id": "aud", "url": "pinned-0", "ext": "mp4",
+            "vcodec": "none", "acodec": null,
+            "extra_param_to_segment_url": "hdnts=exp%3D1~hmac%3Dab&x=2"}));
+        source.manifests[0].body = PLAIN
+            .replace(
+                "#EXT-X-MEDIA-SEQUENCE:0\n",
+                "#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-MAP:URI=\"https://cdn.example/a/init.mp4\"\n",
+            )
+            .replace("a/1.ts", "a/1.ts?token=1&x=1");
+        let streams = native_streams(&source, &audio).unwrap();
+        let requested = streams[0]
+            .segments
+            .iter()
+            .map(|url| {
+                let mut query = url
+                    .query_pairs()
+                    .map(|(name, value)| format!("{name}={value}"))
+                    .collect::<Vec<_>>();
+                query.sort();
+                (url.path(), query)
+            })
+            .collect::<Vec<_>>();
+        let extra = ["hdnts=exp=1~hmac=ab".to_owned(), "x=2".to_owned()];
+        assert_eq!(
+            requested,
+            [
+                ("/a/init.mp4", extra.to_vec()),
+                ("/a/0.ts", extra.to_vec()),
+                (
+                    "/a/1.ts",
+                    vec![extra[0].clone(), "token=1".to_owned(), extra[1].clone()]
+                ),
+            ]
+        );
     }
 
     #[test]
