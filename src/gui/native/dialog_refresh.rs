@@ -22,12 +22,16 @@ pub(super) fn failed_pages_note(pages: u32, last_failure: &str) -> String {
     }
 }
 
-pub(super) unsafe fn dialog_timer(dlg: &mut DialogUi) {
-    let snapshot = dlg.app.snapshot();
-    let dark = settings_dark(&snapshot.settings);
+unsafe fn follow_saved_color_mode(dlg: &DialogUi, settings: &Settings) {
+    let dark = settings_dark(settings);
     if dark != scheme_dark(dlg.hwnd) {
         apply_dialog_scheme(dlg, dark);
     }
+}
+
+pub(super) unsafe fn dialog_timer(dlg: &mut DialogUi) {
+    let snapshot = dlg.app.snapshot();
+    follow_saved_color_mode(dlg, &snapshot.settings);
     let dlg_ptr = dlg as *mut DialogUi;
     match &mut (*dlg_ptr).kind {
         // Only the wizard that opens before the main window runs this timer.
