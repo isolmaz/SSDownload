@@ -3642,3 +3642,28 @@ test("the picker entry works in every mode that registers it", async () => {
   await fileOnly.waitFor(() => fileOnly.menuEntries.some(entry => entry.id === "ssdownload-link"));
   assert.equal(fileOnly.menuEntries.some(entry => entry.id === "ssdownload-media"), false);
 });
+
+// A page-level entry (the document itself or an embed it loads) is the desktop's to offer, like the
+// page tile: without site entries neither the popup nor the source submenu lists one, and the
+// picker entry does not hand the page over either.
+test("page-level candidates are offered only while the desktop offers site entries", async () => {
+  const pageUrl = "https://watch.example/film";
+  const capability = siteEntries => async request => request?.action?.type === "capabilities"
+    ? { ok: true, result: { capabilities: { ...nativeCapabilities.result.capabilities, site_entries: siteEntries } } } : { ok: true, message: "Tamam" };
+  const offered = async siteEntries => {
+    const h = backgroundHarness({ native: capability(siteEntries) });
+    await h.settle();
+    await h.content({ channel: "ssdownload-content", event: "scan", documentId: "d", pageUrl, pageTitle: "Film", players: [], sources: [],
+      playerSignals: { embeds: [{ url: "https://player.example/embed/1", title: "Film" }], containers: true, playerScripts: true } });
+    h.runTimers(250);
+    await h.settle();
+    const popup = (await popupState(h)).media.length;
+    const submenu = h.menuEntries.filter(entry => entry.parentId === "ssdownload-candidates").length;
+    const handoffs = () => h.nativeRequests.filter(request => request?.action?.type === "browser_media").length;
+    await h.menu("ssdownload-media", { tab: { id: 7, url: pageUrl } });
+    await h.waitFor(() => handoffs() > 0 || h.tabMessages.some(message => message.command === "status"));
+    return { popup, submenu, handoffs: handoffs() };
+  };
+  assert.deepEqual(await offered(false), { popup: 0, submenu: 0, handoffs: 0 });
+  assert.deepEqual(await offered(true), { popup: 2, submenu: 2, handoffs: 1 });
+});
