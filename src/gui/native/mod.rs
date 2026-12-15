@@ -9492,12 +9492,7 @@ unsafe extern "system" fn dialog_proc(
             // The scroll bar shows only in the light scheme, so a new scheme lays the page out
             // again.
             refresh_apps_use_light_theme();
-            let dark = settings_dark(&dlg.app.snapshot().settings);
-            let changed = dark != scheme_dark(hwnd);
-            apply_dark_mode(hwnd, dark);
-            if changed {
-                layout_dialog(dlg);
-            }
+            apply_dialog_scheme(dlg, settings_dark(&dlg.app.snapshot().settings));
             0
         }
         WM_DISPLAYCHANGE => {
@@ -9580,6 +9575,16 @@ unsafe extern "system" fn dialog_proc(
             DefWindowProcW(hwnd, msg, wparam, lparam)
         }
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+    }
+}
+
+/// Paints a dialog in the `dark` or the light scheme. The system scroll bar shows only in the
+/// light scheme, so a scheme that changed lays the page out again.
+unsafe fn apply_dialog_scheme(dlg: &DialogUi, dark: bool) {
+    let changed = dark != scheme_dark(dlg.hwnd);
+    apply_dark_mode(dlg.hwnd, dark);
+    if changed {
+        layout_dialog(dlg);
     }
 }
 
