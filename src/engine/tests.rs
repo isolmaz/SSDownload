@@ -4435,6 +4435,39 @@ fn a_completed_job_shows_all_its_bytes_as_one_range() {
 }
 
 #[test]
+fn a_job_that_failed_and_kept_nothing_shows_no_ranges() {
+    // Split over two connections, the download reports its ranges up to its last report, the
+    // one that completes it; a SHA-256 that does not match then deletes the partial file. The
+    // throttle keeps the download running long enough for its ranges to be seen.
+    let server = crate::test_http::Server::start(crate::test_http::Config {
+        size: 4 * 1024 * 1024,
+        throttle: Some(1024 * 1024),
+        ..crate::test_http::Config::default()
+    });
+    let root = crate::test_http::TempDir::new("ranges-kept-nothing");
+    let engine = Engine::open(AppPaths::new(root.0.clone()).unwrap()).unwrap();
+    let id = engine
+        .add(AddRequest {
+            checksum: Some("0".repeat(64)),
+            ..file_request(server.url("/ranges.bin"), &root.0.join("out"))
+        })
+        .unwrap()
+        .remove(0);
+    wait_until("the ranges of the running download", || {
+        let job = job_of(&engine, &id);
+        job.ranges.is_some_and(|ranges| !ranges.is_empty()) && job.resumable == Some(true)
+    });
+    wait_until("the failure", || {
+        job_state(&engine, &id) == JobState::Failed
+    });
+    let failed = job_of(&engine, &id);
+    assert_eq!(failed.downloaded, 0);
+    assert_eq!(failed.ranges, None);
+    assert_eq!(failed.resumable, None);
+    engine.shutdown();
+}
+
+#[test]
 fn a_completed_job_read_back_at_start_shows_all_its_bytes_as_one_range() {
     let root = std::env::temp_dir().join(format!("ssdownload-engine-ranges-{}", Uuid::new_v4()));
     let paths = AppPaths::new(root.clone()).unwrap();
