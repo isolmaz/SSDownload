@@ -9442,11 +9442,7 @@ unsafe extern "system" fn dialog_proc(
                 let tabs = GetDlgItem(hwnd, S_TABS);
                 let selected = SendMessageW(tabs, TCM_GETCURSEL, 0, 0).max(0) as usize;
                 dlg.tab.set(selected);
-                layout_dialog(dlg);
-                // The painted input frames of the page that left stay behind otherwise.
-                if modern() {
-                    InvalidateRect(hwnd, null(), 1);
-                }
+                show_dialog_page(dlg);
             }
             0
         }
@@ -9576,6 +9572,26 @@ unsafe extern "system" fn dialog_proc(
         }
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),
     }
+}
+
+/// Lays a dialog out for the page its tabs now select and paints it once. Showing, hiding or
+/// moving a child of a shown window paints the child and erases the dialog under it on the
+/// spot, so the page would change control by control, on a surface painted again each time,
+/// and Modern's input frames of the page that left would stay behind.
+unsafe fn show_dialog_page(dlg: &DialogUi) {
+    if IsWindowVisible(dlg.hwnd) == 0 {
+        layout_dialog(dlg);
+        return;
+    }
+    SendMessageW(dlg.hwnd, WM_SETREDRAW, 0, 0);
+    layout_dialog(dlg);
+    SendMessageW(dlg.hwnd, WM_SETREDRAW, 1, 0);
+    RedrawWindow(
+        dlg.hwnd,
+        null(),
+        null_mut(),
+        RDW_ERASE | RDW_FRAME | RDW_INVALIDATE | RDW_ALLCHILDREN,
+    );
 }
 
 /// Paints a dialog in the `dark` or the light scheme. The system scroll bar shows only in the
