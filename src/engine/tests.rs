@@ -3075,7 +3075,6 @@ fn serve_sync_once(body: &'static [u8]) -> (String, thread::JoinHandle<String>) 
     (format!("http://{address}"), server)
 }
 
-/// Answers the next request on `listener` like `serve_sync_once`, once `before_reply` returns.
 fn answer_sync_request(
     listener: &std::net::TcpListener,
     body: &[u8],
@@ -3136,7 +3135,6 @@ fn a_synchronization_run_that_ends_after_its_target_was_edited_vouches_for_nothi
     engine.run_synchronization(id.clone()).unwrap();
     started_rx.recv_timeout(Duration::from_secs(10)).unwrap();
 
-    // The new target already holds other content, so a run sends every validator it has.
     let second = root.join("second.bin");
     fs::write(&second, b"other content").unwrap();
     let mut settings = engine.snapshot().settings;
@@ -4552,9 +4550,6 @@ fn a_completed_job_shows_all_its_bytes_as_one_range() {
 
 #[test]
 fn a_job_that_failed_and_kept_nothing_shows_no_ranges() {
-    // Split over two connections, the download reports its ranges up to its last report, the
-    // one that completes it; a SHA-256 that does not match then deletes the partial file. The
-    // throttle keeps the download running long enough for its ranges to be seen.
     let server = crate::test_http::Server::start(crate::test_http::Config {
         size: 4 * 1024 * 1024,
         throttle: Some(1024 * 1024),
@@ -5021,7 +5016,6 @@ fn moving_a_finished_job_into_its_own_queue_keeps_that_queue_s_shutdown() {
     fs::remove_dir_all(root).unwrap();
 }
 
-/// Makes the default queue notify when it finishes and returns its id.
 fn notify_when_the_default_queue_finishes(engine: &Engine) -> String {
     let queue = engine.snapshot().settings.queues[0].clone();
     engine

@@ -53,8 +53,6 @@ pub(super) fn digest_file(path: &Path) -> Result<String> {
     Ok(hex::encode(digest.finalize()))
 }
 
-/// Whether two revisions of a synchronization fetch the same source into the same target, so
-/// the validators and the digest learned for one hold for the other.
 pub(super) fn same_sync_source(a: &SyncPolicy, b: &SyncPolicy) -> bool {
     a.id == b.id && a.url == b.url && a.destination == b.destination
 }
@@ -97,7 +95,6 @@ pub(super) fn synchronized_version_path(destination: &Path, sha256: &str) -> Res
     Ok(destination.with_file_name(name))
 }
 
-/// Publishes the temporary file as `target` unless `target` exists; reports whether it did.
 fn publish_if_absent(temporary: &mut TemporarySyncFile, target: &Path) -> Result<bool> {
     let _lock = crate::output::OutputLock::acquire(target)?;
     match move_file(temporary.path(), target, false) {

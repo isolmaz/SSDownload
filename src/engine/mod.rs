@@ -1742,7 +1742,6 @@ impl Actor {
         Ok(())
     }
 
-    /// Disarms the completion of a queue once no job is left in it to wait for.
     fn disarm_if_empty(&mut self, queue_id: &str) {
         if self.jobs.values().any(|job| job_queue_id(job) == queue_id) {
             return;
@@ -5065,7 +5064,6 @@ fn validate_request_headers(request: &AddRequest) -> Result<()> {
     Ok(())
 }
 
-/// The hex digits of a SHA-256 checksum written with or without its `sha256:` prefix.
 fn validate_checksum_text(value: &str) -> Result<&str> {
     let value = value
         .trim()
