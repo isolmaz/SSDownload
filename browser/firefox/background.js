@@ -15,6 +15,7 @@ const MAX_MEDIA_PER_TAB = 200;
 const REQUEST_CONTEXT_MAX_AGE = 120000;
 const CAPABILITY_CACHE_AGE = 60000;
 const CAPABILITY_ERROR_AGE = 5000;
+const CAPABILITY_MISMATCH = "SSD-BRG-006";
 const SESSION_SAVE_DELAY = 750;
 const DUPLICATE_ADD_WINDOW = 10000;
 // The page markup a handoff may carry for the error report, bounded in bytes: a truncated
@@ -996,7 +997,7 @@ function validateCapabilities(response) {
     // extension the side to update; anything else asks for the app's update.
     const laterApp=value?.protocol>2 || (value?.protocol===2 && value?.capability_version>3);
     const error=new Error(laterApp?t("capabilityExtensionOutdated"):t("capabilityProtocolMismatch"));
-    error.code="SSD-BRG-006";
+    error.code=CAPABILITY_MISMATCH;
     throw error;
   }
   // Authorized source refreshes are the only jobs the browser transfer may start;
@@ -1059,7 +1060,7 @@ async function refreshCapabilities() {
     } catch(error) {
       const raw=String(error?.message||error);
       capabilityState={status:"error",usageModes:null,sourceRefreshJobs:[],checkedAt:Date.now(),
-        error:error?.code==="SSD-BRG-006"?raw:nativeErrorMessage(error),
+        error:error?.code===CAPABILITY_MISMATCH?raw:nativeErrorMessage(error),
         appMissing:APP_MISSING.test(raw)&&!/forbidden/i.test(raw)};
     }
     // A tab switch or a debounced discovery refresh re-reads facts the tabs
@@ -1590,10 +1591,15 @@ async function runGuarded(tabId, purpose, task, host, frameId = 0) {
     throw error;
   }
 }
+// The document itself or an embed it loads, owned by no player: a site-level entry, which the
+// desktop offers only with site entries. A player's own page candidate is no such entry.
+function isPageLevel(item) {
+  return item.kind === "page" && item.playerId === null;
+}
 // Every selectable source of one tab, flags included, so the submenu can list them.
 function selectableRecords(tabId) {
   return videoRecords(tabId).filter(item => item.selectable === true && item.downloadable === true
-    && (capabilityState.siteEntries === true || item.kind !== "page" || item.playerId !== null));
+    && (capabilityState.siteEntries === true || !isPageLevel(item)));
 }
 // One exact source for a context-menu gesture. The acted-on address wins when exactly one
 // source has it; a page with exactly one selectable source is unambiguous; anything else
@@ -1929,7 +1935,7 @@ async function handleContentMessage(message, sender) {
     // for - no genuine player evidence, preview-only, a blocked response - has no such
     // record, and its refusal states what discovery knows instead of handing the page
     // address over as if it were the film.
-    const page=videoRecords(tabId).find(item=>item.playerId===null && item.kind==="page" && item.frameId===frameId && item.url===frame.url);
+    const page=videoRecords(tabId).find(item=>isPageLevel(item) && item.frameId===frameId && item.url===frame.url);
     if (!page) throw new Error(t("pageNoVerifiedSource"));
     if (page.downloadable !== true) throw new Error(page.note || t("pageNotDownloadable"));
     const response = await openMediaPicker(tabId, page, frameId, mediaKind);

@@ -299,9 +299,17 @@ function hasSkipAdControl(media) {
   return false;
 }
 
+// The smallest player a tile is drawn on: an audio control is a thin bar, a video shows a picture.
+const TILE_MIN_WIDTH = 100;
+const TILE_MIN_AUDIO_HEIGHT = 24;
+const TILE_MIN_VIDEO_HEIGHT = 60;
+// With video off in the desktop, every player's tile hands over its sound.
+function audioOnlyMode() {
+  return !!usageModes && !usageModes.video;
+}
 function tileFits(media, rect) {
-  const audio = media.tagName === "AUDIO" || (!!usageModes && !usageModes.video);
-  return rect.width >= 100 && rect.height >= (audio ? 24 : 60);
+  const audio = media.tagName === "AUDIO" || audioOnlyMode();
+  return rect.width >= TILE_MIN_WIDTH && rect.height >= (audio ? TILE_MIN_AUDIO_HEIGHT : TILE_MIN_VIDEO_HEIGHT);
 }
 
 function players() {
@@ -874,7 +882,7 @@ function paintOverlays() {
   const descriptions=players();
   for (const [node, button] of overlays) if (!media.includes(node)) { hideTile(button, true); button.remove(); overlays.delete(node); }
   for (const node of media) {
-    const mediaKind=node.tagName==="AUDIO"||!usageModes.video?"audio":"video";
+    const mediaKind=node.tagName==="AUDIO"||audioOnlyMode()?"audio":"video";
     let button = overlays.get(node);
     if (!button) {
       button = createTile(() => handOver(() => ({channel:"ssdownload-content",event:"download-video",mediaKind:node.tagName==="AUDIO"||!usageModes?.video?"audio":"video",playerId:playerIds.get(node)?.id,documentId,pageUrl:pageUrl(),siteNames:siteNames(),players:players(),sources:collectSources()})), () => hideChoices(node));
