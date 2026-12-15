@@ -330,11 +330,12 @@ function writeSession() {
       }
       if (entries.length) media.unshift([tabId, entries]);
     }
-    const retained = new Set(media.map(([id])=>id));
+    // A frame record alone carries a page candidate, and a request context alone joins a manifest
+    // its player reports later, so both are kept for tabs without a media record too.
     const discovery = { media, status: Array.from(tabStatus), plays: Array.from(playTimes),
-      frames:boundedEntries(Array.from(frames).filter(([,f])=>retained.has(f.tabId)),1024*1024),
+      frames:boundedEntries(Array.from(frames),1024*1024),
       links:boundedEntries(Array.from(manifestLinks),1024*1024),
-      contexts:boundedEntries(Array.from(requestContexts).filter(([,context])=>retained.has(context.tabId) && Date.now()-context.observedAt<=REQUEST_CONTEXT_MAX_AGE),512*1024) };
+      contexts:boundedEntries(Array.from(requestContexts).filter(([,context])=>Date.now()-context.observedAt<=REQUEST_CONTEXT_MAX_AGE),512*1024) };
     sessionWrite = sessionWrite
       .then(() => invoke(api.storage.session, "set", { discovery }))
       // A later successful save clears an earlier failure so a transient storage

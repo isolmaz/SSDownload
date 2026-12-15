@@ -723,8 +723,6 @@ test("the tab's address is left out when the tab cannot give an http(s) one", as
 
 test("only the host of the tab's address is kept with a frame", async () => {
   const h = backgroundHarness();
-  // A tab that holds media is the one whose frames the session keeps.
-  await h.events.headers.listeners[0]({ tabId: 7, frameId: 2, statusCode: 200, url: "https://cdn.example/a.m3u8", responseHeaders: [{ name: "content-type", value: "application/vnd.apple.mpegurl" }] });
   const message = { channel: "ssdownload-content", event: "scan", documentId: "df", pageUrl: "https://player.example/embed/frame.html", players: [], sources: [] };
   await h.content(message, 7, 2, "A Film", "https://clips.example/private/watch?token=SECRET-TOKEN#part");
   const kept = JSON.stringify(JSON.parse(vm.runInContext('JSON.stringify(frames.get("7\\n2"))', h.context)));
