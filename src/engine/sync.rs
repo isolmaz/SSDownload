@@ -53,6 +53,12 @@ pub(super) fn digest_file(path: &Path) -> Result<String> {
     Ok(hex::encode(digest.finalize()))
 }
 
+/// Whether two revisions of a synchronization fetch the same source into the same target, so
+/// the validators and the digest learned for one hold for the other.
+pub(super) fn same_sync_source(a: &SyncPolicy, b: &SyncPolicy) -> bool {
+    a.id == b.id && a.url == b.url && a.destination == b.destination
+}
+
 #[derive(Default)]
 pub(super) struct SyncHeaders {
     pub(super) etag: Option<String>,

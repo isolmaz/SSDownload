@@ -120,7 +120,7 @@ enum WorkerEvent {
         result: std::result::Result<PreparedSourceRefresh, String>,
     },
     SynchronizationFinished {
-        id: String,
+        policy: SyncPolicy,
         result: std::result::Result<SyncOutcome, String>,
     },
 }
@@ -1808,11 +1808,12 @@ impl Actor {
             }
         }
         for policy in &mut settings.synchronization_policies {
-            if let Some(saved) = self.settings.synchronization_policies.iter().find(|saved| {
-                saved.id == policy.id
-                    && saved.url == policy.url
-                    && saved.destination == policy.destination
-            }) {
+            if let Some(saved) = self
+                .settings
+                .synchronization_policies
+                .iter()
+                .find(|saved| same_sync_source(saved, policy))
+            {
                 policy.etag = saved.etag.clone();
                 policy.last_modified = saved.last_modified.clone();
                 policy.content_sha256 = saved.content_sha256.clone();
@@ -3289,7 +3290,6 @@ impl Actor {
         }
         crate::validation::validate_url(&policy.url, true)?;
         let id = policy.id.clone();
-        let worker_id = id.clone();
         let sender = self.sender.clone();
         let network = self.network.clone();
         thread::Builder::new()
@@ -3298,7 +3298,7 @@ impl Actor {
                 let result = perform_synchronization(&policy, &network)
                     .map_err(|error| format!("{error:#}"));
                 let _ = sender.send(Message::Worker(WorkerEvent::SynchronizationFinished {
-                    id: worker_id,
+                    policy,
                     result,
                 }));
             })
@@ -3651,13 +3651,16 @@ impl Actor {
                     }
                 }
             }
-            WorkerEvent::SynchronizationFinished { id, result } => {
-                self.synchronization_running.remove(&id);
+            WorkerEvent::SynchronizationFinished {
+                policy: started,
+                result,
+            } => {
+                self.synchronization_running.remove(&started.id);
                 if let Some(policy) = self
                     .settings
                     .synchronization_policies
                     .iter_mut()
-                    .find(|policy| policy.id == id)
+                    .find(|policy| same_sync_source(policy, &started))
                 {
                     policy.last_checked_at = Some(Utc::now().timestamp());
                     match result {
