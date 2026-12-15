@@ -337,8 +337,6 @@ test("explicit HLS ancestry retains stage contexts while init and segments stay 
   assert.equal(stages.segment.responseStatus,404);
 });
 
-// A subtitle playlist the manifest lists was requested by the browser with its own headers; the
-// handoff passes the Referer and User-Agent observed for that request with the subtitle.
 test("a subtitle of the manifest travels with the headers observed for its request",async()=>{
   const h=backgroundHarness();
   const master="https://cdn.example/master.m3u8",subtitle="https://cdn.example/subs/tr.m3u8";

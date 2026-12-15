@@ -330,8 +330,6 @@ function writeSession() {
       }
       if (entries.length) media.unshift([tabId, entries]);
     }
-    // A frame record alone carries a page candidate, and a request context alone joins a manifest
-    // its player reports later, so both are kept for tabs without a media record too.
     const discovery = { media, status: Array.from(tabStatus), plays: Array.from(playTimes),
       frames:boundedEntries(Array.from(frames),1024*1024),
       links:boundedEntries(Array.from(manifestLinks),1024*1024),
@@ -1060,7 +1058,6 @@ async function refreshCapabilities() {
       if (capabilityState.completedJobs !== null) noteCompletedJobs(capabilityState.completedJobs);
     } catch(error) {
       const raw=String(error?.message||error);
-      // An app that answered with other versions was reached: its mismatch is no connection error.
       capabilityState={status:"error",usageModes:null,sourceRefreshJobs:[],checkedAt:Date.now(),
         error:error?.code==="SSD-BRG-006"?raw:nativeErrorMessage(error),
         appMissing:APP_MISSING.test(raw)&&!/forbidden/i.test(raw)};
@@ -1080,7 +1077,6 @@ async function refreshCapabilities() {
 }
 function modeAllows(kind) {
   const modes=capabilityState.status==="ready"?capabilityState.usageModes:null;
-  // The picker opens a video or an audio request, so it needs one of those two modes.
   if(kind==="media") return !!modes&&(modes.video||modes.audio);
   if(kind==="inspect"||kind==="relay") return !!modes&&(modes.video||modes.audio||modes.file);
   return !!modes?.[kind];
@@ -1556,9 +1552,7 @@ async function createMenus() {
   return menuTask;
 }
 // The desktop window may be hidden behind the browser; a status line on the page
-// affordance is the only feedback a context-menu action can produce. Every frame is a document
-// of its own, so both messages reach only the frame the gesture came from; one without a frame
-// (the popup, a takeover) speaks to the top document.
+// affordance is the only feedback a context-menu action can produce.
 function notifyTab(tabId, message, error = false, frameId = 0) {
   if (!api.tabs?.sendMessage || !Number.isInteger(tabId)) return;
   invoke(api.tabs, "sendMessage", tabId, { channel: "ssdownload-background", command: "status", message, error }, { frameId }).catch(() => {});
@@ -1596,9 +1590,7 @@ async function runGuarded(tabId, purpose, task, host, frameId = 0) {
     throw error;
   }
 }
-// Every selectable source of one tab, flags included, so the submenu can list them. A page-level
-// entry (the document itself or an embed it loads, owned by no player) is the desktop's to offer,
-// exactly like the page tile and the page's context entry.
+// Every selectable source of one tab, flags included, so the submenu can list them.
 function selectableRecords(tabId) {
   return videoRecords(tabId).filter(item => item.selectable === true && item.downloadable === true
     && (capabilityState.siteEntries === true || item.kind !== "page" || item.playerId !== null));
@@ -1705,7 +1697,6 @@ api.contextMenus.onClicked.addListener((info, tab) => {
     return;
   }
   if (menuId === "ssdownload-media") {
-    // Judged by the mode that registered the entry; with video off the picker opens for audio.
     runGuarded(tabId, "media", () => {
       const kind = modeAllows("video") ? "video" : "audio";
       return openMediaPicker(tabId, mediaCandidate(tabId, info, tab, kind), null, kind);

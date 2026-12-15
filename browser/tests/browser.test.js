@@ -3566,8 +3566,6 @@ test("the in-page tiles follow the stored language live and fall back to the bro
   assert.equal(vm.runInContext("usageModeTitle()", unverified.context), "Masaüstü özellikleri henüz doğrulanmadı.");
 });
 
-// The manifests inject into blob:, data: and filesystem: frames as well (match_origin_as_fallback):
-// a player there reports like any other frame, and only a frame the extension's own pages made is refused.
 test("a player in a blob: or data: frame is discovered, one the extension's own pages made is not", async () => {
   const tree = { 3: { url: "data:text/html,<video>", parentFrameId: 0 }, 0: { url: "https://site.example/watch", parentFrameId: -1 } };
   const h = backgroundHarness({ navigation: { async getFrame({ frameId }) { return tree[frameId] ?? null; } } });
@@ -3584,8 +3582,6 @@ test("a player in a blob: or data: frame is discovered, one the extension's own 
   assert.deepEqual((await h.state(7)).items.map(item => item.url).sort(), ["https://cdn.example/blob-frame.mp4", "https://cdn.example/data-frame.mp4"]);
 });
 
-// Every frame of a tab is a document of its own: the refusal of a gesture in one frame, and the
-// withdrawal of that page's offer, reach only the frame the gesture came from.
 test("a refusal for a player in a frame reaches only that frame", async () => {
   const topUrl = "https://site.example/watch", frameUrl = "https://player.example/embed/1", blob = "blob:https://player.example/inner";
   const h = backgroundHarness({ native: async request => request?.action?.type === "capabilities" ? nativeCapabilities
@@ -3598,8 +3594,6 @@ test("a refusal for a player in a frame reaches only that frame", async () => {
     [["no-single-media", 2], ["status", 2]]);
 });
 
-// Chrome draws an audio control 54 px high, which is room enough for its tile: the gesture on that
-// tile must find the control's source instead of reporting that the player has none.
 test("the tile of a small audio control hands its source to the picker", async () => {
   const audio = { srcObject: null, currentSrc: "https://cdn.example/song.mp3", src: "https://cdn.example/song.mp3", tagName: "AUDIO",
     paused: true, currentTime: 0, readyState: 1, duration: 180, loop: false, muted: false, volume: 1, poster: "",
@@ -3620,8 +3614,6 @@ test("the tile of a small audio control hands its source to the picker", async (
   assert.equal(handoff.action.request.kind, "audio");
 });
 
-// The picker entry exists while the desktop allows video or audio, and the click is judged by the
-// same modes: with video off it opens the picker for audio, and a file-only desktop has no such entry.
 test("the picker entry works in every mode that registers it", async () => {
   const modes = usage => async request => request?.action?.type === "capabilities"
     ? { ok: true, result: { capabilities: { ...nativeCapabilities.result.capabilities, usage_modes: usage } } } : { ok: true, message: "Tamam" };
@@ -3641,9 +3633,6 @@ test("the picker entry works in every mode that registers it", async () => {
   assert.equal(fileOnly.menuEntries.some(entry => entry.id === "ssdownload-media"), false);
 });
 
-// A page-level entry (the document itself or an embed it loads) is the desktop's to offer, like the
-// page tile: without site entries neither the popup nor the source submenu lists one, and the
-// picker entry does not hand the page over either.
 test("page-level candidates are offered only while the desktop offers site entries", async () => {
   const pageUrl = "https://watch.example/film";
   const capability = siteEntries => async request => request?.action?.type === "capabilities"
@@ -3666,8 +3655,6 @@ test("page-level candidates are offered only while the desktop offers site entri
   assert.deepEqual(await offered(true), { popup: 2, submenu: 2, handoffs: 1 });
 });
 
-// A page candidate lives in its frame's record alone, so the worker restarts of MV3 must find that
-// record again even on a tab where the network showed no media.
 test("a page candidate of a tab without media records survives a worker restart", async () => {
   const pageUrl = "https://watch.example/film";
   const h = backgroundHarness();
@@ -3678,8 +3665,6 @@ test("a page candidate of a tab without media records survives a worker restart"
   assert.deepEqual((await restarted.state(7)).videos.map(item => [item.kind, item.url]), [["page", pageUrl]]);
 });
 
-// A text/plain manifest is recognised only once its player reports it, which may be after a restart:
-// the request context the browser observed before it must still be there to join.
 test("a request context of a tab without media records survives a worker restart", async () => {
   const url = "https://cdn.example/list/opaque", pageUrl = "https://player.example/watch";
   const h = backgroundHarness();
@@ -3695,8 +3680,6 @@ test("a request context of a tab without media records survives a worker restart
   assert.deepEqual(JSON.parse(JSON.stringify(item?.requestHeaders ?? null)), { accept: "*/*", referer: pageUrl });
 });
 
-// An app that answers with another capability version was reached: it is reported as the
-// mismatch it is, naming the side to update, and never as a failed connection.
 test("a capability mismatch is reported as such, not as a connection error", async () => {
   const h = backgroundHarness({ local: { uiLanguage: "en" }, native: async request => request?.action?.type === "capabilities"
     ? { ok: true, result: { capabilities: { ...nativeCapabilities.result.capabilities, capability_version: 2 } } } : { ok: true, message: "Tamam" } });

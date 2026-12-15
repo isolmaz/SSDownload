@@ -299,9 +299,6 @@ function hasSkipAdControl(media) {
   return false;
 }
 
-// The smallest box a player's tile stands on: an audio control is a strip, a video needs room
-// for a picture. A player counts as shown by the same rule, so a player with a tile always has
-// the candidate its tile hands over.
 function tileFits(media, rect) {
   const audio = media.tagName === "AUDIO" || (!!usageModes && !usageModes.video);
   return rect.width >= 100 && rect.height >= (audio ? 24 : 60);
