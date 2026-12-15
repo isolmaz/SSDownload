@@ -16327,6 +16327,81 @@ mod tests {
         super::DialogKind::Settings(Box::new(super::settings_fields(value)))
     }
 
+    #[test]
+    fn a_settings_page_switch_paints_the_dialog_once() {
+        use super::*;
+        use std::cell::Cell;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            CallWindowProcW, SetWindowLongPtrW, GWLP_WNDPROC, WNDPROC,
+        };
+
+        thread_local! {
+            static ERASES: Cell<u32> = const { Cell::new(0) };
+            static ORIGINAL: Cell<isize> = const { Cell::new(0) };
+        }
+        unsafe extern "system" fn count(
+            hwnd: HWND,
+            msg: u32,
+            wparam: WPARAM,
+            lparam: LPARAM,
+        ) -> LRESULT {
+            if msg == WM_ERASEBKGND {
+                ERASES.with(|erases| erases.set(erases.get() + 1));
+            }
+            let original = std::mem::transmute::<isize, WNDPROC>(ORIGINAL.get());
+            CallWindowProcW(original, hwnd, msg, wparam, lparam)
+        }
+        for in_modern in [false, true] {
+            for dark in [false, true] {
+                let erases = with_themed_dialog(
+                    dark,
+                    || {
+                        set_modern(in_modern);
+                        settings_kind(crate::model::UiMode::Advanced)
+                    },
+                    settings_width(),
+                    settings_logical_height(in_modern, false) + SETTINGS_FRAME,
+                    |dialog| unsafe {
+                        let hwnd = dialog.hwnd;
+                        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                        pump_messages();
+                        ORIGINAL.set(SetWindowLongPtrW(
+                            hwnd,
+                            GWLP_WNDPROC,
+                            count as *const () as isize,
+                        ));
+                        let tabs = GetDlgItem(hwnd, S_TABS);
+                        let mut erases = Vec::new();
+                        for tab in [1usize, 2, 3, 0] {
+                            ERASES.with(|erases| erases.set(0));
+                            SendMessageW(tabs, TCM_SETCURSEL, tab, 0);
+                            let header = NMHDR {
+                                hwndFrom: tabs,
+                                idFrom: S_TABS as usize,
+                                code: TCN_SELCHANGE,
+                            };
+                            SendMessageW(
+                                hwnd,
+                                WM_NOTIFY,
+                                S_TABS as usize,
+                                &header as *const NMHDR as isize,
+                            );
+                            pump_messages();
+                            erases.push(ERASES.with(Cell::get));
+                        }
+                        SetWindowLongPtrW(hwnd, GWLP_WNDPROC, ORIGINAL.get());
+                        erases
+                    },
+                );
+                assert_eq!(
+                    erases,
+                    [1, 1, 1, 1],
+                    "modern {in_modern}, dark {dark}: the surface is painted once per page"
+                );
+            }
+        }
+    }
+
     /// Answers the "Delete ...?" box of the dialogs on this thread.
     fn answer_removal(yes: bool) {
         super::dialog_commands::TEST_REMOVAL_ANSWER.with(|answer| answer.set(Some(yes)));
