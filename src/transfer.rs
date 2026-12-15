@@ -481,6 +481,11 @@ struct ResumeState {
     /// resume point is the length of the part file. Earlier releases ignore the field.
     #[serde(skip_serializing_if = "Option::is_none")]
     synced: Option<u64>,
+    /// One-connection transfers whose body has arrived whole: the SHA-256 (hex) that the answer
+    /// which delivered it published in `Repr-Digest`. A resumed attempt that finds the body
+    /// complete sends no request, so this is the only digest of the answer it can check.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    repr_digest: Option<String>,
 }
 
 impl Default for ResumeState {
@@ -496,6 +501,7 @@ impl Default for ResumeState {
             checksum: None,
             completed: Vec::new(),
             synced: None,
+            repr_digest: None,
         }
     }
 }
@@ -1015,15 +1021,19 @@ impl SequentialSink {
         self.record(record)
     }
 
-    fn finish(&mut self) -> Result<()> {
+    fn finish(&mut self, repr_digest: Option<String>) -> Result<()> {
         if let Some(ended) = self.cycle.wait() {
             self.absorb(ended);
         }
         let total = Some(self.start + self.written);
-        if self.written == self.recorded && self.state.total == total {
+        if self.written == self.recorded
+            && self.state.total == total
+            && self.state.repr_digest == repr_digest
+        {
             return Ok(());
         }
         self.state.total = total;
+        self.state.repr_digest = repr_digest;
         self.record(Record::Attempted)
     }
 
@@ -1713,7 +1723,7 @@ fn download_http_single(
         return finalize_http(
             request,
             remote,
-            None,
+            previous.and_then(|state| state.repr_digest),
             network,
             &final_name(output, request, remote, None, &remote.url),
             &part,
@@ -1818,7 +1828,7 @@ fn download_http_single(
                 return finalize_http(
                     request,
                     remote,
-                    Some(&headers),
+                    headers.repr_digest.as_deref().and_then(digest::repr_sha256),
                     network,
                     &final_name(output, request, remote, Some(&headers), &current),
                     &part,
@@ -2195,7 +2205,8 @@ fn http_to_file(
             )
         )));
     }
-    sink.finish().map_err(|error| {
+    let repr_digest = headers.repr_digest.as_deref().and_then(digest::repr_sha256);
+    sink.finish(repr_digest).map_err(|error| {
         AttemptFailure::Other(error.context(crate::i18n::ui(
             "Geçici dosya yazılamadı",
             "The temporary file could not be written",
@@ -3857,6 +3868,7 @@ fn prepare_dynamic_state(
         checksum,
         completed: Vec::new(),
         synced: None,
+        repr_digest: None,
     })
 }
 
@@ -4008,6 +4020,7 @@ fn migrate_v2_state(
         checksum,
         completed: normalize_completed(&completed, total)?,
         synced: None,
+        repr_digest: None,
     };
     write_state(&state_path(output), &state).map_err(AttemptFailure::Other)?;
     cleanup_legacy_segments(output);
@@ -4193,6 +4206,7 @@ fn download_ftp_resuming(
         checksum: normalized_checksum(request.checksum.as_deref()),
         completed: Vec::new(),
         synced: Some(offset),
+        repr_digest: None,
     };
     write_state(&state_path, &record)?;
 
@@ -5088,6 +5102,7 @@ fn single_state(request: &AddRequest, remote: &RemoteInfo, synced: u64) -> Resum
         checksum: normalized_checksum(request.checksum.as_deref()),
         completed: Vec::new(),
         synced: Some(synced),
+        repr_digest: None,
     }
 }
 
@@ -5276,7 +5291,7 @@ fn finalize_part(
 fn finalize_http(
     request: &AddRequest,
     remote: &RemoteInfo,
-    response: Option<&ResponseHeaders>,
+    response_digest: Option<String>,
     network: &NetworkGovernor,
     output: &Path,
     part: &Path,
@@ -5298,10 +5313,7 @@ fn finalize_http(
             request.checksum.as_deref(),
         );
     }
-    let header = response
-        .and_then(|headers| headers.repr_digest.as_deref())
-        .and_then(digest::repr_sha256)
-        .or_else(|| remote.repr_digest.clone());
+    let header = response_digest.or_else(|| remote.repr_digest.clone());
     let Some(published) = digest::published(request, header, bytes, control, network) else {
         return finalize_part(output, part, state, bytes, control, None);
     };
@@ -6569,6 +6581,7 @@ mod tests {
             checksum: Some(checksum.clone()),
             completed: Vec::new(),
             synced: None,
+            repr_digest: None,
         };
         assert!(!state_matches(
             &state,
@@ -7254,6 +7267,7 @@ mod tests {
             completed: vec![ByteRange { start: 0, end: 1 }],
             last_modified: None,
             synced: None,
+            repr_digest: None,
         };
         write_state(&state_path(&output), &old_state).unwrap();
         let before = fs::read(state_path(&output)).unwrap();
@@ -8425,6 +8439,7 @@ mod tests {
             checksum: None,
             completed,
             synced: None,
+            repr_digest: None,
         }
     }
 
@@ -9086,6 +9101,7 @@ mod tests {
                 checksum: None,
                 completed: Vec::new(),
                 synced: None,
+                repr_digest: None,
             },
         )
         .unwrap();
