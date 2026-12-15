@@ -1015,9 +1015,6 @@ impl SequentialSink {
         self.record(record)
     }
 
-    /// Makes everything written durable and records the part file as the whole file, so that a
-    /// stop while the file is verified or published resumes at its end and not at an earlier
-    /// record. A record that cannot be written leaves the previous one in place.
     fn finish(&mut self) -> Result<()> {
         if let Some(ended) = self.cycle.wait() {
             self.absorb(ended);
@@ -1407,7 +1404,6 @@ fn download_http(
 }
 
 /// Drops every retained part of `output` and reports that the transfer starts over from byte zero.
-/// A part that cannot be deleted fails the restart: the next pass would find it again.
 fn restart_from_zero(
     output: &Path,
     total: Option<u64>,
@@ -2161,8 +2157,6 @@ fn http_to_file(
         None if close_delimited(&headers) => (remote.total, false),
         None => (None, true),
     };
-    // A body that ends before its length was cut short, however its end was marked, as libcurl
-    // reports one that ends before its `Content-Length`.
     let perform_result = perform_result.and_then(|()| match length {
         Some(length) if current < length => Err(curl::Error::new(curl_sys::CURLE_PARTIAL_FILE)),
         _ => Ok(()),
@@ -5494,7 +5488,6 @@ fn append_suffix(path: &Path, suffix: &str) -> PathBuf {
 fn remove_if_exists(path: &Path) {
     let _ = fs::remove_file(path);
 }
-/// Deletes `path` unless it is already gone.
 fn remove_existing(path: &Path) -> std::io::Result<()> {
     match fs::remove_file(path) {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),

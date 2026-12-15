@@ -1591,8 +1591,6 @@ fn a_close_delimited_body_that_ends_before_the_head_length_is_kept_and_retried()
     )
     .unwrap_err();
     assert!(!output.exists());
-    // The engine tries the download again, as it does for a body that falls short of its
-    // `Content-Length`, and the next attempt continues from the bytes received.
     assert!(crate::engine::retryable_error(&error), "{error:#}");
     assert_eq!(retained_bytes(&output), Some(MIB));
 
@@ -2317,8 +2315,6 @@ fn a_restart_that_cannot_delete_the_partial_file_fails_with_what_kept_it() {
     });
     let directory = TempDir::new("restart-held-part");
     let output = directory.0.join("payload.bin");
-    // A part file without a record proves no source, so the download starts over, and another
-    // program holds the part file that the restart has to delete.
     fs::write(part_path(&output), &pattern(1, size)[..1000]).unwrap();
     let held = hold_against_replacement(&part_path(&output));
     let error = fetch(
@@ -2331,8 +2327,6 @@ fn a_restart_that_cannot_delete_the_partial_file_fails_with_what_kept_it() {
     )
     .unwrap_err();
     drop(held);
-    // The engine retries a file that another program holds for a moment; kept partial data would
-    // instead wait for a new source address.
     assert!(!preserves_partial(&error), "{error:#}");
     assert!(crate::engine::retryable_error(&error), "{error:#}");
 }
@@ -2348,8 +2342,6 @@ fn a_one_connection_download_paused_while_it_is_verified_keeps_every_byte_it_rec
     request.checksum = Some(pattern_sha256(1, size));
     let directory = TempDir::new("paused-in-verification");
     let output = directory.0.join("payload.bin");
-    // The report that the whole body has arrived comes before the checksum is computed, so the
-    // pause it asks for stops the verification.
     let control = TransferControl::default();
     let pausing = control.clone();
     let error = fetch(&request, &output, &control, 1, 1, &mut |progress| {
