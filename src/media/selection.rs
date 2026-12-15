@@ -183,7 +183,7 @@ enum Mp4Fit {
 }
 
 /// Extensions of containers that share MP4's codecs.
-const MP4_FAMILY_EXTENSIONS: &[&str] = &["mp4", "m4v", "m4a", "mov"];
+pub(super) const MP4_FAMILY_EXTENSIONS: &[&str] = &["mp4", "m4v", "m4a", "mov"];
 
 /// Extensions of containers whose streams (Theora, Vorbis, Opus, VP8, VP9, Windows Media, FLAC)
 /// MP4 cannot take without re-encoding.
