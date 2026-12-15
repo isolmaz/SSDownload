@@ -1831,13 +1831,13 @@ fn live_from_start_request(request: &AddRequest) -> AddRequest {
 }
 
 /// Whether yt-dlp answered with formats that begin at a live stream's start: it keeps only
-/// those when asked for them and the site offers them.
+/// those when asked for them and the site offers them. A playlist holds them in its entries.
 fn from_start_formats(inspection: &Value) -> bool {
-    inspection["formats"].as_array().is_some_and(|formats| {
-        formats
-            .iter()
-            .any(|format| format["is_from_start"].as_bool() == Some(true))
-    })
+    std::iter::once(inspection)
+        .chain(inspection["entries"].as_array().into_iter().flatten())
+        .filter_map(|item| item["formats"].as_array())
+        .flatten()
+        .any(|format| format["is_from_start"].as_bool() == Some(true))
 }
 
 /// The partial files of a stopped live recording: the tool's `.part` outputs, never its
