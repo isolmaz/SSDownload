@@ -95,14 +95,20 @@ pub(super) fn synchronized_version_path(destination: &Path, sha256: &str) -> Res
     Ok(destination.with_file_name(name))
 }
 
-fn publish_if_absent(temporary: &mut TemporarySyncFile, target: &Path) -> Result<bool> {
+#[derive(PartialEq, Eq)]
+enum Publication {
+    Published,
+    AlreadyPresent,
+}
+
+fn publish_if_absent(temporary: &mut TemporarySyncFile, target: &Path) -> Result<Publication> {
     let _lock = crate::output::OutputLock::acquire(target)?;
     match move_file(temporary.path(), target, false) {
         Ok(()) => {
             temporary.published();
-            Ok(true)
+            Ok(Publication::Published)
         }
-        Err(_) if target.exists() => Ok(false),
+        Err(_) if target.exists() => Ok(Publication::AlreadyPresent),
         Err(error) => Err(error).context(crate::i18n::ui(
             "Senkronizasyon sürümü güvenle yayımlanamadı",
             "The synchronization version could not be published safely",
@@ -335,9 +341,9 @@ pub(super) fn perform_synchronization(
             "The synchronization file could not be published atomically",
         ))?;
         temporary.published();
-    } else if !publish_if_absent(&mut temporary, destination)? {
+    } else if publish_if_absent(&mut temporary, destination)? == Publication::AlreadyPresent {
         let version = synchronized_version_path(destination, &sha256)?;
-        if !publish_if_absent(&mut temporary, &version)?
+        if publish_if_absent(&mut temporary, &version)? == Publication::AlreadyPresent
             && (!version.is_file() || digest_file(&version)? != sha256)
         {
             bail!(
