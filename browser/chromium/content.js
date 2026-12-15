@@ -299,6 +299,14 @@ function hasSkipAdControl(media) {
   return false;
 }
 
+// The smallest box a player's tile stands on: an audio control is a strip, a video needs room
+// for a picture. A player counts as shown by the same rule, so a player with a tile always has
+// the candidate its tile hands over.
+function tileFits(media, rect) {
+  const audio = media.tagName === "AUDIO" || (!!usageModes && !usageModes.video);
+  return rect.width >= 100 && rect.height >= (audio ? 24 : 60);
+}
+
 function players() {
   return [...queryMediaRoots("video, audio")].map(media => {
     const current = media.currentSrc || media.src || "";
@@ -322,7 +330,7 @@ function players() {
     return {id:identity.id, urls:[current, ...[...media.querySelectorAll("source[src]")].map(s=>s.src)].map(absoluteUrl).filter(Boolean),
       title:elementTitle || pageTitle(), explicitTitle:!!elementTitle, titleSource:elementTitle?"element":"page",
       poster:media.poster || "", active:media.paused === false, played:media.currentTime>0 || media.readyState>=2,
-      visible:!rect || (rect.width>=100 && rect.height>=60 && media.checkVisibility?.()!==false), concealed,
+      visible:!rect || (tileFits(media, rect) && media.checkVisibility?.()!==false), concealed,
       since:identity.since, duration:Number.isFinite(media.duration)?media.duration:null,
       loop:media.loop===true, muted:media.muted===true || media.volume===0,
       userActivated:Date.now()-lastUserGestureAt<15000, adSignals,tracks:playerTracks(media,identity.id)};
@@ -879,11 +887,10 @@ function paintOverlays() {
     button.title=usageModeTitle();
     const rect = node.getBoundingClientRect();
     const description=descriptions.find(p=>p.id===playerIds.get(node)?.id);
-    const minimumHeight=mediaKind==="audio"?24:60;
     // An element with no address of its own, never started, is no source producer: its tile
     // could only fail, and a document with recognised player markup keeps the page-level tile
     // for that case instead.
-    const withdrawn = (description && !description.urls.length && !description.active && !description.played) || rect.width < 100 || rect.height < minimumHeight || rect.bottom < 0 || rect.top > innerHeight
+    const withdrawn = (description && !description.urls.length && !description.active && !description.played) || !tileFits(node, rect) || rect.bottom < 0 || rect.top > innerHeight
       || rect.right < 0 || rect.left > innerWidth
       || node.checkVisibility?.()===false || description?.concealed || description?.adSignals.length>=2 || hiddenMedia.has(node) || pageHidden();
     hideTile(button, withdrawn);
