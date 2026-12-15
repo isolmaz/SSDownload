@@ -2317,6 +2317,21 @@ fn the_beginning_is_recorded_only_where_the_site_offers_it() {
     assert!(!from_start_formats(&json!({"title": "no formats"})));
 }
 
+/// A live stream the tool answers as a playlist keeps its formats in the entries; their
+/// beginning is recorded as that of a single stream is.
+#[test]
+fn the_beginning_of_a_live_playlist_entry_is_recorded_where_the_site_offers_it() {
+    let offered = json!({"_type": "playlist", "entries": [
+        null,
+        {"is_live": true, "formats": [{"format_id": "160p", "is_from_start": true}]}
+    ]});
+    assert!(from_start_formats(&offered));
+    let live_only = json!({"_type": "playlist", "entries": [
+        {"is_live": true, "formats": [{"format_id": "160p"}]}
+    ]});
+    assert!(!from_start_formats(&live_only));
+}
+
 /// A stopped recording keeps its `.part` outputs; the per-fragment pieces and empty files
 /// are not media to keep.
 #[test]
