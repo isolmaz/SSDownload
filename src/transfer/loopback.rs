@@ -2309,6 +2309,35 @@ fn a_transport_error_stays_a_transport_error_when_the_record_cannot_be_written()
 }
 
 #[test]
+fn a_restart_that_cannot_delete_the_partial_file_fails_with_what_kept_it() {
+    let size = 64 * 1024;
+    let server = Server::start(Config {
+        size,
+        ..Config::default()
+    });
+    let directory = TempDir::new("restart-held-part");
+    let output = directory.0.join("payload.bin");
+    // A part file without a record proves no source, so the download starts over, and another
+    // program holds the part file that the restart has to delete.
+    fs::write(part_path(&output), &pattern(1, size)[..1000]).unwrap();
+    let held = hold_against_replacement(&part_path(&output));
+    let error = fetch(
+        &request_for(&server),
+        &output,
+        &TransferControl::default(),
+        1,
+        1,
+        &mut |_| {},
+    )
+    .unwrap_err();
+    drop(held);
+    // The engine retries a file that another program holds for a moment; kept partial data would
+    // instead wait for a new source address.
+    assert!(!preserves_partial(&error), "{error:#}");
+    assert!(crate::engine::retryable_error(&error), "{error:#}");
+}
+
+#[test]
 fn a_one_connection_download_paused_while_it_is_verified_keeps_every_byte_it_received() {
     let size = 256 * 1024 + 7;
     let server = Server::start(Config {
