@@ -2301,6 +2301,59 @@ fn a_finish_request_stops_the_tool_with_its_own_outcome() {
     fs::remove_dir_all(&root).unwrap();
 }
 
+/// Once the tool post-processes, the stream has ended and its `.part` files are already renamed
+/// into the file the tool is finishing, so a finish request then keeps that file.
+#[test]
+fn a_finish_request_during_post_processing_keeps_the_file_the_tool_finishes() {
+    let root = std::env::temp_dir().join(format!("ssdownload-live-test-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&root).unwrap();
+    let finished = root.join("media.mp4");
+    fs::write(&finished, b"merged").unwrap();
+    let variable = format!("SSDOWNLOAD_TEST_FILE_{}", uuid::Uuid::new_v4().simple());
+    let script = format!(
+        "[Console]::Error.WriteLine('{POSTPROCESS_PREFIX}started'); \
+         Start-Sleep -Milliseconds 1500; \
+         [Console]::Error.WriteLine('{POSTPROCESS_PREFIX}finished'); \
+         [Console]::Out.WriteLine('{FILE_PREFIX}' + $env:{variable})"
+    );
+    let args = vec![
+        "-NoProfile".into(),
+        "-NonInteractive".into(),
+        "-Command".into(),
+        script,
+    ];
+    std::env::set_var(&variable, serde_json::to_string(&finished.to_string_lossy()).unwrap());
+    let mut running =
+        RunningDownload::spawn_with_proxy(Path::new("powershell.exe"), &args, b"", None).unwrap();
+    std::env::remove_var(&variable);
+    let control = TransferControl::default();
+    let mut last_path = None;
+
+    let result = monitor_download(
+        &mut running,
+        &control,
+        0,
+        &mut |update| {
+            if update.processing {
+                control.finish_recording();
+            }
+        },
+        &mut HashSet::new(),
+        &mut last_path,
+        None,
+    )
+    .unwrap();
+
+    assert!(control.finish_requested());
+    assert!(
+        matches!(result, MonitorOutcome::Exited(status) if status.success()),
+        "the tool was stopped before it finished its file"
+    );
+    assert_eq!(last_path, Some(finished));
+    drop(running);
+    fs::remove_dir_all(&root).unwrap();
+}
+
 /// The beginning is recorded only where yt-dlp answered with formats that start there; a
 /// site without them is recorded from now on.
 #[test]
