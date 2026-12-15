@@ -4672,6 +4672,39 @@ mod extractor_error_tests {
     }
 
     #[test]
+    fn every_iso_639_1_language_gets_a_three_letter_mp4_tag_of_the_same_language() {
+        // A code left at two letters never reaches an MP4 file, so the selected language reads
+        // back as undetermined and fails the output check with SSD-MED-016.
+        let iso_639_1 = "aa ab ae af ak am an ar as av ay az ba be bg bh bi bm bn bo br bs ca \
+                         ce ch co cr cs cu cv cy da de dv dz ee el en eo es et eu fa ff fi fj \
+                         fo fr fy ga gd gl gn gu gv ha he hi ho hr ht hu hy hz ia id ie ig ii \
+                         ik io is it iu ja jv ka kg ki kj kk kl km kn ko kr ks ku kv kw ky la \
+                         lb lg li ln lo lt lu lv mg mh mi mk ml mn mr ms mt my na nb nd ne ng \
+                         nl nn no nr nv ny oc oj om or os pa pi pl ps pt qu rm rn ro ru rw sa \
+                         sc sd se sg si sk sl sm sn so sq sr ss st su sv sw ta te tg th ti tk \
+                         tl tn to tr ts tt tw ty ug uk ur uz ve vi vo wa wo xh yi yo za zh zu";
+        assert_eq!(iso_639_1.split_ascii_whitespace().count(), 184);
+        for code in iso_639_1.split_ascii_whitespace() {
+            let tag = tag_language(code, Some("mp4"));
+            assert!(
+                tag.len() == 3 && tag.bytes().all(|byte| byte.is_ascii_lowercase()),
+                "{code} -> {tag}"
+            );
+            assert_eq!(super::language_key(&tag), code, "{code} -> {tag}");
+        }
+        for (code, tag) in [
+            ("zu", "zul"),
+            ("xh", "xho"),
+            ("yo", "yor"),
+            ("bo", "bod"),
+            ("fj", "fij"),
+            ("mi", "mri"),
+        ] {
+            assert_eq!(tag_language(code, Some("mp4")), tag);
+        }
+    }
+
+    #[test]
     fn a_missing_requested_format_is_recognized_and_lists_what_remains() {
         // The wording yt-dlp used for the reported 800p selection failure.
         assert!(format_unavailable(
