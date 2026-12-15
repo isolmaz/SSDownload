@@ -1593,6 +1593,7 @@ impl Actor {
         if self.store.delete_jobs(&old).is_ok() {
             for id in old {
                 self.jobs.remove(&id);
+                self.quota_accounted.remove(&id);
                 let _ = crate::recovery::forget(&self.paths, &id);
             }
             self.publish();
@@ -1770,6 +1771,7 @@ impl Actor {
         self.store.delete_jobs(&ids)?;
         for (id, queue_id) in completed {
             self.jobs.remove(&id);
+            self.quota_accounted.remove(&id);
             self.disarm_if_empty(&queue_id);
             if let Err(error) = crate::recovery::forget(&self.paths, &id) {
                 self.warning = Some(crate::i18n::ui_format!(
