@@ -3694,3 +3694,12 @@ test("a request context of a tab without media records survives a worker restart
   const item = (await restarted.state(7)).items[0];
   assert.deepEqual(JSON.parse(JSON.stringify(item?.requestHeaders ?? null)), { accept: "*/*", referer: pageUrl });
 });
+
+// An app that answers with another capability version was reached: it is reported as the
+// mismatch it is, naming the side to update, and never as a failed connection.
+test("a capability mismatch is reported as such, not as a connection error", async () => {
+  const h = backgroundHarness({ local: { uiLanguage: "en" }, native: async request => request?.action?.type === "capabilities"
+    ? { ok: true, result: { capabilities: { ...nativeCapabilities.result.capabilities, capability_version: 2 } } } : { ok: true, message: "Tamam" } });
+  await h.settle();
+  assert.equal((await popupState(h)).capabilityError, "The desktop app's capability protocol is incompatible. Update the SSDownload desktop app.");
+});
