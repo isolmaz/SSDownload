@@ -2089,8 +2089,6 @@ mod tests {
             })
             .collect::<Vec<_>>();
         let extra = ["hdnts=exp=1~hmac=ab".to_owned(), "x=2".to_owned()];
-        // The initialization section gets it too; a parameter of the same name in the playlist's
-        // address gives way to the extractor's, and the others stay.
         assert_eq!(
             requested,
             [
