@@ -1567,30 +1567,52 @@ fn a_probe_that_matches_the_record_vouches_for_a_partial_answer_without_validato
 }
 
 #[test]
-fn a_close_delimited_body_that_ends_before_the_head_length_is_not_published() {
+fn a_close_delimited_body_that_ends_before_the_head_length_is_kept_and_retried() {
     let size = 3 * MIB + 11;
     let server = Server::start(Config {
         size,
         get_length_header: false,
         cut_body: Some(CutBody {
             after_bytes: MIB,
-            responses: 10,
+            responses: 1,
         }),
         ..Config::default()
     });
+    let request = request_for(&server);
     let directory = TempDir::new("truncated-close-delimited");
     let output = directory.0.join("payload.bin");
-    let result = fetch(
-        &request_for(&server),
+    let error = fetch(
+        &request,
         &output,
         &TransferControl::default(),
         1,
         1,
         &mut |_| {},
-    );
-    assert!(result.is_err());
+    )
+    .unwrap_err();
     assert!(!output.exists());
-    assert_eq!(fs::metadata(part_path(&output)).unwrap().len(), MIB);
+    // The engine tries the download again, as it does for a body that falls short of its
+    // `Content-Length`, and the next attempt continues from the bytes received.
+    assert!(crate::engine::retryable_error(&error), "{error:#}");
+    assert_eq!(retained_bytes(&output), Some(MIB));
+
+    server.wait_idle();
+    let first_attempt = server.log().len();
+    let result = fetch(
+        &request,
+        &output,
+        &TransferControl::default(),
+        1,
+        1,
+        &mut |_| {},
+    )
+    .unwrap_or_else(|error| panic!("{error:#}"));
+    assert_eq!(file_sha256(&result.path), pattern_sha256(1, size));
+    server.wait_idle();
+    let log = server.log();
+    let gets = data_gets(&log[first_attempt..]).collect::<Vec<_>>();
+    assert_eq!(gets.len(), 1, "{log:?}");
+    assert_eq!(gets[0].range, Some(format!("bytes={MIB}-")));
 }
 
 #[test]
