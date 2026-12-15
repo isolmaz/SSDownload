@@ -1021,7 +1021,7 @@ impl SequentialSink {
         self.record(record)
     }
 
-    fn finish(&mut self, repr_digest: Option<String>) -> Result<()> {
+    fn record_complete(&mut self, repr_digest: Option<String>) -> Result<()> {
         if let Some(ended) = self.cycle.wait() {
             self.absorb(ended);
         }
@@ -2206,7 +2206,7 @@ fn http_to_file(
         )));
     }
     let repr_digest = headers.repr_digest.as_deref().and_then(digest::repr_sha256);
-    sink.finish(repr_digest).map_err(|error| {
+    sink.record_complete(repr_digest).map_err(|error| {
         AttemptFailure::Other(error.context(crate::i18n::ui(
             "Geçici dosya yazılamadı",
             "The temporary file could not be written",
