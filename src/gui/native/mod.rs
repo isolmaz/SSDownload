@@ -2240,9 +2240,7 @@ unsafe extern "system" fn main_proc(
             0
         }
         WM_CLIPBOARDUPDATE => {
-            if ui.snapshot.settings.clipboard_watch {
-                handle_clipboard_change(ui);
-            }
+            handle_clipboard_change(ui);
             0
         }
         WM_TRAY => {
@@ -7498,6 +7496,9 @@ unsafe fn clipboard_urls() -> Vec<String> {
     extract_urls(&clipboard_text())
 }
 unsafe fn handle_clipboard_change(ui: &mut MainUi) {
+    if !ui.snapshot.settings.clipboard_watch {
+        return;
+    }
     if clipboard_link_to_announce(clipboard_text(), &mut ui.clipboard_sequence_text) {
         announce_clipboard_link(ui);
     }
