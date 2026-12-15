@@ -413,7 +413,7 @@ pub(crate) struct RemoteInfo {
     /// A redirect led to `url`, so a web page answering there is a sign-in or interstitial page
     /// and not the file. `download` clears it for a requested name that is a page's.
     refuse_page: bool,
-    /// The name the file is saved under unless the answer names it (see `final_name`), which
+    /// The name the file is saved under unless the answer names it (see `answer_name`), which
     /// `download` sets. With the answer it decides whether a page that no redirect led to is
     /// the file (`page_named_as_file`).
     job_name: Option<String>,
@@ -486,6 +486,12 @@ struct ResumeState {
     /// complete sends no request, so this is the only digest of the answer it can check.
     #[serde(skip_serializing_if = "Option::is_none")]
     repr_digest: Option<String>,
+    /// One-connection transfers whose body has arrived whole: the name that the answer which
+    /// delivered it gave the file (`answer_name`), which can come from its `Content-Disposition`
+    /// or from the address it redirected to. A resumed attempt that finds the body complete
+    /// sends no request, so it publishes the file under this name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
 }
 
 impl Default for ResumeState {
@@ -502,6 +508,7 @@ impl Default for ResumeState {
             completed: Vec::new(),
             synced: None,
             repr_digest: None,
+            name: None,
         }
     }
 }
@@ -1021,7 +1028,7 @@ impl SequentialSink {
         self.record(record)
     }
 
-    fn record_complete(&mut self, repr_digest: Option<String>) -> Result<()> {
+    fn record_complete(&mut self, repr_digest: Option<String>, name: Option<String>) -> Result<()> {
         if let Some(ended) = self.cycle.wait() {
             self.absorb(ended);
         }
@@ -1029,11 +1036,13 @@ impl SequentialSink {
         if self.written == self.recorded
             && self.state.total == total
             && self.state.repr_digest == repr_digest
+            && self.state.name == name
         {
             return Ok(());
         }
         self.state.total = total;
         self.state.repr_digest = repr_digest;
+        self.state.name = name;
         self.record(Record::Attempted)
     }
 
@@ -1720,12 +1729,18 @@ fn download_http_single(
         settle_part(&part, offset)?;
     }
     if remote.total == Some(offset) && offset > 0 && resumable {
+        let finished = previous.unwrap_or_default();
         return finalize_http(
             request,
             remote,
-            previous.and_then(|state| state.repr_digest),
+            finished.repr_digest,
             network,
-            &final_name(output, request, remote, None, &remote.url),
+            &final_name(
+                output,
+                finished
+                    .name
+                    .or_else(|| answer_name(request, remote, None, &remote.url)),
+            ),
             &part,
             &state_path,
             offset,
@@ -1830,7 +1845,10 @@ fn download_http_single(
                     remote,
                     headers.repr_digest.as_deref().and_then(digest::repr_sha256),
                     network,
-                    &final_name(output, request, remote, Some(&headers), &current),
+                    &final_name(
+                        output,
+                        answer_name(request, remote, Some(&headers), &current),
+                    ),
                     &part,
                     &state_path,
                     offset.saturating_add(written),
@@ -2202,7 +2220,8 @@ fn http_to_file(
         )));
     }
     let repr_digest = headers.repr_digest.as_deref().and_then(digest::repr_sha256);
-    sink.record_complete(repr_digest).map_err(|error| {
+    let name = answer_name(request, remote, Some(&headers), url);
+    sink.record_complete(repr_digest, name).map_err(|error| {
         AttemptFailure::Other(error.context(crate::i18n::ui(
             "Geçici dosya yazılamadı",
             "The temporary file could not be written",
@@ -2952,7 +2971,7 @@ fn download_segmented(
             remote,
             None,
             network,
-            &final_name(output, request, remote, None, &remote.url),
+            &final_name(output, answer_name(request, remote, None, &remote.url)),
             &part,
             &state_path,
             total,
@@ -3391,7 +3410,7 @@ fn download_segmented(
         remote,
         None,
         network,
-        &final_name(output, request, remote, None, &remote.url),
+        &final_name(output, answer_name(request, remote, None, &remote.url)),
         &part,
         &state_path,
         total,
@@ -3876,6 +3895,7 @@ fn prepare_dynamic_state(
         completed: Vec::new(),
         synced: None,
         repr_digest: None,
+        name: None,
     })
 }
 
@@ -4028,6 +4048,7 @@ fn migrate_v2_state(
         completed: normalize_completed(&completed, total)?,
         synced: None,
         repr_digest: None,
+        name: None,
     };
     write_state(&state_path(output), &state).map_err(AttemptFailure::Other)?;
     cleanup_legacy_segments(output);
@@ -4214,6 +4235,7 @@ fn download_ftp_resuming(
         completed: Vec::new(),
         synced: Some(offset),
         repr_digest: None,
+        name: None,
     };
     write_state(&state_path, &record)?;
 
@@ -5110,6 +5132,7 @@ fn single_state(request: &AddRequest, remote: &RemoteInfo, synced: u64) -> Resum
         completed: Vec::new(),
         synced: Some(synced),
         repr_digest: None,
+        name: None,
     }
 }
 
@@ -5641,7 +5664,7 @@ fn page_refused(headers: &ResponseHeaders, remote: &RemoteInfo) -> bool {
 
 /// Whether the answer to a request that no redirect led through is a web page that stands in for
 /// a file: the page is not an attachment and the name the file is saved under, the one the
-/// answer's `Content-Disposition` gives when the job's name is not fixed (`final_name`), has the
+/// answer's `Content-Disposition` gives when the job's name is not fixed (`answer_name`), has the
 /// extension of a file that is not a page's. A name that is a page's, or has no such extension,
 /// takes the page.
 fn page_named_as_file(
@@ -5919,29 +5942,33 @@ pub(crate) fn throttle(
     }
 }
 
-/// The path a finished download is published at. A name the user chose or the browser handed
-/// over stays. Otherwise the name comes from the `Content-Disposition` of the answer that
-/// delivered the file (`response`) or of the probe, then from the file name of `source`, the
-/// address the bytes came from, or of the address the probe ended at, and failing all from
-/// `output`, the name the job was added with.
-fn final_name(
-    output: &Path,
+/// The name the server gives a finished download, none when the user chose the name or the
+/// browser handed it over. It comes from the `Content-Disposition` of the answer that delivered
+/// the file (`response`) or of the probe, then from the file name of `source`, the address the
+/// bytes came from, or of the address the probe ended at.
+fn answer_name(
     request: &AddRequest,
     remote: &RemoteInfo,
     response: Option<&ResponseHeaders>,
     source: &Url,
-) -> PathBuf {
-    if request.filename.is_none() {
-        if let Some(name) = response
-            .and_then(|headers| headers.filename.clone())
-            .or_else(|| remote.filename.clone())
-            .or_else(|| redirected_file_name(request, source))
-            .or_else(|| redirected_file_name(request, &remote.url))
-        {
-            return output.with_file_name(crate::engine::safe_filename(&name, "download"));
-        }
+) -> Option<String> {
+    if request.filename.is_some() {
+        return None;
     }
-    output.to_owned()
+    response
+        .and_then(|headers| headers.filename.clone())
+        .or_else(|| remote.filename.clone())
+        .or_else(|| redirected_file_name(request, source))
+        .or_else(|| redirected_file_name(request, &remote.url))
+}
+
+/// The path a finished download is published at: `output` renamed to `name` (`answer_name`),
+/// and without a name `output`, the name the job was added with.
+fn final_name(output: &Path, name: Option<String>) -> PathBuf {
+    name.map_or_else(
+        || output.to_owned(),
+        |name| output.with_file_name(crate::engine::safe_filename(&name, "download")),
+    )
 }
 
 /// The last path segment of `source`, the address a download's redirects led to, when the
@@ -6589,6 +6616,7 @@ mod tests {
             completed: Vec::new(),
             synced: None,
             repr_digest: None,
+            name: None,
         };
         assert!(!state_matches(
             &state,
@@ -7275,6 +7303,7 @@ mod tests {
             last_modified: None,
             synced: None,
             repr_digest: None,
+            name: None,
         };
         write_state(&state_path(&output), &old_state).unwrap();
         let before = fs::read(state_path(&output)).unwrap();
@@ -8447,6 +8476,7 @@ mod tests {
             completed,
             synced: None,
             repr_digest: None,
+            name: None,
         }
     }
 
@@ -9109,6 +9139,7 @@ mod tests {
                 completed: Vec::new(),
                 synced: None,
                 repr_digest: None,
+                name: None,
             },
         )
         .unwrap();
