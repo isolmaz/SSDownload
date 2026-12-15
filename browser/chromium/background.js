@@ -997,7 +997,9 @@ function validateCapabilities(response) {
     // An app with a later protocol or capability set than this extension knows makes the
     // extension the side to update; anything else asks for the app's update.
     const laterApp=value?.protocol>2 || (value?.protocol===2 && value?.capability_version>3);
-    throw new Error(laterApp?t("capabilityExtensionOutdated"):t("capabilityProtocolMismatch"));
+    const error=new Error(laterApp?t("capabilityExtensionOutdated"):t("capabilityProtocolMismatch"));
+    error.code="SSD-BRG-006";
+    throw error;
   }
   // Authorized source refreshes are the only jobs the browser transfer may start;
   // the desktop lists them here and re-checks the identity on every start.
@@ -1058,7 +1060,9 @@ async function refreshCapabilities() {
       if (capabilityState.completedJobs !== null) noteCompletedJobs(capabilityState.completedJobs);
     } catch(error) {
       const raw=String(error?.message||error);
-      capabilityState={status:"error",usageModes:null,sourceRefreshJobs:[],checkedAt:Date.now(),error:nativeErrorMessage(error),
+      // An app that answered with other versions was reached: its mismatch is no connection error.
+      capabilityState={status:"error",usageModes:null,sourceRefreshJobs:[],checkedAt:Date.now(),
+        error:error?.code==="SSD-BRG-006"?raw:nativeErrorMessage(error),
         appMissing:APP_MISSING.test(raw)&&!/forbidden/i.test(raw)};
     }
     // A tab switch or a debounced discovery refresh re-reads facts the tabs
