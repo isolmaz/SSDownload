@@ -869,3 +869,33 @@ pub(super) fn verify_media_output(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_selected_codec_without_an_alias_matches_the_same_codec_in_the_output() {
+        let info = media_info_from_json(&json!({"duration": 10, "formats": [
+            {"format_id": "v", "height": 360, "vcodec": "vp8", "acodec": "none"},
+            {"format_id": "a", "vcodec": "none", "acodec": "mp2"}
+        ]}))
+        .unwrap();
+        let request = AddRequest {
+            kind: DownloadKind::Video,
+            video_format_id: Some("v".into()),
+            audio_format_id: Some("a".into()),
+            ..AddRequest::default()
+        };
+        let probe = |video: &str, audio: &str| {
+            json!({"streams": [
+                {"codec_type": "video", "codec_name": video, "height": 360},
+                {"codec_type": "audio", "codec_name": audio}
+            ], "format": {"duration": "10"}})
+        };
+        validate_probe(&probe("vp8", "mp2"), &request, &info).unwrap();
+        assert!(validate_probe(&probe("vp9", "mp2"), &request, &info).is_err());
+        assert!(validate_probe(&probe("vp8", "mp3"), &request, &info).is_err());
+    }
+}
