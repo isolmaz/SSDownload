@@ -2167,11 +2167,7 @@ fn http_to_file(
         None if close_delimited(&headers) => (remote.total, false),
         None => (None, true),
     };
-    let perform_result = perform_result.and_then(|()| match length {
-        Some(length) if current < length => Err(curl::Error::new(curl_sys::CURLE_PARTIAL_FILE)),
-        _ => Ok(()),
-    });
-    if let Err(error) = perform_result {
+    if let Err(error) = short_body_as_partial_file(perform_result, current, length) {
         let error = governed_transport_error(
             &easy,
             error,
@@ -2226,6 +2222,17 @@ fn http_to_file(
         phase: crate::i18n::ui("İndiriliyor", "Downloading").into(),
     });
     Ok((headers, written))
+}
+
+fn short_body_as_partial_file(
+    performed: std::result::Result<(), curl::Error>,
+    received: u64,
+    length: Option<u64>,
+) -> std::result::Result<(), curl::Error> {
+    performed.and_then(|()| match length {
+        Some(length) if received < length => Err(curl::Error::new(curl_sys::CURLE_PARTIAL_FILE)),
+        _ => Ok(()),
+    })
 }
 
 #[derive(Debug, Clone, Copy)]
