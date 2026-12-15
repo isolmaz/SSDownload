@@ -3599,3 +3599,25 @@ test("a refusal for a player in a frame reaches only that frame", async () => {
   assert.deepEqual(h.tabMessages.filter(message => ["no-single-media", "status"].includes(message.command)).map(message => [message.command, message.frameId]),
     [["no-single-media", 2], ["status", 2]]);
 });
+
+// Chrome draws an audio control 54 px high, which is room enough for its tile: the gesture on that
+// tile must find the control's source instead of reporting that the player has none.
+test("the tile of a small audio control hands its source to the picker", async () => {
+  const audio = { srcObject: null, currentSrc: "https://cdn.example/song.mp3", src: "https://cdn.example/song.mp3", tagName: "AUDIO",
+    paused: true, currentTime: 0, readyState: 1, duration: 180, loop: false, muted: false, volume: 1, poster: "",
+    getAttribute() { return null; }, querySelectorAll() { return []; },
+    getBoundingClientRect() { return { left: 10, top: 20, right: 310, bottom: 74, width: 300, height: 54 }; },
+    checkVisibility() { return true; } };
+  const page = contentHarness({ nodes: { "video, audio": [audio] }, reply: { status: "ready", usageModes: { video: true, file: true, audio: true } } });
+  await vm.runInContext("refreshUsageModes()", page.context);
+  const [tile] = page.buttons;
+  assert.equal(tile.hidden, false, "the control carries its tile");
+  page.gesture(tile);
+  const gesture = page.sent.find(message => message.event === "download-video");
+  const h = backgroundHarness();
+  const reply = await h.content(gesture);
+  assert.equal(reply?.error, undefined);
+  const handoff = h.nativeRequests.find(request => request?.action?.type === "browser_media");
+  assert.equal(handoff?.action.request.url, "https://cdn.example/song.mp3");
+  assert.equal(handoff.action.request.kind, "audio");
+});
