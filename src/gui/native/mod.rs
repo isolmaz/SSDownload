@@ -5455,8 +5455,13 @@ unsafe fn refresh(ui: &mut MainUi, force_rows: bool) {
             refresh_main_surfaces(ui);
         }
     }
-    if snapshot.settings.clipboard_watch && !ui.snapshot.settings.clipboard_watch {
-        handle_clipboard_change(ui);
+    if link_on_watching_turned_on(
+        &ui.snapshot.settings,
+        &snapshot.settings,
+        || clipboard_text(),
+        &mut ui.clipboard_sequence_text,
+    ) {
+        announce_clipboard_link(ui);
     }
     apply_menu_mode(ui, &snapshot);
     update_tools_menu(ui, &snapshot);
@@ -7496,23 +7501,42 @@ unsafe fn clipboard_urls() -> Vec<String> {
 /// The caller decides that the clipboard is watched: `refresh` does so from the settings it is
 /// about to apply, before `ui.snapshot` holds them.
 unsafe fn handle_clipboard_change(ui: &mut MainUi) {
-    let value = clipboard_text();
-    if value.is_empty() || value == ui.clipboard_sequence_text {
-        return;
+    if clipboard_link_to_announce(clipboard_text(), &mut ui.clipboard_sequence_text) {
+        announce_clipboard_link(ui);
     }
-    ui.clipboard_sequence_text = value.clone();
-    let urls = extract_urls(&value);
-    if !urls.is_empty() {
-        notify(
-            ui,
-            crate::i18n::ui("Bağlantı bulundu", "Link found"),
-            crate::i18n::ui(
-                "Yeni indirme için Ctrl+N tuşlarına basın.",
-                "Press Ctrl+N for a new download.",
-            ),
-            false,
-        );
+}
+/// Whether a refresh from the `shown` settings to the `next` ones has a link to announce: turning
+/// clipboard watching on checks what the clipboard already holds, read with `read`.
+fn link_on_watching_turned_on(
+    shown: &Settings,
+    next: &Settings,
+    read: impl FnOnce() -> String,
+    announced: &mut String,
+) -> bool {
+    next.clipboard_watch
+        && !shown.clipboard_watch
+        && clipboard_link_to_announce(read(), announced)
+}
+/// Whether `text` holds a link the window has neither announced nor copied itself (`announced`),
+/// which `text` then becomes.
+fn clipboard_link_to_announce(text: String, announced: &mut String) -> bool {
+    if text.is_empty() || text == *announced {
+        return false;
     }
+    let found = !extract_urls(&text).is_empty();
+    *announced = text;
+    found
+}
+unsafe fn announce_clipboard_link(ui: &MainUi) {
+    notify(
+        ui,
+        crate::i18n::ui("Bağlantı bulundu", "Link found"),
+        crate::i18n::ui(
+            "Yeni indirme için Ctrl+N tuşlarına basın.",
+            "Press Ctrl+N for a new download.",
+        ),
+        false,
+    );
 }
 /// The paths of one HDROP, without releasing it.
 unsafe fn dropped_paths(drop: HDROP) -> Vec<PathBuf> {
