@@ -7511,9 +7511,7 @@ fn link_on_watching_turned_on(
     read: impl FnOnce() -> String,
     announced: &mut String,
 ) -> bool {
-    next.clipboard_watch
-        && !shown.clipboard_watch
-        && clipboard_link_to_announce(read(), announced)
+    next.clipboard_watch && !shown.clipboard_watch && clipboard_link_to_announce(read(), announced)
 }
 /// Whether `text` holds a link the window has neither announced nor copied itself (`announced`),
 /// which `text` then becomes.
@@ -17589,7 +17587,11 @@ mod tests {
                 settings.set_color_mode(mode);
                 dialog.app().update_settings_quiet(settings).unwrap();
                 SendMessageW(dialog.hwnd, WM_TIMER, super::TIMER_DIALOG, 0);
-                assert_eq!(super::scheme_dark(dialog.hwnd), dark, "{mode:?}: the scheme");
+                assert_eq!(
+                    super::scheme_dark(dialog.hwnd),
+                    dark,
+                    "{mode:?}: the scheme"
+                );
                 assert_eq!(
                     dark_caption::stored(dialog.hwnd),
                     Some(dark as i32),
@@ -23684,7 +23686,12 @@ mod tests {
             "text without a link"
         );
         for (shown, next) in [(&on, &on), (&off, &off), (&on, &off)] {
-            assert!(!link_on_watching_turned_on(shown, next, unread, &mut String::new()));
+            assert!(!link_on_watching_turned_on(
+                shown,
+                next,
+                unread,
+                &mut String::new()
+            ));
         }
     }
 }
