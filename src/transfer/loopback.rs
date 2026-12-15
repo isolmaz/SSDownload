@@ -2286,6 +2286,47 @@ fn a_transport_error_stays_a_transport_error_when_the_record_cannot_be_written()
     assert_eq!(fs::metadata(part_path(&output)).unwrap().len(), cut);
 }
 
+#[test]
+fn a_one_connection_download_paused_while_it_is_verified_keeps_every_byte_it_received() {
+    let size = 256 * 1024 + 7;
+    let server = Server::start(Config {
+        size,
+        ..Config::default()
+    });
+    let mut request = request_for(&server);
+    request.checksum = Some(pattern_sha256(1, size));
+    let directory = TempDir::new("paused-in-verification");
+    let output = directory.0.join("payload.bin");
+    // The report that the whole body has arrived comes before the checksum is computed, so the
+    // pause it asks for stops the verification.
+    let control = TransferControl::default();
+    let pausing = control.clone();
+    let error = fetch(&request, &output, &control, 1, 1, &mut |progress| {
+        if progress.downloaded == size {
+            pausing.pause();
+        }
+    })
+    .unwrap_err();
+    assert!(!output.exists(), "{error:#}");
+    assert_eq!(retained_bytes(&output), Some(size));
+
+    server.wait_idle();
+    let first_attempt = server.log().len();
+    let result = fetch(
+        &request,
+        &output,
+        &TransferControl::default(),
+        1,
+        1,
+        &mut |_| {},
+    )
+    .unwrap_or_else(|error| panic!("{error:#}"));
+    assert_eq!(file_sha256(&result.path), pattern_sha256(1, size));
+    server.wait_idle();
+    let log = server.log();
+    assert_eq!(data_gets(&log[first_attempt..]).count(), 0, "{log:?}");
+}
+
 fn flushes_before_it_records(connections: u8) {
     let size = 12 * MIB;
     let server = Server::start(Config {
