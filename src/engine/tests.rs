@@ -12,6 +12,9 @@ pub(super) fn pretends_live(id: &str) -> bool {
     LIVE_JOBS.lock().unwrap().contains(id)
 }
 
+const NEVER_MATCHING_CHECKSUM: &str =
+    "0000000000000000000000000000000000000000000000000000000000000000";
+
 #[test]
 fn the_warning_about_orphaned_permits_is_worded_for_one_and_for_several() {
     crate::i18n::assert_worded_by_count(orphaned_permits_text);
@@ -4559,7 +4562,7 @@ fn a_job_that_failed_and_kept_nothing_shows_no_ranges() {
     let engine = Engine::open(AppPaths::new(root.0.clone()).unwrap()).unwrap();
     let id = engine
         .add(AddRequest {
-            checksum: Some("0".repeat(64)),
+            checksum: Some(NEVER_MATCHING_CHECKSUM.to_owned()),
             ..file_request(server.url("/ranges.bin"), &root.0.join("out"))
         })
         .unwrap()
@@ -6095,7 +6098,7 @@ mod retry_budget {
         let root = TempDir::new("retry-checksum");
         let limit = 1u8;
         let engine = engine_with_retry_limit(&root.0, limit);
-        let id = add_download(&engine, &server, &root.0.join("out"), Some(&"0".repeat(64)));
+        let id = add_download(&engine, &server, &root.0.join("out"), Some(NEVER_MATCHING_CHECKSUM));
 
         let job = finished_job(&engine, &id);
         assert_eq!(job.state, JobState::Failed);
@@ -6183,7 +6186,7 @@ mod retry_budget {
         let root = TempDir::new("retry-quota-again");
         let engine = engine_with_retry_limit(&root.0, 1);
         let queue = give_the_default_queue_a_quota(&engine);
-        let id = add_download(&engine, &server, &root.0.join("out"), Some(&"0".repeat(64)));
+        let id = add_download(&engine, &server, &root.0.join("out"), Some(NEVER_MATCHING_CHECKSUM));
         assert_eq!(finished_job(&engine, &id).state, JobState::Failed);
         assert_eq!(consumed_quota_bytes(&engine, &queue), size);
 
