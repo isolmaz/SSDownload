@@ -4905,6 +4905,115 @@ fn moving_a_finished_job_into_its_own_queue_keeps_that_queue_s_shutdown() {
     fs::remove_dir_all(root).unwrap();
 }
 
+/// Makes the default queue notify when it finishes and returns its id.
+fn notify_when_the_default_queue_finishes(engine: &Engine) -> String {
+    let queue = engine.snapshot().settings.queues[0].clone();
+    engine
+        .update_queue_policy(QueuePolicy {
+            completion: CompletionAction::Notify,
+            ..queue.clone()
+        })
+        .unwrap();
+    queue.id
+}
+
+fn notified_finish(engine: &Engine, queue_id: &str) -> bool {
+    engine
+        .snapshot()
+        .completion_events
+        .iter()
+        .any(|event| event.queue_id == queue_id)
+}
+
+fn waiting_request(directory: &Path) -> AddRequest {
+    AddRequest {
+        start_at: Some(Utc::now().timestamp() + 3600),
+        ..file_request("https://waiting.example/file.bin".into(), directory)
+    }
+}
+
+#[test]
+fn clearing_completed_jobs_keeps_the_notice_of_a_queue_that_still_runs_a_job() {
+    let root =
+        std::env::temp_dir().join(format!("ssdownload-engine-clear-armed-{}", Uuid::new_v4()));
+    let server = FileServer::start(vec![
+        ("/fast.bin".into(), vec![1; 4096], false),
+        ("/slow.bin".into(), vec![2; 4096], true),
+    ]);
+    let engine = Engine::open(AppPaths::new(root.clone()).unwrap()).unwrap();
+    let queue = notify_when_the_default_queue_finishes(&engine);
+    let out = root.join("out");
+    let fast = engine
+        .add(file_request(server.url("/fast.bin"), &out))
+        .unwrap()
+        .remove(0);
+    let slow = engine
+        .add(file_request(server.url("/slow.bin"), &out))
+        .unwrap()
+        .remove(0);
+    wait_until("the fast job", || {
+        job_state(&engine, &fast) == JobState::Completed
+    });
+
+    engine.clear_completed().unwrap();
+    server.release();
+    wait_until("the slow job", || {
+        job_state(&engine, &slow) == JobState::Completed
+    });
+    assert!(notified_finish(&engine, &queue));
+    engine.shutdown();
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn removing_a_job_keeps_the_notice_of_a_queue_that_still_runs_a_job() {
+    let root =
+        std::env::temp_dir().join(format!("ssdownload-engine-remove-armed-{}", Uuid::new_v4()));
+    let server = FileServer::start(vec![("/slow.bin".into(), vec![2; 4096], true)]);
+    let engine = Engine::open(AppPaths::new(root.clone()).unwrap()).unwrap();
+    let queue = notify_when_the_default_queue_finishes(&engine);
+    let out = root.join("out");
+    let slow = engine
+        .add(file_request(server.url("/slow.bin"), &out))
+        .unwrap()
+        .remove(0);
+    let waiting = engine.add(waiting_request(&out)).unwrap().remove(0);
+
+    engine.remove(&waiting, false).unwrap();
+    server.release();
+    wait_until("the slow job", || {
+        job_state(&engine, &slow) == JobState::Completed
+    });
+    assert!(notified_finish(&engine, &queue));
+    engine.shutdown();
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn moving_a_job_away_keeps_the_notice_of_a_queue_that_still_runs_a_job() {
+    let root =
+        std::env::temp_dir().join(format!("ssdownload-engine-move-armed-{}", Uuid::new_v4()));
+    let server = FileServer::start(vec![("/slow.bin".into(), vec![2; 4096], true)]);
+    let engine = Engine::open(AppPaths::new(root.clone()).unwrap()).unwrap();
+    let queue = notify_when_the_default_queue_finishes(&engine);
+    let other = engine.create_queue("Other".into()).unwrap();
+    let out = root.join("out");
+    let slow = engine
+        .add(file_request(server.url("/slow.bin"), &out))
+        .unwrap()
+        .remove(0);
+    let waiting = engine.add(waiting_request(&out)).unwrap().remove(0);
+
+    engine.move_to_queue(vec![waiting], other).unwrap();
+    server.release();
+    wait_until("the slow job", || {
+        job_state(&engine, &slow) == JobState::Completed
+    });
+    assert!(notified_finish(&engine, &queue));
+    engine.shutdown();
+    fs::remove_dir_all(root).unwrap();
+}
+
 #[test]
 fn an_expired_countdown_starts_the_next_queue_that_was_waiting_for_it() {
     let root = std::env::temp_dir().join(format!("ssdownload-engine-expiry-{}", Uuid::new_v4()));
