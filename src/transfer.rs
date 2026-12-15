@@ -2147,6 +2147,22 @@ fn http_to_file(
     if !response_allows_body(&headers, expected) {
         return Err(range_refusal(&headers));
     }
+    let written = sink.written;
+    let current = offset.saturating_add(written);
+    let total = expected_total(expected, &headers, remote);
+    // A length that the response states is exact. A body that only the closing connection ends
+    // can be cut short unnoticed, so it has to reach the length the probe reported.
+    let (length, exact) = match total {
+        Some(total) => (Some(total), true),
+        None if close_delimited(&headers) => (remote.total, false),
+        None => (None, true),
+    };
+    // A body that ends before its length was cut short, however its end was marked, as libcurl
+    // reports one that ends before its `Content-Length`.
+    let perform_result = perform_result.and_then(|()| match length {
+        Some(length) if current < length => Err(curl::Error::new(curl_sys::CURLE_PARTIAL_FILE)),
+        _ => Ok(()),
+    });
     if let Err(error) = perform_result {
         let error = governed_transport_error(
             &easy,
@@ -2170,28 +2186,16 @@ fn http_to_file(
         }
         return Err(AttemptFailure::RetryableTransport(error));
     }
-    let written = sink.written;
-    let current = offset.saturating_add(written);
-    let total = expected_total(expected, &headers, remote);
-    // A length that the response states is exact. A body that only the closing connection ends
-    // can be cut short unnoticed, so it has to reach the length the probe reported.
-    let (length, exact) = match total {
-        Some(total) => (Some(total), true),
-        None if close_delimited(&headers) => (remote.total, false),
-        None => (None, true),
-    };
-    if let Some(length) = length {
-        if current < length || (exact && current > length) {
-            return Err(AttemptFailure::Other(anyhow!(
-                "{}",
-                crate::i18n::ui_format!(
-                    "Aktarım eksik kaldı: {bytes}/{total} bayt",
-                    "Transfer incomplete: {bytes}/{total} bytes",
-                    bytes = current,
-                    total = length
-                )
-            )));
-        }
+    if let Some(length) = length.filter(|&length| exact && current > length) {
+        return Err(AttemptFailure::Other(anyhow!(
+            "{}",
+            crate::i18n::ui_format!(
+                "Aktarım eksik kaldı: {bytes}/{total} bayt",
+                "Transfer incomplete: {bytes}/{total} bytes",
+                bytes = current,
+                total = length
+            )
+        )));
     }
     sink.finish().map_err(|error| {
         AttemptFailure::Other(error.context(crate::i18n::ui(
