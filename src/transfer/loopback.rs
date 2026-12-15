@@ -5825,6 +5825,69 @@ fn a_repr_digest_that_only_the_get_answer_carries_verifies_the_file() {
     }
 }
 
+/// Downloads `payload.bin` from `server` over one connection, pauses once the whole body has
+/// arrived, so that the pause stops the verification, and resumes. Returns what the resumed
+/// attempt gave and the requests it sent.
+fn resumed_after_a_pause_in_verification(
+    server: &Server,
+    size: u64,
+) -> (Result<TransferResult>, TempDir, Vec<Logged>) {
+    let directory = TempDir::new("digest-paused");
+    let output = directory.0.join("payload.bin");
+    let request = request_for(server);
+    let control = TransferControl::default();
+    let pausing = control.clone();
+    let error = fetch(&request, &output, &control, 1, 1, &mut |progress| {
+        if progress.downloaded == size {
+            pausing.pause();
+        }
+    })
+    .unwrap_err();
+    assert_eq!(retained_bytes(&output), Some(size), "{error:#}");
+
+    server.wait_idle();
+    let first_attempt = server.log().len();
+    forget_verified();
+    let result = fetch(
+        &request,
+        &output,
+        &TransferControl::default(),
+        1,
+        1,
+        &mut |_| {},
+    );
+    server.wait_idle();
+    (result, directory, server.log().split_off(first_attempt))
+}
+
+#[test]
+fn a_pause_during_verification_still_checks_the_digest_the_response_sent() {
+    // Only the `GET` answer that delivered the bytes carries the `Repr-Digest`.
+    let size = 3 * MIB + 5;
+    let server = Server::start(Config {
+        size,
+        head_bare: true,
+        extra_headers: vec![repr_digest_header(1, size)],
+        ..Config::default()
+    });
+    let (result, directory, log) = resumed_after_a_pause_in_verification(&server, size);
+    assert_published(result, &directory, 1, size);
+    assert_eq!(verified_by(), [digest::Source::ReprDigest]);
+    assert_eq!(data_gets(&log).count(), 0, "{log:?}");
+
+    // Bytes that do not meet that digest are fetched again and not published.
+    let server = Server::start(Config {
+        size,
+        head_bare: true,
+        extra_headers: vec![repr_digest_header(2, size)],
+        switch_version_at_head: Some(1),
+        ..Config::default()
+    });
+    let (result, directory, _) = resumed_after_a_pause_in_verification(&server, size);
+    assert_published(result, &directory, 2, size);
+    assert_eq!(verified_by(), [digest::Source::ReprDigest]);
+}
+
 #[test]
 fn a_repr_digest_describes_the_stored_bytes_whatever_content_coding_the_server_names() {
     // The digest of a representation covers the bytes as sent, with their coding applied, and
