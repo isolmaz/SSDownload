@@ -3621,3 +3621,24 @@ test("the tile of a small audio control hands its source to the picker", async (
   assert.equal(handoff?.action.request.url, "https://cdn.example/song.mp3");
   assert.equal(handoff.action.request.kind, "audio");
 });
+
+// The picker entry exists while the desktop allows video or audio, and the click is judged by the
+// same modes: with video off it opens the picker for audio, and a file-only desktop has no such entry.
+test("the picker entry works in every mode that registers it", async () => {
+  const modes = usage => async request => request?.action?.type === "capabilities"
+    ? { ok: true, result: { capabilities: { ...nativeCapabilities.result.capabilities, usage_modes: usage } } } : { ok: true, message: "Tamam" };
+  const audioOnly = backgroundHarness({ native: modes({ video: false, file: true, audio: true }) });
+  await audioOnly.waitFor(() => audioOnly.menuEntries.some(entry => entry.id === "ssdownload-media"));
+  await audioOnly.content({ channel: "ssdownload-content", event: "scan", documentId: "d", pageUrl: "https://site.example/watch",
+    players: [{ id: "p1", title: "Film", urls: ["https://cdn.example/movie.mp4"], active: true }],
+    sources: [{ url: "https://cdn.example/movie.mp4", contentType: "video/mp4", playerId: "p1" }] });
+  await audioOnly.menu("ssdownload-media", { info: { srcUrl: "https://cdn.example/movie.mp4" } });
+  await audioOnly.waitFor(() => audioOnly.nativeRequests.some(request => request?.action?.type === "browser_media"));
+  const handoff = audioOnly.nativeRequests.find(request => request?.action?.type === "browser_media");
+  assert.equal(handoff.action.request.url, "https://cdn.example/movie.mp4");
+  assert.equal(handoff.action.request.kind, "audio");
+
+  const fileOnly = backgroundHarness({ native: modes({ video: false, file: true, audio: false }) });
+  await fileOnly.waitFor(() => fileOnly.menuEntries.some(entry => entry.id === "ssdownload-link"));
+  assert.equal(fileOnly.menuEntries.some(entry => entry.id === "ssdownload-media"), false);
+});
