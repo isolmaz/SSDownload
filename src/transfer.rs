@@ -214,8 +214,6 @@ enum Record {
     Required,
     /// The record is tried; when it cannot be written the previous one stays valid.
     Attempted,
-    /// No record: the part file is about to be published and the record deleted.
-    Skipped,
 }
 
 /// The handles and the record that a cycle works on.
@@ -253,9 +251,6 @@ impl Disk {
         if let Err(error) = self.flush() {
             self.steps.note("failed");
             return Err(error);
-        }
-        if record == Record::Skipped {
-            return Ok(false);
         }
         self.steps.pause();
         match write_state(&self.state_path, state) {
@@ -1017,6 +1012,25 @@ impl SequentialSink {
         if self.written == self.recorded {
             return Ok(());
         }
+        self.record(record)
+    }
+
+    /// Makes everything written durable and records the part file as the whole file, so that a
+    /// stop while the file is verified or published resumes at its end and not at an earlier
+    /// record. A record that cannot be written leaves the previous one in place.
+    fn finish(&mut self) -> Result<()> {
+        if let Some(ended) = self.cycle.wait() {
+            self.absorb(ended);
+        }
+        let total = Some(self.start + self.written);
+        if self.written == self.recorded && self.state.total == total {
+            return Ok(());
+        }
+        self.state.total = total;
+        self.record(Record::Attempted)
+    }
+
+    fn record(&mut self, record: Record) -> Result<()> {
         self.cycle.note("counted");
         let written = self.written;
         if self.cycle.run(&self.record_of(written), record)? {
@@ -1801,23 +1815,6 @@ fn download_http_single(
                     asked.refuse_page = !is_html_name(output);
                     continue;
                 }
-                let bytes = offset.saturating_add(written);
-                // A length that the response states is exact. A body that only the closing
-                // connection ends can be cut short unnoticed, so it has to reach the length
-                // the probe reported.
-                let (total, exact) = match expected_total(expected, &headers, remote) {
-                    Some(total) => (Some(total), true),
-                    None if close_delimited(&headers) => (remote.total, false),
-                    None => (None, true),
-                };
-                if let Some(total) = total {
-                    if bytes < total || (exact && bytes > total) {
-                        bail!(
-                            "{}",
-                            crate::i18n::ui_format!("Aktarım eksik kaldı: {bytes}/{total} bayt", "Transfer incomplete: {bytes}/{total} bytes", bytes = bytes, total = total)
-                        );
-                    }
-                }
                 return finalize_http(
                     request,
                     remote,
@@ -1826,7 +1823,7 @@ fn download_http_single(
                     &final_name(output, request, remote, Some(&headers), &current),
                     &part,
                     &state_path,
-                    bytes,
+                    offset.saturating_add(written),
                     control,
                 );
             }
@@ -2173,17 +2170,37 @@ fn http_to_file(
         }
         return Err(AttemptFailure::RetryableTransport(error));
     }
-    sink.checkpoint(Record::Skipped).map_err(|error| {
+    let written = sink.written;
+    let current = offset.saturating_add(written);
+    let total = expected_total(expected, &headers, remote);
+    // A length that the response states is exact. A body that only the closing connection ends
+    // can be cut short unnoticed, so it has to reach the length the probe reported.
+    let (length, exact) = match total {
+        Some(total) => (Some(total), true),
+        None if close_delimited(&headers) => (remote.total, false),
+        None => (None, true),
+    };
+    if let Some(length) = length {
+        if current < length || (exact && current > length) {
+            return Err(AttemptFailure::Other(anyhow!(
+                "{}",
+                crate::i18n::ui_format!(
+                    "Aktarım eksik kaldı: {bytes}/{total} bayt",
+                    "Transfer incomplete: {bytes}/{total} bytes",
+                    bytes = current,
+                    total = length
+                )
+            )));
+        }
+    }
+    sink.finish().map_err(|error| {
         AttemptFailure::Other(error.context(crate::i18n::ui(
             "Geçici dosya yazılamadı",
             "The temporary file could not be written",
         )))
     })?;
-    let written = sink.written;
-    let current = offset.saturating_add(written);
     let elapsed = started.elapsed().as_secs_f64().max(0.001);
     let speed = (written as f64 / elapsed) as u64;
-    let total = expected_total(expected, &headers, remote);
     progress(TransferProgress {
         ranges: None,
         resumable: None,
@@ -4282,7 +4299,7 @@ fn download_ftp_resuming(
             ),
         ));
     }
-    sink.checkpoint(Record::Skipped).context(crate::i18n::ui(
+    sink.checkpoint(Record::Attempted).context(crate::i18n::ui(
         "Kısmi dosya diske yazılamadı",
         "The partial file could not be written to disk",
     ))?;

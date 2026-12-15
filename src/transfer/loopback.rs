@@ -2356,18 +2356,11 @@ fn flushes_before_it_records(connections: u8) {
     assert_eq!(file_sha256(&result.path), pattern_sha256(1, size));
     // Every cycle reads the counts first, flushes the part file through its own handle and
     // through every writer handle, and records last, and none overlaps another: the periodic
-    // ones and the one at the end. The end of a one-connection download is flushed and not
-    // recorded, because the record is deleted when the file is published.
+    // ones and the one at the end.
     let cycles = cycles();
     assert!(cycles.len() >= 3, "{:?}", steps());
-    for (index, cycle) in cycles.iter().enumerate() {
-        let last = index + 1 == cycles.len();
-        assert_eq!(
-            *cycle,
-            cycle_of(connections, connections > 1 || !last),
-            "{:?}",
-            steps()
-        );
+    for cycle in &cycles {
+        assert_eq!(*cycle, cycle_of(connections, true), "{:?}", steps());
     }
 }
 
@@ -2408,10 +2401,7 @@ fn the_end_waits_for_the_running_cycle(connections: u8) {
     // cycle starts while one is running.
     assert_eq!(
         cycles(),
-        [
-            cycle_of(connections, true),
-            cycle_of(connections, connections > 1)
-        ],
+        [cycle_of(connections, true), cycle_of(connections, true)],
         "{:?}",
         steps()
     );
