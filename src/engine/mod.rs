@@ -3893,6 +3893,8 @@ impl Actor {
                 // the beginning: a new download, which its queue's quota counts again.
                 if job.state == JobState::Failed && failure.kept_nothing {
                     job.downloaded = 0;
+                    job.ranges = None;
+                    job.resumable = None;
                     self.quota_accounted.insert(id.into(), 0);
                 }
             }
