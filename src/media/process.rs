@@ -400,7 +400,7 @@ pub(super) struct ActivityWatch {
     pub(super) pings: Vec<Arc<std::sync::atomic::AtomicU64>>,
     /// A yt-dlp post-processor (FFmpeg merge, remux or audio conversion) is running.
     pub(super) postprocessing: bool,
-    pub(super) postprocessed: bool,
+    pub(super) post_processing_started: bool,
 }
 
 impl ActivityWatch {
@@ -411,7 +411,7 @@ impl ActivityWatch {
             postprocess_limit: POSTPROCESS_STALL_LIMIT,
             pings,
             postprocessing: false,
-            postprocessed: false,
+            post_processing_started: false,
         }
     }
 
@@ -425,7 +425,7 @@ impl ActivityWatch {
     pub(super) fn observe(&mut self, line: &str) {
         if let Some(status) = line.strip_prefix(POSTPROCESS_PREFIX) {
             self.postprocessing = matches!(status.trim(), "started" | "processing");
-            self.postprocessed = true;
+            self.post_processing_started = true;
         }
     }
 
@@ -781,7 +781,7 @@ pub(super) fn monitor_download(
         }
         // Once the tool post-processes, the stream has ended and its `.part` files are already
         // renamed into the file it is finishing: that file is the recording to keep.
-        if control.finish_requested() && !activity.postprocessed {
+        if control.finish_requested() && !activity.post_processing_started {
             running.terminate();
             return Ok(MonitorOutcome::Finished);
         }
