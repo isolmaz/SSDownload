@@ -1,6 +1,6 @@
 # SSDownload guide
 
-Everything beyond the [README](../README.md): installation details, every menu, setting and shortcut, recovery and the command line. A new installation starts in the Windows display language when the app has it (Turkish, English, Arabic, Spanish, Portuguese, French or German; English otherwise). Switch it in **Settings → General**; the command line and the browser extension follow it. Menu names are given in English, with the Turkish label in parentheses where it helps.
+Everything beyond the [README](../README.md): installation details, every menu, setting and shortcut, recovery and the command line. A new installation starts in the Windows display language when the app has it (Turkish, English, Arabic, Spanish, Portuguese, French, German or Polish; English otherwise). Switch it in **Settings → General**; the command line and the browser extension follow it. Menu names are given in English, with the Turkish label in parentheses where it helps.
 
 - [Install](#install)
 - [Browser extension](#browser-extension)
@@ -236,7 +236,7 @@ In both themes the wizard shows each choice as a one-row card with its icon, tit
 
 | Tab | Controls |
 |---|---|
-| **General** | Interface level (Basic or Advanced) and interface language (Türkçe, English, العربية, Español, Português, Français or Deutsch; the browser extension follows it, and switching to or from Arabic mirrors the windows the next time the app starts); download folder; usage modes (Video, File, Audio) and **Reopen the wizard**; clipboard detection; start with Windows; minimize to tray; completion notification; colour mode (Light, Dark or Follow Windows, applies at once); theme (Classic or Modern, applies when SSDownload restarts); site entries in the browser; daily working hours; update check; extension install. |
+| **General** | Interface level (Basic or Advanced) and interface language (Türkçe, English, العربية, Español, Português, Français, Deutsch or Polski; the browser extension follows it, and switching to or from Arabic mirrors the windows the next time the app starts); download folder; usage modes (Video, File, Audio) and **Reopen the wizard**; clipboard detection; start with Windows; minimize to tray; completion notification; colour mode (Light, Dark or Follow Windows, applies at once); theme (Classic or Modern, applies when SSDownload restarts); site entries in the browser; daily working hours; update check; extension install. |
 | **Advanced** | Concurrent jobs (1–16, 3 by default); connections per file (1–16, 8 by default); media fragment concurrency (1–16, 4 by default); per-host jobs and connections (1–16, 8 by default); global speed limit (KiB/s, 0 = unlimited); retries in a row without progress (0–20, 3 by default; 0 = no automatic retries); experimental browser transfer; event log level and host recording. |
 | **Network** | Proxy: the Windows setting, none, or manual `http://` / `socks5://` with an optional user name and password; a scheduled speed limit (daily window and KiB/s). |
 | **Behaviour** | Keep Windows awake while downloading; completion sound; completion card; browser download takeover; hold on a metered connection; hold while Battery saver is on; the Ctrl+Shift+D hotkey; double-click action; history retention in days (0 keeps everything). |
