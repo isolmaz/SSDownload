@@ -28,6 +28,7 @@ pub enum Language {
     Portuguese,
     French,
     German,
+    Polish,
 }
 
 /// One entry of the language list.
@@ -43,7 +44,7 @@ pub struct LanguageInfo {
 
 /// Every interface language, in the order the settings list shows them. Turkish comes first:
 /// it is what an unknown stored value falls back to.
-pub const LANGUAGES: [LanguageInfo; 7] = [
+pub const LANGUAGES: [LanguageInfo; 8] = [
     LanguageInfo {
         language: Language::Turkish,
         code: "tr",
@@ -85,6 +86,12 @@ pub const LANGUAGES: [LanguageInfo; 7] = [
         code: "de",
         name: "Deutsch",
         primary: 0x07,
+    },
+    LanguageInfo {
+        language: Language::Polish,
+        code: "pl",
+        name: "Polski",
+        primary: 0x15,
     },
 ];
 
@@ -265,6 +272,9 @@ macro_rules! ui_format {
             $crate::i18n::Language::German => {
                 format!($crate::__ui_template_de!($en), $($arguments)*)
             }
+            $crate::i18n::Language::Polish => {
+                format!($crate::__ui_template_pl!($en), $($arguments)*)
+            }
         }
     };
 }
@@ -284,6 +294,7 @@ macro_rules! ui_templates {
             $crate::__ui_template_pt!($en),
             $crate::__ui_template_fr!($en),
             $crate::__ui_template_de!($en),
+            $crate::__ui_template_pl!($en),
         ]
     };
 }
@@ -343,6 +354,7 @@ mod tests {
         );
         assert_eq!(language_of_langid(0x080a), "es");
         assert_eq!(language_of_langid(0x0c0c), "fr");
+        assert_eq!(language_of_langid(0x0415), "pl");
         assert_eq!(
             language_of_langid(0x082c),
             "en",

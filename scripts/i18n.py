@@ -25,7 +25,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "src"
 CATALOGS = ROOT / "i18n"
 GENERATED = SOURCE / "i18n_catalog.rs"
-LANGUAGES = [("ar", "Arabic"), ("es", "Spanish"), ("pt", "Portuguese"), ("fr", "French"), ("de", "German")]
+LANGUAGES = [("ar", "Arabic"), ("es", "Spanish"), ("pt", "Portuguese"), ("fr", "French"), ("de", "German"), ("pl", "Polish")]
 
 ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "\\": "\\", '"': '"', "'": "'", "0": "\0"}
 
