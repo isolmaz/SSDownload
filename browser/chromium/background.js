@@ -45,15 +45,6 @@ let capabilityTask = null;
 // Signature of the last capability state broadcast to the tabs; a refresh that
 // computes the same signature changes nothing for them and is not re-broadcast.
 let capabilitySignature = null;
-// Per-worker correlation token, not page authentication: the MAIN-world bridge
-// is page-visible. Privacy and submission authorization are enforced here.
-const observerToken = (() => {
-  try {
-    const bytes = new Uint8Array(16);
-    crypto.getRandomValues(bytes);
-    return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
-  } catch (_) { return null; }
-})();
 // Observation capabilities per frame key, held while the frame has no record: the page
 // world sends them once per document, and this copy restores them with the next report.
 const pendingCapabilities = new Map();
@@ -1075,7 +1066,7 @@ async function broadcastCapabilities() {
   try {
     const tabs=await invoke(api.tabs,"query",{});
     for(const tab of tabs||[]) if(Number.isInteger(tab.id)) invoke(api.tabs,"sendMessage",tab.id,{channel:"ssdownload-background",command:"usage-modes",
-      status:capabilityState.status,usageModes:capabilityState.usageModes,siteEntries:capabilityState.siteEntries===true,observerToken,error:capabilityState.error}).catch(()=>{});
+      status:capabilityState.status,usageModes:capabilityState.usageModes,siteEntries:capabilityState.siteEntries===true,tabHost:urlHost(tab.url),error:capabilityState.error}).catch(()=>{});
   } catch (_) {}
 }
 async function refreshCapabilities() {
@@ -1452,7 +1443,6 @@ async function openMediaPicker(tabId, item, frameId, requestedKind) {
     return response;
   } catch (error) {
     logEvent("ext.media.fail", { level: "warn", outcome: "failed", code: replyCode(error) || "SSD-BRG-005", host: urlHost(source.url), detail: String(error?.message || error).slice(0,300) });
-    if (replyCode(error) === "SSD-MED-002") notifyNoSingleMedia(tabId, frame);
     throw error;
   }
 }
@@ -1619,10 +1609,6 @@ async function createMenus() {
 function notifyTab(tabId, message, error = false, frameId = 0) {
   if (!api.tabs?.sendMessage || !Number.isInteger(tabId)) return;
   invoke(api.tabs, "sendMessage", tabId, { channel: "ssdownload-background", command: "status", message, error }, { frameId }).catch(() => {});
-}
-function notifyNoSingleMedia(tabId, frameId) {
-  if (!api.tabs?.sendMessage || !Number.isInteger(tabId)) return;
-  invoke(api.tabs, "sendMessage", tabId, { channel: "ssdownload-background", command: "no-single-media" }, { frameId }).catch(() => {});
 }
 // Candidate flags change while the page runs, so the explicit-selection submenu is
 // rebuilt on a short debounce; the menu signature keeps an unchanged list free.
@@ -1801,7 +1787,7 @@ async function handleContentMessage(message, sender) {
   if(message.event==="usage-modes") {
     await refreshCapabilities();
     return {ok:capabilityState.status==="ready",status:capabilityState.status,usageModes:capabilityState.usageModes,
-      siteEntries:capabilityState.siteEntries===true,observerToken,error:capabilityState.error};
+      siteEntries:capabilityState.siteEntries===true,tabHost:urlHost(sender.tab.url),error:capabilityState.error};
   }
   if (!detectionEnabled) {
     if (message.event === "download-video" || message.event === "download-page") throw new Error(t("extensionOff"));

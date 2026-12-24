@@ -2414,14 +2414,6 @@ function contentHarness(options = {}) {
     fireTimers() { for (const timer of timers.splice(0)) timer.callback(); } };
 }
 
-test("the no-single-media command clears the in-page affordance", async () => {
-  const h = contentHarness({ reply: { status: "ready", usageModes: { video: true, file: true, audio: true } } });
-  await vm.runInContext("refreshUsageModes()", h.context);
-  assert.equal(h.buttons.length, 1, "the ready state must publish one affordance");
-  h.runtimeMessages.listeners[0]({ channel: "ssdownload-background", command: "no-single-media" });
-  assert.equal(h.buttons.length, 0, "a rejected page must remove its affordance");
-});
-
 // The chevron at the tile's end is the tile's own menu: opening it hands nothing over, and its
 // entries withdraw the tile for this video, this page or this site.
 async function tileMenuHarness() {
@@ -2602,10 +2594,6 @@ test("a document without a media element offers its own page and drops the offer
   const handoff = h.sent.at(-1);
   assert.equal(handoff.event, "download-page", "the page tile must hand the document over");
   assert.equal(handoff.pageUrl, "https://site.example/watch", "the page's own address is the offered source");
-  // A rejected page address keeps no offer, and the tile's own inline display goes with it.
-  h.runtimeMessages.listeners[0]({ channel: "ssdownload-background", command: "no-single-media" });
-  assert.equal(tile.hidden, true, "a rejected page must not keep an affordance");
-  assert.equal(tile.style.display, "none", "the withdrawal must restate the tile's own display");
 });
 
 test("every title the content script reports comes with the names the document declares for its site", async () => {
@@ -3656,8 +3644,7 @@ test("a refusal for a player in a frame reaches only that frame", async () => {
     players: [{ id: "inner", title: "", urls: [blob], active: true }], sources: [] }, 7, 2);
   await h.menu("ssdownload-video", { tab: { id: 7, url: topUrl }, info: { srcUrl: blob, frameUrl, pageUrl: topUrl, frameId: 2 } });
   await h.waitFor(() => h.tabMessages.some(message => message.command === "status"));
-  assert.deepEqual(h.tabMessages.filter(message => ["no-single-media", "status"].includes(message.command)).map(message => [message.command, message.frameId]),
-    [["no-single-media", 2], ["status", 2]]);
+  assert.deepEqual(h.tabMessages.filter(message => message.command === "status").map(message => message.frameId), [2]);
 });
 
 test("the tile of a small audio control hands its source to the picker", async () => {

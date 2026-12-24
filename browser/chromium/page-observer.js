@@ -22,7 +22,7 @@
     }
   }
   const send = window.postMessage.bind(window);
-  // Correlates controls with the current worker session. Both the attribute and
+  // Tells this document's controls from other messages. Both the attribute and
   // messages are page-visible; the isolated script and worker enforce privacy.
   function controlToken() {
     try { return document.documentElement?.getAttribute?.("data-ssdownload-observer-token") || ""; }
