@@ -12,10 +12,14 @@ use crate::model::ProxySettings;
 use anyhow::{bail, Context, Result};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use std::{
-    io::{Read, Write},
-    net::{TcpStream, ToSocketAddrs},
-    sync::{Arc, RwLock},
-    time::Duration,
+    io::{self, Read, Write},
+    net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs},
+    sync::{
+        mpsc::{self, RecvTimeoutError},
+        Arc, RwLock,
+    },
+    thread,
+    time::{Duration, Instant},
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -248,6 +252,14 @@ impl ProxyConfig {
         })
     }
 
+    /// The host name of the proxy server.
+    pub(crate) fn server(&self) -> Option<&str> {
+        match &self.upstream {
+            Upstream::Direct => None,
+            Upstream::Http { host, .. } | Upstream::Socks5 { host, .. } => Some(host),
+        }
+    }
+
     /// Applies the proxy to a libcurl handle about to fetch from `host`.
     pub(crate) fn apply(&self, easy: &mut curl::easy::Easy, host: &str, ftp: bool) {
         apply_upstream(easy, self.upstream_for(host), ftp);
@@ -289,17 +301,25 @@ impl ProxyConfig {
         list
     }
 
-    /// Opens a TCP tunnel to `host:port` through the configured upstream.
-    pub(crate) fn connect(&self, host: &str, port: u16, timeout: Duration) -> Result<TcpStream> {
+    /// Opens a TCP tunnel to `host:port` through the configured upstream, unless `stop` ends
+    /// the attempt.
+    pub(crate) fn connect(
+        &self,
+        host: &str,
+        port: u16,
+        timeout: Duration,
+        stop: &dyn Fn() -> bool,
+    ) -> Result<TcpStream> {
         match self.upstream_for(host) {
-            Upstream::Direct => connect_direct(host, port, timeout),
+            Upstream::Direct => connect_direct(host, port, timeout, stop),
             Upstream::Http {
                 host: proxy_host,
                 port: proxy_port,
                 credentials,
             } => {
-                let mut stream = connect_direct(proxy_host, *proxy_port, timeout)?;
-                http_connect(&mut stream, host, port, credentials.as_ref(), timeout)?;
+                let mut stream = connect_direct(proxy_host, *proxy_port, timeout, stop)?;
+                let mut proxy = Handshake::new(&mut stream, timeout, stop);
+                http_connect(&mut proxy, host, port, credentials.as_ref())?;
                 Ok(stream)
             }
             Upstream::Socks5 {
@@ -307,11 +327,47 @@ impl ProxyConfig {
                 port: proxy_port,
                 credentials,
             } => {
-                let mut stream = connect_direct(proxy_host, *proxy_port, timeout)?;
-                socks5_connect(&mut stream, host, port, credentials.as_ref(), timeout)?;
+                let mut stream = connect_direct(proxy_host, *proxy_port, timeout, stop)?;
+                let mut proxy = Handshake::new(&mut stream, timeout, stop);
+                socks5_connect(&mut proxy, host, port, credentials.as_ref())?;
                 Ok(stream)
             }
         }
+    }
+}
+
+/// A connection to a proxy while the proxy opens the tunnel: a read waits until `deadline` at
+/// most, and only while there is no `stop`.
+struct Handshake<'a> {
+    stream: &'a mut TcpStream,
+    deadline: Instant,
+    stop: &'a dyn Fn() -> bool,
+}
+
+impl<'a> Handshake<'a> {
+    fn new(stream: &'a mut TcpStream, timeout: Duration, stop: &'a dyn Fn() -> bool) -> Self {
+        Self {
+            stream,
+            deadline: Instant::now() + timeout,
+            stop,
+        }
+    }
+}
+
+impl Read for Handshake<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        crate::network::wait_readable(self.stream, self.deadline, self.stop)?;
+        self.stream.read(buffer)
+    }
+}
+
+impl Write for Handshake<'_> {
+    fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+        self.stream.write(buffer)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.stream.flush()
     }
 }
 
@@ -401,17 +457,59 @@ fn wildcard_match(pattern: &str, value: &str) -> bool {
     true
 }
 
-fn connect_direct(host: &str, port: u16, timeout: Duration) -> Result<TcpStream> {
-    let addresses = (host, port)
-        .to_socket_addrs()
-        .context(crate::i18n::ui(
-            "Uzak sunucu adı çözümlenemedi",
-            "The remote host name could not be resolved",
-        ))?
-        .collect::<Vec<_>>();
+/// The addresses of `host`. Windows can take many seconds to give a lookup up and cannot be
+/// interrupted, so a name is looked up on a thread of its own, which `stop` leaves behind.
+pub(crate) fn lookup(host: &str, port: u16, stop: &dyn Fn() -> bool) -> Result<Vec<SocketAddr>> {
+    if let Ok(address) = host.parse::<IpAddr>() {
+        return Ok(vec![SocketAddr::new(address, port)]);
+    }
+    let (sender, answer) = mpsc::channel();
+    let name = host.to_owned();
+    thread::Builder::new()
+        .name("ssdownload-lookup".into())
+        .spawn(move || {
+            let found = (name.as_str(), port).to_socket_addrs();
+            let _ = sender.send(found.map(|found| found.collect::<Vec<_>>()));
+        })?;
+    loop {
+        match answer.recv_timeout(Duration::from_millis(50)) {
+            Ok(found) => {
+                return found.context(crate::i18n::ui(
+                    "Uzak sunucu adı çözümlenemedi",
+                    "The remote host name could not be resolved",
+                ));
+            }
+            Err(RecvTimeoutError::Timeout) if !stop() => {}
+            Err(_) => bail!(
+                "{}",
+                crate::i18n::ui(
+                    "Uzak ağ bağlantısı durduruldu",
+                    "The remote network connection was stopped"
+                )
+            ),
+        }
+    }
+}
+
+/// Connects to the first address of `host` that answers. All of them together get `timeout`,
+/// each one that has others after it only a share of what is left.
+fn connect_direct(
+    host: &str,
+    port: u16,
+    timeout: Duration,
+    stop: &dyn Fn() -> bool,
+) -> Result<TcpStream> {
+    let addresses = lookup(host, port, stop)?;
+    let started = Instant::now();
     let mut last = None;
-    for address in addresses {
-        match TcpStream::connect_timeout(&address, timeout) {
+    for (index, address) in addresses.iter().enumerate() {
+        let left = timeout.saturating_sub(started.elapsed());
+        let limit = if index + 1 < addresses.len() {
+            crate::network::address_share(left)
+        } else {
+            left
+        };
+        match crate::network::connect_address(address, limit, stop) {
             Ok(stream) => return Ok(stream),
             Err(error) => last = Some(error),
         }
@@ -425,13 +523,11 @@ fn connect_direct(host: &str, port: u16, timeout: Duration) -> Result<TcpStream>
 }
 
 fn http_connect(
-    stream: &mut TcpStream,
+    stream: &mut Handshake<'_>,
     host: &str,
     port: u16,
     credentials: Option<&(String, String)>,
-    timeout: Duration,
 ) -> Result<()> {
-    stream.set_read_timeout(Some(timeout))?;
     let authority = format!("{}:{port}", bracket(host));
     let mut request = format!("CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\n");
     if let Some((username, password)) = credentials {
@@ -463,7 +559,6 @@ fn http_connect(
         }
         head.push(byte[0]);
     }
-    stream.set_read_timeout(None)?;
     let status = std::str::from_utf8(&head)
         .ok()
         .and_then(|text| text.split_whitespace().nth(1))
@@ -490,13 +585,11 @@ fn http_connect(
 }
 
 fn socks5_connect(
-    stream: &mut TcpStream,
+    stream: &mut Handshake<'_>,
     host: &str,
     port: u16,
     credentials: Option<&(String, String)>,
-    timeout: Duration,
 ) -> Result<()> {
-    stream.set_read_timeout(Some(timeout))?;
     let methods: &[u8] = if credentials.is_some() {
         &[0x00, 0x02]
     } else {
@@ -608,7 +701,6 @@ fn socks5_connect(
     };
     let mut bound = vec![0u8; skip + 2];
     stream.read_exact(&mut bound)?;
-    stream.set_read_timeout(None)?;
     Ok(())
 }
 
@@ -828,6 +920,32 @@ mod tests {
             ("files.*.example", None),
         ] {
             assert_eq!(no_proxy_entry(pattern).as_deref(), entry, "{pattern}");
+        }
+    }
+
+    #[test]
+    fn a_stop_ends_the_wait_for_a_proxy_that_never_answers() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        for scheme in ["http", "socks5"] {
+            let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let config = resolve(&ProxySettings {
+                mode: "manual".into(),
+                url: format!("{scheme}://{}", silent.local_addr().unwrap()),
+                ..Default::default()
+            })
+            .unwrap();
+            let stopped = AtomicBool::new(false);
+            thread::scope(|scope| {
+                scope.spawn(|| {
+                    thread::sleep(Duration::from_millis(300));
+                    stopped.store(true, Ordering::Release);
+                });
+                let started = Instant::now();
+                let stop = || stopped.load(Ordering::Acquire);
+                let limit = Duration::from_secs(20);
+                assert!(config.connect("files.example", 443, limit, &stop).is_err());
+                assert!(started.elapsed() < Duration::from_secs(5), "{scheme}");
+            });
         }
     }
 

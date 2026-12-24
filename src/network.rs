@@ -4,13 +4,17 @@ use base64::{engine::general_purpose::STANDARD, Engine as _};
 use curl::easy::Easy;
 use std::{
     collections::HashMap,
-    ffi::c_void,
+    ffi::{c_void, CStr},
     io::{self, Read, Write},
-    net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream},
-    os::{raw::c_int, windows::io::AsRawSocket},
+    mem::size_of,
+    net::{IpAddr, Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream},
+    os::{
+        raw::{c_char, c_int},
+        windows::io::{AsRawSocket, FromRawSocket},
+    },
     process::Command,
     sync::{
-        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicPtr, AtomicU64, AtomicUsize, Ordering},
         Arc, Condvar, Mutex,
     },
     thread::{self, JoinHandle},
@@ -20,9 +24,11 @@ use url::{Host, Url};
 use uuid::Uuid;
 use windows_sys::Win32::Networking::WinSock::{
     closesocket, connect, getsockopt, ioctlsocket, socket, WSAGetLastError, WSAPoll,
-    WSASetLastError, AF_INET, AF_INET6, FIONBIO, INVALID_SOCKET, POLLERR, POLLHUP, POLLNVAL,
-    POLLOUT, POLLRDNORM, SOCK_STREAM, SOL_SOCKET, SO_ERROR, WSAEALREADY, WSAECANCELLED,
-    WSAEINPROGRESS, WSAEINVAL, WSAEISCONN, WSAETIMEDOUT, WSAEWOULDBLOCK, WSAPOLLFD,
+    WSASetLastError, WSASocketW, AF_INET, AF_INET6, FIONBIO, IN6_ADDR, IN6_ADDR_0, INVALID_SOCKET,
+    IN_ADDR, IN_ADDR_0, POLLERR, POLLHUP, POLLNVAL, POLLOUT, POLLRDNORM, SOCKADDR, SOCKADDR_IN,
+    SOCKADDR_IN6, SOCKADDR_IN6_0, SOCKADDR_INET, SOCKET, SOCK_STREAM, SOL_SOCKET, SO_ERROR,
+    WSAEALREADY, WSAECANCELLED, WSAEINPROGRESS, WSAEINVAL, WSAEISCONN, WSAETIMEDOUT,
+    WSAEWOULDBLOCK, WSAPOLLFD, WSA_FLAG_NO_HANDLE_INHERIT, WSA_FLAG_OVERLAPPED,
 };
 
 pub(crate) const GLOBAL_CONNECTION_BUDGET: usize = 32;
@@ -52,6 +58,9 @@ const ACQUIRE_POLL: Duration = Duration::from_millis(50);
 /// second later.
 const REFUSAL_WAITS_FOR: Duration = Duration::from_secs(2);
 const DEFAULT_CURL_CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+/// The most one address of a host gets to connect while others are left to try: long enough for
+/// Windows to repeat a request that was lost, short enough that a dead address costs little.
+const ADDRESS_SHARE: Duration = Duration::from_secs(3);
 const PROXY_HEAD_LIMIT: usize = 16 * 1024;
 const PROXY_CLIENT_LIMIT: usize = 64;
 const PROXY_CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
@@ -621,10 +630,19 @@ impl SocketEntry {
     }
 }
 
+/// The addresses libcurl has tried for one connection.
+struct ConnectRound {
+    started: Instant,
+    tried: Vec<IpAddr>,
+}
+
 struct CurlSocketState {
     governor: NetworkGovernor,
     scope: CurlScope,
     control: TransferControl,
+    /// The handle the callbacks belong to; it calls them, so it is alive in each of them.
+    handle: AtomicPtr<curl_sys::CURL>,
+    round: Mutex<ConnectRound>,
     connect_timeout_ms: AtomicU64,
     /// The latest connection attempt of the pre-connect callback ran out of `connect_timeout_ms`.
     /// libcurl is only handed a socket it could not get then, and reports that it could not
@@ -662,6 +680,11 @@ impl GovernedEasy {
             governor,
             scope,
             control,
+            handle: AtomicPtr::new(std::ptr::null_mut()),
+            round: Mutex::new(ConnectRound {
+                started: Instant::now(),
+                tried: Vec::new(),
+            }),
             connect_timeout_ms: AtomicU64::new(DEFAULT_CURL_CONNECT_TIMEOUT.as_millis() as u64),
             connect_timed_out: AtomicBool::new(false),
             primed: Mutex::new(first_socket),
@@ -768,6 +791,7 @@ impl Drop for GovernedEasy {
 
 impl CurlSocketCallbacks {
     fn install(&self, easy: &mut Easy) -> Result<()> {
+        self.state.handle.store(easy.raw(), Ordering::Release);
         let data = Arc::as_ptr(&self.state) as *mut c_void;
         let open: curl_sys::curl_opensocket_callback = curl_open_socket;
         let close: CloseSocketCallback = curl_close_socket;
@@ -1019,82 +1043,86 @@ impl CurlSocketState {
         socket: curl_sys::curl_socket_t,
         address: *const curl_sys::curl_sockaddr,
     ) -> std::result::Result<(), c_int> {
-        let mut nonblocking = 1u32;
-        if ioctlsocket(socket as _, FIONBIO, &mut nonblocking) != 0 {
-            return Err(WSAGetLastError());
-        }
-        let address = &*address;
-        if address.addrlen > i32::MAX as u32 {
+        let length = (*address).addrlen;
+        if length > i32::MAX as u32 {
             return Err(WSAEINVAL);
         }
-        if connect(
-            socket as _,
-            std::ptr::addr_of!(address.addr).cast(),
-            address.addrlen as i32,
-        ) == 0
-        {
-            return Ok(());
-        }
-        let error = WSAGetLastError();
-        if error == WSAEISCONN {
-            return Ok(());
-        }
-        if !matches!(error, WSAEWOULDBLOCK | WSAEINPROGRESS | WSAEALREADY) {
-            return Err(error);
-        }
+        let name = std::ptr::addr_of!((*address).addr).cast::<SOCKADDR>();
+        let current = ip_address(name, (*address).family);
+        let limit = Duration::from_millis(self.connect_timeout_ms.load(Ordering::Acquire));
+        let left = {
+            let mut round = self.lock_round();
+            if round.tried.contains(&current) || round.started.elapsed() >= limit {
+                round.tried.clear();
+            }
+            if round.tried.is_empty() {
+                round.started = Instant::now();
+            }
+            round.tried.push(current);
+            limit.saturating_sub(round.started.elapsed())
+        };
+        // libcurl gives up the whole connection at `limit`, so an address that does not answer
+        // leaves some of it to the next one. Whether there is one is only looked up for an
+        // address that has used its share.
+        let share = address_share(left);
+        let mut asked = false;
+        let out_of_time = |spent: Duration| {
+            if spent >= left {
+                return true;
+            }
+            if asked || spent < share {
+                return false;
+            }
+            asked = true;
+            self.another_address_left(current)
+        };
+        let stop = || self.control.stop_requested();
+        connect_in_steps(socket as _, name, length as i32, &stop, out_of_time)?;
+        self.lock_round().tried.clear();
+        Ok(())
+    }
 
-        let timeout = Duration::from_millis(self.connect_timeout_ms.load(Ordering::Acquire));
-        let started = std::time::Instant::now();
-        loop {
-            if self.control.stop_requested() {
-                return Err(WSAECANCELLED);
+    /// Whether libcurl has an address to try after `current`. It does not tell, so the name is
+    /// looked up again, which Windows answers from its cache. The connection leads to the proxy
+    /// or to the host itself: the one of them that has the address `current`.
+    fn another_address_left(&self, current: IpAddr) -> bool {
+        let stop = || self.control.stop_requested();
+        let proxy = crate::proxy::current();
+        let host = self.requested_host();
+        for peer in [proxy.server(), host.as_deref()].into_iter().flatten() {
+            let found = crate::proxy::lookup(peer, 0, &stop).unwrap_or_default();
+            if found.iter().any(|address| address.ip() == current) {
+                let round = self.lock_round();
+                return found
+                    .iter()
+                    .any(|address| !round.tried.contains(&address.ip()));
             }
-            let elapsed = started.elapsed();
-            if elapsed >= timeout {
-                return Err(WSAETIMEDOUT);
-            }
-            let wait = timeout
-                .saturating_sub(elapsed)
-                .min(ACQUIRE_POLL)
-                .as_millis()
-                .max(1)
-                .min(i32::MAX as u128) as i32;
-            let mut poll = WSAPOLLFD {
-                fd: socket as _,
-                events: POLLOUT,
-                revents: 0,
-            };
-            let ready = WSAPoll(&mut poll, 1, wait);
-            if ready < 0 {
-                return Err(WSAGetLastError());
-            }
-            if ready == 0 {
-                continue;
-            }
-            if poll.revents & (POLLOUT | POLLERR | POLLHUP | POLLNVAL) == 0 {
-                continue;
-            }
-            let mut socket_error = 0i32;
-            let mut length = std::mem::size_of::<i32>() as i32;
-            if self.control.stop_requested() {
-                return Err(WSAECANCELLED);
-            }
-            if getsockopt(
-                socket as _,
-                SOL_SOCKET,
-                SO_ERROR,
-                (&mut socket_error as *mut i32).cast(),
-                &mut length,
-            ) != 0
-            {
-                return Err(WSAGetLastError());
-            }
-            return if socket_error == 0 {
-                Ok(())
-            } else {
-                Err(socket_error)
-            };
         }
+        false
+    }
+
+    /// The host of the address libcurl fetches now, after the redirects it followed on its own.
+    fn requested_host(&self) -> Option<String> {
+        let mut url: *const c_char = std::ptr::null();
+        let url = unsafe {
+            let handle = self.handle.load(Ordering::Acquire);
+            let code = curl_sys::curl_easy_getinfo(
+                handle,
+                curl_sys::CURLINFO_EFFECTIVE_URL,
+                std::ptr::addr_of_mut!(url),
+            );
+            if code != curl_sys::CURLE_OK || url.is_null() {
+                return None;
+            }
+            CStr::from_ptr(url).to_str().ok()?
+        };
+        canonical_host(&Url::parse(url).ok()?).ok()
+    }
+
+    fn lock_round(&self) -> std::sync::MutexGuard<'_, ConnectRound> {
+        self.round
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     fn try_open_entry(&self) -> Result<SocketEntry> {
@@ -1172,6 +1200,184 @@ impl CurlSocketState {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         if failure.is_none() {
             *failure = Some(message.to_string());
+        }
+    }
+}
+
+/// The time an address gets out of the `left` of a connect limit while others are left to try.
+pub(crate) fn address_share(left: Duration) -> Duration {
+    ADDRESS_SHARE.min(left / 2)
+}
+
+/// The IP address of a socket address of `family`, `AF_INET6` or else `AF_INET`.
+unsafe fn ip_address(name: *const SOCKADDR, family: c_int) -> IpAddr {
+    if family == c_int::from(AF_INET6) {
+        let name = name.cast::<SOCKADDR_IN6>().read_unaligned();
+        IpAddr::from(name.sin6_addr.u.Byte)
+    } else {
+        let name = name.cast::<SOCKADDR_IN>().read_unaligned();
+        IpAddr::from(name.sin_addr.S_un.S_addr.to_ne_bytes())
+    }
+}
+
+/// `address` as Winsock takes it, and its length.
+fn socket_name(address: &SocketAddr) -> (SOCKADDR_INET, c_int) {
+    match address {
+        SocketAddr::V4(address) => {
+            let name = SOCKADDR_IN {
+                sin_family: AF_INET,
+                sin_port: address.port().to_be(),
+                sin_addr: IN_ADDR {
+                    S_un: IN_ADDR_0 {
+                        S_addr: u32::from_ne_bytes(address.ip().octets()),
+                    },
+                },
+                sin_zero: [0; 8],
+            };
+            let length = size_of::<SOCKADDR_IN>() as c_int;
+            (SOCKADDR_INET { Ipv4: name }, length)
+        }
+        SocketAddr::V6(address) => {
+            let name = SOCKADDR_IN6 {
+                sin6_family: AF_INET6,
+                sin6_port: address.port().to_be(),
+                sin6_flowinfo: address.flowinfo(),
+                sin6_addr: IN6_ADDR {
+                    u: IN6_ADDR_0 {
+                        Byte: address.ip().octets(),
+                    },
+                },
+                Anonymous: SOCKADDR_IN6_0 {
+                    sin6_scope_id: address.scope_id(),
+                },
+            };
+            let length = size_of::<SOCKADDR_IN6>() as c_int;
+            (SOCKADDR_INET { Ipv6: name }, length)
+        }
+    }
+}
+
+/// Connects `socket`, which it makes non-blocking, and waits for the answer in short steps until
+/// `stop`, or until `out_of_time` for the time spent so far. A failure is a Winsock error code.
+unsafe fn connect_in_steps(
+    socket: SOCKET,
+    name: *const SOCKADDR,
+    length: c_int,
+    stop: &dyn Fn() -> bool,
+    mut out_of_time: impl FnMut(Duration) -> bool,
+) -> std::result::Result<(), c_int> {
+    let mut nonblocking = 1u32;
+    if ioctlsocket(socket, FIONBIO, &mut nonblocking) != 0 {
+        return Err(WSAGetLastError());
+    }
+    let started = Instant::now();
+    if connect(socket, name, length) == 0 {
+        return Ok(());
+    }
+    let error = WSAGetLastError();
+    if error == WSAEISCONN {
+        return Ok(());
+    }
+    if !matches!(error, WSAEWOULDBLOCK | WSAEINPROGRESS | WSAEALREADY) {
+        return Err(error);
+    }
+    loop {
+        if stop() {
+            return Err(WSAECANCELLED);
+        }
+        if out_of_time(started.elapsed()) {
+            return Err(WSAETIMEDOUT);
+        }
+        let mut poll = WSAPOLLFD {
+            fd: socket,
+            events: POLLOUT,
+            revents: 0,
+        };
+        let ready = WSAPoll(&mut poll, 1, ACQUIRE_POLL.as_millis() as c_int);
+        if ready < 0 {
+            return Err(WSAGetLastError());
+        }
+        if ready == 0 || poll.revents & (POLLOUT | POLLERR | POLLHUP | POLLNVAL) == 0 {
+            continue;
+        }
+        if stop() {
+            return Err(WSAECANCELLED);
+        }
+        let mut socket_error = 0i32;
+        let mut length = size_of::<i32>() as c_int;
+        if getsockopt(
+            socket,
+            SOL_SOCKET,
+            SO_ERROR,
+            std::ptr::addr_of_mut!(socket_error).cast(),
+            &mut length,
+        ) != 0
+        {
+            return Err(WSAGetLastError());
+        }
+        return if socket_error == 0 {
+            Ok(())
+        } else {
+            Err(socket_error)
+        };
+    }
+}
+
+/// `TcpStream::connect_timeout` that `stop` ends early.
+pub(crate) fn connect_address(
+    address: &SocketAddr,
+    limit: Duration,
+    stop: &dyn Fn() -> bool,
+) -> io::Result<TcpStream> {
+    let (name, length) = socket_name(address);
+    let family = if address.is_ipv6() { AF_INET6 } else { AF_INET };
+    let connected = unsafe {
+        let socket = WSASocketW(
+            c_int::from(family),
+            SOCK_STREAM,
+            0,
+            std::ptr::null(),
+            0,
+            WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT,
+        );
+        if socket == INVALID_SOCKET {
+            return Err(io::Error::from_raw_os_error(WSAGetLastError()));
+        }
+        // The stream closes the socket however the attempt ends.
+        let stream = TcpStream::from_raw_socket(socket as _);
+        let name = std::ptr::addr_of!(name).cast();
+        connect_in_steps(socket, name, length, stop, |spent| spent >= limit).map(|()| stream)
+    };
+    let stream = connected.map_err(io::Error::from_raw_os_error)?;
+    stream.set_nonblocking(false)?;
+    Ok(stream)
+}
+
+/// Waits in short steps until `stream` has bytes to read or is closed, at most until `deadline`
+/// and only while there is no `stop`: a stop from another thread does not wake a blocked read.
+pub(crate) fn wait_readable(
+    stream: &TcpStream,
+    deadline: Instant,
+    stop: &dyn Fn() -> bool,
+) -> io::Result<()> {
+    loop {
+        if stop() {
+            return Err(io::ErrorKind::ConnectionAborted.into());
+        }
+        if Instant::now() >= deadline {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        let mut poll = WSAPOLLFD {
+            fd: stream.as_raw_socket() as _,
+            events: POLLRDNORM,
+            revents: 0,
+        };
+        let ready = unsafe { WSAPoll(&mut poll, 1, ACQUIRE_POLL.as_millis() as c_int) };
+        if ready < 0 {
+            return Err(io::Error::from_raw_os_error(unsafe { WSAGetLastError() }));
+        }
+        if ready > 0 {
+            return Ok(());
         }
     }
 }
@@ -1384,7 +1590,7 @@ impl Drop for ExternalProxy {
 
 fn proxy_accept_loop(listener: TcpListener, shared: Arc<ProxyShared>) {
     let mut workers = Vec::new();
-    while !shared.stopping.load(Ordering::Acquire) && !shared.control.stop_requested() {
+    while !shared.is_stopping() {
         match listener.accept() {
             Ok((stream, _)) => {
                 // Winsock can inherit the listener's nonblocking state. Relay
@@ -1461,29 +1667,27 @@ impl std::fmt::Display for ProxyAuthRejected {
 impl std::error::Error for ProxyAuthRejected {}
 
 fn proxy_client(mut client: TcpStream, shared: Arc<ProxyShared>) {
-    let _ = client.set_read_timeout(Some(PROXY_HEAD_TIMEOUT));
-    let parsed =
-        match read_proxy_head(&mut client).and_then(|head| parse_proxy_request(&shared, &head)) {
-            Ok(request) => request,
-            Err(error) => {
-                let status = if error.is::<ProxyAuthRejected>() {
-                    407
-                } else {
-                    400
-                };
-                let _ = write_proxy_error(
-                    client,
-                    status,
-                    crate::i18n::ui(
-                        "Yerel ağ aracısı isteği reddedildi",
-                        "The local network proxy rejected the request",
-                    ),
-                );
-                return;
-            }
-        };
-    let _ = client.set_read_timeout(None);
-    if shared.stopping.load(Ordering::Acquire) || shared.control.stop_requested() {
+    let head = read_proxy_head(&mut client, &|| shared.is_stopping());
+    let parsed = match head.and_then(|head| parse_proxy_request(&shared, &head)) {
+        Ok(request) => request,
+        Err(error) => {
+            let status = if error.is::<ProxyAuthRejected>() {
+                407
+            } else {
+                400
+            };
+            let _ = write_proxy_error(
+                client,
+                status,
+                crate::i18n::ui(
+                    "Yerel ağ aracısı isteği reddedildi",
+                    "The local network proxy rejected the request",
+                ),
+            );
+            return;
+        }
+    };
+    if shared.is_stopping() {
         let _ = write_proxy_error(
             client,
             503,
@@ -1498,12 +1702,11 @@ fn proxy_client(mut client: TcpStream, shared: Arc<ProxyShared>) {
     // A fragment that just finished releases its slot, so a saturated request waits briefly
     // instead of pushing the downloader straight into its retry path; past the bound it still
     // receives a retryable proxy response and no live tunnel is released early.
-    let lease = match shared.governor.acquire_host_for_tunnel(
-        parsed.host.clone(),
-        TUNNEL_WAIT,
-        shared.headroom,
-    ) {
+    let deadline = Instant::now() + TUNNEL_WAIT;
+    let lease = match acquire_tunnel_slot(&shared, &parsed.host, Some(deadline)) {
         Some(lease) => lease,
+        // The child of a proxy that stops is gone.
+        None if shared.is_stopping() => return,
         None => {
             crate::logging::record(
                 crate::logging::Event::warn("proxy.reject")
@@ -1592,14 +1795,17 @@ struct ProxyFrame {
     trailing: Vec<u8>,
 }
 
-fn read_proxy_head(client: &mut TcpStream) -> Result<ProxyFrame> {
+fn read_proxy_head(client: &mut TcpStream, stop: &dyn Fn() -> bool) -> Result<ProxyFrame> {
+    let deadline = Instant::now() + PROXY_HEAD_TIMEOUT;
     let mut buffer = Vec::with_capacity(2048);
     let mut chunk = [0u8; 4096];
     loop {
-        let read = client.read(&mut chunk).context(crate::i18n::ui(
-            "Yerel ağ aracısı isteği okunamadı",
-            "The local network proxy request could not be read",
-        ))?;
+        let read = wait_readable(client, deadline, stop)
+            .and_then(|()| client.read(&mut chunk))
+            .context(crate::i18n::ui(
+                "Yerel ağ aracısı isteği okunamadı",
+                "The local network proxy request could not be read",
+            ))?;
         if read == 0 {
             bail!(
                 "{}",
@@ -1927,17 +2133,9 @@ fn connect_target(host: &str, port: u16, shared: &ProxyShared) -> Result<TcpStre
     shared
         .last_outbound_at
         .store(now_epoch_ms(), Ordering::Release);
-    if shared.stopping.load(Ordering::Acquire) || shared.control.stop_requested() {
-        bail!(
-            "{}",
-            crate::i18n::ui(
-                "Uzak ağ bağlantısı durduruldu",
-                "The remote network connection was stopped"
-            )
-        );
-    }
     // The configured outbound proxy (direct, HTTP CONNECT or SOCKS5) opens the tunnel.
-    crate::proxy::current().connect(host, port, PROXY_CONNECT_TIMEOUT)
+    let stop = || shared.is_stopping();
+    crate::proxy::current().connect(host, port, PROXY_CONNECT_TIMEOUT, &stop)
 }
 
 struct TunnelRegistration {
@@ -1981,6 +2179,10 @@ impl Drop for TunnelRegistration {
 }
 
 impl ProxyShared {
+    fn is_stopping(&self) -> bool {
+        self.stopping.load(Ordering::Acquire) || self.control.stop_requested()
+    }
+
     /// Tunnels this child keeps open, idle ones included, for a refused admission's log line.
     fn open_tunnels(&self) -> usize {
         self.tunnels
@@ -2061,7 +2263,7 @@ fn relay(
                 Ok(read) => read,
             };
             if lease.is_none() {
-                lease = reacquire_tunnel_slot(shared, host);
+                lease = acquire_tunnel_slot(shared, host, None);
                 if lease.is_none() {
                     return;
                 }
@@ -2089,7 +2291,7 @@ fn relay(
                 Ok(0) | Err(_) => None,
                 Ok(read) => {
                     if lease.is_none() {
-                        lease = reacquire_tunnel_slot(shared, host);
+                        lease = acquire_tunnel_slot(shared, host, None);
                         if lease.is_none() {
                             return;
                         }
@@ -2121,16 +2323,23 @@ fn relay(
     }
 }
 
-/// Waits for a slot for an open tunnel that moves bytes again; `None` once the proxy stops.
-/// The tunnel holds no slot meanwhile, so the wait cannot block the transfers it waits for.
-fn reacquire_tunnel_slot(shared: &ProxyShared, host: &str) -> Option<ConnectionLease> {
-    while !shared.stopping.load(Ordering::Acquire) {
-        if let Some(lease) =
-            shared
-                .governor
-                .acquire_host_for_tunnel(host.to_owned(), RELAY_POLL, shared.headroom)
-        {
-            return Some(lease);
+/// Waits for a slot for a tunnel until `deadline`, or for an open tunnel that moves bytes again
+/// without one; `None` also once the proxy stops. The tunnel holds no slot meanwhile, so the
+/// wait cannot block the transfers it waits for.
+fn acquire_tunnel_slot(
+    shared: &ProxyShared,
+    host: &str,
+    deadline: Option<Instant>,
+) -> Option<ConnectionLease> {
+    while !shared.is_stopping() {
+        let left = deadline.map(|deadline| deadline.saturating_duration_since(Instant::now()));
+        let step = left.map_or(RELAY_POLL, |left| left.min(RELAY_POLL));
+        let headroom = shared.headroom;
+        let lease = shared
+            .governor
+            .acquire_host_for_tunnel(host.to_owned(), step, headroom);
+        if lease.is_some() || left == Some(Duration::ZERO) {
+            return lease;
         }
     }
     None
@@ -2432,10 +2641,10 @@ mod tests {
     /// A listener that answers no connection request, like a host that is down: with
     /// `SO_CONDITIONAL_ACCEPT` Windows leaves a request pending until the program accepts it.
     fn silent_listener(address: SocketAddr) -> TcpListener {
-        use std::{mem::size_of, os::windows::io::FromRawSocket, ptr::addr_of};
+        use std::{os::windows::io::FromRawSocket, ptr::addr_of};
         use windows_sys::Win32::Networking::WinSock::{
-            bind, listen, setsockopt, socket, AF_INET, AF_INET6, INVALID_SOCKET, SOCKADDR_IN,
-            SOCKADDR_IN6, SOCK_STREAM, SOL_SOCKET, SO_CONDITIONAL_ACCEPT,
+            bind, listen, setsockopt, socket, AF_INET, AF_INET6, INVALID_SOCKET, SOCK_STREAM,
+            SOL_SOCKET, SO_CONDITIONAL_ACCEPT,
         };
 
         // The first std socket of a process starts Winsock.
@@ -2448,24 +2657,8 @@ mod tests {
             let option = addr_of!(accept_later).cast();
             let set = setsockopt(listener, SOL_SOCKET, SO_CONDITIONAL_ACCEPT, option, 4);
             assert_eq!(set, 0);
-            let bound = match address {
-                SocketAddr::V4(address) => {
-                    let mut name: SOCKADDR_IN = std::mem::zeroed();
-                    name.sin_family = family;
-                    name.sin_port = address.port().to_be();
-                    name.sin_addr.S_un.S_addr = u32::from_ne_bytes(address.ip().octets());
-                    let length = size_of::<SOCKADDR_IN>() as i32;
-                    bind(listener, addr_of!(name).cast(), length)
-                }
-                SocketAddr::V6(address) => {
-                    let mut name: SOCKADDR_IN6 = std::mem::zeroed();
-                    name.sin6_family = family;
-                    name.sin6_port = address.port().to_be();
-                    name.sin6_addr.u.Byte = address.ip().octets();
-                    let length = size_of::<SOCKADDR_IN6>() as i32;
-                    bind(listener, addr_of!(name).cast(), length)
-                }
-            };
+            let (name, length) = super::socket_name(&address);
+            let bound = bind(listener, addr_of!(name).cast(), length);
             assert_eq!(bound, 0, "{}", std::io::Error::last_os_error());
             assert_eq!(listen(listener, 16), 0);
             TcpListener::from_raw_socket(listener as _)
