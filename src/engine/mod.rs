@@ -3583,7 +3583,11 @@ impl Actor {
                 // Progress (and the quota bytes it consumed) is persisted at most once a
                 // second per job: a crash can forget at most that last second, while every
                 // progress event no longer costs a DPAPI seal and a synchronous commit.
-                if active.last_persist.elapsed() >= Duration::from_secs(1) {
+                // While the queue cannot be saved, `recover_persistence` alone tries again: a locked
+                // database holds up every attempt for seconds.
+                if self.persistence_error.is_none()
+                    && active.last_persist.elapsed() >= Duration::from_secs(1)
+                {
                     if let Err(error) = self.store.save_job_and_settings(job, &self.settings) {
                         self.persistence_error = Some(queue_save_stopped(&error));
                     }
@@ -3754,7 +3758,7 @@ impl Actor {
                     self.settings.settings_revision =
                         self.settings.settings_revision.wrapping_add(1).max(1);
                     if let Err(error) = self.store.save_settings(&self.settings) {
-                        self.persistence_error = Some(error.to_string());
+                        self.persistence_error = Some(queue_save_stopped(&error));
                     }
                 }
                 self.publish();
@@ -3957,19 +3961,22 @@ impl Actor {
                         self.warning = job.error.clone();
                         self.jobs.insert(id.into(), job.clone());
                         if let Err(error) = self.store.save_job(&job) {
-                            self.persistence_error = Some(error.to_string());
+                            self.persistence_error = Some(queue_save_stopped(&error));
                         }
                     }
                     self.maybe_begin_completions();
                 }
             }
             Err(error) => {
-                job.state = JobState::Paused;
-                job.phase = crate::i18n::ui(
-                    "Tamamlama kaydı bekliyor",
-                    "Waiting for the completion record",
-                )
-                .into();
+                // `recover_persistence` completes the job again from the journal of its file.
+                if job.state == JobState::Completed {
+                    job.state = JobState::Paused;
+                    job.phase = crate::i18n::ui(
+                        "Tamamlama kaydı bekliyor",
+                        "Waiting for the completion record",
+                    )
+                    .into();
+                }
                 self.jobs.insert(id.into(), job);
                 self.persistence_error = Some(crate::i18n::ui_format!(
                     "Kuyruk kaydedilemedi: {error}. Son dosya kurtarma kaydı korundu.",
@@ -4045,49 +4052,8 @@ impl Actor {
         let quota_rolled = self.refresh_quota_periods(&local);
         self.schedule_synchronizations(false);
         if self.persistence_error.is_some() {
-            for active in self.active.values_mut() {
-                active.control.pause();
-                if matches!(active.desired, DesiredStop::None) {
-                    active.desired = DesiredStop::Pause;
-                }
-            }
-            if self.last_recovery.elapsed() > Duration::from_secs(3) {
-                self.last_recovery = Instant::now();
-                let mut reconciled = self.jobs.clone();
-                for job in reconciled
-                    .values_mut()
-                    .filter(|job| job.remove_requested.is_none())
-                {
-                    if let Ok(Some(done)) = crate::recovery::recovered(&self.paths, &job.id) {
-                        job.path = done.path;
-                        job.downloaded = done.bytes;
-                        job.total = Some(done.bytes);
-                        job.ranges = Some(Arc::from([(0, done.bytes)]));
-                        job.state = JobState::Completed;
-                        job.phase =
-                            crate::i18n::ui("Tamamlandı (kurtarıldı)", "Completed (recovered)")
-                                .into();
-                        job.request.forget_session();
-                    }
-                }
-                if self
-                    .store
-                    .save_jobs(&reconciled.values().cloned().collect::<Vec<_>>())
-                    .is_ok()
-                {
-                    self.jobs = reconciled;
-                    self.persistence_error = None;
-                    for job in self
-                        .jobs
-                        .values()
-                        .filter(|job| job.state == JobState::Completed)
-                    {
-                        if let Err(error) = crate::recovery::acknowledge(&self.paths, job) {
-                            self.warning = Some(error.to_string());
-                        }
-                    }
-                }
-            }
+            self.stop_until_saved();
+            self.recover_persistence();
             self.publish();
             return;
         }
@@ -4108,7 +4074,7 @@ impl Actor {
                 .store
                 .save_jobs_and_settings(&state_changes, &self.settings)
             {
-                self.persistence_error = Some(error.to_string());
+                self.persistence_error = Some(queue_save_stopped(&error));
             }
             self.publish();
         }
@@ -4197,6 +4163,60 @@ impl Actor {
                 self.fail_start(&id, error);
             }
         }
+    }
+
+    /// Sends the running jobs back to the queue while it cannot be saved. A live recording, which
+    /// could not go on afterwards, keeps running: the journal keeps its file.
+    fn stop_until_saved(&mut self) {
+        for (id, active) in &mut self.active {
+            if !matches!(active.desired, DesiredStop::None) || active.control.is_live() {
+                continue;
+            }
+            active.control.pause();
+            active.desired = DesiredStop::Resume;
+            if let Some(job) = self.jobs.get_mut(id) {
+                job.state = JobState::Queued;
+                job.speed = 0;
+                job.eta = None;
+            }
+        }
+    }
+
+    /// Tries to save the queue again, at most every three seconds. Once that succeeds, the jobs in
+    /// it run again, and those whose completion could not be saved are completed.
+    fn recover_persistence(&mut self) {
+        if self.last_recovery.elapsed() <= Duration::from_secs(3) {
+            return;
+        }
+        self.last_recovery = Instant::now();
+        let mut jobs = self.jobs.clone();
+        let mut completed = Vec::new();
+        for job in jobs.values_mut().filter(|job| {
+            job.state != JobState::Completed
+                && job.remove_requested.is_none()
+                && !self.active.contains_key(&job.id)
+        }) {
+            if let Ok(Some(done)) = crate::recovery::recovered(&self.paths, &job.id) {
+                complete_job(&self.paths, job, done, recovered_phase());
+                completed.push(job.id.clone());
+            }
+        }
+        if self
+            .store
+            .save_jobs_and_settings(&jobs.values().cloned().collect::<Vec<_>>(), &self.settings)
+            .is_err()
+        {
+            return;
+        }
+        self.jobs = jobs;
+        self.persistence_error = None;
+        for id in completed {
+            self.retry_at.remove(&id);
+            if let Err(error) = crate::recovery::acknowledge(&self.paths, &self.jobs[&id]) {
+                self.warning = Some(error.to_string());
+            }
+        }
+        self.maybe_begin_completions();
     }
 
     fn retry_is_due(&self, id: &str) -> bool {
@@ -4459,7 +4479,7 @@ impl Actor {
         }
         if !changed.is_empty() {
             if let Err(error) = self.store.save_jobs(&changed) {
-                self.persistence_error = Some(error.to_string());
+                self.persistence_error = Some(queue_save_stopped(&error));
             }
             self.publish();
         }
@@ -4657,6 +4677,15 @@ impl Actor {
         parent.join(format!("{name}-{}", Uuid::new_v4()))
     }
 
+    /// What keeps a queued job from starting besides its turn: the queue cannot be saved, or a hold
+    /// is on.
+    fn waiting_notice(&self, job: &Job) -> Option<&str> {
+        if let Some(error) = &self.persistence_error {
+            return Some(error);
+        }
+        self.hold.notice().filter(|_| !job.force_start)
+    }
+
     fn publish(&mut self) {
         if self.last_publish.elapsed() < Duration::from_millis(200) {
             self.dirty = true;
@@ -4673,13 +4702,13 @@ impl Actor {
         );
         value.revision = self.revision;
         value.hold = self.hold;
-        if let Some(notice) = self.hold.notice() {
-            // A running job is never Queued. A job the hold has stopped is Queued from that moment, while its
-            // worker is still ending and the job is still in `active`, and it already waits.
-            let waiting = Arc::make_mut(&mut value.jobs)
-                .iter_mut()
-                .filter(|job| job.state == JobState::Queued && !job.force_start);
-            for job in waiting {
+        // A running job is never Queued. A job that was stopped to wait is Queued from that moment,
+        // while its worker is still ending and the job is still in `active`.
+        let waiting = Arc::make_mut(&mut value.jobs)
+            .iter_mut()
+            .filter(|job| job.state == JobState::Queued);
+        for job in waiting {
+            if let Some(notice) = self.waiting_notice(job) {
                 job.phase = notice.into();
             }
         }
@@ -4740,7 +4769,7 @@ impl Actor {
         }
         if !changed.is_empty() {
             if let Err(error) = self.store.save_jobs(&changed) {
-                self.persistence_error = Some(error.to_string());
+                self.persistence_error = Some(queue_save_stopped(&error));
             }
             self.publish();
         }
