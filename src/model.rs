@@ -198,7 +198,7 @@ pub struct AddRequest {
     /// browser transfer, the ticket of a source refresh) and neither the log nor the
     /// events dialog shows it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub page_html: Option<String>,
+    pub page_html: Option<Arc<str>>,
     pub source_identity: Option<SourceIdentity>,
     pub format_id: Option<String>,
     pub video_format_id: Option<String>,
@@ -1741,6 +1741,19 @@ pub enum Action {
     },
     Remove {
         id: String,
+        delete_file: bool,
+    },
+    /// Pauses the listed jobs with one save, leaving out those that cannot be paused.
+    PauseJobs {
+        ids: Vec<String>,
+    },
+    /// Resumes the listed jobs with one save, leaving out those that cannot be resumed.
+    ResumeJobs {
+        ids: Vec<String>,
+    },
+    /// Removes the listed jobs with one save, and with `delete_file` their files.
+    RemoveJobs {
+        ids: Vec<String>,
         delete_file: bool,
     },
     PauseAll,

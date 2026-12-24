@@ -693,6 +693,11 @@ impl App {
             Action::Pause { id } => self.inner.engine.pause(&id)?,
             Action::Resume { id } => self.inner.engine.resume(&id)?,
             Action::Remove { id, delete_file } => self.inner.engine.remove(&id, delete_file)?,
+            Action::PauseJobs { ids } => self.inner.engine.pause_jobs(ids)?,
+            Action::ResumeJobs { ids } => self.inner.engine.resume_jobs(ids)?,
+            Action::RemoveJobs { ids, delete_file } => {
+                self.inner.engine.remove_jobs(ids, delete_file)?
+            }
             Action::PauseAll => self.inner.engine.pause_all()?,
             Action::SetSpeedLimit { ids, kib } => self.inner.engine.set_speed_limit(ids, kib)?,
             Action::Reorder { ids, top } => self.inner.engine.reorder(ids, top)?,
@@ -1070,7 +1075,7 @@ impl App {
                     .name("failure-report".into())
                     .spawn(move || {
                         let (page_html, page_html_source, page_html_status) = match handoff_html {
-                            Some(html) => (Some(html), Some("handoff"), None),
+                            Some(html) => (Some(html.to_string()), Some("handoff"), None),
                             None => match site_url.as_deref().and_then(|url| {
                                 crate::diagnose::fetch_page_markup(
                                     &app.inner.engine.network_governor(),

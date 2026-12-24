@@ -740,3 +740,71 @@ fn a_media_tool_without_a_route_to_the_server_is_tried_again() {
         assert!(retryable_error(&anyhow!("{message}")), "{message}");
     }
 }
+
+/// Adds a job that starts in an hour, so that it waits without a worker.
+fn add_for_later(engine: &Engine, server: &FileServer, path: &str, root: &TempDir) -> String {
+    engine
+        .add(AddRequest {
+            start_at: Some(Utc::now().timestamp() + 3600),
+            ..file_request(server.url(path), &root.0.join("out"))
+        })
+        .unwrap()
+        .remove(0)
+}
+
+#[test]
+fn removing_a_selection_does_not_end_the_queue_it_empties() {
+    let root = TempDir::new("remove-selection");
+    let server = FileServer::start(vec![
+        ("/done.bin".into(), vec![1; 4096], false),
+        ("/later.bin".into(), vec![2; 4096], false),
+    ]);
+    let engine = open(&root);
+    notify_when_the_default_queue_finishes(&engine);
+    let later = add_for_later(&engine, &server, "/later.bin", &root);
+    let done = add(&engine, &server, "/done.bin", &root);
+    wait_for_state(&engine, &done, JobState::Completed);
+    let file = job_of(&engine, &done).path;
+
+    // Without the job that waits, the queue would hold completed jobs only.
+    engine.remove_jobs(vec![later, done], false).unwrap();
+    thread::sleep(SETTLE);
+    let snapshot = engine.snapshot();
+    assert!(snapshot.jobs.is_empty());
+    assert!(
+        snapshot.completion_events.is_empty(),
+        "{:?}",
+        snapshot.completion_events
+    );
+    assert!(file.exists());
+    engine.shutdown();
+}
+
+#[test]
+fn a_selection_is_paused_and_resumed_without_the_jobs_that_cannot_be() {
+    let root = TempDir::new("pause-selection");
+    let server = FileServer::start(vec![
+        ("/done.bin".into(), vec![1; 4096], false),
+        ("/later.bin".into(), vec![2; 4096], false),
+    ]);
+    let engine = open(&root);
+    let failed = add(&engine, &server, "/missing.bin", &root);
+    wait_for_state(&engine, &failed, JobState::Failed);
+    let done = add(&engine, &server, "/done.bin", &root);
+    wait_for_state(&engine, &done, JobState::Completed);
+    let later = add_for_later(&engine, &server, "/later.bin", &root);
+
+    let selection = vec![done.clone(), failed.clone(), later.clone()];
+    engine.pause_jobs(selection).unwrap();
+    assert_eq!(job_state(&engine, &later), JobState::Paused);
+    assert_eq!(job_state(&engine, &failed), JobState::Failed);
+    assert_eq!(job_state(&engine, &done), JobState::Completed);
+
+    engine.resume_jobs(vec![done.clone(), later.clone()]).unwrap();
+    assert_eq!(job_state(&engine, &later), JobState::Scheduled);
+    assert_eq!(job_state(&engine, &done), JobState::Completed);
+
+    engine.pause_jobs(vec![done]).unwrap_err();
+    engine.remove_jobs(vec!["unknown".into()], false).unwrap_err();
+    engine.shutdown();
+}

@@ -1876,11 +1876,11 @@ mod tests {
             url: "https://example.test/clip".into(),
             ..AddRequest::default()
         };
-        request.page_html = Some("x".repeat(MAX_PAGE_HTML));
+        request.page_html = Some("x".repeat(MAX_PAGE_HTML).into());
         assert!(validate_browser_add(&mut request).is_ok());
         // A handoff is not a transfer input: whatever carries markup stays
         // inside the bound the report and the snapshots rely on.
-        request.page_html = Some("x".repeat(MAX_PAGE_HTML + 1));
+        request.page_html = Some("x".repeat(MAX_PAGE_HTML + 1).into());
         assert!(validate_browser_add(&mut request).is_err());
         request.page_html = None;
         assert!(validate_browser_add(&mut request).is_ok());
