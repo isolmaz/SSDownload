@@ -1306,7 +1306,6 @@
   "The publication journal does not match": "Jurnal publikasi tidak cocok",
   "The quarantine folder could not be created: {0}": "Folder karantina tidak dapat dibuat: {0}",
   "The queue completion program was started.": "Program penyelesaian antrean telah dimulai.",
-  "The queue could not be saved: {error}": "Antrean tidak dapat disimpan: {error}",
   "The queue could not be saved: {error}. Downloads were stopped.": "Antrean tidak dapat disimpan: {error}. Unduhan dihentikan.",
   "The queue data could not be protected with Windows DPAPI": "Data antrean tidak dapat dilindungi dengan Windows DPAPI",
   "The queue end time must use HH:MM format": "Waktu akhir antrean harus menggunakan format HH:MM",
@@ -1797,5 +1796,8 @@
   "{quota}No completion countdown is active.": "{quota}Tidak ada hitung mundur penyelesaian yang aktif.",
   "{quota}The completion action will run in {remaining} seconds; you can cancel it.": "{quota}Tindakan penyelesaian akan berjalan dalam {remaining} detik; Anda dapat membatalkannya.",
   "{restored} quarantined job records could be read again and were restored.": "{restored} catatan tugas karantina dapat dibaca lagi dan dipulihkan.",
-  "{v}, video only": "{v}, hanya video"
+  "{v}, video only": "{v}, hanya video",
+  "No connection: downloads are waiting for it to come back": "Tidak ada koneksi: unduhan menunggu koneksi kembali",
+  "Not enough space on the destination disk: {0} MiB needed, {1} MiB free, and running downloads will use {2} MiB of it. Free some space or let them finish, then resume.": "Ruang di disk tujuan tidak cukup: {0} MiB diperlukan, {1} MiB kosong, dan unduhan yang berjalan akan memakai {2} MiB di antaranya. Kosongkan sebagian ruang atau tunggu sampai selesai, lalu lanjutkan.",
+  "The download database was damaged; the records that could be read were kept and the damaged file was saved as {0}. Check the list and the settings.": "Basis data unduhan rusak; catatan yang masih dapat dibaca dipertahankan dan file yang rusak disimpan sebagai {0}. Periksa daftar dan pengaturannya."
 }

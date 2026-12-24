@@ -1306,7 +1306,6 @@
   "The publication journal does not match": "发布日志不匹配",
   "The quarantine folder could not be created: {0}": "无法创建隔离文件夹：{0}",
   "The queue completion program was started.": "队列完成程序已启动。",
-  "The queue could not be saved: {error}": "无法保存队列：{error}",
   "The queue could not be saved: {error}. Downloads were stopped.": "无法保存队列：{error}。下载已停止。",
   "The queue data could not be protected with Windows DPAPI": "无法使用 Windows DPAPI 保护队列数据",
   "The queue end time must use HH:MM format": "队列结束时间必须使用 HH:MM 格式",
@@ -1797,5 +1796,8 @@
   "{quota}No completion countdown is active.": "{quota}没有正在进行的完成倒计时。",
   "{quota}The completion action will run in {remaining} seconds; you can cancel it.": "{quota}完成操作将在 {remaining} 秒后执行；可以取消。",
   "{restored} quarantined job records could be read again and were restored.": "已重新读取并恢复 {restored} 条隔离的任务记录。",
-  "{v}, video only": "{v}，仅视频"
+  "{v}, video only": "{v}，仅视频",
+  "No connection: downloads are waiting for it to come back": "无网络连接：下载正在等待连接恢复",
+  "Not enough space on the destination disk: {0} MiB needed, {1} MiB free, and running downloads will use {2} MiB of it. Free some space or let them finish, then resume.": "目标磁盘空间不足：需要 {0} MiB，可用 {1} MiB，其中 {2} MiB 将由正在进行的下载使用。请释放空间或等待它们完成后再继续。",
+  "The download database was damaged; the records that could be read were kept and the damaged file was saved as {0}. Check the list and the settings.": "下载数据库已损坏；能够读取的记录已保留，损坏的文件已保存为 {0}。请检查列表和设置。"
 }

@@ -96,11 +96,16 @@ pub(super) fn refresh_identity_matches(previous: &AddRequest, next: &AddRequest)
         && previous.playlist == next.playlist
 }
 
+/// Gives a refreshed request everything of the job's request but its address and session. A name
+/// that differs from the job's own is the one the user wants the finished file to have.
 pub(super) fn preserve_refresh_contract(previous: &AddRequest, next: &mut AddRequest) {
     next.kind = previous.kind;
+    next.publish_as = match next.filename.take() {
+        Some(name) => (previous.filename.as_ref() != Some(&name)).then_some(name),
+        None => previous.publish_as.clone(),
+    };
     next.filename = previous.filename.clone();
     next.directory = previous.directory.clone();
-    next.queue_id = previous.queue_id.clone();
     next.format_id = previous.format_id.clone();
     next.video_format_id = previous.video_format_id.clone();
     next.container = previous.container.clone();
@@ -116,9 +121,9 @@ pub(super) fn preserve_refresh_contract(previous: &AddRequest, next: &mut AddReq
     next.subtitle_languages = previous.subtitle_languages.clone();
     next.subtitle_tracks = previous.subtitle_tracks.clone();
     next.playlist = previous.playlist;
+    next.playlist_items = previous.playlist_items.clone();
     next.connections = previous.connections;
     next.checksum = previous.checksum.clone();
-    next.start_at = previous.start_at;
     next.full_verification = previous.full_verification;
     next.live_from_start = previous.live_from_start;
     next.page_url = previous.page_url.clone();

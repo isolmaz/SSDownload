@@ -1,5 +1,6 @@
 //! The hold: while a guard is on in the settings and Windows reports its condition (a metered
-//! connection, Battery saver), no download starts and running ones go back to the queue.
+//! connection, Battery saver), no download starts and running ones go back to the queue. A
+//! download that fails while Windows reports no connection to its server waits for that one.
 
 use super::*;
 #[cfg(test)]
@@ -8,6 +9,7 @@ use windows_sys::Win32::{
     NetworkManagement::IpHelper::GetNetworkConnectivityHint,
     Networking::WinSock::{
         NetworkConnectivityCostHintFixed, NetworkConnectivityCostHintVariable,
+        NetworkConnectivityLevelHintLocalAccess, NetworkConnectivityLevelHintNone,
         NL_NETWORK_CONNECTIVITY_HINT,
     },
     System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS},
@@ -16,19 +18,30 @@ use windows_sys::Win32::{
 /// How often the sensors are read again while the guards stay as they are.
 pub(super) const HOLD_POLL: Duration = Duration::from_secs(15);
 
+/// How long a server that could not be reached is left alone while Windows reports no connection
+/// to it. The report can be wrong (behind some proxies and tunnels), so it is tried again.
+const UNREACHABLE_RETRY: Duration = Duration::from_secs(60);
+
+/// How far the connection of the computer goes, and how far a source needs it to go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Reach {
+    ThisComputer,
+    LocalNetwork,
+    Internet,
+}
+
 /// What the machine reports. The engine asks Windows; tests answer for it.
 pub(super) trait Sensors: Send {
     fn connection_is_metered(&mut self) -> bool;
     fn battery_saver_is_on(&mut self) -> bool;
+    fn reach(&mut self) -> Reach;
 }
 
 pub(super) struct WindowsSensors;
 
 impl Sensors for WindowsSensors {
     fn connection_is_metered(&mut self) -> bool {
-        let mut hint: NL_NETWORK_CONNECTIVITY_HINT = unsafe { std::mem::zeroed() };
-        let error = unsafe { GetNetworkConnectivityHint(&mut hint) };
-        error == 0 && hint_is_metered(&hint)
+        connectivity_hint().is_some_and(|hint| hint_is_metered(&hint))
     }
 
     /// `SystemStatusFlag` is 1 while Battery saver is on, at whatever charge level the user
@@ -38,6 +51,69 @@ impl Sensors for WindowsSensors {
         let read = unsafe { GetSystemPowerStatus(&mut status) } != 0;
         read && status.SystemStatusFlag == 1
     }
+
+    fn reach(&mut self) -> Reach {
+        connectivity_hint().map_or(Reach::Internet, |hint| hint_reach(&hint))
+    }
+}
+
+fn connectivity_hint() -> Option<NL_NETWORK_CONNECTIVITY_HINT> {
+    let mut hint: NL_NETWORK_CONNECTIVITY_HINT = unsafe { std::mem::zeroed() };
+    let error = unsafe { GetNetworkConnectivityHint(&mut hint) };
+    (error == 0).then_some(hint)
+}
+
+/// A level that Windows does not know, or keeps to itself, says nothing against a connection.
+fn hint_reach(hint: &NL_NETWORK_CONNECTIVITY_HINT) -> Reach {
+    if hint.ConnectivityLevel == NetworkConnectivityLevelHintNone {
+        Reach::ThisComputer
+    } else if hint.ConnectivityLevel == NetworkConnectivityLevelHintLocalAccess {
+        Reach::LocalNetwork
+    } else {
+        Reach::Internet
+    }
+}
+
+/// The connection the server of `url` needs, as far as its name or address tells.
+fn source_reach(url: &str) -> Reach {
+    let Ok(url) = Url::parse(url) else {
+        return Reach::Internet;
+    };
+    let (this_computer, local) = match url.host() {
+        Some(url::Host::Domain(name)) => {
+            let name = name.trim_end_matches('.').to_ascii_lowercase();
+            (
+                name == "localhost" || name.ends_with(".localhost"),
+                !name.contains('.') || name.ends_with(".local"),
+            )
+        }
+        Some(url::Host::Ipv4(address)) => ipv4_reach(address),
+        Some(url::Host::Ipv6(address)) => match address.to_ipv4_mapped() {
+            Some(address) => ipv4_reach(address),
+            // fc00::/7 are the private addresses and fe80::/10 those of the link.
+            None => (
+                address.is_loopback(),
+                address.segments()[0] & 0xfe00 == 0xfc00
+                    || address.segments()[0] & 0xffc0 == 0xfe80,
+            ),
+        },
+        None => (false, false),
+    };
+    if this_computer {
+        Reach::ThisComputer
+    } else if local {
+        Reach::LocalNetwork
+    } else {
+        Reach::Internet
+    }
+}
+
+/// Whether an address is of this computer and whether it is of the local network.
+fn ipv4_reach(address: std::net::Ipv4Addr) -> (bool, bool) {
+    (
+        address.is_loopback(),
+        address.is_private() || address.is_link_local(),
+    )
 }
 
 /// A fixed or variable cost, roaming and a used-up data allowance each mean a metered connection.
@@ -53,6 +129,7 @@ pub(super) fn hold_for(settings: &Settings, sensors: &mut dyn Sensors) -> Hold {
     Hold {
         metered: settings.pause_on_metered && sensors.connection_is_metered(),
         battery_saver: settings.pause_on_battery_saver && sensors.battery_saver_is_on(),
+        offline: false,
     }
 }
 
@@ -63,6 +140,9 @@ pub(super) struct HoldMonitor {
     /// Which guards were on at the last reading, and when it was taken.
     read: Option<((bool, bool), Instant)>,
     hold: Hold,
+    /// The servers that a download failed to reach while Windows reported no connection to them:
+    /// the connection each needs and when it is tried again all the same.
+    unreachable: HashMap<String, (Reach, Instant)>,
 }
 
 impl HoldMonitor {
@@ -72,11 +152,35 @@ impl HoldMonitor {
             interval,
             read: None,
             hold: Hold::default(),
+            unreachable: HashMap::new(),
         }
     }
 
+    /// Whether Windows reports no connection to the server of `url`, which a download just failed
+    /// to reach. The downloads from it then wait until the connection is back.
+    pub(super) fn out_of_reach(&mut self, url: &str) -> bool {
+        let needed = source_reach(url);
+        if needed <= self.sensors.reach() {
+            return false;
+        }
+        let retry_at = Instant::now() + UNREACHABLE_RETRY;
+        self.unreachable.insert(job_host(url), (needed, retry_at));
+        true
+    }
+
+    /// Whether a download from `url` waits for the connection to its server.
+    pub(super) fn waits(&self, url: &str) -> bool {
+        !self.unreachable.is_empty() && self.unreachable.contains_key(&job_host(url))
+    }
+
+    /// Lets a download from `url` try the connection now.
+    pub(super) fn try_again(&mut self, url: &str) {
+        self.unreachable.remove(&job_host(url));
+    }
+
     /// The hold now. The sensors are read at the first call, when `interval` has passed since the
-    /// last reading and when a guard was switched on or off since then.
+    /// last reading and when a guard was switched on or off since then; the connection only while
+    /// a server is out of reach.
     pub(super) fn current(&mut self, settings: &Settings) -> Hold {
         let guards = (settings.pause_on_metered, settings.pause_on_battery_saver);
         if self
@@ -85,7 +189,14 @@ impl HoldMonitor {
         {
             self.hold = hold_for(settings, self.sensors.as_mut());
             self.read = Some((guards, Instant::now()));
+            if !self.unreachable.is_empty() {
+                let reach = self.sensors.reach();
+                self.unreachable.retain(|_, (needed, _)| *needed > reach);
+            }
         }
+        let now = Instant::now();
+        self.unreachable.retain(|_, (_, retry_at)| *retry_at > now);
+        self.hold.offline = !self.unreachable.is_empty();
         self.hold
     }
 }
@@ -96,6 +207,8 @@ impl HoldMonitor {
 pub(super) struct FakeSensors {
     pub(super) metered: Arc<AtomicBool>,
     pub(super) battery_saver: Arc<AtomicBool>,
+    /// The connection is gone; without it the internet is within reach.
+    pub(super) disconnected: Arc<AtomicBool>,
     pub(super) metered_reads: Arc<AtomicUsize>,
     pub(super) battery_saver_reads: Arc<AtomicUsize>,
 }
@@ -111,6 +224,14 @@ impl Sensors for FakeSensors {
         self.battery_saver_reads.fetch_add(1, Ordering::AcqRel);
         self.battery_saver.load(Ordering::Acquire)
     }
+
+    fn reach(&mut self) -> Reach {
+        if self.disconnected.load(Ordering::Acquire) {
+            Reach::ThisComputer
+        } else {
+            Reach::Internet
+        }
+    }
 }
 
 #[cfg(test)]
@@ -118,6 +239,8 @@ mod tests {
     use super::*;
     use windows_sys::Win32::Networking::WinSock::{
         NetworkConnectivityCostHintUnknown, NetworkConnectivityCostHintUnrestricted,
+        NetworkConnectivityLevelHintConstrainedInternetAccess, NetworkConnectivityLevelHintHidden,
+        NetworkConnectivityLevelHintInternetAccess, NetworkConnectivityLevelHintUnknown,
     };
 
     fn guards(metered: bool, battery_saver: bool) -> Settings {
@@ -226,6 +349,73 @@ mod tests {
         hint.Roaming = roaming;
         hint.OverDataLimit = over_data_limit;
         hint
+    }
+
+    #[test]
+    fn only_a_level_that_names_no_internet_keeps_downloads_from_it() {
+        for (level, reach) in [
+            (NetworkConnectivityLevelHintNone, Reach::ThisComputer),
+            (NetworkConnectivityLevelHintLocalAccess, Reach::LocalNetwork),
+            (NetworkConnectivityLevelHintInternetAccess, Reach::Internet),
+            (
+                NetworkConnectivityLevelHintConstrainedInternetAccess,
+                Reach::Internet,
+            ),
+            (NetworkConnectivityLevelHintUnknown, Reach::Internet),
+            (NetworkConnectivityLevelHintHidden, Reach::Internet),
+        ] {
+            let mut hint = hint(NetworkConnectivityCostHintUnknown, 0, 0);
+            hint.ConnectivityLevel = level;
+            assert_eq!(hint_reach(&hint), reach, "level {level}");
+        }
+    }
+
+    #[test]
+    fn the_name_or_address_of_a_server_tells_the_connection_it_needs() {
+        for (host, reach) in [
+            ("localhost", Reach::ThisComputer),
+            ("127.0.0.1", Reach::ThisComputer),
+            ("[::1]", Reach::ThisComputer),
+            ("[::ffff:127.0.0.1]", Reach::ThisComputer),
+            ("nas", Reach::LocalNetwork),
+            ("printer.local", Reach::LocalNetwork),
+            ("192.168.1.20", Reach::LocalNetwork),
+            ("10.0.0.5", Reach::LocalNetwork),
+            ("169.254.3.4", Reach::LocalNetwork),
+            ("[fd12::7]", Reach::LocalNetwork),
+            ("[fe80::1]", Reach::LocalNetwork),
+            ("files.example.com", Reach::Internet),
+            ("203.0.113.9", Reach::Internet),
+            ("[2001:db8::1]", Reach::Internet),
+        ] {
+            let url = format!("http://{host}/a.bin");
+            assert_eq!(source_reach(&url), reach, "{host}");
+        }
+    }
+
+    #[test]
+    fn a_server_out_of_reach_is_waited_for_until_the_connection_is_back() {
+        let fake = FakeSensors::default();
+        let mut monitor = HoldMonitor::new(Box::new(fake.clone()), Duration::ZERO);
+        let settings = guards(false, false);
+        let (near, far) = ("http://127.0.0.1/a.bin", "http://files.example.com/a.bin");
+        assert!(!monitor.out_of_reach(far), "the server did not answer");
+
+        fake.disconnected.store(true, Ordering::Release);
+        assert!(!monitor.out_of_reach(near));
+        assert!(monitor.out_of_reach(far));
+        assert!(monitor.current(&settings).offline);
+        assert!(monitor.waits("http://files.example.com/other.bin"));
+        assert!(!monitor.waits(near));
+        assert!(!monitor.waits("http://example.org/a.bin"));
+        assert!(!monitor.current(&settings).is_active(), "no guard is on");
+
+        monitor.try_again(far);
+        assert!(!monitor.waits(far));
+        assert!(monitor.out_of_reach(far));
+        fake.disconnected.store(false, Ordering::Release);
+        assert!(!monitor.current(&settings).offline);
+        assert!(!monitor.waits(far));
     }
 
     #[test]

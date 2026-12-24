@@ -974,6 +974,7 @@ mod tests {
             start_at: Some(1_900_000_000),
             speed_limit_kib: Some(512),
             playlist_items: Some("1-3".into()),
+            publish_as: None,
             full_verification: true,
             live_from_start: true,
         }
