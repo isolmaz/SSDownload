@@ -2334,7 +2334,7 @@ function contentHarness(options = {}) {
     return node;
   };
   const document = {
-    baseURI: "https://site.example/watch", documentElement: { appendChild(node) { buttons.push(node); node.parentNode = this; } },
+    baseURI: "https://site.example/watch", documentElement: { attributes: {}, setAttribute(name, value) { this.attributes[name] = String(value); }, appendChild(node) { buttons.push(node); node.parentNode = this; } },
     events: documentEvents,
     createElement(tag) { return createNode(tag); },
     createElementNS(namespace, tag) { return createNode(tag); },
@@ -2351,7 +2351,8 @@ function contentHarness(options = {}) {
   // The page's own window, where the shield registers first: a script of the document that
   // registers afterwards stands exactly where a hostile capture handler stands.
   const window = {
-    listeners: {}, events: {},
+    listeners: {}, events: {}, posted: [],
+    postMessage(message) { this.posted.push(message); },
     addEventListener(name, listener, capture) { this.listeners[name] = listener; listen(this.events, name, listener, capture); }
   };
   // A gesture as the browser delivers it: the capture path walks from the window down to the
@@ -2390,9 +2391,9 @@ function contentHarness(options = {}) {
       i18n: i18nApi(options.browserLanguage),
       runtime: { sendMessage(value) { sent.push(value); const reply = options.reply; return Promise.resolve(typeof reply === "function" ? reply(value) : reply); }, onMessage: runtimeMessages },
       // The worker stores the desktop's language next to the switch; `storedLanguage` is what it stored.
-      storage: { local: { get() { return Promise.resolve({ detectionEnabled: true, ...(options.storedLanguage ? { uiLanguage: options.storedLanguage } : {}) }); }, set(value) { storageWrites.push(value); return Promise.resolve(); } }, onChanged: { addListener(listener) { storageListener = listener; } } }
+      storage: { local: { get() { return Promise.resolve({ detectionEnabled: true, hiddenHosts: options.hiddenHosts ?? [], ...(options.storedLanguage ? { uiLanguage: options.storedLanguage } : {}) }); }, set(value) { storageWrites.push(value); return Promise.resolve(); } }, onChanged: { addListener(listener) { storageListener = listener; } } }
     },
-    URL, document, window, location: { href: "https://site.example/watch", origin: "https://site.example", hostname: "site.example" }, innerHeight: 800, innerWidth: 1280,
+    URL, document, window, location: options.location ?? { href: "https://site.example/watch", origin: "https://site.example", hostname: "site.example" }, innerHeight: 800, innerWidth: 1280,
     MutationObserver: Observer, PerformanceObserver: Observer,
     setTimeout(callback, delay) { timers.push({ callback, delay }); return timers.length; }, clearTimeout() {},
     setInterval(callback, delay) { timers.push({ callback, delay }); return timers.length; },
@@ -2459,6 +2460,64 @@ test("hiding on this site stores the host next to the popup's list", async () =>
   // The write is made in the content script's realm, so it is compared as data.
   assert.deepEqual(JSON.parse(JSON.stringify(h.storageWrites)), [{ hiddenHosts: ["site.example"] }]);
   assert.equal(tile.hidden, true, "the tile goes at once, before the stored list comes back");
+});
+
+test("hiding a site covers the players other hosts embed in it, chosen in the popup or on the tile", async () => {
+  const worker = backgroundHarness();
+  // The player's document: the worker answers it for frame 2 of the tab that shows site.example.
+  const embedded = async hiddenHosts => {
+    const h = contentHarness({ hiddenHosts, location: { href: "https://player.example/embed/1", origin: "https://player.example", hostname: "player.example" },
+      reply: message => worker.content(message, 7, 2, "Film", "https://site.example/watch") });
+    await vm.runInContext("refreshUsageModes()", h.context);
+    return h;
+  };
+  const hidden = await embedded(["site.example"]);
+  assert.equal(hidden.buttons.every(button => button.hidden), true, "the popup's choice for the tab's site");
+
+  const h = await embedded([]);
+  const [tile] = h.buttons;
+  assert.equal(tile.hidden, false);
+  h.gesture(tile.childNodes.find(node => node.attributes.role === "button"));
+  h.gesture(h.buttons.find(node => node.attributes.role === "menu").childNodes[2]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(JSON.parse(JSON.stringify(h.storageWrites)), [{ hiddenHosts: ["site.example"] }], "the tile stores the host the popup shows");
+});
+
+test("an unchanged page reports its players again when it comes back or the worker asks", async () => {
+  const h = contentHarness({ reply: { status: "ready", usageModes: { video: true, file: true, audio: true } } });
+  await new Promise(resolve => setImmediate(resolve));
+  const scans = () => h.sent.filter(message => message.event === "scan").length;
+  const before = scans();
+  h.window.listeners.pageshow?.({ persisted: false });
+  assert.equal(scans(), before, "a page that has just loaded reported itself");
+  h.window.listeners.pageshow?.({ persisted: true });
+  assert.equal(scans(), before + 1, "a page restored from the back/forward cache");
+  h.runtimeMessages.listeners[0]({ channel: "ssdownload-background", command: "report" });
+  assert.equal(scans(), before + 2, "a page whose record the worker has dropped");
+  assert.equal(h.sent.at(-1).players.length, 1);
+});
+
+test("every document ties its observer to a value of its own, so no value is shared between sites", async () => {
+  const token = async () => {
+    const h = contentHarness({ reply: { status: "ready", usageModes: { video: true, file: true, audio: true }, observerToken: "one-value-for-every-site" } });
+    await new Promise(resolve => setImmediate(resolve));
+    const written = h.document.documentElement.attributes["data-ssdownload-observer-token"];
+    assert.ok(written);
+    assert.equal(h.window.posted.at(-1).token, written, "the page's observer accepts the controls of this document");
+    return written;
+  };
+  assert.notEqual(await token(), await token());
+});
+
+test("opening a page puts neither a log line of the page nor a host in the desktop's log", async () => {
+  for (const detectionEnabled of [true, false]) {
+    const page = contentHarness({ reply: { status: "ready", usageModes: { video: true, file: true, audio: true } } });
+    await new Promise(resolve => setImmediate(resolve));
+    const h = backgroundHarness({ local: { detectionEnabled } });
+    for (const message of page.sent) await h.content(message);
+    await vm.runInContext("SSDownloadEvents.flush()", h.context);
+    assert.deepEqual(h.logs.flat().filter(entry => entry.host || entry.event.startsWith("ext.content")), [], `detection ${detectionEnabled}`);
+  }
 });
 
 test("a press elsewhere or Escape closes the tile menu, and Enter on the trigger opens it", async () => {
