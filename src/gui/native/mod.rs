@@ -5453,8 +5453,13 @@ unsafe fn refresh(ui: &mut MainUi, force_rows: bool) {
             refresh_main_surfaces(ui);
         }
     }
-    if snapshot.settings.clipboard_watch && !ui.snapshot.settings.clipboard_watch {
-        handle_clipboard_change(ui);
+    if link_on_watching_turned_on(
+        &ui.snapshot.settings,
+        &snapshot.settings,
+        || clipboard_text(),
+        &mut ui.clipboard_sequence_text,
+    ) {
+        announce_clipboard_link(ui);
     }
     apply_menu_mode(ui, &snapshot);
     update_tools_menu(ui, &snapshot);
@@ -7494,23 +7499,40 @@ unsafe fn handle_clipboard_change(ui: &mut MainUi) {
     if !ui.snapshot.settings.clipboard_watch {
         return;
     }
-    let value = clipboard_text();
-    if value.is_empty() || value == ui.clipboard_sequence_text {
-        return;
+    if clipboard_link_to_announce(clipboard_text(), &mut ui.clipboard_sequence_text) {
+        announce_clipboard_link(ui);
     }
-    ui.clipboard_sequence_text = value.clone();
-    let urls = extract_urls(&value);
-    if !urls.is_empty() {
-        notify(
-            ui,
-            crate::i18n::ui("Bağlantı bulundu", "Link found"),
-            crate::i18n::ui(
-                "Yeni indirme için Ctrl+N tuşlarına basın.",
-                "Press Ctrl+N for a new download.",
-            ),
-            false,
-        );
+}
+/// Whether a refresh from the `shown` settings to the `next` ones has a link to announce: turning
+/// clipboard watching on checks what the clipboard already holds, read with `read`.
+fn link_on_watching_turned_on(
+    shown: &Settings,
+    next: &Settings,
+    read: impl FnOnce() -> String,
+    announced: &mut String,
+) -> bool {
+    next.clipboard_watch && !shown.clipboard_watch && clipboard_link_to_announce(read(), announced)
+}
+/// Whether `text` holds a link the window has neither announced nor copied itself (`announced`),
+/// which `text` then becomes.
+fn clipboard_link_to_announce(text: String, announced: &mut String) -> bool {
+    if text.is_empty() || text == *announced {
+        return false;
     }
+    let found = !extract_urls(&text).is_empty();
+    *announced = text;
+    found
+}
+unsafe fn announce_clipboard_link(ui: &MainUi) {
+    notify(
+        ui,
+        crate::i18n::ui("Bağlantı bulundu", "Link found"),
+        crate::i18n::ui(
+            "Yeni indirme için Ctrl+N tuşlarına basın.",
+            "Press Ctrl+N for a new download.",
+        ),
+        false,
+    );
 }
 /// The paths of one HDROP, without releasing it.
 unsafe fn dropped_paths(drop: HDROP) -> Vec<PathBuf> {
@@ -9440,11 +9462,7 @@ unsafe extern "system" fn dialog_proc(
                 let tabs = GetDlgItem(hwnd, S_TABS);
                 let selected = SendMessageW(tabs, TCM_GETCURSEL, 0, 0).max(0) as usize;
                 dlg.tab.set(selected);
-                layout_dialog(dlg);
-                // The painted input frames of the page that left stay behind otherwise.
-                if modern() {
-                    InvalidateRect(hwnd, null(), 1);
-                }
+                show_dialog_page(dlg);
             }
             0
         }
@@ -9490,12 +9508,7 @@ unsafe extern "system" fn dialog_proc(
             // The scroll bar shows only in the light scheme, so a new scheme lays the page out
             // again.
             refresh_apps_use_light_theme();
-            let dark = settings_dark(&dlg.app.snapshot().settings);
-            let changed = dark != scheme_dark(hwnd);
-            apply_dark_mode(hwnd, dark);
-            if changed {
-                layout_dialog(dlg);
-            }
+            apply_dialog_scheme(dlg, settings_dark(&dlg.app.snapshot().settings));
             0
         }
         WM_DISPLAYCHANGE => {
@@ -9578,6 +9591,30 @@ unsafe extern "system" fn dialog_proc(
             DefWindowProcW(hwnd, msg, wparam, lparam)
         }
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+    }
+}
+
+unsafe fn show_dialog_page(dlg: &DialogUi) {
+    if IsWindowVisible(dlg.hwnd) == 0 {
+        layout_dialog(dlg);
+        return;
+    }
+    SendMessageW(dlg.hwnd, WM_SETREDRAW, 0, 0);
+    layout_dialog(dlg);
+    SendMessageW(dlg.hwnd, WM_SETREDRAW, 1, 0);
+    RedrawWindow(
+        dlg.hwnd,
+        null(),
+        null_mut(),
+        RDW_ERASE | RDW_FRAME | RDW_INVALIDATE | RDW_ALLCHILDREN,
+    );
+}
+
+unsafe fn apply_dialog_scheme(dlg: &DialogUi, dark: bool) {
+    let changed = dark != scheme_dark(dlg.hwnd);
+    apply_dark_mode(dlg.hwnd, dark);
+    if changed {
+        layout_dialog(dlg);
     }
 }
 
@@ -16320,6 +16357,81 @@ mod tests {
         super::DialogKind::Settings(Box::new(super::settings_fields(value)))
     }
 
+    #[test]
+    fn a_settings_page_switch_paints_the_dialog_once() {
+        use super::*;
+        use std::cell::Cell;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            CallWindowProcW, SetWindowLongPtrW, GWLP_WNDPROC, WNDPROC,
+        };
+
+        thread_local! {
+            static ERASES: Cell<u32> = const { Cell::new(0) };
+            static ORIGINAL: Cell<isize> = const { Cell::new(0) };
+        }
+        unsafe extern "system" fn count(
+            hwnd: HWND,
+            msg: u32,
+            wparam: WPARAM,
+            lparam: LPARAM,
+        ) -> LRESULT {
+            if msg == WM_ERASEBKGND {
+                ERASES.with(|erases| erases.set(erases.get() + 1));
+            }
+            let original = std::mem::transmute::<isize, WNDPROC>(ORIGINAL.get());
+            CallWindowProcW(original, hwnd, msg, wparam, lparam)
+        }
+        for in_modern in [false, true] {
+            for dark in [false, true] {
+                let erases = with_themed_dialog(
+                    dark,
+                    || {
+                        set_modern(in_modern);
+                        settings_kind(crate::model::UiMode::Advanced)
+                    },
+                    settings_width(),
+                    settings_logical_height(in_modern, false) + SETTINGS_FRAME,
+                    |dialog| unsafe {
+                        let hwnd = dialog.hwnd;
+                        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                        pump_messages();
+                        ORIGINAL.set(SetWindowLongPtrW(
+                            hwnd,
+                            GWLP_WNDPROC,
+                            count as *const () as isize,
+                        ));
+                        let tabs = GetDlgItem(hwnd, S_TABS);
+                        let mut erases = Vec::new();
+                        for tab in [1usize, 2, 3, 0] {
+                            ERASES.with(|erases| erases.set(0));
+                            SendMessageW(tabs, TCM_SETCURSEL, tab, 0);
+                            let header = NMHDR {
+                                hwndFrom: tabs,
+                                idFrom: S_TABS as usize,
+                                code: TCN_SELCHANGE,
+                            };
+                            SendMessageW(
+                                hwnd,
+                                WM_NOTIFY,
+                                S_TABS as usize,
+                                &header as *const NMHDR as isize,
+                            );
+                            pump_messages();
+                            erases.push(ERASES.with(Cell::get));
+                        }
+                        SetWindowLongPtrW(hwnd, GWLP_WNDPROC, ORIGINAL.get());
+                        erases
+                    },
+                );
+                assert_eq!(
+                    erases,
+                    [1, 1, 1, 1],
+                    "modern {in_modern}, dark {dark}: the surface is painted once per page"
+                );
+            }
+        }
+    }
+
     /// Answers the "Delete ...?" box of the dialogs on this thread.
     fn answer_removal(yes: bool) {
         super::dialog_commands::TEST_REMOVAL_ANSWER.with(|answer| answer.set(Some(yes)));
@@ -17461,6 +17573,32 @@ mod tests {
                 }
             },
         );
+    }
+
+    #[test]
+    fn an_open_download_window_follows_the_colour_mode_saved_in_settings() {
+        use crate::model::ColorMode;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{SendMessageW, WM_TIMER};
+
+        with_themed_dialog(false, progress_kind, 640, 420, |dialog| unsafe {
+            assert!(!super::scheme_dark(dialog.hwnd), "the window opens light");
+            for (mode, dark) in [(ColorMode::Dark, true), (ColorMode::Light, false)] {
+                let mut settings = dialog.app().snapshot().settings.clone();
+                settings.set_color_mode(mode);
+                dialog.app().update_settings_quiet(settings).unwrap();
+                SendMessageW(dialog.hwnd, WM_TIMER, super::TIMER_DIALOG, 0);
+                assert_eq!(
+                    super::scheme_dark(dialog.hwnd),
+                    dark,
+                    "{mode:?}: the scheme"
+                );
+                assert_eq!(
+                    dark_caption::stored(dialog.hwnd),
+                    Some(dark as i32),
+                    "{mode:?}: the title bar"
+                );
+            }
+        });
     }
 
     /// A dialog that closes with a commit row, and what that row holds.
@@ -23513,6 +23651,47 @@ mod tests {
                 }
             }
             assert!(wrong.is_empty(), "{} problems: {wrong:#?}", wrong.len());
+        }
+    }
+
+    #[test]
+    fn turning_clipboard_watching_on_announces_a_link_already_on_the_clipboard() {
+        use super::link_on_watching_turned_on;
+        use crate::model::Settings;
+
+        let off = Settings {
+            clipboard_watch: false,
+            ..Settings::default()
+        };
+        let on = Settings {
+            clipboard_watch: true,
+            ..Settings::default()
+        };
+        let copied = || "https://media.example/clip.mp4".to_owned();
+        let unread = || -> String { panic!("the clipboard is read only when watching turns on") };
+
+        // The refresh that turns watching on runs while the window still shows it off.
+        let mut announced = String::new();
+        assert!(
+            link_on_watching_turned_on(&off, &on, copied, &mut announced),
+            "a link copied before watching was turned on"
+        );
+        assert!(
+            !link_on_watching_turned_on(&off, &on, copied, &mut announced),
+            "the same link when watching is turned on again"
+        );
+        let mut announced = String::new();
+        assert!(
+            !link_on_watching_turned_on(&off, &on, || "no link".to_owned(), &mut announced),
+            "text without a link"
+        );
+        for (shown, next) in [(&on, &on), (&off, &off), (&on, &off)] {
+            assert!(!link_on_watching_turned_on(
+                shown,
+                next,
+                unread,
+                &mut String::new()
+            ));
         }
     }
 }
