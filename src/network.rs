@@ -61,6 +61,9 @@ const DEFAULT_CURL_CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 /// The most one address of a host gets to connect while others are left to try: long enough for
 /// Windows to repeat a request that was lost, short enough that a dead address costs little.
 const ADDRESS_SHARE: Duration = Duration::from_secs(3);
+/// How much unused speed limit the tunnels of a proxy may catch up on, in seconds. A tunnel that
+/// waits wakes up some milliseconds late, and without this each delay would be lost speed.
+const PACING_CREDIT: f64 = 0.1;
 const PROXY_HEAD_LIMIT: usize = 16 * 1024;
 const PROXY_CLIENT_LIMIT: usize = 64;
 const PROXY_CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
@@ -1413,6 +1416,9 @@ struct ProxyShared {
     /// `NetworkGovernor::acquire_host_for_tunnel`.
     headroom: usize,
     control: TransferControl,
+    /// Whether the child keeps to the speed limit of `control`.
+    paced: bool,
+    pacer: Pacer,
     capability: Vec<u8>,
     stopping: AtomicBool,
     active_clients: AtomicUsize,
@@ -1430,37 +1436,96 @@ impl Drop for ProxyShared {
     }
 }
 
+/// The speed limit of a child, shared by all tunnels of its proxy. A tunnel takes an allowance
+/// before it reads from its server, so a limit that changes applies to the very next read.
+struct Pacer {
+    state: Mutex<PacerState>,
+}
+
+struct PacerState {
+    /// The bytes read beyond what the limit allowed until `at`; below zero, how many it still
+    /// allows.
+    ahead: f64,
+    at: Instant,
+}
+
+impl Pacer {
+    fn new() -> Self {
+        Self {
+            state: Mutex::new(PacerState {
+                ahead: 0.0,
+                at: Instant::now(),
+            }),
+        }
+    }
+
+    /// How many bytes a tunnel may read now under `limit` bytes per second (0 is no limit), or
+    /// how long it waits before it asks again. What it leaves unread goes to `give_back`.
+    fn take(&self, limit: u64) -> std::result::Result<usize, Duration> {
+        if limit == 0 {
+            return Ok(RELAY_BUFFER);
+        }
+        let rate = limit as f64;
+        let mut state = self.lock();
+        let now = Instant::now();
+        let allowed = now.saturating_duration_since(state.at).as_secs_f64() * rate;
+        state.at = now;
+        state.ahead = (state.ahead - allowed).max(-rate * PACING_CREDIT);
+        if state.ahead > 0.0 {
+            return Err(Duration::from_secs_f64(state.ahead / rate).min(ACQUIRE_POLL));
+        }
+        // Small reads keep the bytes flowing in every tunnel under a low limit.
+        let bytes = (limit / 16).clamp(1024, RELAY_BUFFER as u64) as usize;
+        state.ahead += bytes as f64;
+        Ok(bytes)
+    }
+
+    fn give_back(&self, bytes: usize) {
+        self.lock().ahead -= bytes as f64;
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, PacerState> {
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
 impl ExternalProxy {
+    /// A proxy for a media download, whose child keeps to the speed limit of `control`.
     pub(crate) fn spawn(governor: NetworkGovernor, control: TransferControl) -> Result<Self> {
-        Self::spawn_with_headroom(governor, control, 0)
+        Self::spawn_with(governor, control, 0, true)
     }
 
     /// A proxy for a short metadata inspection. Inspection opens only a few requests,
     /// so it is admitted `INSPECTION_HEADROOM` slots above the per-host bound: a running
-    /// download from the same host, or browser permits, can no longer starve it.
+    /// download from the same host, or browser permits, cannot starve it. The speed limit
+    /// is for downloads; an inspection does not wait for it.
     pub(crate) fn spawn_for_inspection(
         governor: NetworkGovernor,
         control: TransferControl,
     ) -> Result<Self> {
-        Self::spawn_with_headroom(governor, control, INSPECTION_HEADROOM)
+        Self::spawn_with(governor, control, INSPECTION_HEADROOM, false)
     }
 
     /// A proxy for a live stream recording. Its reader keeps a socket to the playlist it
     /// reloads and one or two to the segments, often on the same host, next to the tool's
     /// own kept-alive socket; within the bare per-host bound its next request is refused
     /// and the recording stalls. One stream is recorded at its own pace, so the few extra
-    /// slots do not add download pressure on the host.
+    /// slots do not add download pressure on the host. It keeps to the speed limit like a
+    /// download.
     pub(crate) fn spawn_for_live_recording(
         governor: NetworkGovernor,
         control: TransferControl,
     ) -> Result<Self> {
-        Self::spawn_with_headroom(governor, control, LIVE_RECORDING_HEADROOM)
+        Self::spawn_with(governor, control, LIVE_RECORDING_HEADROOM, true)
     }
 
-    fn spawn_with_headroom(
+    fn spawn_with(
         governor: NetworkGovernor,
         control: TransferControl,
         headroom: usize,
+        paced: bool,
     ) -> Result<Self> {
         let listener = TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))).context(
             crate::i18n::ui(
@@ -1487,6 +1552,8 @@ impl ExternalProxy {
             governor,
             headroom,
             control,
+            paced,
+            pacer: Pacer::new(),
             capability,
             stopping: AtomicBool::new(false),
             active_clients: AtomicUsize::new(0),
@@ -2183,6 +2250,15 @@ impl ProxyShared {
         self.stopping.load(Ordering::Acquire) || self.control.stop_requested()
     }
 
+    /// The bytes per second that all tunnels together may pass on to the child; 0 is no limit.
+    fn speed_limit(&self) -> u64 {
+        if self.paced {
+            self.control.speed_limit()
+        } else {
+            0
+        }
+    }
+
     /// Tunnels this child keeps open, idle ones included, for a refused admission's log line.
     fn open_tunnels(&self) -> usize {
         self.tunnels
@@ -2256,22 +2332,39 @@ fn relay(
             continue;
         }
         let mut moved = false;
+        let mut pause = ACQUIRE_POLL;
         if pending.is_empty() && polls[0].revents != 0 {
-            // The server's end closes the tunnel: nothing it sends can follow.
-            let read = match upstream.read(&mut answer) {
-                Ok(0) | Err(_) => return,
-                Ok(read) => read,
-            };
-            if lease.is_none() {
-                lease = acquire_tunnel_slot(shared, host, None);
-                if lease.is_none() {
-                    return;
+            let limit = shared.speed_limit();
+            match shared.pacer.take(limit) {
+                Ok(allowed) => {
+                    let read = upstream.read(&mut answer[..allowed]);
+                    if limit != 0 {
+                        let unread = allowed - read.as_ref().map_or(0, |read| *read);
+                        shared.pacer.give_back(unread);
+                    }
+                    // The server's end closes the tunnel: nothing it sends can follow.
+                    let read = match read {
+                        Ok(0) | Err(_) => return,
+                        Ok(read) => read,
+                    };
+                    if lease.is_none() {
+                        lease = acquire_tunnel_slot(shared, host, None);
+                        if lease.is_none() {
+                            return;
+                        }
+                    }
+                    pending = 0..read;
+                    upstream_spoke_last = true;
+                    last_traffic = Instant::now();
+                    moved = true;
+                }
+                // The server's bytes are here and only the speed limit holds them back: the
+                // tunnel is neither idle nor silent.
+                Err(wait) => {
+                    last_traffic = Instant::now();
+                    pause = wait;
                 }
             }
-            pending = 0..read;
-            upstream_spoke_last = true;
-            last_traffic = Instant::now();
-            moved = true;
         }
         if !pending.is_empty() {
             match client.write(&answer[pending.clone()]) {
@@ -2316,9 +2409,10 @@ fn relay(
                 }
             }
         }
-        // A closed client is reported ready on every poll while it still has bytes to take.
+        // A closed client is reported ready on every poll while it still has bytes to take, and
+        // so is a server whose bytes the speed limit holds back.
         if !moved {
-            thread::sleep(ACQUIRE_POLL);
+            thread::sleep(pause);
         }
     }
 }
