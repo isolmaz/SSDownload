@@ -216,7 +216,9 @@ pub(super) fn selected_output_args(
         .and_then(|value| value.to_str())
         .unwrap_or_default()
         .to_ascii_lowercase();
-    let tag_container = matches!(extension.as_str(), "mp4" | "m4v" | "mov").then_some("mp4");
+    let tag_container = MP4_FAMILY_EXTENSIONS
+        .contains(&extension.as_str())
+        .then_some("mp4");
     if !subtitles.is_empty() {
         let codec = match extension.as_str() {
             _ if tag_container.is_some() => "mov_text",
@@ -673,13 +675,11 @@ pub(crate) fn validate_options(request: &AddRequest) -> Result<()> {
     if request.playlist
         && (legacy_format
             || request.video_format_id.is_some()
+            || request.audio_format_id.is_some()
             || !request.audio_tracks.is_empty()
             || !request.external_subtitles.is_empty())
     {
-        bail!(crate::i18n::ui(
-            "Playlist için öğeye özel biçim/ses/harici altyazı seçimi kullanılamaz",
-            "Per-item format/audio/external subtitle selection cannot be used for a playlist"
-        ));
+        crate::bail_code!(crate::error_codes::MED_018);
     }
     if request.kind != DownloadKind::File {
         reject_unsafe_media_headers(&request.headers)?;

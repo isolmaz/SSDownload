@@ -400,6 +400,7 @@ pub(super) struct ActivityWatch {
     pub(super) pings: Vec<Arc<std::sync::atomic::AtomicU64>>,
     /// A yt-dlp post-processor (FFmpeg merge, remux or audio conversion) is running.
     pub(super) postprocessing: bool,
+    pub(super) post_processing_started: bool,
 }
 
 impl ActivityWatch {
@@ -410,6 +411,7 @@ impl ActivityWatch {
             postprocess_limit: POSTPROCESS_STALL_LIMIT,
             pings,
             postprocessing: false,
+            post_processing_started: false,
         }
     }
 
@@ -423,6 +425,7 @@ impl ActivityWatch {
     pub(super) fn observe(&mut self, line: &str) {
         if let Some(status) = line.strip_prefix(POSTPROCESS_PREFIX) {
             self.postprocessing = matches!(status.trim(), "started" | "processing");
+            self.post_processing_started = true;
         }
     }
 
@@ -463,6 +466,10 @@ impl LiveRecordingGauge {
             sampled_at: None,
             steps: VecDeque::new(),
         }
+    }
+
+    pub(super) fn is_recording(&self) -> bool {
+        part_file_bytes(&self.workspace) > 0
     }
 
     /// At most once per interval: the recorded size on top of `base` and the speed between
@@ -776,7 +783,16 @@ pub(super) fn monitor_download(
             running.terminate();
             return Ok(MonitorOutcome::Cancelled);
         }
-        if control.finish_requested() {
+        // Once the tool post-processes, the stream has ended and its `.part` files are already
+        // renamed into the file it is finishing: that file is the recording to keep. The tool
+        // post-processes every playlist entry, so a later entry that is still recording shows
+        // by its own `.part` file.
+        if control.finish_requested()
+            && (!activity.post_processing_started
+                || live
+                    .as_deref()
+                    .is_some_and(LiveRecordingGauge::is_recording))
+        {
             running.terminate();
             return Ok(MonitorOutcome::Finished);
         }
