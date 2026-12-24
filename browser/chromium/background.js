@@ -24,7 +24,7 @@ const DUPLICATE_ADD_WINDOW = 10000;
 const PAGE_HTML_LIMIT = 192 * 1024;
 const PAGE_HTML_TRUNCATION = "<!-- ssdownload:page-html-truncated -->";
 const mediaByTab = new Map();
-// Tab ID -> the text that tells the user in the popup which sign of DRM the page gave.
+// Tab ID -> the sign of DRM its page gave, "license" or "eme", which the popup tells the user.
 const drmCues = new Map();
 const tickets = new Map();
 // launch key -> { id, tabId, url, at }; persisted so a service-worker restart
@@ -911,7 +911,7 @@ api.webRequest.onHeadersReceived.addListener(async (details) => {
   if(classification?.kind==="file" && mime==="application/octet-stream" && !suggested && !/\.(?:zip|rar|7z|exe|msi|iso|dmg|apk|pdf)(?:$|[?#])/i.test(details.url)) classification=null;
   if (!classification) {
     if (likelyDrmUrl(details.url)) {
-      drmCues.set(details.tabId, "drmCueLicense");
+      drmCues.set(details.tabId, "license");
       saveSession();
     }
     return;
@@ -1510,8 +1510,7 @@ async function startRelayForJob(tabId, job, restart) {
 // Per-tab explicit candidates and authorized source refreshes. Ambiguous, preview
 // and ad-suspected entries never reach the picker implicitly; the submenu lists
 // every selectable source the discovery cap retains (MAX_MEDIA_PER_TAB), in the
-// discovered order so an entry's index stays stable, each with its ordinal and a
-// separator every CANDIDATE_MENU_GROUP entries that groups the list without
+// discovered order, each with its ordinal and a separator every CANDIDATE_MENU_GROUP entries that groups the list without
 // truncating it. An entry carries the ID of what it stands for: the browser keeps
 // the menu while the worker is stopped and the page's list changes its order.
 const CANDIDATE_ENTRY = "ssdownload-candidate:", RELAY_ENTRY = "ssdownload-relay:", RELAY_RESTART_ENTRY = "ssdownload-relay-restart:";
@@ -1580,13 +1579,12 @@ async function createMenus() {
   }
   // Without the app installed the extension stays out of the context menu entirely.
   if(capabilityState.appMissing!==true) {
-    const consentEntries = (id, title, titleFor) => {
-      const named = site => t(titleFor, safeUrl(site).host);
-      entries.push({id,title:embeddedSites.length && ownSite?named(ownSite):t(title),contexts:everywhere});
+    const consentEntries = (id, title, named) => {
+      entries.push({id,title:embeddedSites.length && ownSite?named(ownSite):title,contexts:everywhere});
       for (const site of embeddedSites) entries.push({id:`${id}:${site}`,title:named(site),contexts:everywhere});
     };
-    consentEntries("ssdownload-session-grant", "menuSessionGrant", "menuSessionGrantFor");
-    consentEntries("ssdownload-session-revoke", "menuSessionRevoke", "menuSessionRevokeFor");
+    consentEntries("ssdownload-session-grant", t("menuSessionGrant"), site => t("menuSessionGrantFor", safeUrl(site).host));
+    consentEntries("ssdownload-session-revoke", t("menuSessionRevoke"), site => t("menuSessionRevokeFor", safeUrl(site).host));
     entries.push({id:"ssdownload-app",title:t("menuOpenApp"),contexts:everywhere});
   }
   for (const entry of entries) {
@@ -1642,13 +1640,13 @@ function selectableRecords(tabId) {
     && (capabilityState.siteEntries === true || !isPageLevel(item)));
 }
 // Hands over the source the user chose from a list. The list is read again and the source found in
-// it by its ID.
+// it by its ID; `missing` words the answer when it is not there any more.
 function openListed(tabId, id, missing, frameId = 0) {
   return runGuarded(tabId, "media", () => {
     const item = selectableRecords(tabId).find(listed => sourceId(listed) === id);
     if (!item) {
       createMenus().catch(() => {});
-      throw new Error(t(missing));
+      throw new Error(missing());
     }
     return openMediaPicker(tabId, item, item.frameId, item.kind === "audio" ? "audio" : "video");
   }, null, frameId);
@@ -1718,7 +1716,7 @@ api.contextMenus.onClicked.addListener((info, tab) => {
   const target = info.linkUrl || info.srcUrl || pageUrl;
   const frameId = Number.isInteger(info.frameId) ? info.frameId : 0;
   if (menuId.startsWith(CANDIDATE_ENTRY)) {
-    openListed(tabId, menuId.slice(CANDIDATE_ENTRY.length), "candidateListRefreshed", frameId).catch(() => {});
+    openListed(tabId, menuId.slice(CANDIDATE_ENTRY.length), () => t("candidateListRefreshed"), frameId).catch(() => {});
     return;
   }
   if (menuId.startsWith(RELAY_RESTART_ENTRY) || menuId.startsWith(RELAY_ENTRY)) {
@@ -1881,7 +1879,7 @@ async function handleContentMessage(message, sender) {
       holdCapabilities(capabilitiesKey, documentId, frameCapabilities);
     }
   }
-  if (message.event === "drm") drmCues.set(tabId, "drmCueEme");
+  if (message.event === "drm") drmCues.set(tabId, "eme");
   saveSession();
   if (Array.isArray(message.sources)) {
     for (const source of message.sources.slice(0, 100)) {
@@ -2045,8 +2043,9 @@ async function popupState() {
   const selectable = tab ? selectableRecords(tab.id).slice(0, MAX_MEDIA_PER_TAB) : [];
   const media = selectable.map(item => ({ id: sourceId(item), label: menuCandidateLabel(item), kind: item.kind === "audio" ? "audio" : "video" }));
   const drmCue = tab ? drmCues.get(tab.id) : null;
+  const drmNotice = drmCue === "license" ? t("drmCueLicense") : drmCue === "eme" ? t("drmCueEme") : null;
   return { detectionEnabled, host, siteHidden: !!host && hidden.includes(host), media,
-    notice: sessionError || (drmCue ? t(drmCue) : null),
+    notice: sessionError || drmNotice,
     capabilityError: capabilityState.status === "ready" ? null : String(capabilityState.error || ""),
     appMissing: capabilityState.status !== "ready" && capabilityState.appMissing === true };
 }
@@ -2070,7 +2069,7 @@ async function handlePopupMessage(message) {
     case "open-media": {
       const tab = await activeTab();
       if (!tab) throw new Error(t("popupNoActiveTab"));
-      await openListed(tab.id, message.id, "popupListRefreshed");
+      await openListed(tab.id, message.id, () => t("popupListRefreshed"));
       return { ok: true };
     }
     case "open-app": {
