@@ -117,7 +117,7 @@ test("audio played without an element in the page is offered in the popup and th
 const CAMERAS = ["https://live.example/camera-one.m3u8", "https://live.example/camera-two.m3u8"];
 async function openCameras() {
   const h = await openBrowser();
-  await h.scan({ players: [player({ title: "Live" })] });
+  await h.scan({ players: [player()] });
   for (const url of CAMERAS) await h.network({ url, mime: HLS });
   return h;
 }
@@ -134,11 +134,12 @@ test("the popup hands over the source that was clicked although the list has cha
 test("a source chosen from the menu after the worker stopped is the one that is handed over", async () => {
   const h = await openCameras();
   await h.advance(1000);
-  const second = h.entry(/^2\. Live/);
+  const second = h.entry(/^2\. Film/);
   await h.restart();
   await h.click(second);
   assert.deepEqual(h.handoffs().map(({ url }) => url), [CAMERAS[1]]);
   assert.deepEqual(h.notices(), []);
+  assert.deepEqual(h.entry(/^2\. Film/), second, "the new worker's own menu lists it under the same ID");
 });
 
 test("the source menu follows the user to another window", async () => {
