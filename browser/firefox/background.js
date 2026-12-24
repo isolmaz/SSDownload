@@ -1453,15 +1453,19 @@ async function contextAdd(tabId, target, kind, pageUrl, label, frameId) {
   // is another request, not a repeat. Some cookies change on their own (a load balancer's stickiness cookie), and two
   // clicks a few seconds apart must stay one request. So for DUPLICATE_ADD_WINDOW after an add, the same link with
   // cookies sent (or not sent) alike is that add, whatever the values. An add stamped in the future (the clock went
-  // back) is outside the window. Only digests of the keys are kept.
+  // back) is outside the window. An add the desktop has not confirmed keeps its ID until it does, so that a repeat
+  // cannot queue it twice. Only digests of the keys are kept.
   const jar = (request.session_cookies || []).map(cookie => JSON.stringify([cookie.name, cookie.domain, cookie.path, cookie.partition_key, cookie.value])).sort();
   const key = await sha256([tabId, kind, target, request.filename, jar]);
   const plain = await sha256([tabId, kind, target, request.filename, jar.length > 0]);
   const now = Date.now();
-  let ticket = tickets.get(key) || Array.from(tickets.values()).find(entry => entry.plain === plain && entry.at <= now && now - entry.at < DUPLICATE_ADD_WINDOW);
+  const recent = entry => entry.at <= now && now - entry.at < DUPLICATE_ADD_WINDOW;
+  const same = tickets.get(key);
+  let ticket = same && (!same.submitted || recent(same)) ? same : Array.from(tickets.values()).find(entry => entry.plain === plain && recent(entry));
   if (ticket && ticket.tabId === undefined) ticket.tabId = tabId;
   if (!ticket) {
     ticket = { id: crypto.randomUUID(), submitted: false, tabId, plain, at: now };
+    tickets.delete(key);
     tickets.set(key, ticket);
     while (tickets.size > 100) tickets.delete(tickets.keys().next().value);
   }
@@ -1603,6 +1607,7 @@ async function runGuarded(tabId, purpose, task, host, frameId = 0) {
     const response = await task();
     if (response && response.ok === false) throw new Error(response.message || t("operationFailed"));
     tabStatus.set(tabId, { message: response?.message || (response?.duplicate ? t("alreadyQueued") : null), error: false });
+    if (response?.duplicate) notifyTab(tabId, t("alreadyQueued"), false, frameId);
     logEvent("ext.menu.submit", { level: "info", outcome: "ok", host, detail: purpose });
     return response;
   } catch (error) {
