@@ -203,6 +203,8 @@ function hlsChildren(text, base) { return hlsRelations(text,base).filter(item=>i
   // context menu and the native picker now.
   async function state(tabId) {
     const id = Number(tabId);
+    // The worker reads a playlist itself only when the page has not described it for this long.
+    runTimers(1500);
     return JSON.parse(await vm.runInContext(`(async () => { await sessionReady; await pruneFrames(${id}); await Promise.all([...manifestTasks].filter(([key]) => key.startsWith("${id}\\n")).map(([, task]) => task)); return JSON.stringify(publicState(${id})); })()`, context));
   }
   let linkClicks = 0;
@@ -358,7 +360,7 @@ test("page-declared HLS is listed but not fetched until the browser has observed
   const observed = backgroundHarness({ fetch: async url => { calls.push(url); return { ok: true, body: null }; } });
   await observed.events.headers.listeners[0]({ tabId: 7, frameId: 0, documentId: "d", statusCode: 200, url: hls,
     responseHeaders: [{ name: "content-type", value: "application/vnd.apple.mpegurl" }] });
-  await observed.settle();
+  await observed.state(7);
   assert.deepEqual(calls, [hls], "a browser-observed manifest still prefetches its relations");
 });
 

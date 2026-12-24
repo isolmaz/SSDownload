@@ -17,6 +17,7 @@ const CAPABILITY_CACHE_AGE = 60000;
 const CAPABILITY_ERROR_AGE = 5000;
 const CAPABILITY_MISMATCH = "SSD-BRG-006";
 const SESSION_SAVE_DELAY = 750;
+const MANIFEST_READ_DELAY = 1500;
 const DUPLICATE_ADD_WINDOW = 10000;
 // The page markup a handoff may carry for the error report, bounded in bytes: a truncated
 // capture says so in place, and neither side of the wire ever sees more than the bound.
@@ -438,17 +439,29 @@ function hlsRelations(text, base) {
 }
 function sourceKey(item) { return `${item.frameId ?? -1}\n${item.kind}\n${item.url}`; }
 function manifestKey(tabId, item) { return `${tabId}\n${item.frameId ?? -1}\n${item.url}`; }
+// Everything an incognito tab shows stays out of requests of the worker's own, which come from the
+// regular profile, and off the disk. A tab that is gone cannot tell and counts as one.
+async function isIncognito(tabId) {
+  try { return (await invoke(api.tabs, "get", tabId)).incognito === true; } catch (_) { return true; }
+}
 async function linkManifest(tabId, item, values) {
   const key = manifestKey(tabId, item);
   const observed = values.get(sourceKey(item))?.generation;
+  const current = () => mediaByTab.get(tabId) === values && values.get(sourceKey(item))?.generation === observed;
   // Prefetch only a manifest the browser itself requested (a webRequest record or
   // a matching observed request context). A page-declared type/src pair is enough
   // to list the source, but it must not turn the service worker into a fetcher
   // for a host the page chose without any request of its own.
   const observedByBrowser = item.source === "network" || !!item.requestContext;
-  if (item.kind !== "hls" || !observedByBrowser || manifestTasks.has(key) || manifestActive>=4 || typeof fetch !== "function") return;
+  if (item.kind !== "hls" || !observedByBrowser || manifestTasks.has(key) || typeof fetch !== "function") return;
   // Bounded, credential-free metadata read. Authenticated manifests are handled by the engine after site consent.
   const task = (async () => {
+    // The page observer usually describes a playlist as soon as the page has read it; only one it
+    // could not see is requested a second time.
+    await new Promise(resolve => setTimeout(resolve, MANIFEST_READ_DELAY));
+    if (manifestLinks.has(key) || !current() || await isIncognito(tabId)) return;
+    // Four at a time; the next request for this one starts over.
+    if (manifestActive >= 4) { manifestTasks.delete(key); return; }
     ++manifestActive;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 5000);
@@ -466,7 +479,7 @@ async function linkManifest(tabId, item, values) {
         }
         text += decoder.decode();
       } finally { await reader.cancel().catch(() => {}); }
-      if (mediaByTab.get(tabId) === values && values.get(sourceKey(item))?.generation === observed) {
+      if (current()) {
         if (!manifestLinks.has(key)) manifestLinks.set(key, hlsRelations(text, item.url));
         while(manifestLinks.size>400) manifestLinks.delete(manifestLinks.keys().next().value);
         saveSession();
