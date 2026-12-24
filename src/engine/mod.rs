@@ -948,10 +948,16 @@ impl Actor {
                 self.record_panic(panic.as_ref());
             }
         }
+        let live_deadline = Instant::now() + LIVE_FINISH_BUDGET;
         while !self.active.is_empty()
             || !self.source_refresh_workers.is_empty()
             || !self.synchronization_running.is_empty()
         {
+            if Instant::now() >= live_deadline {
+                for active in self.active.values() {
+                    active.control.cancel();
+                }
+            }
             match self.receiver.recv_timeout(Duration::from_millis(100)) {
                 Ok(Message::Worker(event)) => self.worker_event(event),
                 Ok(Message::Command(_)) => {}
@@ -1483,13 +1489,10 @@ impl Actor {
 
     /// Ends a running live recording now; the download keeps what it recorded.
     fn finish_recording(&mut self, id: &str) -> Result<()> {
-        let audio = self
-            .jobs
+        let recording = self
+            .active
             .get(id)
-            .is_some_and(|job| job.request.kind == DownloadKind::Audio);
-        let recording = self.active.get(id).filter(|active| {
-            !audio && active.control.is_live() && matches!(active.desired, DesiredStop::None)
-        });
+            .filter(|active| keepable_recording(active, self.jobs.get(id)));
         let Some(active) = recording else {
             bail!(
                 "{}",
@@ -4365,12 +4368,18 @@ impl Actor {
         Ok(())
     }
 
+    /// Sends the running jobs that no limit, window, quota or hold allows back to the queue. A
+    /// stopped live recording cannot continue, so only the user ends one: it is no candidate, and
+    /// counts against the limits as a transfer of the browser does.
     fn enforce_running_limits(&mut self, local: &DateTime<Local>) {
         let now = local.timestamp();
-        let mut candidates = self
-            .active
-            .iter()
-            .filter(|(_, active)| matches!(active.desired, DesiredStop::None) && !active.forced)
+        let limited = || {
+            self.active.iter().filter(|(_, active)| {
+                matches!(active.desired, DesiredStop::None) && !active.forced
+            })
+        };
+        let mut candidates = limited()
+            .filter(|(_, active)| !active.control.is_live())
             .filter_map(|(id, _)| {
                 self.jobs.get(id).map(|job| {
                     (
@@ -4382,10 +4391,14 @@ impl Actor {
             })
             .collect::<Vec<_>>();
         candidates.sort_by_key(|(order, id, _)| (*order, id.clone()));
-        let mut kept = self.browser_transfers.len();
+        let mut kept = 0;
         let mut hosts = HashMap::<String, usize>::new();
         let mut queues = HashMap::<String, usize>::new();
-        for id in self.browser_transfers.keys() {
+        let recordings = limited()
+            .filter(|(_, active)| active.control.is_live())
+            .map(|(id, _)| id);
+        for id in self.browser_transfers.keys().chain(recordings) {
+            kept += 1;
             if let Some(job) = self.jobs.get(id) {
                 *hosts.entry(job_host(&job.request.url)).or_insert(0) += 1;
                 *queues.entry(job_queue_id(job).to_owned()).or_insert(0) += 1;
@@ -4407,12 +4420,7 @@ impl Actor {
                 .find(|queue| queue.id == queue_id)
                 .map(|queue| queue.concurrency.max(1) as usize)
                 .unwrap_or(1);
-            // A stopped live recording cannot continue, so a hold lets a running one finish.
-            let live = self
-                .active
-                .get(&id)
-                .is_some_and(|active| active.control.is_live());
-            let allowed = (!self.hold.is_active() || live)
+            let allowed = !self.hold.is_active()
                 && daily_schedule_open_at(&self.settings, local)
                 && queue_accepts_work(&self.settings, queue_id, local)
                 && kept < self.settings.max_active.max(1) as usize
@@ -4704,7 +4712,12 @@ impl Actor {
         let now = Utc::now().timestamp();
         let mut changed = Vec::new();
         for (id, active) in &mut self.active {
-            active.control.cancel();
+            let live = keepable_recording(active, self.jobs.get(id));
+            if live {
+                active.control.finish_recording();
+            } else {
+                active.control.cancel();
+            }
             if matches!(
                 active.desired,
                 DesiredStop::Pause | DesiredStop::Remove { .. }
@@ -4850,6 +4863,14 @@ fn run_job(
     } else {
         Ok(result)
     }
+}
+
+/// Whether `active` records a live stream that can be ended now and kept. The recording is kept as
+/// a video file, so that of an audio job is not.
+fn keepable_recording(active: &ActiveJob, job: Option<&Job>) -> bool {
+    active.control.is_live()
+        && matches!(active.desired, DesiredStop::None)
+        && job.is_some_and(|job| job.request.kind != DownloadKind::Audio)
 }
 
 fn job_queue_id(job: &Job) -> &str {
@@ -5363,6 +5384,10 @@ fn safe_error(request: &AddRequest, message: &str) -> String {
 
 /// Least free space a job with an unknown size needs to start.
 const MIN_FREE_SPACE: u64 = 256 * 1024 * 1024;
+
+/// How long the exit waits for running live recordings to end with a file. Windows ends an app
+/// that takes about five seconds to close when the session ends.
+const LIVE_FINISH_BUDGET: Duration = Duration::from_secs(4);
 
 /// Free bytes on the volume holding `path` (its folder), when Windows can tell.
 fn free_space(path: &Path) -> Option<u64> {
