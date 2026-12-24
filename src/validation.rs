@@ -999,6 +999,53 @@ mod tests {
         assert_eq!(expand_batch_pattern("https://[::1]/x").unwrap(), None);
     }
 
+    #[test]
+    fn a_batch_address_holds_at_most_eight_ranges() {
+        let address = |ranges: usize| format!("https://a.example/{}.bin", "[1-1]".repeat(ranges));
+        assert_eq!(
+            expand_batch_pattern(&address(8)).unwrap().unwrap(),
+            ["https://a.example/11111111.bin"]
+        );
+        assert!(expand_batch_pattern(&address(9)).is_err());
+    }
+
+    #[test]
+    fn a_folder_rule_takes_a_host_name_in_any_spelling_and_nothing_else() {
+        let accepted = |host: &str| {
+            validate_folder_rule(&FolderRule {
+                id: "rule-1".into(),
+                host: host.into(),
+                destination: r"C:\Downloads".into(),
+                ..Default::default()
+            })
+            .is_ok()
+        };
+        for host in [
+            "files.example",
+            " Files.Example. ",
+            "bücher.example",
+            "BÜCHER.example",
+            "xn--bcher-kva.example",
+            "192.168.1.10",
+            "[::1]",
+        ] {
+            assert!(accepted(host), "{host}");
+        }
+        for host in [
+            "",
+            ".",
+            "a b",
+            "https://files.example",
+            "files.example/a",
+            "files.example:8080",
+            "user@files.example",
+            "files.example?a",
+            "files.example#a",
+        ] {
+            assert!(!accepted(host), "{host}");
+        }
+    }
+
     fn settings_with_logins(hosts: &[&str]) -> Settings {
         Settings {
             site_logins: hosts

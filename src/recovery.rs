@@ -1203,6 +1203,35 @@ mod tests {
     }
 
     #[test]
+    fn a_publication_into_a_folder_that_takes_no_file_says_why() {
+        let (paths, root) = fixture();
+        let mut job = job(&root, uuid::Uuid::new_v4().to_string(), "movie.mp4");
+        let scratch = prepare_work(&job).unwrap();
+        fs::write(&scratch, b"movie bytes").unwrap();
+        job.path = root.join("gone").join("movie.mp4");
+
+        let error = publish(
+            &paths,
+            &job,
+            TransferResult {
+                path: scratch.clone(),
+                bytes: 11,
+                warning: None,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(
+            error
+                .downcast_ref::<std::io::Error>()
+                .map(|error| error.kind()),
+            Some(std::io::ErrorKind::NotFound),
+            "{error:#}"
+        );
+        assert_eq!(fs::read(&scratch).unwrap(), b"movie bytes");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn a_publication_whose_move_failed_keeps_its_claim_until_the_retry_moves_the_file() {
         use std::os::windows::fs::OpenOptionsExt;
         let (paths, root) = fixture();

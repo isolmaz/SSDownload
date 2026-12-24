@@ -999,4 +999,250 @@ mod tests {
         fields.remove("page_html");
         assert_eq!(serde_json::to_value(relay_request(&job)).unwrap(), expected);
     }
+
+    fn this_process_started_at() -> u64 {
+        use windows_sys::Win32::{
+            Foundation::FILETIME,
+            System::Threading::{GetCurrentProcess, GetProcessTimes},
+        };
+        let mut times = [FILETIME {
+            dwLowDateTime: 0,
+            dwHighDateTime: 0,
+        }; 4];
+        let [created, exited, kernel, user] = &mut times;
+        let read = unsafe { GetProcessTimes(GetCurrentProcess(), created, exited, kernel, user) };
+        assert_ne!(read, 0);
+        u64::from(times[0].dwLowDateTime) | (u64::from(times[0].dwHighDateTime) << 32)
+    }
+
+    /// A profile whose one job, the raw file `archive.bin`, is authorized for a browser transfer,
+    /// and the extension's side of that transfer: one stream with the id 1.
+    struct Transfer {
+        root: PathBuf,
+        paths: AppPaths,
+        engine: Engine,
+        id: String,
+    }
+
+    impl Transfer {
+        fn new() -> Self {
+            let root = std::env::temp_dir().join(format!(
+                "ssdownload-browser-transfer-{}",
+                uuid::Uuid::new_v4()
+            ));
+            let paths = AppPaths::new(root.clone()).unwrap();
+            let engine = Engine::open(paths.clone()).unwrap();
+            let mut settings = engine.snapshot().settings;
+            settings.experimental_browser_transfer = true;
+            engine.update_settings(settings).unwrap();
+            let id = engine
+                .add(AddRequest {
+                    url: "https://files.example/archive.bin".into(),
+                    kind: DownloadKind::File,
+                    filename: Some("archive.bin".into()),
+                    directory: Some(root.join("out")),
+                    start_at: Some(chrono::Utc::now().timestamp() + 3600),
+                    ..Default::default()
+                })
+                .unwrap()
+                .remove(0);
+            engine.shutdown();
+            let mut store = crate::store::Store::open(&paths.database).unwrap();
+            let mut job = store.load_jobs().unwrap().remove(0);
+            job.request.start_at = None;
+            job.state = crate::model::JobState::Paused;
+            job.browser_transfer_authorized = true;
+            store.save_job(&job).unwrap();
+            drop(store);
+            let engine = Engine::open(paths.clone()).unwrap();
+            Self {
+                root,
+                paths,
+                engine,
+                id,
+            }
+        }
+
+        fn send(&self, command: Command) -> Result<Response> {
+            dispatch(&self.paths, &self.engine, command)
+        }
+
+        fn begin(&self) -> Result<Response> {
+            self.send(Command::Begin {
+                id: self.id.clone(),
+                total: None,
+                etag: None,
+                restart: false,
+                sender_pid: Some(std::process::id()),
+                sender_started_at: Some(this_process_started_at()),
+            })
+        }
+
+        /// Begins the transfer, opens its stream of `total` bytes and returns the token.
+        fn started(&self, total: u64) -> String {
+            let token = self.begin().unwrap().token.unwrap();
+            self.send(Command::OpenStream {
+                id: self.id.clone(),
+                token: token.clone(),
+                stream_id: 1,
+                role: "file".into(),
+                format_id: None,
+                language: None,
+                total: Some(total),
+                etag: Some("\"archive\"".into()),
+            })
+            .unwrap();
+            token
+        }
+
+        fn chunk(&self, token: &str, sequence: u64, offset: u64, bytes: &[u8]) -> Result<Response> {
+            self.send(Command::Chunk {
+                id: self.id.clone(),
+                token: token.into(),
+                stream_id: 1,
+                sequence,
+                offset,
+                data: STANDARD.encode(bytes),
+                sha256: hex::encode(Sha256::digest(bytes)),
+                client_checkpoint: None,
+            })
+        }
+
+        fn seal(&self, token: &str, bytes: &[u8]) {
+            self.send(Command::SealStream {
+                id: self.id.clone(),
+                token: token.into(),
+                stream_id: 1,
+                sha256: hex::encode(Sha256::digest(bytes)),
+            })
+            .unwrap();
+        }
+
+        fn finish(&self, token: &str) -> Result<Response> {
+            self.send(Command::Finish {
+                id: self.id.clone(),
+                token: token.into(),
+                source_duration: None,
+            })
+        }
+
+        fn pause(&self, token: &str) {
+            self.send(Command::Pause {
+                id: self.id.clone(),
+                token: token.into(),
+            })
+            .unwrap();
+        }
+
+        fn work_dir(&self) -> PathBuf {
+            let snapshot = self.engine.snapshot();
+            snapshot.jobs[0].work_dir.clone().unwrap()
+        }
+
+        /// How many bytes of the stream the receiver holds, as its answer tells the extension.
+        fn held(response: &Response) -> u64 {
+            let stream = response.streams.iter().find(|stream| stream.stream_id == 1);
+            stream.unwrap().offset
+        }
+    }
+
+    impl Drop for Transfer {
+        fn drop(&mut self) {
+            self.engine.shutdown();
+            let _ = fs::remove_dir_all(&self.root);
+        }
+    }
+
+    #[test]
+    fn a_speed_limit_set_during_a_transfer_does_not_end_it() {
+        let transfer = Transfer::new();
+        let token = transfer.started(8);
+        transfer.chunk(&token, 0, 0, b"1234").unwrap();
+        transfer
+            .engine
+            .set_speed_limit(vec![transfer.id.clone()], 512)
+            .unwrap();
+        transfer.chunk(&token, 1, 4, b"5678").unwrap();
+        transfer.seal(&token, b"12345678");
+        assert!(transfer.finish(&token).unwrap().completed);
+    }
+
+    #[test]
+    fn a_paused_transfer_moved_to_another_queue_goes_on_from_its_bytes() {
+        let transfer = Transfer::new();
+        let token = transfer.started(8);
+        transfer.chunk(&token, 0, 0, b"1234").unwrap();
+        transfer.pause(&token);
+        let queue = transfer.engine.create_queue("Second".into()).unwrap();
+        transfer
+            .engine
+            .move_to_queue(vec![transfer.id.clone()], queue)
+            .unwrap();
+        assert_eq!(Transfer::held(&transfer.begin().unwrap()), 4);
+    }
+
+    /// Versions up to 1.12.1 identify the source by the hash of the whole request alone.
+    #[test]
+    fn a_transfer_paused_by_version_1_12_1_goes_on_and_its_record_stays_readable_there() {
+        let transfer = Transfer::new();
+        let token = transfer.started(8);
+        let (job, _) = transfer.engine.browser_transfer_job(&transfer.id).unwrap();
+        let fingerprint = hex::encode(Sha256::digest(serde_json::to_vec(&job.request).unwrap()));
+        transfer.chunk(&token, 0, 0, b"1234").unwrap();
+        transfer.pause(&token);
+
+        let path = state_path(&job.work_dir.unwrap().join("browser-transfer"));
+        let record = crate::secure::unseal(&fs::read_to_string(&path).unwrap()).unwrap();
+        let mut record: serde_json::Value = serde_json::from_str(&record).unwrap();
+        assert_eq!(record["source"], fingerprint.as_str());
+        let known = [
+            "version",
+            "job_id",
+            "token",
+            "generation",
+            "source",
+            "cancelled",
+            "streams",
+        ];
+        let fields = record.as_object_mut().unwrap();
+        fields.retain(|name, _| known.contains(&name.as_str()));
+        assert_eq!(fields.len(), known.len());
+        fs::write(&path, crate::secure::seal(record.to_string()).unwrap()).unwrap();
+
+        assert_eq!(Transfer::held(&transfer.begin().unwrap()), 4);
+    }
+
+    #[test]
+    fn a_finish_that_ended_after_it_placed_the_file_can_be_repeated() {
+        let transfer = Transfer::new();
+        let token = transfer.started(8);
+        transfer.chunk(&token, 0, 0, b"12345678").unwrap();
+        transfer.seal(&token, b"12345678");
+        // The transfer ended while the placed file was verified.
+        let work = transfer.work_dir();
+        fs::rename(
+            stream_path(&work.join("browser-transfer"), 1),
+            work.join("archive.bin"),
+        )
+        .unwrap();
+        transfer.pause(&token);
+
+        let token = transfer.begin().unwrap().token.unwrap();
+        assert!(transfer.finish(&token).unwrap().completed);
+        let saved = transfer.root.join("out").join("archive.bin");
+        assert_eq!(fs::read(saved).unwrap(), b"12345678");
+    }
+
+    #[test]
+    fn a_file_in_the_way_of_the_received_one_is_kept_and_not_taken_for_it() {
+        let transfer = Transfer::new();
+        let token = transfer.started(8);
+        transfer.chunk(&token, 0, 0, b"12345678").unwrap();
+        transfer.seal(&token, b"12345678");
+        let other = transfer.work_dir().join("archive.bin");
+        fs::write(&other, b"other").unwrap();
+        assert!(transfer.finish(&token).is_err());
+        assert_eq!(fs::read(&other).unwrap(), b"other");
+        assert!(!transfer.root.join("out").join("archive.bin").exists());
+    }
 }

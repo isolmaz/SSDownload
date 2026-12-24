@@ -2185,7 +2185,11 @@ mod tests {
     use base64::{engine::general_purpose::STANDARD, Engine as _};
     use std::{
         io::{ErrorKind, Read, Write},
-        net::{TcpListener, TcpStream},
+        net::{Ipv6Addr, SocketAddr, TcpListener, TcpStream},
+        sync::{
+            atomic::{AtomicU64, Ordering},
+            Arc,
+        },
         thread,
         time::{Duration, Instant},
     };
@@ -2249,8 +2253,8 @@ mod tests {
         );
     }
 
-    /// Opens a CONNECT tunnel through the proxy and returns the stream with the status line.
-    fn open_tunnel(proxy: &ExternalProxy, target: &str) -> (TcpStream, String) {
+    /// Asks the proxy for a CONNECT tunnel to `target`.
+    fn request_tunnel(proxy: &ExternalProxy, target: &str) -> TcpStream {
         let (credentials, address) = proxy
             .proxy_url()
             .strip_prefix("http://")
@@ -2266,6 +2270,12 @@ mod tests {
             STANDARD.encode(credentials)
         )
         .unwrap();
+        stream
+    }
+
+    /// Opens a CONNECT tunnel through the proxy and returns the stream with the status line.
+    fn open_tunnel(proxy: &ExternalProxy, target: &str) -> (TcpStream, String) {
+        let mut stream = request_tunnel(proxy, target);
         let mut head = Vec::new();
         let mut byte = [0u8; 1];
         while !head.ends_with(b"\r\n\r\n") {
@@ -2410,6 +2420,263 @@ mod tests {
         let mut reply = [0u8; 4];
         let read = pooled.read(&mut reply);
         assert!(matches!(read, Ok(0) | Err(_)), "{read:?}");
+    }
+
+    /// A listener that answers no connection request, like a host that is down: with
+    /// `SO_CONDITIONAL_ACCEPT` Windows leaves a request pending until the program accepts it.
+    fn silent_listener(address: SocketAddr) -> TcpListener {
+        use std::{mem::size_of, os::windows::io::FromRawSocket, ptr::addr_of};
+        use windows_sys::Win32::Networking::WinSock::{
+            bind, listen, setsockopt, socket, AF_INET, AF_INET6, INVALID_SOCKET, SOCKADDR_IN,
+            SOCKADDR_IN6, SOCK_STREAM, SOL_SOCKET, SO_CONDITIONAL_ACCEPT,
+        };
+
+        // The first std socket of a process starts Winsock.
+        drop(TcpListener::bind("127.0.0.1:0").unwrap());
+        let family = if address.is_ipv6() { AF_INET6 } else { AF_INET };
+        let accept_later = 1i32;
+        unsafe {
+            let listener = socket(i32::from(family), SOCK_STREAM, 0);
+            assert_ne!(listener, INVALID_SOCKET);
+            let option = addr_of!(accept_later).cast();
+            let set = setsockopt(listener, SOL_SOCKET, SO_CONDITIONAL_ACCEPT, option, 4);
+            assert_eq!(set, 0);
+            let bound = match address {
+                SocketAddr::V4(address) => {
+                    let mut name: SOCKADDR_IN = std::mem::zeroed();
+                    name.sin_family = family;
+                    name.sin_port = address.port().to_be();
+                    name.sin_addr.S_un.S_addr = u32::from_ne_bytes(address.ip().octets());
+                    let length = size_of::<SOCKADDR_IN>() as i32;
+                    bind(listener, addr_of!(name).cast(), length)
+                }
+                SocketAddr::V6(address) => {
+                    let mut name: SOCKADDR_IN6 = std::mem::zeroed();
+                    name.sin6_family = family;
+                    name.sin6_port = address.port().to_be();
+                    name.sin6_addr.u.Byte = address.ip().octets();
+                    let length = size_of::<SOCKADDR_IN6>() as i32;
+                    bind(listener, addr_of!(name).cast(), length)
+                }
+            };
+            assert_eq!(bound, 0, "{}", std::io::Error::last_os_error());
+            assert_eq!(listen(listener, 16), 0);
+            TcpListener::from_raw_socket(listener as _)
+        }
+    }
+
+    /// `localhost` as a host with two addresses, `::1` and then 127.0.0.1, whose server answers
+    /// at the second alone. The first refuses connections, or leaves them unanswered for as long
+    /// as the returned listener lives.
+    fn server_behind_the_second_address(first_is_silent: bool) -> (u16, Option<TcpListener>) {
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = server.local_addr().unwrap().port();
+        thread::spawn(move || {
+            for stream in server.incoming() {
+                let Ok(mut stream) = stream else { return };
+                let mut request = Vec::new();
+                let mut buffer = [0u8; 1024];
+                while !request.ends_with(b"\r\n\r\n") {
+                    match stream.read(&mut buffer) {
+                        Ok(read @ 1..) => request.extend_from_slice(&buffer[..read]),
+                        _ => break,
+                    }
+                }
+                let _ = stream.write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+                );
+            }
+        });
+        let first = SocketAddr::from((Ipv6Addr::LOCALHOST, port));
+        (port, first_is_silent.then(|| silent_listener(first)))
+    }
+
+    /// Fetches from `localhost` with a budget of one connection, like a download does.
+    fn fetch_from_localhost(port: u16, connect_timeout: Duration) -> Result<u32, curl::Error> {
+        let url = url::Url::parse(&format!("http://localhost:{port}/")).unwrap();
+        let mut easy = NetworkGovernor::new(1)
+            .easy_for_url(&url, &TransferControl::default())
+            .unwrap();
+        easy.url(url.as_str()).unwrap();
+        easy.connect_timeout(connect_timeout).unwrap();
+        easy.write_function(|data| Ok(data.len())).unwrap();
+        easy.perform()?;
+        easy.response_code()
+    }
+
+    /// Fetches from `localhost` through a tunnel of a media proxy with one slot per host.
+    fn fetch_through_a_tunnel(port: u16) -> String {
+        let proxy =
+            ExternalProxy::spawn(NetworkGovernor::new(1), TransferControl::default()).unwrap();
+        let (mut tunnel, status) = open_tunnel(&proxy, &format!("localhost:{port}"));
+        assert!(status.starts_with("HTTP/1.1 200"), "{status}");
+        tunnel
+            .write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
+            .unwrap();
+        let mut answer = String::new();
+        tunnel.read_to_string(&mut answer).unwrap();
+        answer
+    }
+
+    #[test]
+    fn a_download_goes_on_to_the_next_address_when_the_first_is_dead() {
+        let (port, _silent) = server_behind_the_second_address(true);
+        let status = fetch_from_localhost(port, Duration::from_secs(8));
+        assert_eq!(status.unwrap(), 200);
+    }
+
+    #[test]
+    fn a_tunnel_goes_on_to_the_next_address_soon_after_a_dead_one() {
+        let (port, _silent) = server_behind_the_second_address(true);
+        let started = Instant::now();
+        let answer = fetch_through_a_tunnel(port);
+        assert!(answer.ends_with("\r\n\r\nok"), "{answer}");
+        assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn a_refused_first_address_is_followed_by_the_next_one() {
+        let (port, _) = server_behind_the_second_address(false);
+        let status = fetch_from_localhost(port, Duration::from_secs(15));
+        assert_eq!(status.unwrap(), 200);
+        let answer = fetch_through_a_tunnel(port);
+        assert!(answer.ends_with("\r\n\r\nok"), "{answer}");
+    }
+
+    /// Whether the proxy stops within five seconds. It stops on another thread, so a stop that
+    /// hangs fails the test instead of holding it up.
+    fn stops_soon(proxy: ExternalProxy) -> bool {
+        let (stopped, done) = std::sync::mpsc::channel();
+        thread::spawn(move || {
+            drop(proxy);
+            let _ = stopped.send(());
+        });
+        done.recv_timeout(Duration::from_secs(5)).is_ok()
+    }
+
+    #[test]
+    fn a_proxy_stops_while_a_tunnel_still_connects() {
+        let silent = silent_listener(SocketAddr::from(([127, 0, 0, 1], 0)));
+        let target = silent.local_addr().unwrap().to_string();
+        let governor = NetworkGovernor::new(1);
+        let proxy = ExternalProxy::spawn(governor.clone(), TransferControl::default()).unwrap();
+        let _tunnel = request_tunnel(&proxy, &target);
+        assert!(eventually(|| governor
+            .try_acquire_host("127.0.0.1".into())
+            .is_none()));
+        assert!(stops_soon(proxy));
+    }
+
+    #[test]
+    fn a_proxy_stops_while_a_new_tunnel_waits_for_a_slot() {
+        let target = answering_server();
+        let governor = NetworkGovernor::new(1);
+        let proxy = ExternalProxy::spawn(governor.clone(), TransferControl::default()).unwrap();
+        let _held = governor.try_acquire_host("127.0.0.1".into()).unwrap();
+        let _tunnel = request_tunnel(&proxy, &target);
+        assert!(eventually(|| governor.host_has_waiters("127.0.0.1")));
+        assert!(stops_soon(proxy));
+    }
+
+    /// Opens `count` tunnels to a server that sends without end and counts what arrives.
+    fn endless_answers(proxy: &ExternalProxy, count: usize) -> Arc<AtomicU64> {
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let target = server.local_addr().unwrap().to_string();
+        thread::spawn(move || {
+            for stream in server.incoming().take(count) {
+                let Ok(mut stream) = stream else { return };
+                thread::spawn(move || {
+                    let data = vec![7u8; 64 * 1024];
+                    while stream.write_all(&data).is_ok() {}
+                });
+            }
+        });
+        let received = Arc::new(AtomicU64::new(0));
+        for _ in 0..count {
+            let (mut tunnel, status) = open_tunnel(proxy, &target);
+            assert!(status.starts_with("HTTP/1.1 200"), "{status}");
+            let received = Arc::clone(&received);
+            thread::spawn(move || {
+                let mut buffer = vec![0u8; 64 * 1024];
+                while let Ok(read @ 1..) = tunnel.read(&mut buffer) {
+                    received.fetch_add(read as u64, Ordering::Relaxed);
+                }
+            });
+        }
+        received
+    }
+
+    const LIMIT: u64 = 512 * 1024;
+
+    /// The bytes per second that arrive during `window`, as a multiple of `LIMIT`.
+    fn rate(received: &AtomicU64, window: Duration) -> f64 {
+        let before = received.load(Ordering::Relaxed);
+        let started = Instant::now();
+        thread::sleep(window);
+        let arrived = received.load(Ordering::Relaxed) - before;
+        arrived as f64 / started.elapsed().as_secs_f64() / LIMIT as f64
+    }
+
+    #[test]
+    fn the_tunnels_of_a_proxy_share_its_speed_limit_and_follow_a_change_of_it() {
+        let control = TransferControl::default();
+        control.set_speed_limit(LIMIT);
+        let proxy = ExternalProxy::spawn(NetworkGovernor::new(4), control.clone()).unwrap();
+        let received = endless_answers(&proxy, 4);
+        let limited = rate(&received, Duration::from_secs(3));
+        assert!((0.5..1.5).contains(&limited), "{limited}");
+
+        control.set_speed_limit(0);
+        let unlimited = rate(&received, Duration::from_secs(2));
+        assert!(unlimited > 5.0, "{unlimited}");
+
+        control.set_speed_limit(LIMIT);
+        thread::sleep(Duration::from_secs(1));
+        let limited = rate(&received, Duration::from_secs(3));
+        assert!((0.5..1.5).contains(&limited), "{limited}");
+    }
+
+    #[test]
+    fn a_live_recording_keeps_to_the_speed_limit_and_an_inspection_does_not() {
+        let control = TransferControl::default();
+        control.set_speed_limit(LIMIT);
+        let governor = NetworkGovernor::new(4);
+        let live =
+            ExternalProxy::spawn_for_live_recording(governor.clone(), control.clone()).unwrap();
+        let recorded = rate(&endless_answers(&live, 2), Duration::from_secs(3));
+        assert!((0.5..1.5).contains(&recorded), "{recorded}");
+
+        let inspection = ExternalProxy::spawn_for_inspection(governor, control).unwrap();
+        let inspected = rate(&endless_answers(&inspection, 2), Duration::from_secs(2));
+        assert!(inspected > 5.0, "{inspected}");
+    }
+
+    #[test]
+    fn a_tunnel_held_back_by_the_speed_limit_keeps_its_slot_until_the_answer_is_through() {
+        const ANSWER: usize = 3 * 1024;
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let target = server.local_addr().unwrap().to_string();
+        thread::spawn(move || {
+            if let Ok((mut stream, _)) = server.accept() {
+                let _ = stream.write_all(&[7u8; ANSWER]);
+                thread::sleep(Duration::from_secs(30));
+            }
+        });
+        let control = TransferControl::default();
+        control.set_speed_limit(512);
+        let governor = NetworkGovernor::new(1);
+        let proxy = ExternalProxy::spawn(governor.clone(), control).unwrap();
+        let (mut tunnel, status) = open_tunnel(&proxy, &target);
+        assert!(status.starts_with("HTTP/1.1 200"), "{status}");
+
+        let mut answer = [0u8; ANSWER];
+        tunnel.read_exact(&mut answer[..1]).unwrap();
+        // Longer than a tunnel that went quiet after its answer keeps its slot.
+        thread::sleep(super::IDLE_SLOT_RELEASE_AFTER + Duration::from_millis(500));
+        assert!(governor.try_acquire_host("127.0.0.1".into()).is_none());
+        tunnel.read_exact(&mut answer[1..]).unwrap();
+        assert_eq!(answer, [7u8; ANSWER]);
+        assert!(stops_soon(proxy));
     }
 
     #[test]

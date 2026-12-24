@@ -598,6 +598,21 @@ mod tests {
             Some(("s.example".into(), 3129))
         );
         assert_eq!(parse_system_server("socks=s.example:1080"), None);
+        assert_eq!(parse_system_server("proxy.example:web"), None);
+        // An entry without a port means port 80.
+        for (entry, host, port) in [
+            ("proxy.example", "proxy.example", 80),
+            ("http://proxy.example/", "proxy.example", 80),
+            ("http=h.example;https=s.example", "s.example", 80),
+            ("[::1]", "::1", 80),
+            ("[::1]:3128", "::1", 3128),
+        ] {
+            assert_eq!(
+                parse_system_server(entry),
+                Some((host.into(), port)),
+                "{entry}"
+            );
+        }
         let config = ProxyConfig {
             upstream: Upstream::Http {
                 host: "proxy.example".into(),
@@ -611,6 +626,47 @@ mod tests {
         assert_eq!(config.upstream_for("10.1.2.3"), &Upstream::Direct);
         assert_eq!(config.upstream_for("127.0.0.1"), &Upstream::Direct);
         assert_ne!(config.upstream_for("cdn.example"), &Upstream::Direct);
+    }
+
+    /// Reads one request head and answers it with `reply`; the head is the thread's result.
+    fn answer_one(
+        server: std::net::TcpListener,
+        reply: &'static str,
+    ) -> std::thread::JoinHandle<String> {
+        std::thread::spawn(move || {
+            let (mut stream, _) = server.accept().unwrap();
+            let mut head = Vec::new();
+            let mut byte = [0u8; 1];
+            while !head.ends_with(b"\r\n\r\n") && stream.read(&mut byte).unwrap() > 0 {
+                head.push(byte[0]);
+            }
+            stream.write_all(reply.as_bytes()).unwrap();
+            String::from_utf8(head).unwrap()
+        })
+    }
+
+    const EMPTY_ANSWER: &str = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+
+    #[test]
+    fn a_manual_proxy_at_an_ipv6_address_carries_downloads() {
+        let server = std::net::TcpListener::bind("[::1]:0").unwrap();
+        let config = resolve(&ProxySettings {
+            mode: "manual".into(),
+            url: format!("http://[::1]:{}", server.local_addr().unwrap().port()),
+            ..Default::default()
+        })
+        .unwrap();
+        let request = answer_one(server, EMPTY_ANSWER);
+        let mut easy = curl::easy::Easy::new();
+        easy.url("http://files.example/a.bin").unwrap();
+        easy.timeout(Duration::from_secs(15)).unwrap();
+        config.apply(&mut easy, Some("files.example"), false);
+        easy.perform().unwrap();
+        let request = request.join().unwrap();
+        assert!(
+            request.starts_with("GET http://files.example/a.bin "),
+            "{request}"
+        );
     }
 
     #[test]
