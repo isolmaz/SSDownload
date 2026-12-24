@@ -2139,13 +2139,16 @@ test("HLS URI ancestry groups qualities and audio under one iframe player", asyn
 });
 
 test("player replacement, SPA navigation and tab navigation discard stale sources", async () => {
-  const h=backgroundHarness();
+  const committed=event();
+  let shown="doc";
+  const h=backgroundHarness({navigation:{onCommitted:committed,async getAllFrames(){return [{frameId:0,documentId:shown}];}}});
   const send=(id,path)=>h.content({channel:"ssdownload-content",event:"scan",documentId:"doc",pageUrl:`https://site.example/${path}`,players:[{id,title:path,urls:[`https://cdn.example/${path}.mp4`]}],sources:[{url:`https://cdn.example/${path}.mp4`,contentType:"video/mp4",pageUrl:`https://site.example/${path}`}]});
   await send("1","one"); await send("2","two");
   let state=await h.state(7);
   assert.equal(state.videos.length,1); assert.equal(state.videos[0].title,"two");
   assert.ok(!state.items.some(s=>s.url.includes("one")));
-  await h.events.updated.listeners[0](7,{url:"https://site.example/new"});
+  shown="next";
+  await committed.listeners[0]({tabId:7,frameId:0,documentId:shown,url:"https://site.example/new"});
   state=await h.state(7);
   assert.equal(state.videos.length,0);
 });
@@ -3192,7 +3195,6 @@ test("a concealed seek preview neither offers itself nor makes the shown blob pl
 test("a 403 player document cannot promote its Service video as a verified episode",async()=>{
   const h=backgroundHarness();
   await h.events.headers.listeners[0]({tabId:7,frameId:2,type:'sub_frame',documentId:'d',statusCode:403,url:'https://frame.example/iframe',responseHeaders:[]});
-  await h.events.updated.listeners[0](7,{status:'loading'});
   await h.content({channel:'ssdownload-content',event:'scan',documentId:'d',pageUrl:'https://frame.example/iframe',pageTitle:'Service',players:[{id:'p',title:'Service',urls:['https://frame.example/master.m3u8']}],sources:[{url:'https://frame.example/master.m3u8',contentType:'application/vnd.apple.mpegurl'}]},7,2);
   const state=await h.state(7);
   assert.equal(state.videos[0].downloadable,false);assert.match(state.videos[0].note,/HTTP 403/);

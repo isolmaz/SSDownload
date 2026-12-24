@@ -592,10 +592,21 @@
     await completePause(state, reason);
   }
 
-  function invalidateTabBindings(tabId, reason, closed = false) {
+  function tabJobs(tabId) { return [...jobs.values()].filter(state => state.tabId === tabId); }
+
+  // Whether the job's frame shows another document or is gone. An unavailable frame query
+  // proves nothing about live fetches.
+  async function documentGone(state) {
+    try {
+      const list = await call(relayApi.webNavigation, "getAllFrames", { tabId: state.tabId });
+      return Array.isArray(list) && !list.some(frame => frame.frameId === state.frameId
+        && (!frame.documentId || frame.documentId === state.documentId));
+    } catch (_) { return false; }
+  }
+
+  function invalidateBindings(states, reason, closed = false) {
     let removed = false;
-    for (const state of [...jobs.values()]) {
-      if (state.tabId !== tabId) continue;
+    for (const state of states) {
       if (state.paused) {
         jobs.delete(state.jobId);
         removed = true;
@@ -618,15 +629,7 @@
           // stays pausable and cancelable: a retry reaches the same frame. Once the
           // document has moved on no frame round-trip can ever settle it, so the
           // desktop permit is revoked without the page and the record is released.
-          let documentGone = false;
-          try {
-            if (relayApi.webNavigation?.getAllFrames) {
-              const list = await call(relayApi.webNavigation, "getAllFrames", { tabId: state.tabId });
-              documentGone = Array.isArray(list) && !list.some(frame => frame.frameId === state.frameId
-                && (!frame.documentId || frame.documentId === state.documentId));
-            }
-          } catch (_) { /* An unavailable frame query proves nothing about live fetches. */ }
-          if (!documentGone) { await saveJobs().catch(() => {}); return; }
+          if (!await documentGone(state)) { await saveJobs().catch(() => {}); return; }
           try {
             await endTrackedRequests(state);
             await completePause(state, reason);
@@ -642,12 +645,16 @@
     if (removed) saveJobs().catch(() => {});
   }
 
-  relayApi.tabs.onRemoved.addListener(tabId => {
-    invalidateTabBindings(tabId, t("relayTabClosedPaused"), true);
+  // Both events can be what wakes the worker, before the saved jobs are read.
+  relayApi.tabs.onRemoved.addListener(async tabId => {
+    await ready;
+    invalidateBindings(tabJobs(tabId), t("relayTabClosedPaused"), true);
   });
-  relayApi.tabs.onUpdated.addListener((tabId, change) => {
-    if (!change.url && change.status !== "loading") return;
-    invalidateTabBindings(tabId, t("relayTabNavigatedPaused"));
+  // A job lives as long as the document that sends it: pushState, hash links and the navigation of
+  // another frame leave it alone.
+  relayApi.webNavigation?.onCommitted?.addListener(async ({ tabId }) => {
+    await ready;
+    for (const state of tabJobs(tabId)) if (await documentGone(state)) invalidateBindings([state], t("relayTabNavigatedPaused"));
   });
 
   // Trusted worker-internal surface. The discovery background runs in the same

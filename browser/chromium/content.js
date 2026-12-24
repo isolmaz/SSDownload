@@ -36,9 +36,8 @@ let lastScan = "";
 const playerIds = new WeakMap();
 let playerSequence = 0;
 const documentId = `${Date.now()}-${Math.random()}`;
-// The in-page observer announces its capabilities once per document; the content
-// script keeps that report so the background can ask for it again after a frame
-// record it held was evicted.
+// The in-page observer announces its capabilities once per document; the content script
+// keeps that report for `reportAgain`.
 let observationCapabilities = null;
 const overlays = new Map();
 let overlayEnabled = false;
@@ -976,6 +975,15 @@ function report(event) {
   updateOverlays();
 }
 
+// An unchanged document reports nothing by itself, so it reports once more when the worker may
+// hold no record of it: its record made room for others, or it was not the tab's document meanwhile.
+function reportAgain() {
+  if (!detectionOn) return;
+  if (observationCapabilities) sendToExtension({channel:"ssdownload-content",event:"observation-capabilities",documentId,pageUrl:pageUrl(),capabilities:observationCapabilities})?.catch(()=>{});
+  lastScan = "";
+  report("scan");
+}
+
 function scheduleScan() {
   clearTimeout(scanTimer);
   scanTimer = setTimeout(() => { if (detectionOn) report("scan"); }, 350);
@@ -985,6 +993,8 @@ document.addEventListener("play", () => report("play"), true);
 document.addEventListener("loadstart", scheduleScan, true);
 document.addEventListener("loadedmetadata", scheduleScan, true);
 document.addEventListener("encrypted", () => report("drm"), true);
+// A page the browser rendered ahead reported from a tab that did not show it yet.
+document.addEventListener("prerenderingchange", reportAgain);
 
 new MutationObserver((mutations) => {
   if (mutations.some((mutation) => (mutation.type === "childList" && [...mutation.addedNodes, ...mutation.removedNodes].some(node => node.nodeType === 1 && (node.matches("video,audio,source,track,a[download],link[rel]") || node.querySelector("video,audio,source,track,a[download],link[rel]")))) || mutation.type === "attributes")) scheduleScan();
@@ -1031,11 +1041,7 @@ extensionApi.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (pageOverlay) hideTile(pageOverlay, true);
     observerControl();
   }
-  if(message && message.channel==="ssdownload-background" && message.command==="observation-capabilities-refresh") {
-    // The worker lost the frame record that held them; the page world announces its
-    // capabilities once per document, so this re-send is the only recovery path.
-    if (observationCapabilities) sendToExtension({channel:"ssdownload-content",event:"observation-capabilities",documentId,pageUrl:pageUrl(),capabilities:observationCapabilities})?.catch(()=>{});
-  }
+  if(message && message.channel==="ssdownload-background" && message.command==="report") reportAgain();
   if(message && message.channel==="ssdownload-background" && message.command==="status") {
     showPageStatus(message.message, message.error===true);
   }
@@ -1094,8 +1100,6 @@ if (typeof window !== "undefined") {
       observerControl();
       const capabilities=event.data.capabilities;
       if(capabilities && typeof capabilities==="object") {
-        // Kept so the background can ask for them again when an eviction removed
-        // the frame record that held them: the page world sends these once.
         observationCapabilities=capabilities;
         sendToExtension({channel:"ssdownload-content",event:"observation-capabilities",documentId,pageUrl:pageUrl(),capabilities})?.catch(()=>{});
       }
@@ -1120,6 +1124,8 @@ if (typeof window !== "undefined") {
       manifest:{url:data.url,kind,relations,children},sources:[{url:data.url,contentType:kind==="dash"?"application/dash+xml":"application/vnd.apple.mpegurl",pageUrl:pageUrl()}]})?.catch(()=>{});
   });
   observerControl();
+  // A page restored from the back/forward cache goes on where it stopped; the worker forgot it on the way.
+  window.addEventListener("pageshow", event => { if (event.persisted) reportAgain(); });
   // Scroll fires for every scroller in the page, many times per frame: one repaint per frame.
   let overlayFrame = 0;
   const repaintOnce = () => { overlayFrame = 0; updateOverlays(); };

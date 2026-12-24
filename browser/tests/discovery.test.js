@@ -36,17 +36,42 @@ test("a stream watched for minutes is handed over without the headers of its old
 
 // ---- discovery follows documents
 
-for (const [label, move] of [
+for (const firefox of [false, true]) for (const [label, move] of [
   ["replaces its history state without changing the address", h => h.sameDocument(PAGE)],
   ["pushes another address", h => h.sameDocument(`${PAGE}?t=90`)],
   ["follows a hash link", h => h.sameDocument(`${PAGE}#comments`, { hash: true })],
   ["navigates an embedded frame", h => h.navigate("https://ads.example/two", { frame: 3 })]
-]) test(`a film keeps its stream when the page ${label}`, async () => {
-  const h = await openFilm({ tabs: [{ id: 7, url: PAGE, title: "Film", frames: [{ frameId: 3, url: "https://ads.example/one" }] }] });
+]) test(`a film keeps its stream in ${firefox ? "Firefox" : "Chrome"} when the page ${label}`, async () => {
+  const h = await openFilm({ firefox, tabs: [{ id: 7, url: PAGE, title: "Film", frames: [{ frameId: 3, url: "https://ads.example/one" }] }] });
   await h.advance(5000);
   await move(h);
   await h.tile("1");
   assert.equal(h.handoffs().at(-1)?.url, MASTER);
+});
+
+for (const firefox of [false, true]) test(`a new page ends the film of the page before it in ${firefox ? "Firefox" : "Chrome"}`, async () => {
+  const h = await openFilm({ firefox });
+  await h.navigate("https://site.example/about");
+  await h.scan();
+  assert.deepEqual((await h.openPopup()).labels(), []);
+});
+
+test("a film opened by pushState is told from the live one that played until then", async () => {
+  const h = await openBrowser();
+  const [live, film] = ["https://cdn.example/live.m3u8", "https://cdn.example/film.m3u8"];
+  await h.scan({ players: [player()] });
+  await h.network({ url: live, mime: HLS });
+  await h.advance(5000);
+  // The live playlist is requested again and again, after the last report of its page as well.
+  await h.network({ url: live, mime: HLS });
+  await h.advance(1000);
+  await h.sameDocument("https://site.example/films/2");
+  await h.advance(1000);
+  await h.network({ url: film, mime: HLS });
+  await h.advance(1000);
+  await h.scan({ players: [player({ urls: ["blob:https://site.example/second"] })] });
+  await h.tile("1");
+  assert.deepEqual(h.handoffs().map(({ url, page_url: page }) => [url, page]), [[film, "https://site.example/films/2"]]);
 });
 
 test("a film stays listed while another tab fills up with frames that hold no player", async () => {

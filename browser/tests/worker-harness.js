@@ -159,6 +159,9 @@ async function openBrowser({ firefox = false, running = true, language = "en", f
   }
   for (const tab of tabs) addTab(tab);
   const frameOf = (tab, frame) => tabList.get(tab).frames.get(frame);
+  // Chrome names every document in its events, requests and message senders; Firefox names none.
+  const documentKey = documentId => firefox ? {} : { documentId };
+  const frameInfo = ({ documentId, ...frame }) => ({ ...frame, ...documentKey(documentId) });
   const tabInfo = ({ frames, reports, ...tab }) => ({ ...tab, url: frames.get(0).url });
 
   const downloads = downloadsDouble({ firefox, clock, onCreated: item => events.download.fire(item) });
@@ -214,7 +217,7 @@ async function openBrowser({ firefox = false, running = true, language = "en", f
   }
   function send(message, tabId = 7, frameId = 0) {
     const frame = frameOf(tabId, frameId);
-    return dispatch(plain(message), { id: EXTENSION_ID, url: frame.url, origin: originOf(frame.url), frameId, documentId: frame.documentId, tab: tabInfo(tabList.get(tabId)) });
+    return dispatch(plain(message), { id: EXTENSION_ID, url: frame.url, origin: originOf(frame.url), frameId, ...documentKey(frame.documentId), tab: tabInfo(tabList.get(tabId)) });
   }
 
   function start() {
@@ -233,8 +236,8 @@ async function openBrowser({ firefox = false, running = true, language = "en", f
         async clear(name) { return alarms.delete(name); }, onAlarm: events.alarm },
       webRequest: { onBeforeSendHeaders: events.beforeSendHeaders, onBeforeRedirect: events.beforeRedirect, onHeadersReceived: events.headersReceived },
       webNavigation: { onCommitted: events.committed, onHistoryStateUpdated: events.history, onReferenceFragmentUpdated: events.fragment,
-        async getFrame({ tabId, frameId }) { return plain(tabList.get(tabId)?.frames.get(frameId)) ?? null; },
-        async getAllFrames({ tabId }) { return tabList.has(tabId) ? plain([...tabList.get(tabId).frames.values()]) : null; } },
+        async getFrame({ tabId, frameId }) { const frame = tabList.get(tabId)?.frames.get(frameId); return frame ? frameInfo(frame) : null; },
+        async getAllFrames({ tabId }) { return tabList.has(tabId) ? [...tabList.get(tabId).frames.values()].map(frameInfo) : null; } },
       windows: { onFocusChanged: events.focus },
       downloads: { ...downloads.api, onCreated: events.download },
       permissions: { async contains() { return cookiesGranted; }, async request() { cookiesGranted = true; return true; } },
@@ -354,7 +357,7 @@ async function openBrowser({ firefox = false, running = true, language = "en", f
       const { documentId, url: documentUrl } = frameOf(tab, frame);
       requests += 1;
       const details = { tabId: tab, frameId: frame, requestId: String(requests), url, type, method, initiator: originOf(documentUrl),
-        ...(type === "main_frame" || type === "sub_frame" ? {} : { documentId, ...(firefox ? { documentUrl } : {}) }) };
+        ...(type === "main_frame" || type === "sub_frame" ? {} : { ...documentKey(documentId), ...(firefox ? { documentUrl } : {}) }) };
       events.beforeSendHeaders.fire({ ...details, requestHeaders: Object.entries(headers).map(([name, value]) => ({ name, value })) });
       events.headersReceived.fire({ ...details, statusCode: status, responseHeaders: [{ name: "Content-Type", value: mime },
         ...(disposition ? [{ name: "Content-Disposition", value: disposition }] : [])] });
@@ -371,7 +374,7 @@ async function openBrowser({ firefox = false, running = true, language = "en", f
       state.frames.set(frame, shown);
       for (const child of frames) state.frames.set(child.frameId, { parentFrameId: 0, documentId: `new-doc-${documents}-${child.frameId}`, ...child });
       events.updated.fire(tab, { status: "loading", ...(frame === 0 ? { url } : {}) }, tabInfo(state));
-      events.committed.fire({ tabId: tab, frameId: frame, documentId: shown.documentId, url, timeStamp: clock.now() });
+      events.committed.fire({ tabId: tab, frameId: frame, ...documentKey(shown.documentId), url, timeStamp: clock.now() });
       await settle();
     },
     // pushState, replaceState and hash links: the document stays, and Chrome still reports `loading`.
@@ -380,7 +383,7 @@ async function openBrowser({ firefox = false, running = true, language = "en", f
       shown.url = url;
       events.updated.fire(tab, { status: "loading" }, tabInfo(state));
       if (moved) events.updated.fire(tab, { url }, tabInfo(state));
-      (hash ? events.fragment : events.history).fire({ tabId: tab, frameId: 0, documentId: shown.documentId, url, timeStamp: clock.now() });
+      (hash ? events.fragment : events.history).fire({ tabId: tab, frameId: 0, ...documentKey(shown.documentId), url, timeStamp: clock.now() });
       events.updated.fire(tab, { status: "complete" }, tabInfo(state));
       await settle();
     },

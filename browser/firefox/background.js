@@ -51,32 +51,36 @@ const observerToken = (() => {
     return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
   } catch (_) { return null; }
 })();
-// Observation capabilities per frame key, held for a record an eviction removed:
-// the page world sends them once per document, and this copy restores them when
-// the frame's next report recreates its record.
+// Observation capabilities per frame key, held while the frame has no record: the page
+// world sends them once per document, and this copy restores them with the next report.
 const pendingCapabilities = new Map();
+// Tabs that lost the record of a frame with a player to the limit below. An unchanged page
+// reports nothing, so such a tab is asked for its players once the user turns to it: asking
+// at once would only push out the next tab's record.
+const evictedTabs = new Set();
+const MAX_FRAMES = 50;
 
-// The frame map is capped at 50 and the least recently reporting frame goes first;
-// a still-live document that lost its record is asked for its observation
-// capabilities again, because the page world only ever sends them once.
+// A frame without a player or a player signal has nothing to offer and goes first, then the
+// frame that reported longest ago.
 function evictOldestFrames() {
-  const evicted = [];
-  while (frames.size > 50) {
-    let oldest = null, oldestAt = Infinity;
-    for (const [key, frame] of frames) {
-      const at = Number(frame.updatedAt) || 0;
-      if (at < oldestAt) { oldestAt = at; oldest = key; }
-    }
-    frames.delete(oldest);
-    evicted.push(oldest);
+  while (frames.size > MAX_FRAMES) {
+    const all = [...frames], idle = all.filter(([, frame]) => !frame.players.length && !frame.playerSignals);
+    const [key, frame] = (idle.length ? idle : all).reduce((oldest, entry) => entry[1].updatedAt < oldest[1].updatedAt ? entry : oldest);
+    frames.delete(key);
+    if (frame.observationCapabilities) holdCapabilities(key, frame.documentId, frame.observationCapabilities);
+    if (!idle.length) evictedTabs.add(frame.tabId);
   }
-  for (const key of evicted) {
-    if (!api.tabs?.sendMessage) continue;
-    const [tabId, frameId] = key.split("\n");
-    invoke(api.tabs, "sendMessage", Number(tabId),
-      { channel: "ssdownload-background", command: "observation-capabilities-refresh" },
-      { frameId: Number(frameId) }).catch(() => {});
-  }
+}
+function holdCapabilities(key, documentId, capabilities) {
+  pendingCapabilities.set(key, { documentId, capabilities });
+  while (pendingCapabilities.size > 200) pendingCapabilities.delete(pendingCapabilities.keys().next().value);
+}
+// The documents answer with an ordinary report before this resolves; a page too busy to
+// answer holds up what the user opened for half a second at most.
+async function recoverFrames(tabId) {
+  if (!evictedTabs.delete(tabId)) return;
+  const asked = invoke(api.tabs, "sendMessage", tabId, { channel: "ssdownload-background", command: "report" }).catch(() => {});
+  await Promise.race([asked, new Promise(resolve => setTimeout(resolve, 500))]);
 }
 
 function invoke(target, method, ...args) {
@@ -137,6 +141,7 @@ async function applyActionState() {
 function clearDiscoveries() {
   mediaByTab.clear();
   frames.clear();
+  evictedTabs.clear();
   pendingCapabilities.clear();
   requestContexts.clear();
   manifestLinks.clear();
@@ -288,7 +293,8 @@ const sessionReady = (async () => {
   for (const [tabId, entries] of saved.discovery.media) mediaByTab.set(tabId, new Map(entries.map(([,item])=>[sourceKey(item),item])));
   for (const [tabId, status] of saved.discovery.status) tabStatus.set(tabId, status);
   for (const [tabId, time] of saved.discovery.plays) playTimes.set(tabId, time);
-   for (const [key, frame] of saved.discovery.frames || []) frames.set(key, frame);
+  for (const [key, frame] of saved.discovery.frames || []) frames.set(key, frame);
+  for (const tabId of saved.discovery.evicted || []) evictedTabs.add(tabId);
   for (const [key, children] of saved.discovery.links || []) manifestLinks.set(key, normalizeRelations(children));
   for (const [key, context] of saved.discovery.contexts || []) if (context && Date.now()-Number(context.observedAt||0)<=REQUEST_CONTEXT_MAX_AGE) requestContexts.set(key,context);
 })().then(
@@ -334,7 +340,7 @@ function writeSession() {
       if (entries.length) media.unshift([tabId, entries]);
     }
     const discovery = { media, status: Array.from(tabStatus), plays: Array.from(playTimes),
-      frames:boundedEntries(Array.from(frames),1024*1024),
+      frames:boundedEntries(Array.from(frames),1024*1024), evicted: Array.from(evictedTabs),
       links:boundedEntries(Array.from(manifestLinks),1024*1024),
       contexts:boundedEntries(Array.from(requestContexts).filter(([,context])=>Date.now()-context.observedAt<=REQUEST_CONTEXT_MAX_AGE),512*1024) };
     sessionWrite = sessionWrite
@@ -627,11 +633,18 @@ function videoRecords(tabId) {
   return result;
 }
 
-function clearTabContext(tabId, keepDocumentResponses=false) {
-  for (const [key, frame] of frames) if (frame.tabId === tabId) frames.delete(key);
-  if(!keepDocumentResponses) for(const key of frameResponses.keys()) if(key.startsWith(`${tabId}\n`))frameResponses.delete(key);
-  for (const map of [requestContexts, manifestLinks, manifestTasks, pendingCapabilities]) for (const key of map.keys()) if (key.startsWith(`${tabId}\n`)) map.delete(key);
-  for (const key of observationLimits) if (key.startsWith(`${tabId}\n`)) observationLimits.delete(key);
+// Drops what the tab's documents left behind. `shown` is the document the tab shows from now on:
+// its first requests can be reported before its navigation is, and they stay.
+function forgetDocuments(tabId, shown = null) {
+  const own = `${tabId}\n`, stays = value => !!shown && value.documentId === shown;
+  for (const map of [frames, requestContexts, pendingCapabilities]) for (const [key, value] of map) if (key.startsWith(own) && !stays(value)) map.delete(key);
+  for (const keyed of [manifestLinks, manifestTasks, observationLimits]) for (const key of [...keyed.keys()]) if (key.startsWith(own)) keyed.delete(key);
+  const values = mediaByTab.get(tabId);
+  if (values) for (const [key, item] of values) if (!stays(item)) values.delete(key);
+  if (!values?.size) mediaByTab.delete(tabId);
+  evictedTabs.delete(tabId);
+  tabStatus.delete(tabId);
+  playTimes.delete(tabId);
 }
 
 async function pruneFrames(tabId) {
@@ -649,7 +662,32 @@ async function pruneFrames(tabId) {
     saveSession();
   } catch (_) { /* Tab may be closing. */ }
 }
-if(api.webNavigation?.onCommitted) api.webNavigation.onCommitted.addListener(details=>{pruneFrames(details.tabId).catch(()=>{});});
+// Discovery follows documents. Only a commit gives a frame another one: a new top document ends
+// everything of the tab, a new embedded one what belonged to its frame. pushState, replaceState
+// and hash links commit nothing.
+api.webNavigation?.onCommitted?.addListener(async details => {
+  await sessionReady;
+  if (details.frameId === 0) { forgetDocuments(details.tabId, details.documentId); saveSession(); }
+  await pruneFrames(details.tabId);
+});
+// A document that changes its address may show another film from then on; the next report tells
+// whether it does (see `handleContentMessage`).
+const noteAddressChange = async details => {
+  await sessionReady;
+  const frame = frames.get(`${details.tabId}\n${details.frameId}`);
+  if (!frame || frame.url === details.url) return;
+  frame.movedAt ??= Date.now();
+  saveSession();
+};
+api.webNavigation?.onHistoryStateUpdated?.addListener(noteAddressChange);
+api.webNavigation?.onReferenceFragmentUpdated?.addListener(noteAddressChange);
+// Firefox names the document of a request only by its address, so what the document has requested
+// follows it to the new one.
+function followAddress(tabId, frameId, from, to) {
+  const follows = value => value.frameId === frameId && !value.documentId;
+  for (const item of mediaByTab.get(tabId)?.values() || []) if (follows(item) && item.pageUrl === from) item.pageUrl = to;
+  for (const context of requestContexts.values()) if (context.tabId === tabId && follows(context) && context.documentUrl === from) context.documentUrl = to;
+}
 async function ancestorUrl(tabId, frameId) {
   if (!api.webNavigation?.getFrame) return null;
   for (let id = frameId, depth = 0; id >= 0 && depth < 8; depth++) {
@@ -903,23 +941,9 @@ api.webRequest.onHeadersReceived.addListener(async (details) => {
 
 api.tabs.onRemoved.addListener(async (tabId) => {
   await sessionReady;
-  mediaByTab.delete(tabId);
-  clearTabContext(tabId);
-  tabStatus.delete(tabId);
-  playTimes.delete(tabId);
+  forgetDocuments(tabId);
+  for (const key of frameResponses.keys()) if (key.startsWith(`${tabId}\n`)) frameResponses.delete(key);
   saveSession();
-});
-api.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
-  await sessionReady;
-  if (changeInfo.status === "loading" || changeInfo.url) {
-    mediaByTab.delete(tabId);
-    // Chrome may emit this after the new document's response headers.
-    // Responses are joined only by document identity and URL, never by tab alone.
-    clearTabContext(tabId, true);
-    tabStatus.delete(tabId);
-    playTimes.delete(tabId);
-  saveSession();
-  }
 });
 
 // Chrome's wording when no native host is registered: the app is not installed (or not on Windows).
@@ -1500,6 +1524,7 @@ async function createMenus() {
   // The active tab and its candidates are read inside the serialized task so a
   // debounced rebuild cannot overwrite a newer menu with a stale signature.
   const active = await activeTabId();
+  if (active !== null) await recoverFrames(active);
   const selectable = active === null ? [] : selectableRecords(active).slice(0, MAX_MEDIA_PER_TAB);
   const candidates = selectable.map(item => publicSource(active, item));
   const relays = capabilityState.status==="ready" ? (capabilityState.sourceRefreshJobs||[]) : [];
@@ -1770,18 +1795,25 @@ async function handleContentMessage(message, sender) {
         loop:p.loop === true, muted:p.muted === true, userActivated:p.userActivated === true};
     });
     while (players.length && JSON.stringify(players).length > 32768) players.pop();
-    const navigated = previous && (previous.documentId !== documentId || previous.url !== frameUrl);
+    const otherDocument = previous && (previous.documentId !== documentId || (!documentId && previous.url !== frameUrl));
+    // The same document at another address goes on with the film it plays unless a player changed as well.
+    const moved = previous && !otherDocument && previous.url !== frameUrl;
     const replaced = previous && previous.players.some(old=>old.urls.length && !players.some(p=>p.id===old.id && (!p.urls.length || p.urls.some(u=>old.urls.includes(u)))));
-    if (navigated || replaced) {
+    // What was observed before this belongs to the film that is gone: the new one began when the page changed
+    // its address, or else after the last report that still showed the old one.
+    const movedAt = otherDocument ? undefined : previous?.movedAt;
+    const since = otherDocument || replaced ? movedAt ?? previous.updatedAt : previous?.since || 0;
+    if (otherDocument || replaced) {
       const values = mediaByTab.get(tabId);
-      if (values) for (const [key,item] of values) if (item.frameId === frameId && (navigated
-        ? item.source!=="network" || (item.documentId ? item.documentId!==documentId : item.lastSeen<previous.updatedAt)
-        : item.lastSeen<previous.updatedAt || item.source!=="network")) {
+      if (values) for (const [key,item] of values) if (item.frameId === frameId && (otherDocument
+        ? item.source!=="network" || (item.documentId ? item.documentId!==documentId : item.lastSeen<since)
+        : item.lastSeen<since || (item.source!=="network" && movedAt===undefined))) {
         values.delete(key); manifestLinks.delete(manifestKey(tabId,item)); manifestTasks.delete(manifestKey(tabId,item));
       }
     }
+    if (moved) followAddress(tabId, frameId, previous.url, frameUrl);
     const response=frameResponses.get(key);
-    const responseStatus=response && (!response.documentId || response.documentId===documentId) && response.url===frameUrl ? response.status : (!navigated?previous?.responseStatus:undefined);
+    const responseStatus=response && (!response.documentId || response.documentId===documentId) && response.url===frameUrl ? response.status : (otherDocument || moved ? undefined : previous?.responseStatus);
     // Player signals are page markup facts, not user data: they only say that this
     // document renders a player without a media element of its own. Every address is
     // re-validated here and the list stays bounded, exactly like the sources above.
@@ -1798,14 +1830,14 @@ async function handleContentMessage(message, sender) {
     const playerSignals = declared
       ? (embeds.length || declared.containers === true || declared.playerScripts === true
         ? {embeds,containers:declared.containers===true,playerScripts:declared.playerScripts===true} : null)
-      : (navigated ? null : previous?.playerSignals ?? null);
+      : (otherDocument || moved ? null : previous?.playerSignals ?? null);
     const pending = pendingCapabilities.get(key);
     const siteNames=(Array.isArray(message.siteNames)?message.siteNames:[]).filter(name=>typeof name==="string").slice(0,4).map(name=>name.slice(0,120));
     frames.set(key, {tabId, frameId, documentId, url:frameUrl, players,responseStatus,playerSignals,
       pageTitle:String(message.pageTitle||"").slice(0,180), tabTitle:String(sender.tab.title||"").slice(0,180), tabHost:urlHost(sender.tab.url)||"", siteNames,
-      observationCapabilities:(!navigated ? previous?.observationCapabilities : null)
+      observationCapabilities:(!otherDocument ? previous?.observationCapabilities : null)
         || (pending?.documentId === documentId ? pending.capabilities : null),
-      since:(navigated || replaced)?previous.updatedAt:(previous?.since || 0), updatedAt:Date.now()});
+      since, updatedAt:Date.now()});
     pendingCapabilities.delete(key);
     evictOldestFrames();
   }
@@ -1820,10 +1852,7 @@ async function handleContentMessage(message, sender) {
     if (frame && frame.documentId === documentId) {
       frame.observationCapabilities=frameCapabilities;
     } else if (!frame) {
-      // The record was evicted before this one-shot report could land; hold the
-      // capabilities until the frame's next heartbeat recreates its record.
-      pendingCapabilities.set(capabilitiesKey, { documentId, capabilities: frameCapabilities });
-      while (pendingCapabilities.size > 200) pendingCapabilities.delete(pendingCapabilities.keys().next().value);
+      holdCapabilities(capabilitiesKey, documentId, frameCapabilities);
     }
   }
   if (message.event === "play") playTimes.set(tabId, Date.now());
@@ -1995,6 +2024,7 @@ async function popupState() {
   applyActionState();
   await refreshCapabilities().catch(() => {});
   const tab = await popupTab();
+  if (tab) await recoverFrames(tab.id);
   const host = safeUrl(tab?.url || "")?.hostname || "";
   const hidden = await hiddenHosts();
   const selectable = tab ? selectableRecords(tab.id).slice(0, MAX_MEDIA_PER_TAB) : [];
