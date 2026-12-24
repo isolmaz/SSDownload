@@ -632,7 +632,10 @@ function videoRecords(tabId) {
   for (const item of roots) {
     if (used.has(`${item.frameId}\n${item.url}`) || !item.downloadable) continue;
     if (tabFrames.some(frame=>frame.frameId===item.frameId && frame.players.length)) continue;
-    result.push({...item, videoId:`network:${item.frameId}:${item.url}`, selectable:true, unassociated:true});
+    // The page and the network can name one address by two media types.
+    const videoId=`network:${item.frameId}:${item.url}`;
+    if (result.some(listed=>listed.videoId===videoId)) continue;
+    result.push({...item, videoId, selectable:true, unassociated:true});
   }
   return result;
 }
@@ -837,6 +840,8 @@ function record(tabId, item) {
   while (values.size > MAX_MEDIA_PER_TAB) values.delete(values.keys().next().value);
   mediaByTab.delete(tabId);
   mediaByTab.set(tabId, values);
+  // A source without a player changes no report of the page that would refresh the menu.
+  if (!previous) scheduleMenuRefresh();
   linkManifest(tabId, item, values);
   saveSession();
 }
