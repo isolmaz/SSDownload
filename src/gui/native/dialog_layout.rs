@@ -39,7 +39,7 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
         DialogKind::Media(f) if modern() => media_content_height(dlg, f),
         DialogKind::Media(f) => {
             if f.advanced {
-                682
+                684
             } else {
                 330
             }
@@ -1124,38 +1124,27 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
             if let Some(label) = labels.get(1) {
                 MoveWindow(*label, m, in_row(0), name_w, line, 1);
             }
+            // The three buttons sit at the dialog's trailing edge, so the name field
+            // takes the room the actual window has instead of a fixed design width.
+            let button_gap = scale(DIALOG_GAP, dlg.dpi);
+            let delete_w = scale(72, dlg.dpi);
+            let rename_w = scale(80, dlg.dpi);
+            let create_w = scale(80, dlg.dpi);
+            let delete_left = w - m - delete_w;
+            let rename_left = delete_left - button_gap - rename_w;
+            let create_left = rename_left - button_gap - create_w;
+            let edit_left = m + name_w + scale(4, dlg.dpi);
             MoveWindow(
                 f.name,
-                m + name_w + scale(4, dlg.dpi),
+                edit_left,
                 in_row(0),
-                cw - scale(300, dlg.dpi) - (name_w - scale(40, dlg.dpi)),
+                (create_left - button_gap - edit_left).max(scale(40, dlg.dpi)),
                 line,
                 1,
             );
-            move_id(
-                dlg.hwnd,
-                Q_CREATE,
-                x(668) - scale(88, dlg.dpi),
-                in_row(0),
-                scale(80, dlg.dpi),
-                line,
-            );
-            move_id(
-                dlg.hwnd,
-                Q_RENAME,
-                x(668) - scale(176, dlg.dpi),
-                in_row(0),
-                scale(80, dlg.dpi),
-                line,
-            );
-            move_id(
-                dlg.hwnd,
-                Q_DELETE,
-                x(668) - scale(256, dlg.dpi),
-                in_row(0),
-                scale(72, dlg.dpi),
-                line,
-            );
+            move_id(dlg.hwnd, Q_CREATE, create_left, in_row(0), create_w, line);
+            move_id(dlg.hwnd, Q_RENAME, rename_left, in_row(0), rename_w, line);
+            move_id(dlg.hwnd, Q_DELETE, delete_left, in_row(0), delete_w, line);
             field(2, 0, in_row(1), 150, line);
             MoveWindow(
                 f.concurrency,
@@ -1713,7 +1702,9 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
             ShowWindow(f.from_start, shown(f.from_start_offered));
             let rows = media_rows(dlg, f);
             let rows: Vec<&[Cell]> = rows.iter().map(Vec::as_slice).collect();
-            form_rows_from(dlg, h, media_rows_top(dlg.dpi), &rows, 0);
+            // Keep the focus ring around the command bar clear of the last advanced
+            // row when a wrapped CJK label lands the row on the footer boundary.
+            form_rows_from(dlg, h, media_rows_top(dlg.dpi), &rows, s(FOCUS_MARGIN));
             EnableWindow(f.format, (!audio_only) as BOOL);
             EnableWindow(f.audio, audio_only as BOOL);
             EnableWindow(f.audio_tracks, 1);
@@ -2792,7 +2783,7 @@ unsafe fn media_rows(dlg: &DialogUi, f: &MediaFields) -> Vec<Vec<Cell>> {
                 button_cell(dlg, ID_MEDIA_EXTERNAL_REMOVE),
             ],
             vec![
-                bare(f.renew_job, Width::Flex),
+                bare(f.renew_job, Width::Flex).tall(s(ADD_FIELD + 2)),
                 check_cell(dlg, f.renew_restart),
                 button_cell(dlg, M_RENEW),
             ],
@@ -2817,7 +2808,7 @@ pub(super) unsafe fn media_content_height(dlg: &DialogUi, f: &MediaFields) -> i3
         .iter()
         .map(|row| form_row(dlg, row, x, 0, client.right - 2 * x, 0, false))
         .sum();
-    let pixels = media_rows_top(dlg.dpi) + rows + s(ADD_LABEL) + s(ADD_FOOTER);
+    let pixels = media_rows_top(dlg.dpi) + rows + s(ADD_LABEL) + s(ADD_FOOTER) + s(FOCUS_MARGIN);
     (pixels * 96 + dlg.dpi as i32 - 1) / dlg.dpi as i32
 }
 

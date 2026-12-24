@@ -5,7 +5,7 @@ use super::*;
 /// What the browser extension calls a video, a player or an embed that has no title, in each
 /// language it speaks. It sends one of them, with the player's number after it, as the file
 /// name; it names nothing.
-const EXTENSION_PLACEHOLDERS: [&str; 12] = [
+const EXTENSION_PLACEHOLDERS: [&str; 17] = [
     "Video",
     "Vídeo",
     "Vidéo",
@@ -18,6 +18,11 @@ const EXTENSION_PLACEHOLDERS: [&str; 12] = [
     "Reprodutor incorporado",
     "Lecteur intégré",
     "Eingebetteter Player",
+    "Pemutar tersemat",
+    "Videoclip",
+    "Player încorporat",
+    "视频",
+    "嵌入式播放器",
 ];
 
 /// The name the picker's field starts from: the name the request carries, or the analysed
@@ -291,7 +296,11 @@ mod tests {
             })
             .map(|text| text.replace("{0}", "3"))
             .collect();
-        assert_eq!(placeholders.len(), 21, "{placeholders:?}");
+        assert_eq!(
+            placeholders.len(),
+            crate::i18n::LANGUAGES.len() * 3,
+            "{placeholders:?}"
+        );
         for placeholder in placeholders {
             assert!(is_extension_placeholder(&placeholder), "{placeholder}");
         }

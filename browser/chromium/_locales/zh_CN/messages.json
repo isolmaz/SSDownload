@@ -1,0 +1,10 @@
+{
+  "extName": {
+    "message": "SSDownload – 视频下载与下载管理",
+    "description": "Store name and the name on the extensions page (at most 75 characters)."
+  },
+  "extDescription": {
+    "message": "Windows 平台的下载管理器：下载视频、音频和文件，选择画质，支持续传。需要免费的 SSDownload 应用。",
+    "description": "Store summary and the description on the extensions page (at most 132 characters)."
+  }
+}

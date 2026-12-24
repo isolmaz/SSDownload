@@ -28,6 +28,9 @@ pub enum Language {
     Portuguese,
     French,
     German,
+    Indonesian,
+    Romanian,
+    Chinese,
 }
 
 /// One entry of the language list.
@@ -43,7 +46,7 @@ pub struct LanguageInfo {
 
 /// Every interface language, in the order the settings list shows them. Turkish comes first:
 /// it is what an unknown stored value falls back to.
-pub const LANGUAGES: [LanguageInfo; 7] = [
+pub const LANGUAGES: [LanguageInfo; 10] = [
     LanguageInfo {
         language: Language::Turkish,
         code: "tr",
@@ -85,6 +88,26 @@ pub const LANGUAGES: [LanguageInfo; 7] = [
         code: "de",
         name: "Deutsch",
         primary: 0x07,
+    },
+    LanguageInfo {
+        language: Language::Indonesian,
+        code: "id",
+        name: "Bahasa Indonesia",
+        primary: 0x21,
+    },
+    LanguageInfo {
+        language: Language::Romanian,
+        code: "ro",
+        name: "Română",
+        primary: 0x18,
+    },
+    // Windows' 0x04 primary identifier covers every Chinese script: 0x0804 is Simplified,
+    // 0x0404 is Traditional, which the app does not offer, so both start in Simplified.
+    LanguageInfo {
+        language: Language::Chinese,
+        code: "zh",
+        name: "简体中文",
+        primary: 0x04,
     },
 ];
 
@@ -265,6 +288,15 @@ macro_rules! ui_format {
             $crate::i18n::Language::German => {
                 format!($crate::__ui_template_de!($en), $($arguments)*)
             }
+            $crate::i18n::Language::Indonesian => {
+                format!($crate::__ui_template_id!($en), $($arguments)*)
+            }
+            $crate::i18n::Language::Romanian => {
+                format!($crate::__ui_template_ro!($en), $($arguments)*)
+            }
+            $crate::i18n::Language::Chinese => {
+                format!($crate::__ui_template_zh!($en), $($arguments)*)
+            }
         }
     };
 }
@@ -284,13 +316,18 @@ macro_rules! ui_templates {
             $crate::__ui_template_pt!($en),
             $crate::__ui_template_fr!($en),
             $crate::__ui_template_de!($en),
+            $crate::__ui_template_id!($en),
+            $crate::__ui_template_ro!($en),
+            $crate::__ui_template_zh!($en),
         ]
     };
 }
 pub use crate::ui_templates;
 
 /// The `ui_language` value for a Windows language ID: the language whose primary identifier
-/// it carries in its low ten bits, English for one the app does not offer.
+/// it carries in its low ten bits, English for one the app does not offer. Traditional Chinese
+/// (0x0404) carries the same 0x04 primary as Simplified (0x0804), so it selects Simplified
+/// too: the app offers no Traditional interface.
 fn language_of_langid(langid: u16) -> &'static str {
     LANGUAGES
         .iter()
@@ -343,6 +380,16 @@ mod tests {
         );
         assert_eq!(language_of_langid(0x080a), "es");
         assert_eq!(language_of_langid(0x0c0c), "fr");
+        assert_eq!(language_of_langid(0x0421), "id");
+        assert_eq!(language_of_langid(0x0418), "ro");
+        assert_eq!(language_of_langid(0x0804), "zh");
+        // Traditional Chinese (0x0404) carries the same 0x04 primary identifier as Simplified,
+        // so it selects Simplified as well: the app offers no Traditional interface.
+        assert_eq!(
+            language_of_langid(0x0404),
+            "zh",
+            "Traditional gets Simplified"
+        );
         assert_eq!(
             language_of_langid(0x082c),
             "en",
