@@ -5142,6 +5142,15 @@ fn is_name_control(character: char) -> bool {
             .any(|&(first, last)| (first..=last).contains(&character))
 }
 
+/// The longest file name the app gives a download, in the UTF-16 units Windows counts. Windows
+/// allows 255, and the app adds to a name: a number (` (9999)`), a container's extension and the
+/// endings of its work files (`.ssdownload.part.015`).
+const MAX_NAME_UNITS: usize = 180;
+
+fn utf16_len(value: &str) -> usize {
+    value.encode_utf16().count()
+}
+
 /// The file name of a title. A `/` or `\` in a title is text, so it becomes `_` like the other
 /// characters a name cannot hold, where `safe_filename` takes the part after the last one for a
 /// name that may carry a path.
@@ -5170,8 +5179,7 @@ pub(crate) fn safe_filename(suggested: &str, id: &str) -> String {
         })
         .collect::<String>();
     value = value.trim_matches([' ', '.']).to_owned();
-    const MAX_NAME_CHARS: usize = 180;
-    if value.chars().count() > MAX_NAME_CHARS {
+    if utf16_len(&value) > MAX_NAME_UNITS {
         // Shorten the stem, never the extension: a clipped `.mp4` would leave a file
         // Windows cannot open by type. An implausibly long "extension" is ordinary text.
         let (stem, extension) = match value.rsplit_once('.') {
@@ -5184,10 +5192,14 @@ pub(crate) fn safe_filename(suggested: &str, id: &str) -> String {
             }
             _ => (value.clone(), None),
         };
-        let keep = MAX_NAME_CHARS - extension.as_ref().map_or(0, |ext| ext.chars().count() + 1);
+        let mut left = MAX_NAME_UNITS - extension.as_ref().map_or(0, |ext| utf16_len(ext) + 1);
         let stem = stem
             .chars()
-            .take(keep)
+            .take_while(|character| {
+                let fits = character.len_utf16() <= left;
+                left = left.saturating_sub(character.len_utf16());
+                fits
+            })
             .collect::<String>()
             .trim_end_matches([' ', '.'])
             .to_owned();
