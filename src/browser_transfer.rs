@@ -236,6 +236,10 @@ struct State {
     /// `selection_key` at the last begin. A record of version 1.12.1 has none.
     #[serde(default)]
     selection: Option<String>,
+    /// Whether a finish began to put the received file in the work folder: a file found there
+    /// is this transfer's.
+    #[serde(default)]
+    placing: bool,
     cancelled: bool,
     streams: BTreeMap<u32, StreamState>,
 }
@@ -404,6 +408,29 @@ fn new_stream(
     })
 }
 
+/// Makes the one file at `output` of the received `streams`.
+fn place(
+    paths: &AppPaths,
+    request: &AddRequest,
+    streams: &[StreamFile],
+    output: &Path,
+) -> Result<()> {
+    let control = TransferControl::default();
+    match streams {
+        [file] if file.role == "file" => {
+            crate::media::place_browser_file(paths, request, &file.path, output, &control)
+        }
+        _ if request.kind == DownloadKind::File => bail!(
+            "{}",
+            crate::i18n::ui(
+                "Ham dosya isteği çoklu medya akışına çevrilemez",
+                "A raw file request cannot be turned into a multi-stream media job"
+            )
+        ),
+        _ => crate::media::mux_browser_streams(paths, request, streams, output, &control),
+    }
+}
+
 pub fn dispatch(paths: &AppPaths, engine: &Engine, command: Command) -> Result<Response> {
     command.validate_frame()?;
     uuid::Uuid::parse_str(command.id()).context(crate::i18n::ui(
@@ -537,6 +564,7 @@ pub fn dispatch(paths: &AppPaths, engine: &Engine, command: Command) -> Result<R
                     generation: 0,
                     source: String::new(),
                     selection: None,
+                    placing: false,
                     cancelled: false,
                     streams,
                 }
@@ -834,7 +862,15 @@ pub fn dispatch(paths: &AppPaths, engine: &Engine, command: Command) -> Result<R
                         )
                     );
                 }
-                if scratch.exists() {
+                // A finish that ended before the engine took the file over left it there: it moved
+                // the only stream, or wrote the file from the streams after it recorded `placing`.
+                let placed = scratch.exists();
+                if placed
+                    && !state.placing
+                    && streams
+                        .iter()
+                        .any(|(id, _)| stream_path(&root, **id).exists())
+                {
                     bail!(
                         "{}",
                         crate::i18n::ui(
@@ -852,31 +888,10 @@ pub fn dispatch(paths: &AppPaths, engine: &Engine, command: Command) -> Result<R
                         language: s.language.clone(),
                     })
                     .collect();
-                if streams.len() == 1 && streams[0].1.role == "file" {
-                    crate::media::place_browser_file(
-                        paths,
-                        &job.request,
-                        &stream_path(&root, *streams[0].0),
-                        &scratch,
-                        &TransferControl::default(),
-                    )?;
-                } else {
-                    if job.request.kind == DownloadKind::File {
-                        bail!(
-                            "{}",
-                            crate::i18n::ui(
-                                "Ham dosya isteği çoklu medya akışına çevrilemez",
-                                "A raw file request cannot be turned into a multi-stream media job"
-                            )
-                        );
-                    }
-                    crate::media::mux_browser_streams(
-                        paths,
-                        &job.request,
-                        &files,
-                        &scratch,
-                        &TransferControl::default(),
-                    )?;
+                if !placed {
+                    state.placing = true;
+                    save(&root, &state)?;
+                    place(paths, &job.request, &files, &scratch)?;
                 }
                 let bytes = fs::metadata(&scratch)?.len();
                 let verified =
@@ -1251,6 +1266,26 @@ mod tests {
         )
         .unwrap();
         transfer.pause(&token);
+
+        let token = transfer.begin().unwrap().token.unwrap();
+        assert!(transfer.finish(&token).unwrap().completed);
+        let saved = transfer.root.join("out").join("archive.bin");
+        assert_eq!(fs::read(saved).unwrap(), b"12345678");
+    }
+
+    #[test]
+    fn a_finish_that_ended_after_it_wrote_the_file_from_the_streams_can_be_repeated() {
+        let transfer = Transfer::new();
+        let token = transfer.started(8);
+        transfer.chunk(&token, 0, 0, b"12345678").unwrap();
+        transfer.seal(&token, b"12345678");
+        transfer.pause(&token);
+        let work = transfer.work_dir();
+        let root = work.join("browser-transfer");
+        let mut state = load(&root).unwrap();
+        state.placing = true;
+        save(&root, &state).unwrap();
+        fs::copy(stream_path(&root, 1), work.join("archive.bin")).unwrap();
 
         let token = transfer.begin().unwrap().token.unwrap();
         assert!(transfer.finish(&token).unwrap().completed);
