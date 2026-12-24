@@ -1045,6 +1045,45 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_folder_rule_places_the_downloads_of_its_host_in_any_spelling() {
+        let root =
+            std::env::temp_dir().join(format!("ssdownload-folder-rule-{}", uuid::Uuid::new_v4()));
+        let paths = crate::paths::AppPaths::new(root.clone()).unwrap();
+        let engine = crate::engine::Engine::open(paths.clone()).unwrap();
+        let destination = root.join("books");
+        let mut settings = engine.snapshot().settings;
+        settings.folder_rules = vec![FolderRule {
+            id: "rule-1".into(),
+            host: "Bücher.example.".into(),
+            include_subdomains: true,
+            destination: destination.clone(),
+            enabled: true,
+            ..Default::default()
+        }];
+        engine.update_settings(settings).unwrap();
+        for url in [
+            "https://xn--bcher-kva.example/a.bin",
+            "https://cdn.bücher.example/b.bin",
+        ] {
+            let request = AddRequest {
+                url: url.into(),
+                start_at: Some(chrono::Utc::now().timestamp() + 3600),
+                ..Default::default()
+            };
+            engine.add(request).unwrap();
+        }
+        engine.shutdown();
+        let mut store = crate::store::Store::open(&paths.database).unwrap();
+        let jobs = store.load_jobs().unwrap();
+        drop(store);
+        assert_eq!(jobs.len(), 2);
+        for job in &jobs {
+            assert_eq!(job.path.parent(), Some(destination.as_path()));
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     fn settings_with_logins(hosts: &[&str]) -> Settings {
         Settings {
             site_logins: hosts

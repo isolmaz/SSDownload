@@ -393,6 +393,11 @@ fn computer_name() -> Option<String> {
 fn is_stale(marker: &Path, own: Option<&Claimant>) -> bool {
     Claimant::read(marker).is_some_and(|claimant| claimant.is_gone(marker, own))
 }
+/// Whether a job holds the output name `path`.
+pub(crate) fn is_claimed(path: &Path) -> bool {
+    let marker = claim_path(path);
+    marker.exists() && !is_stale(&marker, Claimant::own())
+}
 /// Reserves the output name `path` for the job `id`. Only the claim of a profile that was deleted
 /// gives way.
 pub(crate) fn claim(path: &Path, id: &str) -> Result<()> {
@@ -1775,6 +1780,37 @@ mod tests {
             .unwrap();
         claim_for(&output, "new job", Some(&own)).unwrap();
         assert_eq!(fs::read_to_string(claim_path(&output)).unwrap(), "new job");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_download_gets_the_name_a_deleted_profile_reserved() {
+        let (paths, root) = fixture();
+        let out = root.join("out");
+        let (path, deleted) = profile(&root, "deleted");
+        let (_, live) = profile(&root, "live");
+        claim_for(&out.join("free.bin"), "old job", Some(&deleted)).unwrap();
+        claim_for(&out.join("taken.bin"), "old job", Some(&live)).unwrap();
+        fs::remove_dir_all(path).unwrap();
+
+        let engine = crate::engine::Engine::open(paths.clone()).unwrap();
+        for name in ["free.bin", "taken.bin"] {
+            let request = AddRequest {
+                url: format!("https://files.example/{name}"),
+                filename: Some(name.into()),
+                directory: Some(out.clone()),
+                start_at: Some(chrono::Utc::now().timestamp() + 3600),
+                ..Default::default()
+            };
+            engine.add(request).unwrap();
+        }
+        engine.shutdown();
+        let mut store = crate::store::Store::open(&paths.database).unwrap();
+        let jobs = store.load_jobs().unwrap();
+        drop(store);
+        let given = |path: PathBuf| jobs.iter().any(|job| job.path == path);
+        assert!(given(out.join("free.bin")));
+        assert!(given(crate::output::numbered(&out.join("taken.bin"), 1)));
         fs::remove_dir_all(root).unwrap();
     }
 

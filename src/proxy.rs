@@ -706,9 +706,30 @@ fn socks5_connect(
 
 static SITE_LOGINS: RwLock<Vec<crate::model::SiteLogin>> = RwLock::new(Vec::new());
 
-/// Installs the per-host HTTP Basic credentials used by file transfers.
-pub(crate) fn configure_site_logins(logins: &[crate::model::SiteLogin]) {
+/// Installs the per-host HTTP Basic credentials used by file transfers. The answer is a warning
+/// that names the logins whose password this Windows account cannot decrypt, as in a profile that
+/// came from another computer: their servers get no credentials.
+pub(crate) fn configure_site_logins(logins: &[crate::model::SiteLogin]) -> Option<String> {
     *SITE_LOGINS.write().unwrap_or_else(|e| e.into_inner()) = logins.to_vec();
+    let unreadable = logins
+        .iter()
+        .filter(|login| login_password(login).is_err())
+        .map(|login| login.host.trim())
+        .collect::<Vec<_>>();
+    (!unreadable.is_empty()).then(|| {
+        crate::i18n::ui_format!(
+            "Şu site girişlerinin parolası çözülemedi: {hosts}. Site girişleri penceresinden yeniden girin.",
+            "The password of these site logins could not be decrypted: {hosts}. Enter it again under Site logins.",
+            hosts = unreadable.join(", ")
+        )
+    })
+}
+
+fn login_password(login: &crate::model::SiteLogin) -> Result<String> {
+    if login.password.is_empty() {
+        return Ok(String::new());
+    }
+    crate::secure::unseal(&login.password)
 }
 
 /// The credentials for exactly this URL's host: HTTPS always, plain HTTP only when the
@@ -716,12 +737,7 @@ pub(crate) fn configure_site_logins(logins: &[crate::model::SiteLogin]) {
 pub(crate) fn site_login(url: &url::Url) -> Option<(String, String)> {
     let logins = SITE_LOGINS.read().unwrap_or_else(|e| e.into_inner());
     let login = matching_login(&logins, url)?;
-    let password = if login.password.is_empty() {
-        String::new()
-    } else {
-        crate::secure::unseal(&login.password).ok()?
-    };
-    Some((login.username.clone(), password))
+    Some((login.username.clone(), login_password(login).ok()?))
 }
 
 fn matching_login<'a>(
@@ -1054,5 +1070,35 @@ mod tests {
         assert!(!same_host("files.example.com", "files.example.org"));
         assert!(!same_host("files.example.com", "not a host"));
         assert!(!same_host("not a host", "not a host"));
+    }
+    #[test]
+    fn a_profile_that_came_from_another_computer_names_the_logins_it_cannot_use() {
+        use crate::{engine::Engine, model::SiteLogin, paths::AppPaths};
+        let root =
+            std::env::temp_dir().join(format!("ssdownload-site-logins-{}", uuid::Uuid::new_v4()));
+        let paths = AppPaths::new(root.clone()).unwrap();
+        let engine = Engine::open(paths.clone()).unwrap();
+        let login = |host: &str, password: String| SiteLogin {
+            host: host.into(),
+            username: "user".into(),
+            password,
+            allow_http: false,
+        };
+        let mut settings = engine.snapshot().settings;
+        let sealed = crate::secure::seal("secret".into()).unwrap();
+        let foreign = sealed[..sealed.len() / 2].to_owned();
+        settings.site_logins = vec![
+            login("readable.example", sealed),
+            login("foreign.example", foreign),
+        ];
+        engine.update_settings(settings).unwrap();
+        engine.shutdown();
+
+        let engine = Engine::open(paths).unwrap();
+        let warning = engine.snapshot().warning.unwrap_or_default();
+        assert!(warning.contains("foreign.example"), "{warning}");
+        assert!(!warning.contains("readable.example"), "{warning}");
+        engine.shutdown();
+        std::fs::remove_dir_all(root).unwrap();
     }
 }
