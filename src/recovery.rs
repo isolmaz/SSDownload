@@ -9,8 +9,9 @@ use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, OpenOptions},
     io::Write,
-    os::windows::fs::MetadataExt,
+    os::windows::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
+    sync::LazyLock,
 };
 use windows_sys::Win32::{
     Foundation::{CloseHandle, INVALID_HANDLE_VALUE},
@@ -298,22 +299,161 @@ pub(crate) fn recovered(paths: &AppPaths, id: &str) -> Result<Option<TransferRes
     }
     Ok(None)
 }
+/// Holds the random id of a profile, in its folder.
+const PROFILE_ID_FILE: &str = "profile-id";
+
+/// The profile whose job made a claim. It stands, sealed, in a stream of its own beside the
+/// content of the marker, which is the job's id alone. A claim without it (from version 1.12.1,
+/// or on a volume without streams) belongs to a profile that may still be there.
+#[derive(Serialize, Deserialize)]
+struct Claimant {
+    computer: String,
+    /// The serial number of the volume that holds `profile`.
+    volume: u32,
+    profile: PathBuf,
+    id: String,
+}
+impl Claimant {
+    fn of(profile: &Path) -> Option<Self> {
+        let path = profile.join(PROFILE_ID_FILE);
+        let id = match fs::read_to_string(&path) {
+            Ok(id) => id,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                let id = uuid::Uuid::new_v4().to_string();
+                write_temp(&path, |file| {
+                    file.write_all(id.as_bytes())?;
+                    file.sync_all()
+                })
+                .ok()?;
+                id
+            }
+            Err(_) => return None,
+        };
+        Some(Self {
+            computer: computer_name()?,
+            volume: look(profile).ok()?.identity[0],
+            profile: profile.to_owned(),
+            id,
+        })
+    }
+    /// The profile of this process. A test build names none: its tests share one process and
+    /// delete the profiles they make.
+    fn own() -> Option<&'static Self> {
+        static OWN: LazyLock<Option<Claimant>> =
+            LazyLock::new(|| Claimant::of(crate::paths::active_base()?));
+        if cfg!(test) {
+            return None;
+        }
+        OWN.as_ref()
+    }
+    fn read(marker: &Path) -> Option<Self> {
+        let sealed = fs::read_to_string(Self::stream(marker)).ok()?;
+        serde_json::from_str(&secure::unseal(&sealed).ok()?).ok()
+    }
+    fn write(&self, marker: &Path) -> Result<()> {
+        let sealed = secure::seal(serde_json::to_string(self)?)?;
+        Ok(fs::write(Self::stream(marker), sealed)?)
+    }
+    fn stream(marker: &Path) -> PathBuf {
+        let mut name = marker.as_os_str().to_os_string();
+        name.push(":profile");
+        PathBuf::from(name)
+    }
+    /// Whether the profile that made the claim `marker` was deleted: its volume is here, in this
+    /// computer, and at its place is no profile, or another one that was made after the claim. A
+    /// drive that is not connected, a folder this user may not read and any other doubt leave
+    /// the claim standing.
+    fn is_gone(&self, marker: &Path, own: Option<&Self>) -> bool {
+        let here = computer_name().as_ref() == Some(&self.computer)
+            && match self.profile.ancestors().last().map(look) {
+                Some(Ok(root)) => root.identity[0] == self.volume,
+                _ => false,
+            };
+        if !here || own.is_some_and(|own| own.id == self.id) {
+            return false;
+        }
+        let missing = |error: std::io::Error| error.kind() == std::io::ErrorKind::NotFound;
+        let queue = fs::symlink_metadata(self.profile.join(crate::paths::DATABASE_FILE))
+            .and_then(|queue| queue.created());
+        match fs::read_to_string(self.profile.join(PROFILE_ID_FILE)) {
+            Ok(id) if id == self.id => false,
+            Ok(_) => {
+                // An id that was lost is made anew, but then the queue is older than the claim.
+                let claimed = fs::symlink_metadata(marker).and_then(|marker| marker.modified());
+                queue.is_ok_and(|queue| claimed.is_ok_and(|claimed| queue > claimed))
+            }
+            Err(error) => missing(error) && queue.is_err_and(missing),
+        }
+    }
+}
+fn computer_name() -> Option<String> {
+    std::env::var("COMPUTERNAME").ok()
+}
+/// Whether the claim `marker` is left from a profile that was deleted.
+fn is_stale(marker: &Path, own: Option<&Claimant>) -> bool {
+    Claimant::read(marker).is_some_and(|claimant| claimant.is_gone(marker, own))
+}
+/// Reserves the output name `path` for the job `id`. Only the claim of a profile that was deleted
+/// gives way.
 pub(crate) fn claim(path: &Path, id: &str) -> Result<()> {
+    claim_for(path, id, Claimant::own())
+}
+fn claim_for(path: &Path, id: &str, own: Option<&Claimant>) -> Result<()> {
     let marker = claim_path(path);
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&marker)
-        .context(crate::i18n::ui(
+    let made = write_temp(&marker, |file| {
+        file.write_all(id.as_bytes())?;
+        file.sync_all()
+    });
+    if let Err(error) = made {
+        if !is_taken(&error) {
+            return Err(error.context(crate::i18n::ui(
+                "Hedef adı ayrılamadı; klasör erişimini kontrol edin",
+                "The target name could not be reserved; check folder access",
+            )));
+        }
+        if take_over(&marker, id, own) {
+            return Ok(());
+        }
+        return Err(error.context(crate::i18n::ui(
             "Bu çıktı adı başka bir iş için ayrılmış",
             "This output name is reserved for another job",
-        ))?;
-    file.write_all(id.as_bytes())?;
-    file.sync_all()?;
+        )));
+    }
+    if let Some(own) = own {
+        // Without it the claim is one of version 1.12.1: nobody takes it over.
+        let _ = own.write(&marker);
+    }
     unsafe {
         SetFileAttributesW(wide(&marker).as_ptr(), FILE_ATTRIBUTE_HIDDEN);
     }
     Ok(())
+}
+/// Whether `claim` failed because the name is taken.
+fn is_taken(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<std::io::Error>()
+        .is_some_and(|error| error.kind() == std::io::ErrorKind::AlreadyExists)
+}
+/// Makes the claim of a deleted profile the claim of the job `id`. Nobody else can open the
+/// marker meanwhile, so of two jobs that want it one gets it.
+fn take_over(marker: &Path, id: &str, own: Option<&Claimant>) -> bool {
+    let held = OpenOptions::new().write(true).share_mode(0).open(marker);
+    let Ok(mut file) = held else {
+        return false;
+    };
+    if !is_stale(marker, own) {
+        return false;
+    }
+    let named = match own {
+        Some(own) => own.write(marker).is_ok(),
+        None => fs::remove_file(Claimant::stream(marker)).is_ok(),
+    };
+    named
+        && file
+            .write_all(id.as_bytes())
+            .and_then(|()| file.set_len(id.len() as u64))
+            .and_then(|()| file.sync_all())
+            .is_ok()
 }
 pub(crate) fn claim_path(path: &Path) -> PathBuf {
     let mut name = path.as_os_str().to_os_string();
@@ -460,8 +600,13 @@ pub(crate) fn publish(
         let ours = fs::read_to_string(&marker)
             .map(|s| s == job.id)
             .unwrap_or(false);
-        if !ours && claim(&target, &job.id).is_err() {
-            continue;
+        if !ours {
+            match claim(&target, &job.id) {
+                Ok(()) => {}
+                Err(error) if is_taken(&error) => continue,
+                // No other name helps in a folder that takes no file.
+                Err(error) => return Err(error),
+            }
         }
         let receipt = Receipt {
             owner: job.id.clone(),
@@ -1581,6 +1726,100 @@ mod tests {
         fs::rename(&aside, &job.path).unwrap();
         remove(&paths, &job, true).unwrap();
         assert!(!job.path.exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// The profile in the folder `name` of `root`, with a queue.
+    fn profile(root: &Path, name: &str) -> (PathBuf, Claimant) {
+        let path = root.join(name);
+        fs::create_dir_all(&path).unwrap();
+        fs::write(path.join(crate::paths::DATABASE_FILE), b"queue").unwrap();
+        let claimant = Claimant::of(&path).unwrap();
+        (path, claimant)
+    }
+
+    #[test]
+    fn the_claim_of_a_deleted_profile_gives_way_to_one_job() {
+        let (_, root) = fixture();
+        let output = root.join("out").join("file.bin");
+        let (path, deleted) = profile(&root, "deleted");
+        let (_, own) = profile(&root, "own");
+        let (_, third) = profile(&root, "third");
+        claim_for(&output, "a job of the deleted profile", Some(&deleted)).unwrap();
+        assert!(claim_for(&output, "too early", Some(&own)).is_err());
+
+        fs::remove_dir_all(path).unwrap();
+        claim_for(&output, "first", Some(&own)).unwrap();
+        assert!(claim_for(&output, "second", Some(&third)).is_err());
+        assert_eq!(fs::read_to_string(claim_path(&output)).unwrap(), "first");
+        release(&output, "first").unwrap();
+        claim_for(&output, "second", Some(&third)).unwrap();
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_new_profile_in_the_folder_of_a_deleted_one_takes_over_its_claims() {
+        use std::os::windows::fs::FileTimesExt;
+        let (_, root) = fixture();
+        let output = root.join("out").join("file.bin");
+        let (path, deleted) = profile(&root, "profile");
+        claim_for(&output, "old job", Some(&deleted)).unwrap();
+        fs::remove_dir_all(&path).unwrap();
+
+        let (path, own) = profile(&root, "profile");
+        let queue = path.join(crate::paths::DATABASE_FILE);
+        let queue = OpenOptions::new().write(true).open(queue).unwrap();
+        let later = SystemTime::now() + Duration::from_secs(60);
+        queue
+            .set_times(fs::FileTimes::new().set_created(later))
+            .unwrap();
+        claim_for(&output, "new job", Some(&own)).unwrap();
+        assert_eq!(fs::read_to_string(claim_path(&output)).unwrap(), "new job");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_claim_stands_while_its_profile_may_still_be_there() {
+        let (_, root) = fixture();
+        let (_, own) = profile(&root, "own");
+        let stands = |claimant: Option<&Claimant>, profile_id: Option<&str>| {
+            let output = root.join("out").join("file.bin");
+            claim_for(&output, "old job", claimant).unwrap();
+            if let Some(claimant) = claimant {
+                let path = claimant.profile.join(PROFILE_ID_FILE);
+                match profile_id {
+                    Some(id) => fs::write(path, id).unwrap(),
+                    None => drop(fs::remove_file(path)),
+                }
+            }
+            let refused = claim_for(&output, "new job", Some(&own)).is_err();
+            release(&output, "old job").unwrap();
+            refused
+        };
+        // Version 1.12.1 names no profile.
+        assert!(stands(None, None));
+        // The queue is there, but the id was lost, or made anew after that.
+        let (path, live) = profile(&root, "live");
+        assert!(stands(Some(&live), None));
+        assert!(stands(Some(&live), Some("another id")));
+
+        fs::remove_dir_all(path).unwrap();
+        let elsewhere = |computer: &str, volume: u32, id: &str| Claimant {
+            computer: computer.into(),
+            volume,
+            profile: live.profile.clone(),
+            id: id.into(),
+        };
+        let another_computer = elsewhere("another computer", live.volume, &live.id);
+        assert!(stands(Some(&another_computer), None));
+        let absent_volume = elsewhere(&live.computer, !live.volume, &live.id);
+        assert!(stands(Some(&absent_volume), None));
+        // This profile was moved to another folder.
+        let moved = elsewhere(&live.computer, live.volume, &own.id);
+        assert!(stands(Some(&moved), None));
+        // Without any of these doubts it gives way.
+        claim_for(&root.join("out").join("last.bin"), "old job", Some(&live)).unwrap();
+        claim_for(&root.join("out").join("last.bin"), "new job", Some(&own)).unwrap();
         fs::remove_dir_all(root).unwrap();
     }
 
