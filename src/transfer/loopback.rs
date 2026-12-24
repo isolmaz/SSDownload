@@ -1567,30 +1567,50 @@ fn a_probe_that_matches_the_record_vouches_for_a_partial_answer_without_validato
 }
 
 #[test]
-fn a_close_delimited_body_that_ends_before_the_head_length_is_not_published() {
+fn a_close_delimited_body_that_ends_before_the_head_length_is_kept_and_retried() {
     let size = 3 * MIB + 11;
     let server = Server::start(Config {
         size,
         get_length_header: false,
         cut_body: Some(CutBody {
             after_bytes: MIB,
-            responses: 10,
+            responses: 1,
         }),
         ..Config::default()
     });
+    let request = request_for(&server);
     let directory = TempDir::new("truncated-close-delimited");
     let output = directory.0.join("payload.bin");
-    let result = fetch(
-        &request_for(&server),
+    let error = fetch(
+        &request,
         &output,
         &TransferControl::default(),
         1,
         1,
         &mut |_| {},
-    );
-    assert!(result.is_err());
+    )
+    .unwrap_err();
     assert!(!output.exists());
-    assert_eq!(fs::metadata(part_path(&output)).unwrap().len(), MIB);
+    assert!(crate::engine::retryable_error(&error), "{error:#}");
+    assert_eq!(retained_bytes(&output), Some(MIB));
+
+    server.wait_idle();
+    let first_attempt = server.log().len();
+    let result = fetch(
+        &request,
+        &output,
+        &TransferControl::default(),
+        1,
+        1,
+        &mut |_| {},
+    )
+    .unwrap_or_else(|error| panic!("{error:#}"));
+    assert_eq!(file_sha256(&result.path), pattern_sha256(1, size));
+    server.wait_idle();
+    let log = server.log();
+    let gets = data_gets(&log[first_attempt..]).collect::<Vec<_>>();
+    assert_eq!(gets.len(), 1, "{log:?}");
+    assert_eq!(gets[0].range, Some(format!("bytes={MIB}-")));
 }
 
 #[test]
@@ -2286,6 +2306,81 @@ fn a_transport_error_stays_a_transport_error_when_the_record_cannot_be_written()
     assert_eq!(fs::metadata(part_path(&output)).unwrap().len(), cut);
 }
 
+#[test]
+fn a_restart_that_cannot_delete_the_partial_file_fails_with_what_kept_it() {
+    let size = 64 * 1024;
+    let server = Server::start(Config {
+        size,
+        ..Config::default()
+    });
+    let directory = TempDir::new("restart-held-part");
+    let output = directory.0.join("payload.bin");
+    fs::write(part_path(&output), &pattern(1, size)[..1000]).unwrap();
+    let held = hold_against_replacement(&part_path(&output));
+    let error = fetch(
+        &request_for(&server),
+        &output,
+        &TransferControl::default(),
+        1,
+        1,
+        &mut |_| {},
+    )
+    .unwrap_err();
+    drop(held);
+    assert!(!preserves_partial(&error), "{error:#}");
+    assert!(crate::engine::retryable_error(&error), "{error:#}");
+}
+
+#[test]
+fn a_one_connection_download_paused_while_it_is_verified_keeps_every_byte_it_received() {
+    keeps_every_byte_when_paused_while_it_is_verified(true);
+}
+
+#[test]
+fn a_body_without_a_length_paused_while_it_is_verified_keeps_every_byte_it_received() {
+    // Only the `HEAD` answer states the length; the `GET` body ends with its connection.
+    keeps_every_byte_when_paused_while_it_is_verified(false);
+}
+
+fn keeps_every_byte_when_paused_while_it_is_verified(get_length_header: bool) {
+    let size = 256 * 1024 + 7;
+    let server = Server::start(Config {
+        size,
+        get_length_header,
+        ..Config::default()
+    });
+    let mut request = request_for(&server);
+    request.checksum = Some(pattern_sha256(1, size));
+    let directory = TempDir::new("paused-in-verification");
+    let output = directory.0.join("payload.bin");
+    let control = TransferControl::default();
+    let pausing = control.clone();
+    let error = fetch(&request, &output, &control, 1, 1, &mut |progress| {
+        if progress.downloaded == size {
+            pausing.pause();
+        }
+    })
+    .unwrap_err();
+    assert!(!output.exists(), "{error:#}");
+    assert_eq!(retained_bytes(&output), Some(size));
+
+    server.wait_idle();
+    let first_attempt = server.log().len();
+    let result = fetch(
+        &request,
+        &output,
+        &TransferControl::default(),
+        1,
+        1,
+        &mut |_| {},
+    )
+    .unwrap_or_else(|error| panic!("{error:#}"));
+    assert_eq!(file_sha256(&result.path), pattern_sha256(1, size));
+    server.wait_idle();
+    let log = server.log();
+    assert_eq!(data_gets(&log[first_attempt..]).count(), 0, "{log:?}");
+}
+
 fn flushes_before_it_records(connections: u8) {
     let size = 12 * MIB;
     let server = Server::start(Config {
@@ -2315,18 +2410,11 @@ fn flushes_before_it_records(connections: u8) {
     assert_eq!(file_sha256(&result.path), pattern_sha256(1, size));
     // Every cycle reads the counts first, flushes the part file through its own handle and
     // through every writer handle, and records last, and none overlaps another: the periodic
-    // ones and the one at the end. The end of a one-connection download is flushed and not
-    // recorded, because the record is deleted when the file is published.
+    // ones and the one at the end.
     let cycles = cycles();
     assert!(cycles.len() >= 3, "{:?}", steps());
-    for (index, cycle) in cycles.iter().enumerate() {
-        let last = index + 1 == cycles.len();
-        assert_eq!(
-            *cycle,
-            cycle_of(connections, connections > 1 || !last),
-            "{:?}",
-            steps()
-        );
+    for cycle in &cycles {
+        assert_eq!(*cycle, cycle_of(connections, true), "{:?}", steps());
     }
 }
 
@@ -2367,10 +2455,7 @@ fn the_end_waits_for_the_running_cycle(connections: u8) {
     // cycle starts while one is running.
     assert_eq!(
         cycles(),
-        [
-            cycle_of(connections, true),
-            cycle_of(connections, connections > 1)
-        ],
+        [cycle_of(connections, true), cycle_of(connections, true)],
         "{:?}",
         steps()
     );
@@ -5749,6 +5834,116 @@ fn a_repr_digest_that_only_the_get_answer_carries_verifies_the_file() {
         assert_published(result, &directory, 1, size);
         assert_eq!(verified_by(), [digest::Source::ReprDigest], "{connections}");
     }
+}
+
+/// Downloads `request` from `server` into `payload.bin` over one connection, pauses once the
+/// whole body has arrived, so that the pause stops the verification, and resumes. Returns what
+/// the resumed attempt gave and the requests it sent to `server`.
+fn resumed_after_a_pause_in_verification(
+    server: &Server,
+    request: &AddRequest,
+    size: u64,
+) -> (Result<TransferResult>, TempDir, Vec<Logged>) {
+    let directory = TempDir::new("digest-paused");
+    let output = directory.0.join("payload.bin");
+    let control = TransferControl::default();
+    let pausing = control.clone();
+    let error = fetch(request, &output, &control, 1, 1, &mut |progress| {
+        if progress.downloaded == size {
+            pausing.pause();
+        }
+    })
+    .unwrap_err();
+    assert_eq!(retained_bytes(&output), Some(size), "{error:#}");
+
+    server.wait_idle();
+    let first_attempt = server.log().len();
+    forget_verified();
+    let result = fetch(
+        request,
+        &output,
+        &TransferControl::default(),
+        1,
+        1,
+        &mut |_| {},
+    );
+    server.wait_idle();
+    (result, directory, server.log().split_off(first_attempt))
+}
+
+#[test]
+fn a_pause_during_verification_still_checks_the_digest_the_response_sent() {
+    // Only the `GET` answer that delivered the bytes carries the `Repr-Digest`.
+    let size = 3 * MIB + 5;
+    let server = Server::start(Config {
+        size,
+        head_bare: true,
+        extra_headers: vec![repr_digest_header(1, size)],
+        ..Config::default()
+    });
+    let (result, directory, log) =
+        resumed_after_a_pause_in_verification(&server, &request_for(&server), size);
+    assert_published(result, &directory, 1, size);
+    assert_eq!(verified_by(), [digest::Source::ReprDigest]);
+    assert_eq!(data_gets(&log).count(), 0, "{log:?}");
+
+    // Bytes that do not meet that digest are fetched again and not published.
+    let server = Server::start(Config {
+        size,
+        head_bare: true,
+        extra_headers: vec![repr_digest_header(2, size)],
+        switch_version_at_head: Some(1),
+        ..Config::default()
+    });
+    let (result, directory, _) =
+        resumed_after_a_pause_in_verification(&server, &request_for(&server), size);
+    assert_published(result, &directory, 2, size);
+    assert_eq!(verified_by(), [digest::Source::ReprDigest]);
+}
+
+#[test]
+fn a_pause_during_verification_keeps_the_name_the_response_gave() {
+    // Only the `GET` answer names the file, in its `Content-Disposition`.
+    let size = 3 * MIB + 5;
+    let server = Server::start(Config {
+        size,
+        head_bare: true,
+        content_disposition: Some("attachment; filename=\"named.bin\"".into()),
+        extra_headers: vec![repr_digest_header(1, size)],
+        ..Config::default()
+    });
+    let (result, directory, log) =
+        resumed_after_a_pause_in_verification(&server, &request_for(&server), size);
+    let result = result.unwrap_or_else(|error| panic!("{error:#}"));
+    assert_eq!(file_sha256(&result.path), pattern_sha256(1, size));
+    assert_eq!(left_in(&directory), ["named.bin"]);
+    assert_eq!(data_gets(&log).count(), 0, "{log:?}");
+
+    // Only the `GET` is redirected, to an address that names the file.
+    let target = Server::start(Config {
+        size,
+        extra_headers: vec![repr_digest_header(1, size)],
+        ..Config::default()
+    });
+    let server = Server::start(Config {
+        size,
+        head_bare: true,
+        redirect_to: Some(target.url("/files/moved.bin")),
+        head_not_redirected: true,
+        ..Config::default()
+    });
+    let request = AddRequest {
+        url: server.url("/get"),
+        ..Default::default()
+    };
+    let (result, directory, log) = resumed_after_a_pause_in_verification(&server, &request, size);
+    let result = result.unwrap_or_else(|error| panic!("{error:#}"));
+    assert_eq!(file_sha256(&result.path), pattern_sha256(1, size));
+    assert_eq!(left_in(&directory), ["moved.bin"]);
+    assert_eq!(data_gets(&log).count(), 0, "{log:?}");
+    target.wait_idle();
+    let delivered = target.log();
+    assert_eq!(data_gets(&delivered).count(), 1, "{delivered:?}");
 }
 
 #[test]
