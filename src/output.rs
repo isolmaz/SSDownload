@@ -12,17 +12,15 @@ fn wide(path: &Path) -> Vec<u16> {
 }
 
 pub(crate) fn identity(path: &Path) -> Result<String> {
-    let parent = path
-        .parent()
-        .context(crate::i18n::ui(
-            "Çıktı klasörü bulunamadı",
-            "The output folder was not found",
-        ))?
-        .canonicalize()?;
-    let full = parent.join(path.file_name().context(crate::i18n::ui(
+    let parent = path.parent().context(crate::i18n::ui(
+        "Çıktı klasörü bulunamadı",
+        "The output folder was not found",
+    ))?;
+    let name = path.file_name().context(crate::i18n::ui(
         "Dosya adı eksik",
         "The file name is missing",
-    ))?);
+    ))?;
+    let full = crate::winpath::resolved(parent)?.join(name);
     Ok(hex::encode(Sha256::digest(
         full.to_string_lossy().to_lowercase().as_bytes(),
     )))

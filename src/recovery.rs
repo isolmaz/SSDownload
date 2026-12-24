@@ -120,7 +120,7 @@ pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
     fs::create_dir_all(parent)?;
     // Rust filesystem calls support long paths, but raw Win32 calls require
     // the extended-length prefix for both sides of the atomic replacement.
-    let parent = parent.canonicalize()?;
+    let parent = crate::winpath::resolved(parent)?;
     let path = parent.join(path.file_name().context(crate::i18n::ui(
         "Kayıt dosya adı eksik",
         "Record filename is missing",
