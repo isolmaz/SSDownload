@@ -468,6 +468,10 @@ impl LiveRecordingGauge {
         }
     }
 
+    pub(super) fn is_recording(&self) -> bool {
+        part_file_bytes(&self.workspace) > 0
+    }
+
     /// At most once per interval: the recorded size on top of `base` and the speed between
     /// its recent changes. The file grows in steps, a segment or a write buffer at a time,
     /// up to many seconds apart at a low bitrate; the speed holds between two steps, falls
@@ -780,8 +784,15 @@ pub(super) fn monitor_download(
             return Ok(MonitorOutcome::Cancelled);
         }
         // Once the tool post-processes, the stream has ended and its `.part` files are already
-        // renamed into the file it is finishing: that file is the recording to keep.
-        if control.finish_requested() && !activity.post_processing_started {
+        // renamed into the file it is finishing: that file is the recording to keep. The tool
+        // post-processes every playlist entry, so a later entry that is still recording shows
+        // by its own `.part` file.
+        if control.finish_requested()
+            && (!activity.post_processing_started
+                || live
+                    .as_deref()
+                    .is_some_and(LiveRecordingGauge::is_recording))
+        {
             running.terminate();
             return Ok(MonitorOutcome::Finished);
         }

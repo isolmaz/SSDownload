@@ -2355,6 +2355,56 @@ fn a_finish_request_during_post_processing_keeps_the_file_the_tool_finishes() {
     fs::remove_dir_all(&root).unwrap();
 }
 
+/// One run downloads every entry of a playlist, so an earlier entry's post-processing must not
+/// disarm "Finish and keep" for the live entry that is recording after it.
+#[test]
+fn a_finish_request_stops_a_live_playlist_entry_after_an_earlier_entry_was_post_processed() {
+    let root = std::env::temp_dir().join(format!("ssdownload-live-test-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&root).unwrap();
+    fs::write(root.join("002.mp4.part"), b"recorded").unwrap();
+    let script = format!(
+        "[Console]::Error.WriteLine('{POSTPROCESS_PREFIX}started'); \
+         [Console]::Error.WriteLine('{POSTPROCESS_PREFIX}finished'); \
+         Start-Sleep -Seconds 20"
+    );
+    let args = vec![
+        "-NoProfile".into(),
+        "-NonInteractive".into(),
+        "-Command".into(),
+        script,
+    ];
+    let mut running =
+        RunningDownload::spawn_with_proxy(Path::new("powershell.exe"), &args, b"", None).unwrap();
+    let control = TransferControl::default();
+    let mut gauge = LiveRecordingGauge::new(&root);
+    let mut post_processed = false;
+
+    let result = monitor_download(
+        &mut running,
+        &control,
+        0,
+        &mut |update| {
+            if update.processing {
+                post_processed = true;
+            } else if post_processed {
+                control.finish_recording();
+            }
+        },
+        &mut HashSet::new(),
+        &mut None,
+        Some(&mut gauge),
+    )
+    .unwrap();
+
+    assert!(post_processed);
+    assert!(
+        matches!(result, MonitorOutcome::Finished),
+        "the finish request was ignored"
+    );
+    drop(running);
+    fs::remove_dir_all(&root).unwrap();
+}
+
 /// The beginning is recorded only where yt-dlp answered with formats that start there; a
 /// site without them is recorded from now on.
 #[test]
