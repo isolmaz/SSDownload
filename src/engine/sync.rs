@@ -114,11 +114,13 @@ pub(super) fn synchronized_version_path(destination: &Path, sha256: &str) -> Res
             "Senkronizasyon hedef dosya adı geçersiz",
             "The synchronization target file name is invalid",
         ))?;
-    let name = match destination.extension().and_then(|value| value.to_str()) {
-        Some(extension) => format!("{stem}.{sha256}.{extension}"),
-        None => format!("{stem}.{sha256}"),
+    let ending = match destination.extension().and_then(|value| value.to_str()) {
+        Some(extension) => format!(".{sha256}.{extension}"),
+        None => format!(".{sha256}"),
     };
-    Ok(destination.with_file_name(name))
+    // Windows allows a file name 255 units; the digest and the extension tell versions apart.
+    let stem = cut_to_units(stem, 255usize.saturating_sub(utf16_len(&ending)));
+    Ok(destination.with_file_name(format!("{stem}{ending}")))
 }
 
 #[derive(PartialEq, Eq)]

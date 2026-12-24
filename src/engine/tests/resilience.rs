@@ -741,6 +741,19 @@ fn a_media_tool_without_a_route_to_the_server_is_tried_again() {
     }
 }
 
+#[test]
+fn the_version_of_a_synchronized_file_with_a_long_name_fits_into_a_file_name() {
+    let sha256 = "a".repeat(64);
+    let version = |name: &str| {
+        let path = synchronized_version_path(Path::new(name), &sha256).unwrap();
+        path.to_str().unwrap().to_owned()
+    };
+    assert_eq!(version("short.zip"), format!("short.{sha256}.zip"));
+    let long = version(&format!("{}.zip", "\u{1d400}".repeat(120)));
+    assert!(utf16_len(&long) <= 255, "{}", utf16_len(&long));
+    assert!(long.ends_with(&format!("\u{1d400}.{sha256}.zip")), "{long}");
+}
+
 /// Adds a job that starts in an hour, so that it waits without a worker.
 fn add_for_later(engine: &Engine, server: &FileServer, path: &str, root: &TempDir) -> String {
     engine

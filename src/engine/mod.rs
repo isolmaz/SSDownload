@@ -5428,6 +5428,16 @@ fn utf16_len(value: &str) -> usize {
     value.encode_utf16().count()
 }
 
+/// The start of `value` that takes at most `units` UTF-16 units, cut between two characters.
+fn cut_to_units(value: &str, units: usize) -> &str {
+    let mut used = 0;
+    let end = value.char_indices().find(|(_, character)| {
+        used += character.len_utf16();
+        used > units
+    });
+    end.map_or(value, |(end, _)| &value[..end])
+}
+
 /// The file name of a title. A `/` or `\` in a title is text, so it becomes `_` like the other
 /// characters a name cannot hold, where `safe_filename` takes the part after the last one for a
 /// name that may carry a path.
@@ -5469,20 +5479,11 @@ pub(crate) fn safe_filename(suggested: &str, id: &str) -> String {
             }
             _ => (value.clone(), None),
         };
-        let mut left = MAX_NAME_UNITS - extension.as_ref().map_or(0, |ext| utf16_len(ext) + 1);
-        let stem = stem
-            .chars()
-            .take_while(|character| {
-                let fits = character.len_utf16() <= left;
-                left = left.saturating_sub(character.len_utf16());
-                fits
-            })
-            .collect::<String>()
-            .trim_end_matches([' ', '.'])
-            .to_owned();
+        let left = MAX_NAME_UNITS - extension.as_ref().map_or(0, |ext| utf16_len(ext) + 1);
+        let stem = cut_to_units(&stem, left).trim_end_matches([' ', '.']);
         value = match extension {
             Some(extension) => format!("{stem}.{extension}"),
-            None => stem,
+            None => stem.to_owned(),
         };
     }
     let base = value
