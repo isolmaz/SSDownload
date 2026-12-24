@@ -10,9 +10,10 @@ const context=vm.createContext({Uint8Array,Uint32Array,atob,btoa});
 loadI18n(context);
 vm.runInContext(fs.readFileSync(path.join(__dirname,"../chromium/relay-sha256.js"),"utf8"),context);
 // relay-background.js runs in its own context after i18n.js, like the service worker's importScripts list.
+// Time stands still there unless a test brings its own timers.
 function runRelayBackground(globals){
   globals.browser.i18n||=i18nApi();
-  const relayContext=vm.createContext(globals);
+  const relayContext=vm.createContext({setTimeout(){return 1;},clearTimeout(){},...globals});
   loadI18n(relayContext);
   // The worker imports the code table before the relay, as service-worker.js does.
   vm.runInContext(fs.readFileSync(path.join(__dirname,"../chromium/codes.js"),"utf8"),relayContext);
@@ -210,6 +211,102 @@ test("the persistent native port is released once the last relay job is gone",as
   assert.equal(disconnects,0,"a running relay keeps its port");
   assert.equal((await send({channel:"ssdownload-relay-control",command:"cancel",jobId})).state,"cancelled");
   assert.equal(disconnects,1,"no job is left, so the port, the worker keep-alive and the host process go");
+});
+
+// A browser with one authorized relay job for the document "document" in tab 7. `frames` is what the tab
+// shows now, and only a document in it answers; `answers` says which native messages the host replies to.
+function relayBrowser({answers=()=>true}={}) {
+  const jobId="12345678-1234-4234-8234-123456789abc",token="a".repeat(64),started=[],operations=[],timers=new Map();
+  const request={url:"https://media.example/file.bin",source_identity:{frame_id:0,document_id:"document",page_url:"https://site.example/watch"}};
+  const listeners={message:[],updated:[],removed:[],committed:[]};
+  const listen=name=>({addListener(listener){listeners[name].push(listener);}});
+  const frames=[{frameId:0,documentId:"document",url:"https://site.example/watch"}];
+  const relay={jobId,token,started,operations,frames,connections:0,disconnections:0};
+  const reply=action=>{
+    if(action.type==="capabilities")return {ok:true,result:{capabilities:{source_refresh_jobs:[{id:jobId}]}}};
+    const transfer={job_id:jobId,max_chunk_bytes:524288,streams:[]};
+    if(action.command.operation==="begin")Object.assign(transfer,{token,request,sender_generation:1});
+    return {ok:true,result:{browser_transfer:transfer}};
+  };
+  const browser={
+    runtime:{id:"owned",getURL:value=>`chrome-extension://owned/${value}`,onMessage:listen("message"),connectNative(){
+      let onMessage;
+      relay.connections+=1;
+      return {onMessage:{addListener(listener){onMessage=listener;}},onDisconnect:{addListener(){}},disconnect(){relay.disconnections+=1;},postMessage({action}){
+        operations.push(action.command?.operation||action.type);
+        if(answers(action))queueMicrotask(()=>onMessage(reply(action)));
+      }};
+    }},
+    storage:{session:{async get(){return {browserRelayJobs:[]};},async set(){}}},
+    tabs:{async get(){return {id:7,url:frames[0].url};},onRemoved:listen("removed"),onUpdated:listen("updated"),async sendMessage(_tabId,message,options){
+      if(!frames.some(frame=>frame.frameId===options.frameId&&frame.documentId===options.documentId))throw new Error("Could not establish connection. Receiving end does not exist.");
+      if(message.command==="start")started.push(message);
+      return {ok:true};
+    }},
+    webNavigation:{onCommitted:listen("committed"),async getAllFrames(){return frames.map(frame=>({...frame}));}},
+    alarms:{create(){},onAlarm:{addListener(){}}}
+  };
+  let nextTimer=0;
+  runRelayBackground({browser,URL,TextEncoder,crypto:require("node:crypto").webcrypto,queueMicrotask,
+    setTimeout(callback,delay){timers.set(++nextTimer,{callback,delay});return nextTimer;},clearTimeout(id){timers.delete(id);}});
+  const settle=async()=>{for(let round=0;round<10;round++)await new Promise(resolve=>setImmediate(resolve));};
+  const send=(message,sender)=>new Promise(resolve=>listeners.message[0](message,sender,resolve));
+  return Object.assign(relay,{settle,
+    control:command=>send({channel:"ssdownload-relay-control",command,jobId,...(command==="start"?{tabId:7,frameId:0,documentId:"document",restart:false}:{})},{id:"owned",url:"chrome-extension://owned/popup.html"}),
+    // The page's transfer stopped at a limit of the desktop, which ends by itself.
+    stoppedByPolicy:()=>send({channel:"ssdownload-relay-internal",command:"failed",jobId,token,runToken:started.at(-1).runToken,documentId:"document",error:"SSD-TRF-013 stopped"},{id:"owned",tab:{id:7},frameId:0,documentId:"document"}),
+    async updated(change){for(const listener of listeners.updated)listener(7,change);await settle();},
+    async committed(details){for(const listener of listeners.committed)listener({tabId:7,...details});await settle();},
+    // Lets every pending timer expire once.
+    async expire(){for(const [id,timer] of [...timers]){timers.delete(id);timer.callback();}await settle();}});
+}
+
+test("a relay goes on while its document stays and stops when the tab shows another one",async()=>{
+  const relay=relayBrowser();
+  assert.equal((await relay.control("start")).state,"running");
+  // pushState, a hash link and an embedded frame's navigation, as Chrome reports them.
+  await relay.updated({status:"loading"});
+  await relay.updated({url:"https://site.example/watch#part"});
+  relay.frames.push({frameId:4,documentId:"embedded",url:"https://ads.example/"});
+  await relay.committed({frameId:4,documentId:"embedded"});
+  assert.equal((await relay.control("status")).state,"running");
+
+  relay.frames.splice(0,2,{frameId:0,documentId:"next",url:"https://site.example/next"});
+  await relay.updated({status:"loading"});
+  await relay.committed({frameId:0,documentId:"next"});
+  assert.equal((await relay.control("status")).state,"inactive");
+  assert.equal(relay.operations.at(-1),"pause","the desktop's permit ends with the document");
+});
+
+test("a relay that waits to resume by itself still does after a hash link",async()=>{
+  const relay=relayBrowser();
+  await relay.control("start");
+  assert.equal((await relay.stoppedByPolicy()).automatic_resume,true);
+  await relay.updated({status:"loading"});
+  await relay.updated({url:"https://site.example/watch#part"});
+  const status=await relay.control("status");
+  assert.equal(status.state,"paused");assert.equal(status.automaticResume,true);
+  await relay.expire();
+  assert.equal((await relay.control("status")).state,"running");
+});
+
+test("a relay the user paused holds no native host",async()=>{
+  const relay=relayBrowser();
+  await relay.control("start");
+  assert.equal((await relay.control("pause")).state,"paused");
+  assert.equal(relay.disconnections,relay.connections,"nothing is running, so the port and its host process go");
+});
+
+test("a native host that never answers fails the command instead of blocking every later one",async()=>{
+  let silent=true;
+  const relay=relayBrowser({answers:()=>!silent});
+  let reply;
+  relay.control("start").then(value=>{reply=value;});
+  await relay.settle();
+  await relay.expire();
+  assert.equal(typeof reply?.error,"string","the start is refused once the reply is overdue");
+  silent=false;
+  assert.equal((await relay.control("start")).state,"running","a new host serves the next command");
 });
 
 test("relay controls accept own extension tabs but reject web content and other extensions",async()=>{

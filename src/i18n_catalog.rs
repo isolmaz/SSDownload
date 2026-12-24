@@ -487,6 +487,7 @@ static AR: &[(&str, &str)] = &[
     ("No active completion countdown.", "لا يوجد عد تنازلي نشط لإجراء الاكتمال."),
     ("No active downloads.", "لا توجد تنزيلات نشطة."),
     ("No capacity for the network connection became free in time", "لم تتوفر سعة للاتصال بالشبكة في الوقت المناسب"),
+    ("No connection: downloads are waiting for it to come back", "لا يوجد اتصال: التنزيلات تنتظر عودته"),
     ("No countdown is active", "لا يوجد عد تنازلي نشط"),
     ("No download is attached to this window.", "لا يوجد تنزيل مرتبط بهذه النافذة."),
     ("No downloadable media format found", "لم يُعثر على تنسيق وسائط قابل للتنزيل"),
@@ -2002,6 +2003,7 @@ static ES: &[(&str, &str)] = &[
     ("No active completion countdown.", "No hay ninguna cuenta atrás de finalización activa."),
     ("No active downloads.", "No hay descargas activas."),
     ("No capacity for the network connection became free in time", "No quedó capacidad libre para la conexión de red a tiempo"),
+    ("No connection: downloads are waiting for it to come back", "Sin conexión: las descargas esperan a que vuelva"),
     ("No countdown is active", "No hay ninguna cuenta atrás activa"),
     ("No download is attached to this window.", "No hay ninguna descarga asociada a esta ventana."),
     ("No downloadable media format found", "No se encontró ningún formato multimedia descargable"),
@@ -3517,6 +3519,7 @@ static PT: &[(&str, &str)] = &[
     ("No active completion countdown.", "Nenhuma contagem regressiva de conclusão ativa."),
     ("No active downloads.", "Nenhum download ativo."),
     ("No capacity for the network connection became free in time", "Não ficou disponível capacidade para a conexão de rede a tempo"),
+    ("No connection: downloads are waiting for it to come back", "Sem conexão: os downloads aguardam que ela volte"),
     ("No countdown is active", "Nenhuma contagem regressiva está ativa"),
     ("No download is attached to this window.", "Nenhum download está vinculado a esta janela."),
     ("No downloadable media format found", "Nenhum formato de mídia disponível para download foi encontrado"),
@@ -5032,6 +5035,7 @@ static FR: &[(&str, &str)] = &[
     ("No active completion countdown.", "Aucun compte à rebours de fin n'est actif."),
     ("No active downloads.", "Aucun téléchargement en cours."),
     ("No capacity for the network connection became free in time", "Aucune capacité n'a été libérée à temps pour la connexion réseau"),
+    ("No connection: downloads are waiting for it to come back", "Aucune connexion : les téléchargements attendent son rétablissement"),
     ("No countdown is active", "Aucun compte à rebours n'est actif"),
     ("No download is attached to this window.", "Aucun téléchargement n'est associé à cette fenêtre."),
     ("No downloadable media format found", "Aucun format média téléchargeable trouvé"),
@@ -6547,6 +6551,7 @@ static DE: &[(&str, &str)] = &[
     ("No active completion countdown.", "Kein aktiver Countdown bis zum Abschluss."),
     ("No active downloads.", "Keine aktiven Downloads."),
     ("No capacity for the network connection became free in time", "Für die Netzwerkverbindung wurde nicht rechtzeitig Kapazität frei"),
+    ("No connection: downloads are waiting for it to come back", "Keine Verbindung: Downloads warten, bis sie wieder da ist"),
     ("No countdown is active", "Kein Countdown ist aktiv"),
     ("No download is attached to this window.", "An dieses Fenster ist kein Download angehängt."),
     ("No downloadable media format found", "Kein herunterladbares Medienformat gefunden"),
@@ -8062,6 +8067,7 @@ static ID: &[(&str, &str)] = &[
     ("No active completion countdown.", "Tidak ada hitung mundur penyelesaian yang aktif."),
     ("No active downloads.", "Tidak ada unduhan aktif."),
     ("No capacity for the network connection became free in time", "Tidak ada kapasitas koneksi jaringan yang tersedia tepat waktu"),
+    ("No connection: downloads are waiting for it to come back", "Tidak ada koneksi: unduhan menunggu koneksi kembali"),
     ("No countdown is active", "Tidak ada hitung mundur yang aktif"),
     ("No download is attached to this window.", "Tidak ada unduhan yang terhubung ke jendela ini."),
     ("No downloadable media format found", "Tidak ada format media yang dapat diunduh ditemukan"),
@@ -9577,6 +9583,7 @@ static RO: &[(&str, &str)] = &[
     ("No active completion countdown.", "Nu există o numărătoare inversă de finalizare activă."),
     ("No active downloads.", "Nu există descărcări active."),
     ("No capacity for the network connection became free in time", "Nu s-a eliberat la timp nicio capacitate pentru conexiunea de rețea"),
+    ("No connection: downloads are waiting for it to come back", "Fără conexiune: descărcările așteaptă revenirea ei"),
     ("No countdown is active", "Nu este activă nicio numărătoare inversă"),
     ("No download is attached to this window.", "Nicio descărcare nu este asociată acestei ferestre."),
     ("No downloadable media format found", "Nu s-a găsit niciun format media descărcabil"),
@@ -11092,6 +11099,7 @@ static ZH: &[(&str, &str)] = &[
     ("No active completion countdown.", "没有正在进行的完成倒计时。"),
     ("No active downloads.", "没有正在进行的下载。"),
     ("No capacity for the network connection became free in time", "网络连接容量未能及时释放"),
+    ("No connection: downloads are waiting for it to come back", "无网络连接：下载正在等待连接恢复"),
     ("No countdown is active", "没有活动的倒计时"),
     ("No download is attached to this window.", "此窗口未关联任何下载。"),
     ("No downloadable media format found", "未找到可下载的媒体格式"),
@@ -12359,6 +12367,9 @@ macro_rules! __ui_template_ar {
     ("Not enough free space: {0} MiB needed, {1} MiB available. The downloaded parts were kept.") => {
         "المساحة الحرة غير كافية: المطلوب {0} MiB، والمتاح {1} MiB. تم الاحتفاظ بالأجزاء المُنزَّلة."
     };
+    ("Not enough space on the destination disk: {0} MiB needed, {1} MiB free, and running downloads will use {2} MiB of it. Free some space or let them finish, then resume.") => {
+        "المساحة غير كافية على القرص المستهدف: المطلوب {0} MiB، والمتاح {1} MiB، وستستخدم التنزيلات الجارية {2} MiB منها. حرّر بعض المساحة أو انتظر انتهاءها ثم استأنف."
+    };
     ("Not enough space on the destination disk: {0} MiB needed, {1} MiB free. Free some space and resume.") => {
         "المساحة غير كافية على القرص المستهدف: المطلوب {0} MiB، والمتاح {1} MiB. حرّر بعض المساحة ثم استأنف."
     };
@@ -12563,6 +12574,9 @@ macro_rules! __ui_template_ar {
     ("The download database could not be read; the damaged file was kept as {0} and an empty queue was opened.") => {
         "تعذّرت قراءة قاعدة بيانات التنزيلات؛ تم حفظ الملف التالف باسم {0} وفتح قائمة انتظار فارغة."
     };
+    ("The download database was damaged; the records that could be read were kept and the damaged file was saved as {0}. Check the list and the settings.") => {
+        "كانت قاعدة بيانات التنزيلات تالفة؛ تم الاحتفاظ بالسجلات التي أمكنت قراءتها وحفظ الملف التالف باسم {0}. تحقق من القائمة والإعدادات."
+    };
     ("The download file could not be created: {0}") => {
         "تعذّر إنشاء ملف التنزيل: {0}"
     };
@@ -12703,9 +12717,6 @@ macro_rules! __ui_template_ar {
     };
     ("The quarantine folder could not be created: {0}") => {
         "تعذّر إنشاء مجلد العزل: {0}"
-    };
-    ("The queue could not be saved: {error}") => {
-        "تعذّر حفظ قائمة الانتظار: {error}"
     };
     ("The queue could not be saved: {error}. Downloads were stopped.") => {
         "تعذّر حفظ قائمة الانتظار: {error}. توقّفت التنزيلات."
@@ -13228,6 +13239,9 @@ macro_rules! __ui_template_es {
     ("Not enough free space: {0} MiB needed, {1} MiB available. The downloaded parts were kept.") => {
         "Espacio libre insuficiente: se necesitan {0} MiB y hay {1} MiB disponibles. Se conservaron las partes descargadas."
     };
+    ("Not enough space on the destination disk: {0} MiB needed, {1} MiB free, and running downloads will use {2} MiB of it. Free some space or let them finish, then resume.") => {
+        "No hay espacio suficiente en el disco de destino: se necesitan {0} MiB y hay {1} MiB libres, de los que las descargas en curso usarán {2} MiB. Libere espacio o espere a que terminen y reanude."
+    };
     ("Not enough space on the destination disk: {0} MiB needed, {1} MiB free. Free some space and resume.") => {
         "No hay espacio suficiente en el disco de destino: se necesitan {0} MiB y hay {1} MiB libres. Liberar espacio y reanudar."
     };
@@ -13432,6 +13446,9 @@ macro_rules! __ui_template_es {
     ("The download database could not be read; the damaged file was kept as {0} and an empty queue was opened.") => {
         "No se pudo leer la base de datos de descargas; el archivo dañado se conservó como {0} y se abrió una cola vacía."
     };
+    ("The download database was damaged; the records that could be read were kept and the damaged file was saved as {0}. Check the list and the settings.") => {
+        "La base de datos de descargas estaba dañada; se conservaron los registros que se pudieron leer y el archivo dañado se guardó como {0}. Revise la lista y la configuración."
+    };
     ("The download file could not be created: {0}") => {
         "No se pudo crear el archivo de descarga: {0}"
     };
@@ -13572,9 +13589,6 @@ macro_rules! __ui_template_es {
     };
     ("The quarantine folder could not be created: {0}") => {
         "No se pudo crear la carpeta de cuarentena: {0}"
-    };
-    ("The queue could not be saved: {error}") => {
-        "No se pudo guardar la cola: {error}"
     };
     ("The queue could not be saved: {error}. Downloads were stopped.") => {
         "No se pudo guardar la cola: {error}. Se detuvieron las descargas."
@@ -14097,6 +14111,9 @@ macro_rules! __ui_template_pt {
     ("Not enough free space: {0} MiB needed, {1} MiB available. The downloaded parts were kept.") => {
         "Espaço livre insuficiente: {0} MiB necessários, {1} MiB disponíveis. As partes baixadas foram mantidas."
     };
+    ("Not enough space on the destination disk: {0} MiB needed, {1} MiB free, and running downloads will use {2} MiB of it. Free some space or let them finish, then resume.") => {
+        "Espaço insuficiente no disco de destino: {0} MiB necessários, {1} MiB livres, dos quais os downloads em andamento usarão {2} MiB. Libere espaço ou espere que terminem e retome."
+    };
     ("Not enough space on the destination disk: {0} MiB needed, {1} MiB free. Free some space and resume.") => {
         "Espaço insuficiente no disco de destino: {0} MiB necessários, {1} MiB livres. Libere espaço e retome."
     };
@@ -14301,6 +14318,9 @@ macro_rules! __ui_template_pt {
     ("The download database could not be read; the damaged file was kept as {0} and an empty queue was opened.") => {
         "Não foi possível ler o banco de dados de downloads; o arquivo danificado foi mantido como {0} e uma fila vazia foi aberta."
     };
+    ("The download database was damaged; the records that could be read were kept and the damaged file was saved as {0}. Check the list and the settings.") => {
+        "O banco de dados de downloads estava danificado; os registros que puderam ser lidos foram mantidos e o arquivo danificado foi salvo como {0}. Verifique a lista e as configurações."
+    };
     ("The download file could not be created: {0}") => {
         "Não foi possível criar o arquivo de download: {0}"
     };
@@ -14441,9 +14461,6 @@ macro_rules! __ui_template_pt {
     };
     ("The quarantine folder could not be created: {0}") => {
         "Não foi possível criar a pasta de quarentena: {0}"
-    };
-    ("The queue could not be saved: {error}") => {
-        "Não foi possível salvar a fila: {error}"
     };
     ("The queue could not be saved: {error}. Downloads were stopped.") => {
         "Não foi possível salvar a fila: {error}. Os downloads foram interrompidos."
@@ -14966,6 +14983,9 @@ macro_rules! __ui_template_fr {
     ("Not enough free space: {0} MiB needed, {1} MiB available. The downloaded parts were kept.") => {
         "Espace libre insuffisant : {0} MiB requis, {1} MiB disponibles. Les parties téléchargées ont été conservées."
     };
+    ("Not enough space on the destination disk: {0} MiB needed, {1} MiB free, and running downloads will use {2} MiB of it. Free some space or let them finish, then resume.") => {
+        "Espace insuffisant sur le disque de destination : {0} MiB requis, {1} MiB disponibles, dont {2} MiB seront utilisés par les téléchargements en cours. Libérez de l'espace ou attendez qu'ils se terminent, puis reprenez."
+    };
     ("Not enough space on the destination disk: {0} MiB needed, {1} MiB free. Free some space and resume.") => {
         "Espace insuffisant sur le disque de destination : {0} MiB requis, {1} MiB disponibles. Libérez de l'espace puis reprenez."
     };
@@ -15170,6 +15190,9 @@ macro_rules! __ui_template_fr {
     ("The download database could not be read; the damaged file was kept as {0} and an empty queue was opened.") => {
         "La base de données des téléchargements n'a pas pu être lue ; le fichier endommagé a été conservé sous le nom {0} et une file d'attente vide a été ouverte."
     };
+    ("The download database was damaged; the records that could be read were kept and the damaged file was saved as {0}. Check the list and the settings.") => {
+        "La base de données des téléchargements était endommagée ; les enregistrements lisibles ont été conservés et le fichier endommagé a été enregistré sous le nom {0}. Vérifiez la liste et les paramètres."
+    };
     ("The download file could not be created: {0}") => {
         "Le fichier de téléchargement n'a pas pu être créé : {0}"
     };
@@ -15310,9 +15333,6 @@ macro_rules! __ui_template_fr {
     };
     ("The quarantine folder could not be created: {0}") => {
         "Le dossier de quarantaine n'a pas pu être créé : {0}"
-    };
-    ("The queue could not be saved: {error}") => {
-        "La file d'attente n'a pas pu être enregistrée : {error}"
     };
     ("The queue could not be saved: {error}. Downloads were stopped.") => {
         "La file d'attente n'a pas pu être enregistrée : {error}. Les téléchargements ont été arrêtés."
@@ -15835,6 +15855,9 @@ macro_rules! __ui_template_de {
     ("Not enough free space: {0} MiB needed, {1} MiB available. The downloaded parts were kept.") => {
         "Nicht genug freier Speicherplatz: {0} MiB benötigt, {1} MiB verfügbar. Die heruntergeladenen Teile wurden behalten."
     };
+    ("Not enough space on the destination disk: {0} MiB needed, {1} MiB free, and running downloads will use {2} MiB of it. Free some space or let them finish, then resume.") => {
+        "Auf dem Zieldatenträger ist nicht genug Platz: {0} MiB benötigt, {1} MiB frei, davon brauchen laufende Downloads noch {2} MiB. Geben Sie Speicherplatz frei oder warten Sie, bis sie fertig sind, und setzen Sie den Download dann fort."
+    };
     ("Not enough space on the destination disk: {0} MiB needed, {1} MiB free. Free some space and resume.") => {
         "Auf dem Zieldatenträger ist nicht genug Platz: {0} MiB benötigt, {1} MiB frei. Geben Sie Speicherplatz frei und setzen Sie den Download fort."
     };
@@ -16039,6 +16062,9 @@ macro_rules! __ui_template_de {
     ("The download database could not be read; the damaged file was kept as {0} and an empty queue was opened.") => {
         "Die Download-Datenbank konnte nicht gelesen werden; die beschädigte Datei wurde als {0} behalten und eine leere Warteschlange geöffnet."
     };
+    ("The download database was damaged; the records that could be read were kept and the damaged file was saved as {0}. Check the list and the settings.") => {
+        "Die Download-Datenbank war beschädigt; die lesbaren Einträge wurden behalten und die beschädigte Datei wurde als {0} gespeichert. Prüfen Sie die Liste und die Einstellungen."
+    };
     ("The download file could not be created: {0}") => {
         "Die Download-Datei konnte nicht erstellt werden: {0}"
     };
@@ -16179,9 +16205,6 @@ macro_rules! __ui_template_de {
     };
     ("The quarantine folder could not be created: {0}") => {
         "Der Quarantäne-Ordner konnte nicht erstellt werden: {0}"
-    };
-    ("The queue could not be saved: {error}") => {
-        "Die Warteschlange konnte nicht gespeichert werden: {error}"
     };
     ("The queue could not be saved: {error}. Downloads were stopped.") => {
         "Die Warteschlange konnte nicht gespeichert werden: {error}. Downloads wurden gestoppt."
@@ -16704,6 +16727,9 @@ macro_rules! __ui_template_id {
     ("Not enough free space: {0} MiB needed, {1} MiB available. The downloaded parts were kept.") => {
         "Ruang kosong tidak cukup: {0} MiB diperlukan, {1} MiB tersedia. Bagian yang diunduh dipertahankan."
     };
+    ("Not enough space on the destination disk: {0} MiB needed, {1} MiB free, and running downloads will use {2} MiB of it. Free some space or let them finish, then resume.") => {
+        "Ruang di disk tujuan tidak cukup: {0} MiB diperlukan, {1} MiB kosong, dan unduhan yang berjalan akan memakai {2} MiB di antaranya. Kosongkan sebagian ruang atau tunggu sampai selesai, lalu lanjutkan."
+    };
     ("Not enough space on the destination disk: {0} MiB needed, {1} MiB free. Free some space and resume.") => {
         "Ruang di disk tujuan tidak cukup: {0} MiB diperlukan, {1} MiB kosong. Kosongkan sebagian ruang lalu lanjutkan."
     };
@@ -16908,6 +16934,9 @@ macro_rules! __ui_template_id {
     ("The download database could not be read; the damaged file was kept as {0} and an empty queue was opened.") => {
         "Basis data unduhan tidak dapat dibaca; file yang rusak disimpan sebagai {0} dan antrean kosong dibuka."
     };
+    ("The download database was damaged; the records that could be read were kept and the damaged file was saved as {0}. Check the list and the settings.") => {
+        "Basis data unduhan rusak; catatan yang masih dapat dibaca dipertahankan dan file yang rusak disimpan sebagai {0}. Periksa daftar dan pengaturannya."
+    };
     ("The download file could not be created: {0}") => {
         "File unduhan tidak dapat dibuat: {0}"
     };
@@ -17048,9 +17077,6 @@ macro_rules! __ui_template_id {
     };
     ("The quarantine folder could not be created: {0}") => {
         "Folder karantina tidak dapat dibuat: {0}"
-    };
-    ("The queue could not be saved: {error}") => {
-        "Antrean tidak dapat disimpan: {error}"
     };
     ("The queue could not be saved: {error}. Downloads were stopped.") => {
         "Antrean tidak dapat disimpan: {error}. Unduhan dihentikan."
@@ -17573,6 +17599,9 @@ macro_rules! __ui_template_ro {
     ("Not enough free space: {0} MiB needed, {1} MiB available. The downloaded parts were kept.") => {
         "Spațiu liber insuficient: sunt necesare {0} MiB, sunt disponibili {1} MiB. Părțile descărcate au fost păstrate."
     };
+    ("Not enough space on the destination disk: {0} MiB needed, {1} MiB free, and running downloads will use {2} MiB of it. Free some space or let them finish, then resume.") => {
+        "Spațiu insuficient pe discul destinație: sunt necesare {0} MiB, sunt liberi {1} MiB, din care descărcările în curs vor folosi {2} MiB. Eliberați spațiu sau așteptați să se termine, apoi reluați."
+    };
     ("Not enough space on the destination disk: {0} MiB needed, {1} MiB free. Free some space and resume.") => {
         "Spațiu insuficient pe discul destinație: sunt necesare {0} MiB, sunt liberi {1} MiB. Eliberați spațiu și reluați."
     };
@@ -17777,6 +17806,9 @@ macro_rules! __ui_template_ro {
     ("The download database could not be read; the damaged file was kept as {0} and an empty queue was opened.") => {
         "Baza de date a descărcărilor nu a putut fi citită; fișierul deteriorat a fost păstrat ca {0} și a fost deschisă o coadă goală."
     };
+    ("The download database was damaged; the records that could be read were kept and the damaged file was saved as {0}. Check the list and the settings.") => {
+        "Baza de date a descărcărilor era deteriorată; înregistrările care au putut fi citite au fost păstrate, iar fișierul deteriorat a fost salvat ca {0}. Verificați lista și setările."
+    };
     ("The download file could not be created: {0}") => {
         "Fișierul de descărcare nu a putut fi creat: {0}"
     };
@@ -17917,9 +17949,6 @@ macro_rules! __ui_template_ro {
     };
     ("The quarantine folder could not be created: {0}") => {
         "Dosarul de carantină nu a putut fi creat: {0}"
-    };
-    ("The queue could not be saved: {error}") => {
-        "Coada nu a putut fi salvată: {error}"
     };
     ("The queue could not be saved: {error}. Downloads were stopped.") => {
         "Coada nu a putut fi salvată: {error}. Descărcările au fost oprite."
@@ -18442,6 +18471,9 @@ macro_rules! __ui_template_zh {
     ("Not enough free space: {0} MiB needed, {1} MiB available. The downloaded parts were kept.") => {
         "可用空间不足：需要 {0} MiB，可用 {1} MiB。已保留下载的部分。"
     };
+    ("Not enough space on the destination disk: {0} MiB needed, {1} MiB free, and running downloads will use {2} MiB of it. Free some space or let them finish, then resume.") => {
+        "目标磁盘空间不足：需要 {0} MiB，可用 {1} MiB，其中 {2} MiB 将由正在进行的下载使用。请释放空间或等待它们完成后再继续。"
+    };
     ("Not enough space on the destination disk: {0} MiB needed, {1} MiB free. Free some space and resume.") => {
         "目标磁盘空间不足：需要 {0} MiB，可用 {1} MiB。请释放空间后继续。"
     };
@@ -18646,6 +18678,9 @@ macro_rules! __ui_template_zh {
     ("The download database could not be read; the damaged file was kept as {0} and an empty queue was opened.") => {
         "无法读取下载数据库；损坏的文件已保留为 {0}，并已打开空队列。"
     };
+    ("The download database was damaged; the records that could be read were kept and the damaged file was saved as {0}. Check the list and the settings.") => {
+        "下载数据库已损坏；能够读取的记录已保留，损坏的文件已保存为 {0}。请检查列表和设置。"
+    };
     ("The download file could not be created: {0}") => {
         "无法创建下载文件：{0}"
     };
@@ -18786,9 +18821,6 @@ macro_rules! __ui_template_zh {
     };
     ("The quarantine folder could not be created: {0}") => {
         "无法创建隔离文件夹：{0}"
-    };
-    ("The queue could not be saved: {error}") => {
-        "无法保存队列：{error}"
     };
     ("The queue could not be saved: {error}. Downloads were stopped.") => {
         "无法保存队列：{error}。下载已停止。"

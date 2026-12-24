@@ -1306,7 +1306,6 @@
   "The publication journal does not match": "Jurnalul de publicare nu corespunde",
   "The quarantine folder could not be created: {0}": "Dosarul de carantină nu a putut fi creat: {0}",
   "The queue completion program was started.": "Programul de finalizare al cozii a fost pornit.",
-  "The queue could not be saved: {error}": "Coada nu a putut fi salvată: {error}",
   "The queue could not be saved: {error}. Downloads were stopped.": "Coada nu a putut fi salvată: {error}. Descărcările au fost oprite.",
   "The queue data could not be protected with Windows DPAPI": "Datele cozii nu au putut fi protejate cu Windows DPAPI",
   "The queue end time must use HH:MM format": "Ora de sfârșit a cozii trebuie să folosească formatul HH:MM",
@@ -1797,5 +1796,8 @@
   "{quota}No completion countdown is active.": "{quota}Nu este activă nicio numărătoare inversă de finalizare.",
   "{quota}The completion action will run in {remaining} seconds; you can cancel it.": "{quota}Acțiunea de finalizare va rula în {remaining} secunde; o puteți anula.",
   "{restored} quarantined job records could be read again and were restored.": "{restored} înregistrări de activitate din carantină au putut fi citite din nou și au fost restaurate.",
-  "{v}, video only": "{v}, doar video"
+  "{v}, video only": "{v}, doar video",
+  "No connection: downloads are waiting for it to come back": "Fără conexiune: descărcările așteaptă revenirea ei",
+  "Not enough space on the destination disk: {0} MiB needed, {1} MiB free, and running downloads will use {2} MiB of it. Free some space or let them finish, then resume.": "Spațiu insuficient pe discul destinație: sunt necesare {0} MiB, sunt liberi {1} MiB, din care descărcările în curs vor folosi {2} MiB. Eliberați spațiu sau așteptați să se termine, apoi reluați.",
+  "The download database was damaged; the records that could be read were kept and the damaged file was saved as {0}. Check the list and the settings.": "Baza de date a descărcărilor era deteriorată; înregistrările care au putut fi citite au fost păstrate, iar fișierul deteriorat a fost salvat ca {0}. Verificați lista și setările."
 }

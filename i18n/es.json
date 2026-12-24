@@ -1210,7 +1210,6 @@
   "The publication journal does not match": "El registro de publicación no coincide",
   "The quarantine folder could not be created: {0}": "No se pudo crear la carpeta de cuarentena: {0}",
   "The queue completion program was started.": "Se ha iniciado el programa de finalización de la cola.",
-  "The queue could not be saved: {error}": "No se pudo guardar la cola: {error}",
   "The queue could not be saved: {error}. Downloads were stopped.": "No se pudo guardar la cola: {error}. Se detuvieron las descargas.",
   "The queue data could not be protected with Windows DPAPI": "No se pudieron proteger los datos de la cola con Windows DPAPI",
   "The queue end time must use HH:MM format": "La hora de fin de la cola debe tener el formato HH:MM",
@@ -1797,5 +1796,8 @@
   "<li>Open <b>about:debugging#/runtime/this-firefox</b>.</li><li>Choose <b>Load Temporary Add-on</b>.</li><li>Select the manifest file shown below.</li>": "<li>Abre <b>about:debugging#/runtime/this-firefox</b>.</li><li>Elige <b>Cargar complemento temporal</b>.</li><li>Selecciona el archivo de manifiesto que se muestra abajo.</li>",
   "Open the manifest file": "Abrir el archivo de manifiesto",
   "A temporary add-on is removed when Firefox closes.": "El complemento temporal se elimina al cerrar Firefox.",
-  "The Firefox Native Messaging manifest could not be written": "No se pudo escribir el manifiesto de mensajería nativa de Firefox"
+  "The Firefox Native Messaging manifest could not be written": "No se pudo escribir el manifiesto de mensajería nativa de Firefox",
+  "No connection: downloads are waiting for it to come back": "Sin conexión: las descargas esperan a que vuelva",
+  "Not enough space on the destination disk: {0} MiB needed, {1} MiB free, and running downloads will use {2} MiB of it. Free some space or let them finish, then resume.": "No hay espacio suficiente en el disco de destino: se necesitan {0} MiB y hay {1} MiB libres, de los que las descargas en curso usarán {2} MiB. Libere espacio o espere a que terminen y reanude.",
+  "The download database was damaged; the records that could be read were kept and the damaged file was saved as {0}. Check the list and the settings.": "La base de datos de descargas estaba dañada; se conservaron los registros que se pudieron leer y el archivo dañado se guardó como {0}. Revise la lista y la configuración."
 }

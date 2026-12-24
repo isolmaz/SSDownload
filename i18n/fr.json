@@ -1210,7 +1210,6 @@
   "The publication journal does not match": "Le journal de publication ne correspond pas",
   "The quarantine folder could not be created: {0}": "Le dossier de quarantaine n'a pas pu être créé : {0}",
   "The queue completion program was started.": "Le programme de fin de la file d'attente a été démarré.",
-  "The queue could not be saved: {error}": "La file d'attente n'a pas pu être enregistrée : {error}",
   "The queue could not be saved: {error}. Downloads were stopped.": "La file d'attente n'a pas pu être enregistrée : {error}. Les téléchargements ont été arrêtés.",
   "The queue data could not be protected with Windows DPAPI": "Les données de la file d'attente n'ont pas pu être protégées avec Windows DPAPI",
   "The queue end time must use HH:MM format": "L'heure de fin de la file d'attente doit être au format HH:MM",
@@ -1797,5 +1796,8 @@
   "<li>Open <b>about:debugging#/runtime/this-firefox</b>.</li><li>Choose <b>Load Temporary Add-on</b>.</li><li>Select the manifest file shown below.</li>": "<li>Ouvrez <b>about:debugging#/runtime/this-firefox</b>.</li><li>Choisissez <b>Charger un module temporaire</b>.</li><li>Sélectionnez le fichier manifeste indiqué ci-dessous.</li>",
   "Open the manifest file": "Ouvrir le fichier manifeste",
   "A temporary add-on is removed when Firefox closes.": "L’extension temporaire est supprimée à la fermeture de Firefox.",
-  "The Firefox Native Messaging manifest could not be written": "Le manifeste de messagerie native Firefox n’a pas pu être écrit"
+  "The Firefox Native Messaging manifest could not be written": "Le manifeste de messagerie native Firefox n’a pas pu être écrit",
+  "No connection: downloads are waiting for it to come back": "Aucune connexion : les téléchargements attendent son rétablissement",
+  "Not enough space on the destination disk: {0} MiB needed, {1} MiB free, and running downloads will use {2} MiB of it. Free some space or let them finish, then resume.": "Espace insuffisant sur le disque de destination : {0} MiB requis, {1} MiB disponibles, dont {2} MiB seront utilisés par les téléchargements en cours. Libérez de l'espace ou attendez qu'ils se terminent, puis reprenez.",
+  "The download database was damaged; the records that could be read were kept and the damaged file was saved as {0}. Check the list and the settings.": "La base de données des téléchargements était endommagée ; les enregistrements lisibles ont été conservés et le fichier endommagé a été enregistré sous le nom {0}. Vérifiez la liste et les paramètres."
 }

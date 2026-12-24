@@ -5,8 +5,10 @@
 // test guards the manifest, the shared files and the promise-only `browser`
 // namespace the background scripts load under.
 const assert = require("node:assert/strict");
+const { spawnSync } = require("node:child_process");
 const { webcrypto } = require("node:crypto");
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
@@ -110,6 +112,30 @@ test("Firefox shared files are byte-identical to the Chromium copies", () => {
   for (const name of chromiumFiles) {
     assert.ok(fs.readFileSync(path.join(firefoxDir, name)).equals(fs.readFileSync(path.join(chromiumDir, name))),
       `Firefox copy drifted from Chromium: ${name}`);
+  }
+});
+
+// The packaging script needs Windows PowerShell and, for the sync check, Python.
+const canPackage = process.platform === "win32" && /^Python 3\./.test(spawnSync("python", ["--version"], { encoding: "utf8" }).stdout ?? "");
+test("a stale Firefox copy is not packaged", { skip: !canPackage }, () => {
+  const copy = fs.mkdtempSync(path.join(os.tmpdir(), "ssdownload-package-"));
+  try {
+    fs.mkdirSync(path.join(copy, "scripts"));
+    for (const name of ["Cargo.toml", "scripts/package-firefox.ps1", "scripts/sync-firefox-extension.py"]) fs.copyFileSync(path.join(repoRoot, name), path.join(copy, name));
+    fs.cpSync(path.join(repoRoot, "browser"), path.join(copy, "browser"), { recursive: true });
+    const run = () => spawnSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(copy, "scripts", "package-firefox.ps1"), "-OutputDirectory", "out"], { encoding: "utf8" });
+    const packages = () => fs.existsSync(path.join(copy, "out")) ? fs.readdirSync(path.join(copy, "out")) : [];
+
+    fs.appendFileSync(path.join(copy, "browser", "chromium", "popup.js"), "// changed\n");
+    assert.notEqual(run().status, 0);
+    assert.deepEqual(packages(), []);
+
+    fs.copyFileSync(path.join(copy, "browser", "chromium", "popup.js"), path.join(copy, "browser", "firefox", "popup.js"));
+    const packed = run();
+    assert.equal(packed.status, 0, packed.stderr);
+    assert.equal(packages().length, 1);
+  } finally {
+    fs.rmSync(copy, { recursive: true, force: true });
   }
 });
 

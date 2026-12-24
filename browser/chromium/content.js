@@ -17,34 +17,36 @@ function sendToExtension(message) {
 }
 // The in-page observer listens through `window`; the helper is defined here so the
 // background message handler can reach it too, and it stays a no-op wherever the page
-// exposes no `postMessage`, never an exception. The page-visible token correlates
-// worker sessions; it is not an authentication boundary.
-let observerToken = null;
+// exposes no `postMessage`, never an exception. The token ties the controls to this
+// document's observer. The page can read it, so it authenticates nothing, and every document
+// makes its own: one value on several sites would let them recognise the same browser.
+const observerToken = `observer-${Math.random()}`;
 function observerControl() {
   try {
+    document.documentElement?.setAttribute?.("data-ssdownload-observer-token", observerToken);
     if (typeof window === "undefined" || typeof window.postMessage !== "function") return;
-    window.postMessage({ channel: "ssdownload-observer-control", enabled: overlayEnabled, token: observerToken || "" }, "*");
+    window.postMessage({ channel: "ssdownload-observer-control", enabled: overlayEnabled, token: observerToken }, "*");
   } catch (_) {}
-}
-function applyObserverToken(value) {
-  if (typeof value !== "string" || !value || value.length > 128) return;
-  observerToken = value;
-  try { document.documentElement?.setAttribute?.("data-ssdownload-observer-token", value); } catch (_) {}
 }
 let scanTimer = 0;
 let lastScan = "";
 const playerIds = new WeakMap();
 let playerSequence = 0;
 const documentId = `${Date.now()}-${Math.random()}`;
-// The in-page observer announces its capabilities once per document; the content
-// script keeps that report so the background can ask for it again after a frame
-// record it held was evicted.
+// The in-page observer announces its capabilities once per document; the content script
+// keeps that report for `reportAgain`.
 let observationCapabilities = null;
 const overlays = new Map();
 let overlayEnabled = false;
 // The stored switch. While it is off the periodic and mutation-driven scans stop: the worker
 // would discard their reports, and walking the document every 1.5 s would be pure cost.
 let detectionOn = true;
+// The site the user sees and hides is the tab's. The worker names it, because a frame of
+// another host knows only its own.
+let siteHost = location.hostname;
+// The hosts whose pages show no button; null until the stored list has been read.
+let hiddenHosts = null;
+function applySwitches() { overlayEnabled = detectionOn && hiddenHosts !== null && !hiddenHosts.includes(siteHost); }
 let usageModes = null;
 // Page-level entries are the desktop's to grant, never this document's to assume: without
 // the negotiated capability the page tile is not drawn and no page handoff is submitted,
@@ -164,13 +166,11 @@ function pageHtml() {
   } catch (_) { return ""; }
 }
 // The content script relays its own events to the background; sendToExtension keeps an
-// invalidated context silent and every field is bounded before it leaves the page.
-function pageHost() { try { return new URL(pageUrl()).hostname; } catch (_) { return null; } }
+// invalidated context silent, every field is bounded before it leaves the page and none names it.
 function sendLogEvent(event, fields) {
   try {
     const entry = { event, level: fields.level || "info", outcome: fields.outcome || "ok" };
     if (fields.code) entry.code = fields.code;
-    if (fields.host) entry.host = String(fields.host).slice(0, 190);
     if (fields.detail) entry.detail = String(fields.detail).replace(/[\u0000-\u001f\u007f]+/g, " ").slice(0, 200);
     const pending = sendToExtension({ channel: "ssdownload-content", event: "log", events: [entry] });
     if (pending && typeof pending.catch === "function") pending.catch(() => {});
@@ -568,12 +568,11 @@ function pageKey() { return String(location.href).split("#")[0]; }
 function pageHidden() { return hiddenPage !== "" && hiddenPage === pageKey(); }
 async function hideOnThisSite() {
   hiddenPage = pageKey();
-  const host = location.hostname;
-  if (!host || !extensionApi.storage?.local) return;
+  if (!siteHost || !extensionApi.storage?.local) return;
   try {
     const saved = await extensionApi.storage.local.get({ hiddenHosts: [] });
     const hosts = new Set(Array.isArray(saved.hiddenHosts) ? saved.hiddenHosts : []);
-    hosts.add(host);
+    hosts.add(siteHost);
     await extensionApi.storage.local.set({ hiddenHosts: [...hosts].slice(-500) });
   } catch (_) { showPageStatus(t("pageUiUpdateFailed"), true); }
 }
@@ -966,8 +965,7 @@ function report(event) {
     lastScan = signature;
     if (!observeLimitSent && currentPlayers.length && currentPlayers.every(player => player.visible === false && !player.active && !player.played)) {
       observeLimitSent = true;
-      sendLogEvent("ext.observe.limit", { level: "warn", outcome: "failed", code: "SSD-EXT-010",
-        host: pageHost(), detail: observeLimitFacts(currentPlayers) });
+      sendLogEvent("ext.observe.limit", { level: "warn", outcome: "failed", code: "SSD-EXT-010", detail: observeLimitFacts(currentPlayers) });
     }
     const result = sendToExtension({
       channel: "ssdownload-content",
@@ -979,6 +977,15 @@ function report(event) {
   updateOverlays();
 }
 
+// An unchanged document reports nothing by itself, so it reports once more when the worker may
+// hold no record of it: its record made room for others, or it was not the tab's document meanwhile.
+function reportAgain() {
+  if (!detectionOn) return;
+  if (observationCapabilities) sendToExtension({channel:"ssdownload-content",event:"observation-capabilities",documentId,pageUrl:pageUrl(),capabilities:observationCapabilities})?.catch(()=>{});
+  lastScan = "";
+  report("scan");
+}
+
 function scheduleScan() {
   clearTimeout(scanTimer);
   scanTimer = setTimeout(() => { if (detectionOn) report("scan"); }, 350);
@@ -988,6 +995,8 @@ document.addEventListener("play", () => report("play"), true);
 document.addEventListener("loadstart", scheduleScan, true);
 document.addEventListener("loadedmetadata", scheduleScan, true);
 document.addEventListener("encrypted", () => report("drm"), true);
+// A page the browser rendered ahead reported from a tab that did not show it yet.
+document.addEventListener("prerenderingchange", reportAgain);
 
 new MutationObserver((mutations) => {
   if (mutations.some((mutation) => (mutation.type === "childList" && [...mutation.addedNodes, ...mutation.removedNodes].some(node => node.nodeType === 1 && (node.matches("video,audio,source,track,a[download],link[rel]") || node.querySelector("video,audio,source,track,a[download],link[rel]")))) || mutation.type === "attributes")) scheduleScan();
@@ -1021,24 +1030,7 @@ extensionApi.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if(sendResponse) sendResponse(html?{html}:{});
     return;
   }
-  // The desktop rejected this document as a whole page (a feed, a search page, an
-  // empty playlist). Stop offering the in-page button here so the same address is
-  // not retried by every click; a navigation resets this because the script runs
-  // per document.
-  if(message && message.channel==="ssdownload-background" && message.command==="no-single-media") {
-    overlayEnabled=false;
-    closeTileMenu();
-    for (const button of overlays.values()) button.remove();
-    overlays.clear();
-    // The document-level tile is the same offer for the rejected page address.
-    if (pageOverlay) hideTile(pageOverlay, true);
-    observerControl();
-  }
-  if(message && message.channel==="ssdownload-background" && message.command==="observation-capabilities-refresh") {
-    // The worker lost the frame record that held them; the page world announces its
-    // capabilities once per document, so this re-send is the only recovery path.
-    if (observationCapabilities) sendToExtension({channel:"ssdownload-content",event:"observation-capabilities",documentId,pageUrl:pageUrl(),capabilities:observationCapabilities})?.catch(()=>{});
-  }
+  if(message && message.channel==="ssdownload-background" && message.command==="report") reportAgain();
   if(message && message.channel==="ssdownload-background" && message.command==="status") {
     showPageStatus(message.message, message.error===true);
   }
@@ -1046,33 +1038,33 @@ extensionApi.runtime.onMessage.addListener((message, sender, sendResponse) => {
     usageModes=message.status==="ready"&&message.usageModes?{video:message.usageModes.video===true,file:message.usageModes.file===true,audio:message.usageModes.audio===true}:null;
     siteEntries=message.status==="ready"&&message.siteEntries===true;
     usageModeError=String(message.error||"").slice(0,240);
-    // A restarted worker broadcasts a fresh token; re-delivering it here keeps the
-    // legitimate enable/disable flow working across worker sessions.
-    applyObserverToken(message.observerToken);
-    observerControl();
+    applyTabHost(message.tabHost);
     updateOverlays();
   }
 });
+function applyTabHost(host) {
+  if (typeof host !== "string" || !host || host === siteHost) return;
+  siteHost = host;
+  applySwitches();
+  observerControl();
+}
 async function refreshUsageModes() {
   try {
     const result=await sendToExtension({channel:"ssdownload-content",event:"usage-modes"});
     usageModes=result?.status==="ready"&&result.usageModes?{video:result.usageModes.video===true,file:result.usageModes.file===true,audio:result.usageModes.audio===true}:null;
     siteEntries=result?.status==="ready"&&result.siteEntries===true;
     usageModeError=String(result?.error||"").slice(0,240);
-    applyObserverToken(result?.observerToken);
-    observerControl();
+    applyTabHost(result?.tabHost);
   } catch(error) { usageModes=null;siteEntries=false;usageModeError=String(error?.message||error).slice(0,240); }
   updateOverlays();
 }
 
-sendLogEvent("ext.content.session", { level: "info", outcome: "ok", host: pageHost() });
 report("scan");
 refreshUsageModes();
 if (extensionApi.storage?.local) {
   // A site the user hid in the popup keeps discovery but shows no overlay button.
-  const siteHidden=hosts=>Array.isArray(hosts)&&hosts.includes(location.hostname);
-  let hostHidden=false;
-  Promise.resolve(extensionApi.storage.local.get({detectionEnabled:true,hiddenHosts:[],tilePlacement:null,[SSDownloadI18n.STORAGE_KEY]:null})).then(saved=>{SSDownloadI18n.setLanguage(saved[SSDownloadI18n.STORAGE_KEY]);tilePlacement=validPlacement(saved.tilePlacement);detectionOn=saved.detectionEnabled!==false;hostHidden=siteHidden(saved.hiddenHosts);overlayEnabled=detectionOn&&!hostHidden;if(overlayEnabled){lastScan="";report("scan");}observerControl();updateOverlays();}).catch(()=>{});
+  const storedHosts=hosts=>Array.isArray(hosts)?hosts:[];
+  Promise.resolve(extensionApi.storage.local.get({detectionEnabled:true,hiddenHosts:[],tilePlacement:null,[SSDownloadI18n.STORAGE_KEY]:null})).then(saved=>{SSDownloadI18n.setLanguage(saved[SSDownloadI18n.STORAGE_KEY]);tilePlacement=validPlacement(saved.tilePlacement);detectionOn=saved.detectionEnabled!==false;hiddenHosts=storedHosts(saved.hiddenHosts);applySwitches();if(overlayEnabled){lastScan="";report("scan");}observerControl();updateOverlays();}).catch(()=>{});
   extensionApi.storage.onChanged?.addListener((changes,area)=>{
     if(area!=="local") return;
     // The desktop's language, stored by the worker: tiles are repainted in it at once.
@@ -1080,8 +1072,8 @@ if (extensionApi.storage?.local) {
     if(changes.tilePlacement) { tilePlacement=validPlacement(changes.tilePlacement.newValue); updateOverlays(); }
     if(!changes.detectionEnabled && !changes.hiddenHosts) return;
     if(changes.detectionEnabled) detectionOn=changes.detectionEnabled.newValue!==false;
-    if(changes.hiddenHosts) hostHidden=siteHidden(changes.hiddenHosts.newValue);
-    overlayEnabled=detectionOn&&!hostHidden;
+    if(changes.hiddenHosts) hiddenHosts=storedHosts(changes.hiddenHosts.newValue);
+    applySwitches();
     // Switching discovery back on must bring the page's sources back: the worker has
     // cleared its discoveries, and a paused player would otherwise never be reported
     // again until the page changed. The captured context rule (only observed request
@@ -1098,8 +1090,6 @@ if (typeof window !== "undefined") {
       observerControl();
       const capabilities=event.data.capabilities;
       if(capabilities && typeof capabilities==="object") {
-        // Kept so the background can ask for them again when an eviction removed
-        // the frame record that held them: the page world sends these once.
         observationCapabilities=capabilities;
         sendToExtension({channel:"ssdownload-content",event:"observation-capabilities",documentId,pageUrl:pageUrl(),capabilities})?.catch(()=>{});
       }
@@ -1124,6 +1114,8 @@ if (typeof window !== "undefined") {
       manifest:{url:data.url,kind,relations,children},sources:[{url:data.url,contentType:kind==="dash"?"application/dash+xml":"application/vnd.apple.mpegurl",pageUrl:pageUrl()}]})?.catch(()=>{});
   });
   observerControl();
+  // A page restored from the back/forward cache goes on where it stopped; the worker forgot it on the way.
+  window.addEventListener("pageshow", event => { if (event.persisted) reportAgain(); });
   // Scroll fires for every scroller in the page, many times per frame: one repaint per frame.
   let overlayFrame = 0;
   const repaintOnce = () => { overlayFrame = 0; updateOverlays(); };
