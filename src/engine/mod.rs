@@ -33,11 +33,13 @@ use windows_sys::Win32::{
     },
 };
 
+mod completion;
 mod finalize;
 mod hold;
 mod refresh;
 mod scheduling;
 mod sync;
+use completion::*;
 use finalize::*;
 use hold::*;
 use refresh::*;
@@ -96,6 +98,7 @@ enum Command {
     MoveToQueue(Vec<String>, String, Reply<()>),
     UpdateQueuePolicy(QueuePolicy, Reply<()>),
     CancelCompletionAction(String, Reply<()>),
+    SetShutdownWhenDone(bool, Reply<()>),
     RunSynchronization(String, Reply<()>),
     BeginBrowserTransfer(String, u32, u64, bool, Reply<(Job, u64)>),
     BrowserTransferPrepared(String, u64, u64, Reply<()>),
@@ -422,8 +425,12 @@ struct Actor {
     queue_cursor: usize,
     quota_accounted: HashMap<String, u64>,
     completion_armed: BTreeSet<String>,
-    completion_countdown: Option<CompletionCountdown>,
+    completion_countdown: Option<Countdown>,
+    /// When the scheduler last went over the countdown.
+    countdown_checked: Instant,
+    shutdown_when_done: ShutdownWhenDone,
     completion_events: Vec<CompletionEvent>,
+    last_event_id: u64,
     synchronization_running: HashMap<String, RunningSynchronization>,
     next_generation: u64,
     stopping: bool,
@@ -640,7 +647,10 @@ impl Engine {
                     quota_accounted,
                     completion_armed,
                     completion_countdown: None,
+                    countdown_checked: Instant::now(),
+                    shutdown_when_done: ShutdownWhenDone::default(),
                     completion_events: Vec::new(),
+                    last_event_id: 0,
                     synchronization_running: HashMap::new(),
                     next_generation: 1,
                     stopping: false,
@@ -805,6 +815,9 @@ impl Engine {
     }
     pub fn cancel_completion_action(&self, queue_id: String) -> Result<()> {
         self.request(|reply| Command::CancelCompletionAction(queue_id, reply))
+    }
+    pub fn set_shutdown_when_done(&self, enabled: bool) -> Result<()> {
+        self.request(|reply| Command::SetShutdownWhenDone(enabled, reply))
     }
     pub fn run_synchronization(&self, id: String) -> Result<()> {
         self.request(|reply| Command::RunSynchronization(id, reply))
@@ -1066,6 +1079,9 @@ impl Actor {
             }
             Command::CancelCompletionAction(queue_id, reply) => {
                 respond(reply, self.cancel_completion_action(&queue_id))
+            }
+            Command::SetShutdownWhenDone(enabled, reply) => {
+                respond(reply, self.set_shutdown_when_done(enabled))
             }
             Command::RunSynchronization(id, reply) => respond(reply, self.run_synchronization(&id)),
             Command::BeginBrowserTransfer(id, sender_pid, sender_started_at, restart, reply) => {
@@ -2003,11 +2019,12 @@ impl Actor {
             return Err(error);
         }
         if self.completion_countdown.as_ref().is_some_and(|countdown| {
-            settings
-                .queues
-                .iter()
-                .find(|queue| queue.id == countdown.queue_id)
-                .is_none_or(|queue| !queue.enabled || queue.completion != countdown.action)
+            !countdown.queue_id.is_empty()
+                && settings
+                    .queues
+                    .iter()
+                    .find(|queue| queue.id == countdown.queue_id)
+                    .is_none_or(|queue| !queue.enabled || queue.completion != countdown.action)
         }) {
             self.completion_countdown = None;
         }
@@ -2694,6 +2711,7 @@ impl Actor {
         self.completion_countdown = None;
         // Cancelling also cancels the shutdown and program actions waiting behind this one, so
         // none of them starts in its place.
+        self.shutdown_when_done = ShutdownWhenDone::default();
         self.completion_armed.remove(queue_id);
         for queue in &self.settings.queues {
             if matches!(
@@ -2703,16 +2721,32 @@ impl Actor {
                 self.completion_armed.remove(&queue.id);
             }
         }
-        self.completion_events.push(CompletionEvent {
-            queue_id: queue_id.into(),
-            occurred_at: Utc::now().timestamp(),
-            message: crate::i18n::ui(
+        self.push_completion_event(
+            queue_id,
+            crate::i18n::ui(
                 "Bitiş eylemi kullanıcı tarafından iptal edildi.",
                 "The completion action was cancelled by the user.",
             )
             .into(),
-        });
-        self.trim_completion_events();
+        );
+        self.publish();
+        Ok(())
+    }
+
+    fn set_shutdown_when_done(&mut self, enabled: bool) -> Result<()> {
+        if self.shutdown_when_done.enabled != enabled {
+            self.shutdown_when_done = ShutdownWhenDone {
+                enabled,
+                work_seen: false,
+            };
+            if self
+                .completion_countdown
+                .as_ref()
+                .is_some_and(|countdown| countdown.queue_id.is_empty())
+            {
+                self.completion_countdown = None;
+            }
+        }
         self.publish();
         Ok(())
     }
@@ -3499,86 +3533,89 @@ impl Actor {
             self.completion_armed.remove(queue_id);
             return;
         }
-        match &queue.completion {
+        match queue.completion.clone() {
             CompletionAction::None => {
                 self.completion_armed.remove(queue_id);
             }
             CompletionAction::Notify => {
-                self.completion_events.push(CompletionEvent {
-                    queue_id: queue_id.into(),
-                    occurred_at: Utc::now().timestamp(),
-                    message: crate::i18n::ui_format!(
-                        "{0} kuyruğu tamamlandı.",
-                        "The {0} queue has finished.",
-                        queue.display_name()
-                    ),
-                });
+                let message = crate::i18n::ui_format!(
+                    "{0} kuyruğu tamamlandı.",
+                    "The {0} queue has finished.",
+                    queue.display_name()
+                );
+                self.push_completion_event(queue_id, message);
                 self.completion_armed.remove(queue_id);
-                self.trim_completion_events();
             }
             action @ (CompletionAction::ShutdownComputer { .. }
             | CompletionAction::RunProgram { .. }) => {
-                // Destructive/external actions wait until every job in the list has completed:
-                // a queued, active, paused, waiting-source, failed or cancelled job blocks the
-                // trigger, and so does a countdown that is already running; the other armed
+                // Destructive/external actions wait until every job in the list has completed. A
+                // countdown that is already running blocks the trigger as well; the other armed
                 // queues are evaluated again when it expires.
-                if self.completion_countdown.is_some()
-                    || !self.active.is_empty()
-                    || !self.browser_transfers.is_empty()
-                    || self
-                        .jobs
-                        .values()
-                        .any(|job| job.state != JobState::Completed)
-                {
-                    return;
+                if self.completion_countdown.is_none() && self.every_job_completed() {
+                    self.completion_countdown = Some(Countdown::new(queue_id, action));
                 }
-                let seconds = match action {
-                    CompletionAction::ShutdownComputer { countdown_seconds }
-                    | CompletionAction::RunProgram {
-                        countdown_seconds, ..
-                    } => *countdown_seconds,
-                    _ => unreachable!(),
-                };
-                self.completion_countdown = Some(CompletionCountdown {
-                    queue_id: queue_id.into(),
-                    deadline: Utc::now().timestamp() + i64::from(seconds),
-                    action: action.clone(),
-                });
             }
         }
     }
 
-    fn process_completion_countdown(&mut self) {
-        let Some(countdown) = self.completion_countdown.clone() else {
-            return;
-        };
-        if !self.active.is_empty()
-            || !self.browser_transfers.is_empty()
-            || self
+    /// A queued, active, paused, waiting-source, failed or cancelled job keeps the list from
+    /// being done.
+    fn every_job_completed(&self) -> bool {
+        self.active.is_empty()
+            && self.browser_transfers.is_empty()
+            && self
                 .jobs
                 .values()
-                .any(|job| job.state != JobState::Completed)
+                .all(|job| job.state == JobState::Completed)
+    }
+
+    /// Starts the countdown of "Shut down when done" once the downloads it waited for have all
+    /// completed. The action of a queue goes first.
+    fn consider_shutdown_when_done(&mut self) {
+        if !self.shutdown_when_done.enabled {
+            return;
+        }
+        if !self.every_job_completed() {
+            self.shutdown_when_done.work_seen = true;
+        } else if self.shutdown_when_done.work_seen
+            && self.completion_countdown.is_none()
+            && !self.jobs.is_empty()
         {
-            self.completion_countdown = None;
+            self.completion_countdown = Some(Countdown::when_done());
+            self.publish();
+        }
+    }
+
+    fn process_completion_countdown(&mut self) {
+        let passed = std::mem::replace(&mut self.countdown_checked, Instant::now()).elapsed();
+        let Some(mut countdown) = self.completion_countdown.take() else {
+            return;
+        };
+        if !self.every_job_completed() {
             self.publish();
             return;
         }
-        if Utc::now().timestamp() < countdown.deadline {
+        let shown = countdown.remaining_seconds();
+        if !countdown.tick(passed) {
+            let changed = countdown.remaining_seconds() != shown;
+            self.completion_countdown = Some(countdown);
+            if changed {
+                self.publish();
+            }
             return;
         }
-        self.completion_countdown = None;
         self.completion_armed.remove(&countdown.queue_id);
         let outcome = match countdown.action {
-            CompletionAction::ShutdownComputer { .. } => std::process::Command::new("shutdown.exe")
-                .args(["/s", "/t", "0", "/d", "p:0:0"])
-                .spawn()
-                .map(|_| {
+            CompletionAction::ShutdownComputer { .. } => {
+                self.shutdown_when_done = ShutdownWhenDone::default();
+                shut_down_computer().map(|()| {
                     crate::i18n::ui(
                         "Bilgisayarı kapatma isteği Windows'a gönderildi.",
                         "The shutdown request was sent to Windows.",
                     )
                     .to_owned()
-                }),
+                })
+            }
             CompletionAction::RunProgram {
                 program, arguments, ..
             } => std::process::Command::new(program)
@@ -3593,26 +3630,29 @@ impl Actor {
                 }),
             _ => return,
         };
-        self.completion_events.push(CompletionEvent {
-            queue_id: countdown.queue_id,
-            occurred_at: Utc::now().timestamp(),
-            message: outcome.unwrap_or_else(|error| {
-                crate::i18n::ui_format!(
-                    "Bitiş eylemi başlatılamadı: {error}",
-                    "The completion action could not be started: {error}",
-                    error = error
-                )
-            }),
+        let message = outcome.unwrap_or_else(|error| {
+            crate::i18n::ui_format!(
+                "Bitiş eylemi başlatılamadı: {error}",
+                "The completion action could not be started: {error}",
+                error = error
+            )
         });
-        self.trim_completion_events();
+        self.push_completion_event(&countdown.queue_id, message);
         self.maybe_begin_completions();
         self.publish();
     }
 
-    fn trim_completion_events(&mut self) {
+    /// Adds an event to the last 32, which the snapshot carries.
+    fn push_completion_event(&mut self, queue_id: &str, message: String) {
+        self.last_event_id += 1;
+        self.completion_events.push(CompletionEvent {
+            id: self.last_event_id,
+            queue_id: queue_id.into(),
+            occurred_at: Utc::now().timestamp(),
+            message,
+        });
         if self.completion_events.len() > 32 {
-            self.completion_events
-                .drain(..self.completion_events.len().saturating_sub(32));
+            self.completion_events.remove(0);
         }
     }
 
@@ -4151,6 +4191,7 @@ impl Actor {
             self.publish();
         }
         self.process_completion_countdown();
+        self.consider_shutdown_when_done();
         let local = Local::now();
         let now = local.timestamp();
         self.source_refresh
@@ -4844,10 +4885,11 @@ impl Actor {
         let mut value = make_snapshot(
             &self.jobs,
             &self.settings,
-            self.completion_countdown.clone(),
+            self.completion_countdown.as_ref().map(Countdown::published),
             &self.completion_events,
         );
         value.revision = self.revision;
+        value.shutdown_when_done = self.shutdown_when_done.enabled;
         value.hold = self.hold;
         // A running job is never Queued. A job that was stopped to wait is Queued from that moment,
         // while its worker is still ending and the job is still in `active`.
@@ -5162,6 +5204,7 @@ fn make_snapshot(
         settings: settings.clone(),
         completion_countdown,
         completion_events: completion_events.to_vec(),
+        shutdown_when_done: false,
         hold: Hold::default(),
     }
 }

@@ -221,6 +221,7 @@ impl App {
             settings: engine.settings,
             completion_countdown: engine.completion_countdown,
             completion_events: engine.completion_events,
+            shutdown_when_done: engine.shutdown_when_done,
             hold: engine.hold,
             media: ui.media.clone(),
             media_launch: ui.media_launch.clone(),
@@ -697,6 +698,9 @@ impl App {
             Action::ResumeJobs { ids } => self.inner.engine.resume_jobs(ids)?,
             Action::RemoveJobs { ids, delete_file } => {
                 self.inner.engine.remove_jobs(ids, delete_file)?
+            }
+            Action::SetShutdownWhenDone { enabled } => {
+                self.inner.engine.set_shutdown_when_done(enabled)?
             }
             Action::PauseAll => self.inner.engine.pause_all()?,
             Action::SetSpeedLimit { ids, kib } => self.inner.engine.set_speed_limit(ids, kib)?,

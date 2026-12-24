@@ -808,3 +808,91 @@ fn a_selection_is_paused_and_resumed_without_the_jobs_that_cannot_be() {
     engine.remove_jobs(vec!["unknown".into()], false).unwrap_err();
     engine.shutdown();
 }
+
+#[test]
+fn shut_down_when_done_counts_down_once_every_queue_is_done() {
+    let root = TempDir::new("shutdown-when-done");
+    let server = FileServer::start(vec![
+        ("/first.bin".into(), vec![1; 4096], true),
+        ("/second.bin".into(), vec![2; 4096], false),
+    ]);
+    let engine = open(&root);
+    let out = root.0.join("out");
+    let queue = engine.create_queue("Second".into()).unwrap();
+    let countdown = || engine.snapshot().completion_countdown;
+
+    // The download is in a named queue, and no queue has a completion action of its own.
+    engine.set_shutdown_when_done(true).unwrap();
+    let first = engine
+        .add(queued_in(server.url("/first.bin"), &out, &queue))
+        .unwrap()
+        .remove(0);
+    wait_for_hits(&server, "/first.bin", 1);
+    assert!(engine.snapshot().shutdown_when_done);
+    assert!(countdown().is_none());
+    server.release();
+    wait_for_state(&engine, &first, JobState::Completed);
+    wait_until("the countdown", || countdown().is_some());
+    let shown = countdown().unwrap();
+    assert_eq!(
+        shown.action,
+        CompletionAction::ShutdownComputer {
+            countdown_seconds: 60
+        }
+    );
+    assert!((1..=60).contains(&shown.remaining_seconds), "{shown:?}");
+
+    // Switched off it stops, and switched on over a finished list it waits for a download.
+    engine.set_shutdown_when_done(false).unwrap();
+    assert!(countdown().is_none());
+    engine.set_shutdown_when_done(true).unwrap();
+    thread::sleep(SETTLE);
+    assert!(countdown().is_none());
+
+    add(&engine, &server, "/second.bin", &root);
+    wait_until("the countdown", || countdown().is_some());
+    engine
+        .cancel_completion_action(countdown().unwrap().queue_id)
+        .unwrap();
+    thread::sleep(SETTLE);
+    let snapshot = engine.snapshot();
+    assert!(snapshot.completion_countdown.is_none());
+    assert!(!snapshot.shutdown_when_done);
+    assert!(snapshot
+        .settings
+        .queues
+        .iter()
+        .all(|queue| queue.completion == CompletionAction::None));
+    engine.shutdown();
+}
+
+#[test]
+fn a_shutdown_switches_shut_down_when_done_off_and_every_event_has_its_own_number() {
+    let root = TempDir::new("shutdown-once");
+    let server = FileServer::start(vec![
+        ("/first.bin".into(), vec![1; 4096], false),
+        ("/second.bin".into(), vec![2; 4096], false),
+    ]);
+    let engine = open(&root);
+    let queue = QueuePolicy {
+        completion: CompletionAction::ShutdownComputer {
+            countdown_seconds: 0,
+        },
+        ..engine.snapshot().settings.queues[0].clone()
+    };
+    engine.update_queue_policy(queue.clone()).unwrap();
+    engine.set_shutdown_when_done(true).unwrap();
+    for (count, path) in [(1, "/first.bin"), (2, "/second.bin")] {
+        add(&engine, &server, path, &root);
+        wait_until("the shutdown request", || {
+            engine.snapshot().completion_events.len() == count
+        });
+        assert!(!engine.snapshot().shutdown_when_done);
+    }
+    let snapshot = engine.snapshot();
+    let ids = snapshot.completion_events.iter().map(|event| event.id);
+    assert_eq!(ids.collect::<Vec<_>>(), [1, 2]);
+    // The action the user gave the queue is not one-time.
+    assert_eq!(snapshot.settings.queues[0].completion, queue.completion);
+    engine.shutdown();
+}

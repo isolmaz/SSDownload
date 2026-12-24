@@ -946,6 +946,7 @@ fn redact_snapshot(snapshot: AppSnapshot) -> AppSnapshot {
         settings: Settings::default(),
         completion_countdown: None,
         completion_events: Vec::new(),
+        shutdown_when_done: false,
         hold: Hold::default(),
         media: snapshot.media,
         // A browser response never carries the handoff: it holds headers,

@@ -942,6 +942,9 @@ pub struct EngineSnapshot {
     pub completion_countdown: Option<CompletionCountdown>,
     #[serde(default)]
     pub completion_events: Vec<CompletionEvent>,
+    /// "Shut down when done" is on (`Action::SetShutdownWhenDone`).
+    #[serde(default)]
+    pub shutdown_when_done: bool,
     #[serde(default)]
     pub hold: Hold,
 }
@@ -993,13 +996,21 @@ pub struct SourceRefreshSummary {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CompletionCountdown {
+    /// The queue whose completion action this is; empty for "Shut down when done". It names the
+    /// countdown in `Action::CancelCompletionAction` either way.
     pub queue_id: String,
+    /// When the action starts by the clock of the computer; `remaining_seconds` is what counts.
     pub deadline: i64,
+    #[serde(default)]
+    pub remaining_seconds: u32,
     pub action: CompletionAction,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CompletionEvent {
+    /// Goes up by one with each event of a session, starting at 1.
+    #[serde(default)]
+    pub id: u64,
     pub queue_id: String,
     pub occurred_at: i64,
     pub message: String,
@@ -1667,6 +1678,9 @@ pub struct AppSnapshot {
     pub completion_countdown: Option<CompletionCountdown>,
     #[serde(default)]
     pub completion_events: Vec<CompletionEvent>,
+    /// "Shut down when done" is on (`Action::SetShutdownWhenDone`).
+    #[serde(default)]
+    pub shutdown_when_done: bool,
     #[serde(default)]
     pub hold: Hold,
     pub media: Option<MediaInfo>,
@@ -1824,8 +1838,13 @@ pub enum Action {
     UpdateQueuePolicy {
         queue: QueuePolicy,
     },
+    /// Cancels the countdown of `CompletionCountdown::queue_id` and what waits behind it.
     CancelCompletionAction {
         queue_id: String,
+    },
+    /// Shuts the computer down once, after every download in the list has completed.
+    SetShutdownWhenDone {
+        enabled: bool,
     },
     RunSynchronization {
         id: String,
