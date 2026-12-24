@@ -178,7 +178,10 @@ test("the cookies of an embedded player's site are allowed by that site's name",
   await h.advance(1000);
   await h.click(h.entry("Allow session cookies for player.site.example"), { frameId: 2, frameUrl: embed });
   await h.tile("1", { frame: 2 });
-  assert.deepEqual(h.handoffs().map(({ url, session_cookies: jar }) => [url, jar?.map(cookie => cookie.name)]), [[embed, ["sid"]]]);
+  await h.click(h.entry("Remove session permission for player.site.example"));
+  await h.tile("1", { frame: 2 });
+  assert.deepEqual(h.handoffs().map(({ url, session_cookies: jar }) => [url, jar?.map(cookie => cookie.name)]), [[embed, ["sid"]], [embed, undefined]]);
+  assert.ok(h.entry("Allow session cookies for site.example"), "the tab's own site is told apart by its name");
 });
 
 test("cookies allowed in an incognito tab are not remembered beyond the browser session", async () => {
@@ -189,6 +192,15 @@ test("cookies allowed in an incognito tab are not remembered beyond the browser 
   assert.equal(JSON.stringify(h.storage.local).includes("site.example"), false, "nothing on disk names the site");
   await h.tile("1");
   assert.deepEqual(h.handoffs().at(-1)?.session_cookies?.map(cookie => cookie.name), ["sid"]);
+});
+
+test("cookies allowed in an incognito tab leave the site's regular tabs as they were", async () => {
+  const h = await openBrowser({ tabs: [{ id: 7, url: PAGE, title: "Film" }, { id: 8, url: PAGE, title: "Film", active: false, incognito: true }] });
+  await h.scan({ players: [player()] });
+  await h.click(h.entry("Allow session cookies for this site"), { tab: 8 });
+  const reply = await h.tile("1");
+  assert.equal(reply.error, undefined);
+  assert.equal(h.handoffs().at(-1)?.session_cookies, undefined);
 });
 
 // ---- what browsing alone sends

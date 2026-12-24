@@ -1245,7 +1245,7 @@ function inFirefoxPartition(cookie, partition) {
   return !key.hasCrossSiteAncestor || !sameOrParentHost(String(cookie.domain || "").replace(/^\./, "").toLowerCase(), site.hostname);
 }
 function hasSessionConsent(scopes, site, storeId) {
-  return Array.isArray(scopes) && scopes.some(scope => scope?.site === site && scope?.storeId === storeId);
+  return scopes.some(scope => scope?.site === site && scope?.storeId === storeId);
 }
 async function currentCookieStore(tabId) {
   const tab = await invoke(api.tabs, "get", tabId);
@@ -1267,32 +1267,40 @@ function cookieTargets(item) {
 }
 // Cookie consent is granted only through the explicit context-menu gesture and is
 // scoped to one site origin and one cookie store. Nothing is read by default.
+// The consent of an incognito tab is kept in the session store: it ends with the
+// browser session and never reaches the disk.
+async function consentScopes(area) {
+  const { sessionScopes } = await invoke(api.storage[area], "get", ["sessionScopes"]);
+  return Array.isArray(sessionScopes) ? sessionScopes : [];
+}
 async function grantSessionConsent(tabId, pageUrl) {
   const site = siteOf(pageUrl);
   if (!site) throw new Error(t("sessionGrantNeedsPage"));
   const granted = await invoke(api.permissions, "request", { permissions: ["cookies"] });
   if (!granted?.granted && granted !== true) throw new Error(t("cookiePermissionDenied"));
   const storeId = await currentCookieStore(tabId);
-  const scopes = (await invoke(api.storage.local, "get", { sessionScopes: [] })).sessionScopes || [];
-  const next = [...scopes.filter(scope => !(scope?.site === site && scope?.storeId === storeId)), { site, storeId, grantedAt: Date.now() }];
-  await invoke(api.storage.local, "set", { sessionScopes: next.slice(-64) });
+  const area = await isIncognito(tabId) ? "session" : "local";
+  const others = (await consentScopes(area)).filter(scope => !(scope?.site === site && scope?.storeId === storeId));
+  await invoke(api.storage[area], "set", { sessionScopes: [...others, { site, storeId, grantedAt: Date.now() }].slice(-64) });
   logEvent("ext.session.consent", { level: "info", outcome: "ok", detail: "granted" });
   return { site, storeId };
 }
 async function revokeSessionConsent(tabId, pageUrl) {
   const site = siteOf(pageUrl) || siteOf((await invoke(api.tabs, "get", tabId))?.url);
   if (!site) throw new Error(t("sessionRevokeNeedsPage"));
-  const scopes = (await invoke(api.storage.local, "get", { sessionScopes: [] })).sessionScopes || [];
-  await invoke(api.storage.local, "set", { sessionScopes: scopes.filter(scope => scope?.site !== site) });
+  for (const area of ["local", "session"]) {
+    await invoke(api.storage[area], "set", { sessionScopes: (await consentScopes(area)).filter(scope => scope?.site !== site) });
+  }
   logEvent("ext.session.consent", { level: "info", outcome: "ok", detail: "revoked" });
   return { site };
 }
-// The consent scopes when the user recorded session consent for `site`, otherwise null.
+// The consent scopes when the user recorded session consent for `site`, otherwise null; what
+// was allowed in an incognito tab counts only for such a tab (`tabId`).
 // The cookies permission is checked first and then the site's scope; no cookie store is
 // resolved here, so a site without consent never touches the cookie API. A failing
 // permission query is an error and never "not granted": that would silently drop the
 // consent the user recorded. A genuine false still means no permission and ships no cookies.
-async function recordedConsent(site) {
+async function recordedConsent(site, tabId) {
   let granted;
   try {
     granted = await invoke(api.permissions, "contains", { permissions: ["cookies"] });
@@ -1302,9 +1310,13 @@ async function recordedConsent(site) {
     throw error;
   }
   if (!granted) return null;
-  const scopes = (await invoke(api.storage.local, "get", { sessionScopes: [] })).sessionScopes || [];
-  return Array.isArray(scopes) && scopes.some(scope => scope?.site === site) ? scopes : null;
+  const scopes = await consentScopes("local");
+  if (tabId !== undefined && await isIncognito(tabId)) scopes.push(...await consentScopes("session"));
+  return scopes.some(scope => scope?.site === site) ? scopes : null;
 }
+// The site whose consent decides over a source's cookies: its page's, which in an embedded player
+// is not the tab's.
+function consentSite(item) { return siteOf(item.pageUrl) || siteOf(item.url); }
 function scopedCookie(cookie, storeId, partitionKey) {
   return { name: cookie.name, value: cookie.value, domain: cookie.domain, path: cookie.path || "/", secure: Boolean(cookie.secure),
     http_only: Boolean(cookie.httpOnly), host_only: Boolean(cookie.hostOnly), expires: cookie.expirationDate || null,
@@ -1322,9 +1334,8 @@ async function sessionMetadata(tabId, item) {
   // Only the observed Referer travels; a request that was not observed, or too long ago for its
   // headers to be kept (see `publicSource`), is never given one.
   const referer = observed.referer || null;
-  const page = safeUrl(item.pageUrl)?.href || null;
-  const site = siteOf(page) || siteOf(item.url);
-  const scopes = site ? await recordedConsent(site) : null;
+  const site = consentSite(item);
+  const scopes = site ? await recordedConsent(site, tabId) : null;
   if (!scopes) return { headers, referer };
   const storeId = await currentCookieStore(tabId);
   if (!hasSessionConsent(scopes, site, storeId)) {
@@ -1541,10 +1552,14 @@ async function createMenus() {
   // debounced rebuild cannot overwrite a newer menu with a stale signature.
   const active = await activeTab();
   if (active) await recoverFrames(active.id);
-  const candidates = active ? selectableRecords(active.id).slice(0, MAX_MEDIA_PER_TAB).map(item => ({ id: sourceId(item), label: menuCandidateLabel(item) })) : [];
+  const listed = active ? selectableRecords(active.id).slice(0, MAX_MEDIA_PER_TAB) : [];
+  const candidates = listed.map(item => ({ id: sourceId(item), label: menuCandidateLabel(item) }));
+  // The user allows the site of an embedded player by its name, beside the tab's own.
+  const ownSite = siteOf(active?.url);
+  const embeddedSites = [...new Set(listed.map(consentSite))].filter(site => site && site !== ownSite);
   const relays = capabilityState.status==="ready" ? (capabilityState.sourceRefreshJobs||[]) : [];
   const signature=JSON.stringify([SSDownloadI18n.language(),capabilityState.status,capabilityState.appMissing===true,capabilityState.usageModes,capabilityState.siteEntries===true,detectionEnabled,active?.id,
-    candidates,relays.map(job=>[job.id,job.title,job.pageUrl])]);
+    candidates,embeddedSites.length?[ownSite,...embeddedSites]:[],relays.map(job=>[job.id,job.title,job.pageUrl])]);
   if(signature===menuSignature)return;
   menuSignature=signature;
   await invoke(api.contextMenus, "removeAll");
@@ -1576,8 +1591,13 @@ async function createMenus() {
   }
   // Without the app installed the extension stays out of the context menu entirely.
   if(capabilityState.appMissing!==true) {
-    entries.push({id:"ssdownload-session-grant",title:t("menuSessionGrant"),contexts:everywhere});
-    entries.push({id:"ssdownload-session-revoke",title:t("menuSessionRevoke"),contexts:everywhere});
+    const consentEntries = (id, title, titleFor) => {
+      const named = site => t(titleFor, safeUrl(site).host);
+      entries.push({id,title:embeddedSites.length && ownSite?named(ownSite):t(title),contexts:everywhere});
+      for (const site of embeddedSites) entries.push({id:`${id}:${site}`,title:named(site),contexts:everywhere});
+    };
+    consentEntries("ssdownload-session-grant", "menuSessionGrant", "menuSessionGrantFor");
+    consentEntries("ssdownload-session-revoke", "menuSessionRevoke", "menuSessionRevokeFor");
     entries.push({id:"ssdownload-app",title:t("menuOpenApp"),contexts:everywhere});
   }
   for (const entry of entries) {
@@ -1726,12 +1746,13 @@ api.contextMenus.onClicked.addListener((info, tab) => {
     }, null, frameId).catch(() => {});
     return;
   }
-  if (menuId === "ssdownload-session-grant") {
-    grantSessionConsent(tabId, pageUrl || target).then(result => notifyTab(tabId, t("sessionGranted", result.site), false, frameId)).catch(error => notifyTab(tabId, error.message, true, frameId));
-    return;
-  }
-  if (menuId === "ssdownload-session-revoke") {
-    revokeSessionConsent(tabId, pageUrl || target).then(result => notifyTab(tabId, t("sessionRevoked", result.site), false, frameId)).catch(error => notifyTab(tabId, error.message, true, frameId));
+  const consent = /^ssdownload-session-(grant|revoke)(?::(.+))?$/.exec(menuId);
+  if (consent) {
+    const site = consent[2] || pageUrl || target;
+    const change = consent[1] === "grant"
+      ? grantSessionConsent(tabId, site).then(result => t("sessionGranted", result.site))
+      : revokeSessionConsent(tabId, site).then(result => t("sessionRevoked", result.site));
+    change.then(message => notifyTab(tabId, message, false, frameId), error => notifyTab(tabId, error.message, true, frameId));
     return;
   }
   if (menuId === "ssdownload-app") {
