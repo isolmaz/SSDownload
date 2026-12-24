@@ -513,22 +513,7 @@ fn validate_folder_rule(rule: &FolderRule) -> Result<()> {
             )
         );
     }
-    let host = rule.host.trim().trim_end_matches('.');
-    let parsed = url::Url::parse(&format!("https://{host}")).context(crate::i18n::ui(
-        "Klasör kuralı host adı geçersiz",
-        "Invalid folder rule host name",
-    ))?;
-    if parsed.host_str().is_none()
-        || !parsed
-            .host_str()
-            .is_some_and(|parsed| parsed.eq_ignore_ascii_case(host))
-        || !parsed.username().is_empty()
-        || parsed.password().is_some()
-        || parsed.port().is_some()
-        || parsed.path() != "/"
-        || parsed.query().is_some()
-        || parsed.fragment().is_some()
-    {
+    if crate::network::canonical_host_name(&rule.host).is_none() {
         bail!(
             "{}",
             crate::i18n::ui(
