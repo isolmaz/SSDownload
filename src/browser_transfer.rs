@@ -231,12 +231,35 @@ struct State {
     /// The engine's generation of the transfer whose begin issued `token`.
     #[serde(default)]
     generation: u64,
+    /// `source_key` at the last begin, which version 1.12.1 compares.
     source: String,
+    /// `selection_key` at the last begin. A record of version 1.12.1 has none.
+    #[serde(default)]
+    selection: Option<String>,
     cancelled: bool,
     streams: BTreeMap<u32, StreamState>,
 }
+impl State {
+    /// Whether the received bytes belong to the source and the selection of `request`.
+    fn is_for(&self, request: &AddRequest) -> Result<bool> {
+        Ok(match &self.selection {
+            Some(selection) => *selection == selection_key(request)?,
+            None => self.source == source_key(request)?,
+        })
+    }
+}
 fn source_key(request: &AddRequest) -> Result<String> {
     Ok(hex::encode(Sha256::digest(serde_json::to_vec(request)?)))
+}
+/// `source_key` without what the user can change on a job that has received bytes: its queue,
+/// its start time and its speed limit.
+fn selection_key(request: &AddRequest) -> Result<String> {
+    source_key(&AddRequest {
+        queue_id: None,
+        start_at: None,
+        speed_limit_kib: None,
+        ..request.clone()
+    })
 }
 fn committed_bytes(state: &State) -> Result<u64> {
     state
@@ -440,10 +463,9 @@ pub fn dispatch(paths: &AppPaths, engine: &Engine, command: Command) -> Result<R
             ..
         } = &command
         {
-            let fingerprint = source_key(&job.request)?;
             let mut state = if state_path(&root).exists() && !restart {
                 let value = load(&root)?;
-                if value.job_id != job.id || value.source != fingerprint {
+                if value.job_id != job.id || !value.is_for(&job.request)? {
                     bail!(
                         "{}",
                         crate::i18n::ui(
@@ -513,7 +535,8 @@ pub fn dispatch(paths: &AppPaths, engine: &Engine, command: Command) -> Result<R
                     job_id: job.id.clone(),
                     token: String::new(),
                     generation: 0,
-                    source: fingerprint,
+                    source: String::new(),
+                    selection: None,
                     cancelled: false,
                     streams,
                 }
@@ -524,6 +547,8 @@ pub fn dispatch(paths: &AppPaths, engine: &Engine, command: Command) -> Result<R
                 uuid::Uuid::new_v4().simple()
             );
             state.generation = generation;
+            state.source = source_key(&job.request)?;
+            state.selection = Some(selection_key(&job.request)?);
             save(&root, &state)?;
             engine.browser_transfer_prepared(&job.id, generation, committed_bytes(&state)?)?;
             let mut result = response(&state, Some(Box::new(relay_request(&job.request))));
@@ -537,7 +562,7 @@ pub fn dispatch(paths: &AppPaths, engine: &Engine, command: Command) -> Result<R
             || state.cancelled
             || command.token() != Some(state.token.as_str())
             || state.generation != generation
-            || state.source != source_key(&job.request)?
+            || !state.is_for(&job.request)?
         {
             bail!(
                 "{}",
