@@ -63,6 +63,32 @@ pub(super) struct SyncHeaders {
     pub(super) last_modified: Option<String>,
 }
 
+/// The name of the partial file of a run: this, 32 hexadecimal digits and `.tmp`.
+const PARTIAL_PREFIX: &str = ".ssdownload-sync-";
+/// A partial file this old belongs to no run: the app ended during the one that wrote it.
+const PARTIAL_LIFETIME: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// Removes the partial files that runs which were killed left in `folder`.
+fn remove_abandoned_partials(folder: &Path) {
+    let Ok(entries) = fs::read_dir(folder) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let is_partial = name
+            .to_str()
+            .and_then(|name| name.strip_prefix(PARTIAL_PREFIX)?.strip_suffix(".tmp"))
+            .is_some_and(|id| id.len() == 32 && id.bytes().all(|byte| byte.is_ascii_hexdigit()));
+        let abandoned = || {
+            let written = entry.metadata().ok()?.modified().ok()?;
+            Some(written.elapsed().ok()? >= PARTIAL_LIFETIME)
+        };
+        if is_partial && abandoned() == Some(true) {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
 pub(super) struct TemporarySyncFile(pub(super) Option<PathBuf>);
 impl TemporarySyncFile {
     pub(super) fn path(&self) -> &Path {
@@ -119,6 +145,7 @@ fn publish_if_absent(temporary: &mut TemporarySyncFile, target: &Path) -> Result
 pub(super) fn perform_synchronization(
     policy: &SyncPolicy,
     network: &NetworkGovernor,
+    control: &TransferControl,
 ) -> Result<SyncOutcome> {
     crate::validation::validate_url(&policy.url, true)?;
     let destination = &policy.destination;
@@ -136,7 +163,8 @@ pub(super) fn perform_synchronization(
             )
         );
     }
-    let temp_path = parent.join(format!(".ssdownload-sync-{}.tmp", Uuid::new_v4().simple()));
+    remove_abandoned_partials(parent);
+    let temp_path = parent.join(format!("{PARTIAL_PREFIX}{}.tmp", Uuid::new_v4().simple()));
     let mut temporary = TemporarySyncFile(Some(temp_path));
     let mut file = OpenOptions::new()
         .write(true)
@@ -146,9 +174,9 @@ pub(super) fn perform_synchronization(
             "Senkronizasyon geçici dosyası oluşturulamadı",
             "The synchronization temporary file could not be created",
         ))?;
-    let sync_control = TransferControl::default();
-    let mut easy = network.wildcard_easy(&sync_control)?;
+    let mut easy = network.wildcard_easy(control)?;
     easy.url(&policy.url)?;
+    easy.progress(true)?;
     easy.follow_location(true)?;
     easy.max_redirections(10)?;
     // Redirects may only lead to http(s): libcurl's default would also follow ftp(s).
@@ -240,6 +268,7 @@ pub(super) fn perform_synchronization(
             written = written.saturating_add(chunk.len() as u64);
             Ok(chunk.len())
         })?;
+        transfer.progress_function(|_, _, _, _| !control.stop_requested())?;
         transfer.perform()
     };
     if downgraded.get() {
@@ -283,6 +312,7 @@ pub(super) fn perform_synchronization(
             last_modified: headers.last_modified,
             content_sha256: policy.content_sha256.clone(),
             changed: false,
+            warning: None,
         });
     }
     if matches!(status, 404 | 410) {
@@ -331,9 +361,12 @@ pub(super) fn perform_synchronization(
             last_modified: headers.last_modified,
             content_sha256: Some(sha256),
             changed: false,
+            warning: None,
         });
     }
 
+    // The mark moves with the file, so the file never stands at its place without it.
+    let warning = finalize_file(temporary.path(), &policy.url, crate::logging::record);
     if policy.overwrite {
         let _lock = crate::output::OutputLock::acquire(destination)?;
         move_file(temporary.path(), destination, true).context(crate::i18n::ui(
@@ -360,5 +393,6 @@ pub(super) fn perform_synchronization(
         last_modified: headers.last_modified,
         content_sha256: Some(sha256),
         changed: true,
+        warning,
     })
 }

@@ -33,10 +33,12 @@ use windows_sys::Win32::{
     },
 };
 
+mod finalize;
 mod hold;
 mod refresh;
 mod scheduling;
 mod sync;
+use finalize::*;
 use hold::*;
 use refresh::*;
 use scheduling::*;
@@ -136,6 +138,13 @@ struct SyncOutcome {
     last_modified: Option<String>,
     content_sha256: Option<String>,
     changed: bool,
+    /// A note on a file that was published although something about it failed.
+    warning: Option<String>,
+}
+
+struct RunningSynchronization {
+    control: TransferControl,
+    handle: JoinHandle<()>,
 }
 
 #[derive(Debug)]
@@ -412,7 +421,7 @@ struct Actor {
     completion_armed: BTreeSet<String>,
     completion_countdown: Option<CompletionCountdown>,
     completion_events: Vec<CompletionEvent>,
-    synchronization_running: BTreeSet<String>,
+    synchronization_running: HashMap<String, RunningSynchronization>,
     next_generation: u64,
     stopping: bool,
     persistence_error: Option<String>,
@@ -522,14 +531,7 @@ impl Engine {
             } else if job.state != JobState::Completed {
                 match crate::recovery::recovered(&paths, &job.id) {
                     Ok(Some(done)) => {
-                        job.path = done.path;
-                        job.downloaded = done.bytes;
-                        job.total = Some(done.bytes);
-                        job.state = JobState::Completed;
-                        job.phase =
-                            crate::i18n::ui("Tamamlandı (kurtarıldı)", "Completed (recovered)")
-                                .into();
-                        job.request.forget_session();
+                        complete_job(&paths, job, done, recovered_phase());
                         store.save_job(job)?;
                         crate::logging::record_job(
                             &job.id,
@@ -636,7 +638,7 @@ impl Engine {
                     completion_armed,
                     completion_countdown: None,
                     completion_events: Vec::new(),
-                    synchronization_running: BTreeSet::new(),
+                    synchronization_running: HashMap::new(),
                     next_generation: 1,
                     stopping: false,
                     persistence_error: None,
@@ -946,7 +948,10 @@ impl Actor {
                 self.record_panic(panic.as_ref());
             }
         }
-        while !self.active.is_empty() || !self.source_refresh_workers.is_empty() {
+        while !self.active.is_empty()
+            || !self.source_refresh_workers.is_empty()
+            || !self.synchronization_running.is_empty()
+        {
             match self.receiver.recv_timeout(Duration::from_millis(100)) {
                 Ok(Message::Worker(event)) => self.worker_event(event),
                 Ok(Message::Command(_)) => {}
@@ -1067,6 +1072,7 @@ impl Actor {
         crate::validation::validate_url(&request.url, false)?;
         let url = transfer::validate_source_url(&request.url)?;
         request.url = url.to_string();
+        request.publish_as = None;
         validate_request_headers(&request)?;
         crate::validation::validate_headers(&request.headers)?;
         if request
@@ -1957,12 +1963,16 @@ impl Actor {
         .into();
         job.updated_at = now;
         self.store.save_job(&job)?;
+        let mut request = grant.request.clone();
+        if let Some(name) = request.publish_as.take() {
+            request.filename = Some(name);
+        }
         let ticket = SourceRefreshTicket {
             job_id: id.into(),
             token: grant.token.clone(),
             expires_at: grant.expires_at,
             page_url,
-            request: Box::new(grant.request.clone()),
+            request: Box::new(request),
         };
         self.jobs.insert(id.into(), job);
         self.cancel_source_refresh_workers(id);
@@ -2197,7 +2207,18 @@ impl Actor {
         };
 
         let mut updated = job;
-        updated.request = active.request.clone();
+        let current = std::mem::replace(&mut updated.request, active.request.clone());
+        // The user can move the job and change its limit while the refresh is open.
+        updated.request.queue_id = current.queue_id;
+        updated.request.speed_limit_kib = current.speed_limit_kib;
+        updated.request.start_at = current.start_at;
+        updated.name = match &updated.request.publish_as {
+            Some(name) => safe_filename(name, &updated.id),
+            None => updated
+                .path
+                .file_name()
+                .map_or(updated.name, |name| name.to_string_lossy().into_owned()),
+        };
         updated.browser_transfer_authorized = false;
         updated.state = job_scheduling_state_at(&self.settings, &updated.request, &local);
         updated.error = None;
@@ -3265,9 +3286,12 @@ impl Actor {
             .iter()
             .filter(|policy| {
                 policy.enabled
-                    && !self.synchronization_running.contains(&policy.id)
+                    && !self.synchronization_running.contains_key(&policy.id)
                     && policy.last_checked_at.is_none_or(|checked| {
-                        now.saturating_sub(checked) >= i64::from(policy.interval_minutes) * 60
+                        // A check in the future was recorded while the clock was ahead.
+                        checked > now
+                            || now.saturating_sub(checked)
+                                >= i64::from(policy.interval_minutes) * 60
                     })
             })
             .cloned()
@@ -3280,7 +3304,7 @@ impl Actor {
     }
 
     fn start_synchronization(&mut self, policy: SyncPolicy) -> Result<()> {
-        if self.synchronization_running.contains(&policy.id) {
+        if self.synchronization_running.contains_key(&policy.id) {
             bail!(
                 "{}",
                 crate::i18n::ui(
@@ -3293,11 +3317,24 @@ impl Actor {
         let id = policy.id.clone();
         let sender = self.sender.clone();
         let network = self.network.clone();
-        thread::Builder::new()
+        let control = TransferControl::default();
+        let thread_control = control.clone();
+        let handle = thread::Builder::new()
             .name(format!("ssdownload-sync-{}", &id[..id.len().min(8)]))
             .spawn(move || {
-                let result = perform_synchronization(&policy, &network)
-                    .map_err(|error| format!("{error:#}"));
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    perform_synchronization(&policy, &network, &thread_control)
+                }))
+                .unwrap_or_else(|_| {
+                    Err(anyhow!(
+                        "{}",
+                        crate::i18n::ui(
+                            "İndirme işçisi beklenmedik şekilde durdu",
+                            "The download worker stopped unexpectedly"
+                        )
+                    ))
+                })
+                .map_err(|error| format!("{error:#}"));
                 let _ = sender.send(Message::Worker(WorkerEvent::SynchronizationFinished {
                     policy,
                     result,
@@ -3307,7 +3344,8 @@ impl Actor {
                 "Senkronizasyon işçisi başlatılamadı",
                 "The synchronization worker could not be started",
             ))?;
-        self.synchronization_running.insert(id);
+        self.synchronization_running
+            .insert(id, RunningSynchronization { control, handle });
         Ok(())
     }
 
@@ -3656,7 +3694,13 @@ impl Actor {
                 policy: started,
                 result,
             } => {
-                self.synchronization_running.remove(&started.id);
+                if let Some(running) = self.synchronization_running.remove(&started.id) {
+                    let _ = running.handle.join();
+                }
+                // A run that the exit of the app cut short says nothing about its source.
+                if self.stopping && result.is_err() {
+                    return;
+                }
                 if let Some(policy) = self
                     .settings
                     .synchronization_policies
@@ -3676,7 +3720,7 @@ impl Actor {
                             if outcome.changed {
                                 policy.version = policy.version.saturating_add(1);
                             }
-                            policy.last_error = None;
+                            policy.last_error = outcome.warning;
                         }
                         Err(error) => policy.last_error = Some(error),
                     }
@@ -3758,33 +3802,7 @@ impl Actor {
                     uncounted_result_bytes(job.state, accounted, result.bytes),
                 );
                 self.quota_accounted.insert(id.into(), result.bytes);
-                job.path = result.path;
-                job.name = job
-                    .path
-                    .file_name()
-                    .and_then(|value| value.to_str())
-                    .unwrap_or(&job.name)
-                    .to_owned();
-                job.downloaded = result.bytes;
-                job.total = Some(result.bytes);
-                job.ranges = Some(Arc::from([(0, result.bytes)]));
-                job.speed = 0;
-                job.eta = Some(0);
-                job.state = JobState::Completed;
-                job.phase = crate::i18n::ui("Tamamlandı", "Completed").into();
-                job.request.forget_session();
-                let mark_error = install::mark_download(&job.path, &job.request.url).err();
-                let mark_warning = mark_error.as_ref().map(|error| {
-                    crate::i18n::ui_format!(
-                        "Windows indirme işareti uygulanamadı: {error:#}",
-                        "Could not apply the Windows download mark: {error:#}",
-                        error = error
-                    )
-                });
-                job.error = [result.warning, mark_warning]
-                    .into_iter()
-                    .flatten()
-                    .reduce(|first, second| format!("{first}; {second}"));
+                complete_job(&self.paths, &mut job, result, JobState::Completed.label());
                 self.retry_at.remove(id);
                 let elapsed = now.saturating_sub(job.created_at).max(0) as u64 * 1000;
                 crate::logging::record_job(
@@ -3796,20 +3814,10 @@ impl Actor {
                         .detail(format!(
                             "file={} bytes={} attempts={}",
                             crate::logging::file_name(&job.path),
-                            result.bytes,
+                            job.downloaded,
                             job.attempts.saturating_add(1)
                         )),
                 );
-                if let Some(error) = &mark_error {
-                    crate::logging::record_job(
-                        id,
-                        crate::logging::Event::warn("job.mark_failed")
-                            .host(source_host_of(&job))
-                            .detail(format!(
-                                "could not apply the Windows download mark: {error:#}"
-                            )),
-                    );
-                }
             }
             Err(failure) => {
                 let retryable = failure.retryable;
@@ -4664,6 +4672,9 @@ impl Actor {
         for active in self.source_refresh_workers.values() {
             active.control.cancel();
         }
+        for running in self.synchronization_running.values() {
+            running.control.cancel();
+        }
         let now = Utc::now().timestamp();
         let mut changed = Vec::new();
         for (id, active) in &mut self.active {
@@ -5265,6 +5276,11 @@ fn source_refresh_required() -> anyhow::Error {
             "The source URL must be refreshed before this job can continue."
         )
     )
+}
+
+/// The phase of a job whose finished file was found through its journal.
+fn recovered_phase() -> &'static str {
+    crate::i18n::ui("Tamamlandı (kurtarıldı)", "Completed (recovered)")
 }
 
 /// The persistence failure that stops downloads, in the interface language.

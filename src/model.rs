@@ -223,6 +223,10 @@ pub struct AddRequest {
     /// yt-dlp `--playlist-items` selection (`1-10,15`), for playlist requests.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub playlist_items: Option<String>,
+    /// The name the user gave the download while its source was refreshed. The work files keep
+    /// the job's name; the finished file gets this one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub publish_as: Option<String>,
     /// Per-job speed limit in KiB/s; `None` or `0` follows the global limit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speed_limit_kib: Option<u64>,
@@ -267,8 +271,9 @@ impl AddRequest {
     pub(crate) fn idempotency_view(&self) -> Self {
         let mut view = self.clone();
         view.forget_session();
-        // A per-job speed limit is adjusted after submission and is not an option.
+        // A per-job speed limit and a new name are given after submission and are no options.
         view.speed_limit_kib = None;
+        view.publish_as = None;
         view
     }
 }
@@ -309,6 +314,7 @@ impl Default for AddRequest {
             start_at: None,
             speed_limit_kib: None,
             playlist_items: None,
+            publish_as: None,
             full_verification: false,
             live_from_start: false,
         }

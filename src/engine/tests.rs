@@ -3032,6 +3032,14 @@ fn the_archive_of_a_restarted_browser_transfer_is_not_published_as_the_file() {
     fs::remove_dir_all(root).unwrap();
 }
 
+fn synchronize(policy: &SyncPolicy) -> Result<SyncOutcome> {
+    perform_synchronization(
+        policy,
+        &NetworkGovernor::new(4),
+        &TransferControl::default(),
+    )
+}
+
 #[test]
 fn synchronization_refuses_a_redirect_to_a_non_http_protocol() {
     let root = std::env::temp_dir().join(format!("ssdownload-engine-sync-{}", Uuid::new_v4()));
@@ -3056,7 +3064,7 @@ fn synchronization_refuses_a_redirect_to_a_non_http_protocol() {
         interval_minutes: 60,
         ..Default::default()
     };
-    let error = perform_synchronization(&policy, &NetworkGovernor::new(4))
+    let error = synchronize(&policy)
         .err()
         .expect("the ftp redirect must be refused");
     server.join().unwrap();
@@ -3180,7 +3188,7 @@ fn synchronization_restores_a_deleted_destination_instead_of_trusting_the_valida
         content_sha256: Some(sha256_hex(b"mirror content")),
         ..Default::default()
     };
-    let outcome = perform_synchronization(&policy, &NetworkGovernor::new(4)).unwrap();
+    let outcome = synchronize(&policy).unwrap();
     let head = server.join().unwrap().to_ascii_lowercase();
     assert!(!head.contains("if-none-match"), "{head}");
     assert!(!head.contains("if-modified-since"), "{head}");
@@ -3209,7 +3217,7 @@ fn synchronization_still_sends_validators_while_the_destination_exists() {
         content_sha256: Some(sha256_hex(b"mirror content")),
         ..Default::default()
     };
-    let outcome = perform_synchronization(&policy, &NetworkGovernor::new(4)).unwrap();
+    let outcome = synchronize(&policy).unwrap();
     let head = server.join().unwrap().to_ascii_lowercase();
     assert!(head.contains("if-none-match: \"v1\""), "{head}");
     assert!(!outcome.changed);
@@ -3236,7 +3244,7 @@ fn synchronization_keeps_a_good_file_when_the_server_answers_with_an_empty_body(
         content_sha256: Some(sha256_hex(b"good content")),
         ..Default::default()
     };
-    perform_synchronization(&policy, &NetworkGovernor::new(4))
+    synchronize(&policy)
         .err()
         .expect("an empty body must not replace a good file");
     server.join().unwrap();
@@ -3263,7 +3271,7 @@ fn synchronization_keeps_a_good_file_from_an_empty_body_when_no_digest_is_stored
         content_sha256: None,
         ..Default::default()
     };
-    perform_synchronization(&policy, &NetworkGovernor::new(4))
+    synchronize(&policy)
         .err()
         .expect("an empty body must not replace a good file");
     server.join().unwrap();
@@ -3289,7 +3297,7 @@ fn synchronization_restores_a_deleted_destination_from_an_empty_body() {
         content_sha256: Some(sha256_hex(b"good content")),
         ..Default::default()
     };
-    let outcome = perform_synchronization(&policy, &NetworkGovernor::new(4)).unwrap();
+    let outcome = synchronize(&policy).unwrap();
     server.join().unwrap();
     assert!(outcome.changed);
     assert_eq!(fs::read(root.join("mirror.bin")).unwrap(), b"");
@@ -3312,7 +3320,7 @@ fn synchronization_accepts_an_empty_body_when_the_file_was_empty_before() {
         content_sha256: Some(sha256_hex(b"")),
         ..Default::default()
     };
-    let outcome = perform_synchronization(&policy, &NetworkGovernor::new(4)).unwrap();
+    let outcome = synchronize(&policy).unwrap();
     server.join().unwrap();
     assert!(!outcome.changed);
     fs::remove_dir_all(root).unwrap();
@@ -3341,7 +3349,7 @@ fn synchronization_without_overwrite_keeps_a_target_that_appears_during_the_run(
         interval_minutes: 60,
         ..Default::default()
     };
-    let outcome = perform_synchronization(&policy, &NetworkGovernor::new(4)).unwrap();
+    let outcome = synchronize(&policy).unwrap();
     server.join().unwrap();
     assert!(outcome.changed);
     assert_eq!(fs::read(&destination).unwrap(), b"made meanwhile");
