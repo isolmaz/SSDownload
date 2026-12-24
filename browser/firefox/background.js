@@ -15,6 +15,7 @@ const MAX_MEDIA_PER_TAB = 200;
 const REQUEST_CONTEXT_MAX_AGE = 120000;
 const CAPABILITY_CACHE_AGE = 60000;
 const CAPABILITY_ERROR_AGE = 5000;
+const CAPABILITY_MISMATCH = "SSD-BRG-006";
 const SESSION_SAVE_DELAY = 750;
 const DUPLICATE_ADD_WINDOW = 10000;
 // The page markup a handoff may carry for the error report, bounded in bytes: a truncated
@@ -162,9 +163,18 @@ function toggleDetection() {
   }).catch(() => {});
   return toggleTask;
 }
+// The manifests also inject into blob:, data: and filesystem: frames (match_origin_as_fallback):
+// the browser ran the script there for the origin that created the frame, so only a frame this
+// extension's own pages created is refused. A data: frame has an opaque origin and names no creator.
+function fallbackFrame(sender) {
+  const scheme = /^(?:blob|data|filesystem):/i.exec(String(sender.url || ""))?.[0];
+  if (!scheme) return false;
+  const creator = typeof sender.origin === "string" ? sender.origin : String(sender.url).slice(scheme.length);
+  return !`${creator}/`.startsWith(api.runtime.getURL(""));
+}
 function isExtensionContent(sender) {
   return sender?.id===api.runtime?.id && Number.isInteger(sender.tab?.id)
-    && (!!safeUrl(sender.url) || sender.url==="about:blank" || sender.url==="about:srcdoc");
+    && (!!safeUrl(sender.url) || sender.url==="about:blank" || sender.url==="about:srcdoc" || fallbackFrame(sender));
 }
 function validBrowserTabId(value) { return Number.isInteger(value) && value >= 0; }
 function validTicket(key, value) {
@@ -321,11 +331,10 @@ function writeSession() {
       }
       if (entries.length) media.unshift([tabId, entries]);
     }
-    const retained = new Set(media.map(([id])=>id));
     const discovery = { media, status: Array.from(tabStatus), plays: Array.from(playTimes),
-      frames:boundedEntries(Array.from(frames).filter(([,f])=>retained.has(f.tabId)),1024*1024),
+      frames:boundedEntries(Array.from(frames),1024*1024),
       links:boundedEntries(Array.from(manifestLinks),1024*1024),
-      contexts:boundedEntries(Array.from(requestContexts).filter(([,context])=>retained.has(context.tabId) && Date.now()-context.observedAt<=REQUEST_CONTEXT_MAX_AGE),512*1024) };
+      contexts:boundedEntries(Array.from(requestContexts).filter(([,context])=>Date.now()-context.observedAt<=REQUEST_CONTEXT_MAX_AGE),512*1024) };
     sessionWrite = sessionWrite
       .then(() => invoke(api.storage.session, "set", { discovery }))
       // A later successful save clears an earlier failure so a transient storage
@@ -987,7 +996,9 @@ function validateCapabilities(response) {
     // An app with a later protocol or capability set than this extension knows makes the
     // extension the side to update; anything else asks for the app's update.
     const laterApp=value?.protocol>2 || (value?.protocol===2 && value?.capability_version>3);
-    throw new Error(laterApp?t("capabilityExtensionOutdated"):t("capabilityProtocolMismatch"));
+    const error=new Error(laterApp?t("capabilityExtensionOutdated"):t("capabilityProtocolMismatch"));
+    error.code=CAPABILITY_MISMATCH;
+    throw error;
   }
   // Authorized source refreshes are the only jobs the browser transfer may start;
   // the desktop lists them here and re-checks the identity on every start.
@@ -1048,7 +1059,8 @@ async function refreshCapabilities() {
       if (capabilityState.completedJobs !== null) noteCompletedJobs(capabilityState.completedJobs);
     } catch(error) {
       const raw=String(error?.message||error);
-      capabilityState={status:"error",usageModes:null,sourceRefreshJobs:[],checkedAt:Date.now(),error:nativeErrorMessage(error),
+      capabilityState={status:"error",usageModes:null,sourceRefreshJobs:[],checkedAt:Date.now(),
+        error:error?.code===CAPABILITY_MISMATCH?raw:nativeErrorMessage(error),
         appMissing:APP_MISSING.test(raw)&&!/forbidden/i.test(raw)};
     }
     // A tab switch or a debounced discovery refresh re-reads facts the tabs
@@ -1066,7 +1078,8 @@ async function refreshCapabilities() {
 }
 function modeAllows(kind) {
   const modes=capabilityState.status==="ready"?capabilityState.usageModes:null;
-  if(kind==="media"||kind==="inspect"||kind==="relay") return !!modes&&(modes.video||modes.audio||modes.file);
+  if(kind==="media") return !!modes&&(modes.video||modes.audio);
+  if(kind==="inspect"||kind==="relay") return !!modes&&(modes.video||modes.audio||modes.file);
   return !!modes?.[kind];
 }
 
@@ -1366,7 +1379,7 @@ async function mediaRequest(tabId, item, session, kind, pageHtml) {
   const tracks = (item.tracks || []).filter(track => ["subtitles", "captions"].includes(track.kind) && safeUrl(track.url) && track.language);
   for (const track of tracks) {
     const context = item.requestChain?.find(entry => entry.url === track.url);
-    const access = await sessionMetadata(tabId, { ...item, url: track.url, requestHeaders: context?.headers || {}, requestContext: context || item.requestContext, requestChain: [] });
+    const access = await sessionMetadata(tabId, { ...item, url: track.url, requestHeaders: context?.requestHeaders || {}, requestContext: context || item.requestContext, requestChain: [] });
     (request.external_subtitles ||= []).push({ url: track.url, language: track.language, label: track.label || track.language,
       kind: track.kind, is_default: Boolean(track.isDefault), headers: access.headers, referer: access.referer });
     if (access.session_cookies?.length) (request.session_cookies ||= []).push(...access.session_cookies);
@@ -1394,7 +1407,7 @@ async function openMediaPicker(tabId, item, frameId, requestedKind) {
     return response;
   } catch (error) {
     logEvent("ext.media.fail", { level: "warn", outcome: "failed", code: replyCode(error) || "SSD-BRG-005", host: urlHost(source.url), detail: String(error?.message || error).slice(0,300) });
-    if (replyCode(error) === "SSD-MED-002") notifyNoSingleMedia(tabId);
+    if (replyCode(error) === "SSD-MED-002") notifyNoSingleMedia(tabId, frame);
     throw error;
   }
 }
@@ -1541,13 +1554,13 @@ async function createMenus() {
 }
 // The desktop window may be hidden behind the browser; a status line on the page
 // affordance is the only feedback a context-menu action can produce.
-function notifyTab(tabId, message, error = false) {
+function notifyTab(tabId, message, error = false, frameId = 0) {
   if (!api.tabs?.sendMessage || !Number.isInteger(tabId)) return;
-  invoke(api.tabs, "sendMessage", tabId, { channel: "ssdownload-background", command: "status", message, error }).catch(() => {});
+  invoke(api.tabs, "sendMessage", tabId, { channel: "ssdownload-background", command: "status", message, error }, { frameId }).catch(() => {});
 }
-function notifyNoSingleMedia(tabId) {
+function notifyNoSingleMedia(tabId, frameId) {
   if (!api.tabs?.sendMessage || !Number.isInteger(tabId)) return;
-  invoke(api.tabs, "sendMessage", tabId, { channel: "ssdownload-background", command: "no-single-media" }).catch(() => {});
+  invoke(api.tabs, "sendMessage", tabId, { channel: "ssdownload-background", command: "no-single-media" }, { frameId }).catch(() => {});
 }
 // Candidate flags change while the page runs, so the explicit-selection submenu is
 // rebuilt on a short debounce; the menu signature keeps an unchanged list free.
@@ -1556,7 +1569,7 @@ function scheduleMenuRefresh() {
   if (menuRefreshTimer) return;
   menuRefreshTimer = setTimeout(() => { menuRefreshTimer = null; createMenus().catch(() => {}); }, 250);
 }
-async function runGuarded(tabId, purpose, task, host) {
+async function runGuarded(tabId, purpose, task, host, frameId = 0) {
   try {
     // A click that wakes a suspended worker is handled before the stored switch has been
     // read; the default would let a submission through while the switch is off.
@@ -1574,13 +1587,19 @@ async function runGuarded(tabId, purpose, task, host) {
   } catch (error) {
     tabStatus.set(tabId, { message: error.message, error: true });
     logEvent("ext.menu.fail", { level: "warn", outcome: "failed", code: replyCode(error) || "SSD-EXT-010", host, detail: purpose });
-    notifyTab(tabId, String(error?.message || error), true);
+    notifyTab(tabId, String(error?.message || error), true, frameId);
     throw error;
   }
 }
+// The document itself or an embed it loads, owned by no player: a site-level entry, which the
+// desktop offers only with site entries. A player's own page candidate is no such entry.
+function isPageLevel(item) {
+  return item.kind === "page" && item.playerId === null;
+}
 // Every selectable source of one tab, flags included, so the submenu can list them.
 function selectableRecords(tabId) {
-  return videoRecords(tabId).filter(item => item.selectable === true && item.downloadable === true);
+  return videoRecords(tabId).filter(item => item.selectable === true && item.downloadable === true
+    && (capabilityState.siteEntries === true || !isPageLevel(item)));
 }
 // One exact source for a context-menu gesture. The acted-on address wins when exactly one
 // source has it; a page with exactly one selectable source is unambiguous; anything else
@@ -1643,27 +1662,28 @@ api.contextMenus.onClicked.addListener((info, tab) => {
   const menuId = String(info.menuItemId || "");
   const pageUrl = info.pageUrl || (tab && tab.url) || null;
   const target = info.linkUrl || info.srcUrl || pageUrl;
+  const frameId = Number.isInteger(info.frameId) ? info.frameId : 0;
   if (menuId.startsWith("ssdownload-candidate:")) {
     const chosen = candidateMenus.get(tabId)?.[Number(menuId.slice("ssdownload-candidate:".length))];
-    if (!chosen) { notifyTab(tabId, t("candidateListRefreshed"), true); return; }
+    if (!chosen) { notifyTab(tabId, t("candidateListRefreshed"), true, frameId); return; }
     const chosenKind = chosen.kind === "audio" ? "audio" : "video";
-    runGuarded(tabId, chosenKind, () => openMediaPicker(tabId, { ...chosen, confirmed: true }, chosen.frameId, chosenKind), urlHost(chosen.url)).catch(() => {});
+    runGuarded(tabId, chosenKind, () => openMediaPicker(tabId, { ...chosen, confirmed: true }, chosen.frameId, chosenKind), urlHost(chosen.url), frameId).catch(() => {});
     return;
   }
   if (menuId.startsWith("ssdownload-relay-restart:") || menuId.startsWith("ssdownload-relay:")) {
     const restart = menuId.startsWith("ssdownload-relay-restart:");
     const index = Number(menuId.slice((restart ? "ssdownload-relay-restart:" : "ssdownload-relay:").length));
     const job = relayMenus.get(tabId)?.[index];
-    if (!job) { notifyTab(tabId, t("relayListRefreshed"), true); return; }
-    runGuarded(tabId, "relay", () => startRelayForJob(tabId, job, restart), urlHost(job.pageUrl)).catch(() => {});
+    if (!job) { notifyTab(tabId, t("relayListRefreshed"), true, frameId); return; }
+    runGuarded(tabId, "relay", () => startRelayForJob(tabId, job, restart), urlHost(job.pageUrl), frameId).catch(() => {});
     return;
   }
   if (menuId === "ssdownload-session-grant") {
-    grantSessionConsent(tabId, pageUrl || target).then(result => notifyTab(tabId, t("sessionGranted", result.site))).catch(error => notifyTab(tabId, error.message, true));
+    grantSessionConsent(tabId, pageUrl || target).then(result => notifyTab(tabId, t("sessionGranted", result.site), false, frameId)).catch(error => notifyTab(tabId, error.message, true, frameId));
     return;
   }
   if (menuId === "ssdownload-session-revoke") {
-    revokeSessionConsent(tabId, pageUrl || target).then(result => notifyTab(tabId, t("sessionRevoked", result.site))).catch(error => notifyTab(tabId, error.message, true));
+    revokeSessionConsent(tabId, pageUrl || target).then(result => notifyTab(tabId, t("sessionRevoked", result.site), false, frameId)).catch(error => notifyTab(tabId, error.message, true, frameId));
     return;
   }
   if (menuId === "ssdownload-app") {
@@ -1671,7 +1691,7 @@ api.contextMenus.onClicked.addListener((info, tab) => {
       .then(() => { tabStatus.set(tabId, { message: null, error: false }); })
       .catch(error => {
         tabStatus.set(tabId, { message: error.message, error: true });
-        notifyTab(tabId, error.message, true);
+        notifyTab(tabId, error.message, true, frameId);
         logEvent("ext.app.open", { level: "warn", outcome: "failed", code: replyCode(error) || "SSD-BRG-005", detail: String(error?.message || error).slice(0,300) });
       });
     return;
@@ -1679,12 +1699,19 @@ api.contextMenus.onClicked.addListener((info, tab) => {
   if (menuId === "ssdownload-link") {
     if (!safeUrl(target)) return;
     // A normal file is the only direct submission left; media always opens the picker.
-    runGuarded(tabId, "file", () => contextAdd(tabId, target, "file", pageUrl, null, info.frameId), urlHost(target)).catch(() => {});
+    runGuarded(tabId, "file", () => contextAdd(tabId, target, "file", pageUrl, null, info.frameId), urlHost(target), frameId).catch(() => {});
     return;
   }
-  if (menuId === "ssdownload-media" || menuId === "ssdownload-video" || menuId === "ssdownload-page" || menuId === "ssdownload-audio") {
+  if (menuId === "ssdownload-media") {
+    runGuarded(tabId, "media", () => {
+      const kind = modeAllows("video") ? "video" : "audio";
+      return openMediaPicker(tabId, mediaCandidate(tabId, info, tab, kind), null, kind);
+    }, urlHost(target), frameId).catch(() => {});
+    return;
+  }
+  if (menuId === "ssdownload-video" || menuId === "ssdownload-page" || menuId === "ssdownload-audio") {
     const kind = menuId === "ssdownload-audio" ? "audio" : "video";
-    runGuarded(tabId, kind, () => openMediaPicker(tabId, mediaCandidate(tabId, info, tab, kind), null, kind), urlHost(target)).catch(() => {});
+    runGuarded(tabId, kind, () => openMediaPicker(tabId, mediaCandidate(tabId, info, tab, kind), null, kind), urlHost(target), frameId).catch(() => {});
     return;
   }
   if (!safeUrl(target)) return;
@@ -1908,7 +1935,7 @@ async function handleContentMessage(message, sender) {
     // for - no genuine player evidence, preview-only, a blocked response - has no such
     // record, and its refusal states what discovery knows instead of handing the page
     // address over as if it were the film.
-    const page=videoRecords(tabId).find(item=>item.playerId===null && item.kind==="page" && item.frameId===frameId && item.url===frame.url);
+    const page=videoRecords(tabId).find(item=>isPageLevel(item) && item.frameId===frameId && item.url===frame.url);
     if (!page) throw new Error(t("pageNoVerifiedSource"));
     if (page.downloadable !== true) throw new Error(page.note || t("pageNotDownloadable"));
     const response = await openMediaPicker(tabId, page, frameId, mediaKind);
