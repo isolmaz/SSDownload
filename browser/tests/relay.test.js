@@ -10,9 +10,10 @@ const context=vm.createContext({Uint8Array,Uint32Array,atob,btoa});
 loadI18n(context);
 vm.runInContext(fs.readFileSync(path.join(__dirname,"../chromium/relay-sha256.js"),"utf8"),context);
 // relay-background.js runs in its own context after i18n.js, like the service worker's importScripts list.
+// Time stands still there unless a test brings its own timers.
 function runRelayBackground(globals){
   globals.browser.i18n||=i18nApi();
-  const relayContext=vm.createContext(globals);
+  const relayContext=vm.createContext({setTimeout(){return 1;},clearTimeout(){},...globals});
   loadI18n(relayContext);
   // The worker imports the code table before the relay, as service-worker.js does.
   vm.runInContext(fs.readFileSync(path.join(__dirname,"../chromium/codes.js"),"utf8"),relayContext);

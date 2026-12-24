@@ -13,6 +13,9 @@
   const MAX_CHUNK_BYTES = 512 * 1024;
   const MAX_NATIVE_FRAME_BYTES = 1024 * 1024;
   const MAX_NATIVE_QUEUE_BYTES = 8 * 1024 * 1024;
+  // The desktop may first have to write a large file to a slow disk; a host that is silent for
+  // longer than this will not answer any more.
+  const NATIVE_REPLY_LIMIT = 120000;
   const nativeEncoder = new TextEncoder();
   const MAX_CHECKPOINT_BYTES = 4096;
   const MAX_SAVED_BYTES = 512 * 1024;
@@ -81,7 +84,7 @@
     const previous = nativePort;
     nativePort = null;
     if (previous) { try { previous.disconnect(); } catch (_) {} }
-    if (nativeCurrent) { nativeCurrent.reject(failure); nativeCurrent = null; }
+    if (nativeCurrent) { clearTimeout(nativeCurrent.deadline); nativeCurrent.reject(failure); nativeCurrent = null; }
     while (nativeQueue.length) nativeQueue.shift().reject(failure);
     nativeQueueBytes = 0;
     pauseAfterNativeDisconnect(failure);
@@ -97,6 +100,7 @@
         const current = nativeCurrent;
         nativeCurrent = null;
         if (!current) { resetPort(new Error(t("relayUnexpectedNativeReply"))); return; }
+        clearTimeout(current.deadline);
         nativeQueueBytes -= current.bytes;
         if (!response || typeof response.ok !== "boolean") current.reject(new Error(t("nativeInvalidReply")));
         else current.resolve(response);
@@ -117,6 +121,7 @@
     try {
       nativeCurrent = next;
       connectPort().postMessage(next.message);
+      next.deadline = setTimeout(() => resetPort(new Error(t("relayNativeNoReply"))), NATIVE_REPLY_LIMIT);
     } catch (error) {
       nativeCurrent = null;
       nativeQueueBytes -= next.bytes;
@@ -194,10 +199,10 @@
   }
 
   // The persistent port keeps the service worker and a native host process alive; once no job
-  // is recorded and nothing is queued or in flight it has no purpose. The next command
-  // reconnects, and a port that is closed here never reports a disconnect to resetPort.
+  // runs and nothing is queued or in flight it has no purpose. The next command reconnects, and
+  // a port that is closed here never reports a disconnect to resetPort.
   function closeIdlePort() {
-    if (!nativePort || jobs.size || nativeCurrent || nativeQueue.length) return;
+    if (!nativePort || [...jobs.values()].some(state => !state.paused) || nativeCurrent || nativeQueue.length) return;
     const port = nativePort;
     nativePort = null;
     try { port.disconnect(); } catch (_) {}
