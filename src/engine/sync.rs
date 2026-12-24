@@ -147,7 +147,7 @@ pub(super) fn perform_synchronization(
             "The synchronization temporary file could not be created",
         ))?;
     let sync_control = TransferControl::default();
-    let mut easy = network.wildcard_easy(&sync_control)?;
+    let mut easy = network.wildcard_easy(&policy.url, &sync_control)?;
     easy.url(&policy.url)?;
     easy.follow_location(true)?;
     easy.max_redirections(10)?;

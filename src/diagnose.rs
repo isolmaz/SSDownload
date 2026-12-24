@@ -218,7 +218,7 @@ pub(crate) fn fetch_page_markup(
     if !matches!(parsed.scheme(), "http" | "https") || parsed.host().is_none() {
         return None;
     }
-    let mut easy = network.wildcard_easy(&Default::default()).ok()?;
+    let mut easy = network.wildcard_easy(parsed.as_str(), &Default::default()).ok()?;
     restrict_to_http(&mut easy).ok()?;
     easy.url(parsed.as_str()).ok()?;
     easy.useragent(crate::tools::USER_AGENT).ok()?;

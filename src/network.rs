@@ -429,14 +429,21 @@ impl NetworkGovernor {
             control.clone(),
             Some(first_socket),
         )?;
-        crate::proxy::current().apply(&mut easy, Some(&host), false);
+        crate::proxy::current().apply(&mut easy, &host, false);
         Ok(easy)
     }
 
-    /// Automatic curl redirects have no safe hostname hand-off point before the
-    /// next socket callback. A wildcard slot conservatively counts against every
-    /// currently known host, so an undisclosed redirect cannot bypass a host cap.
-    pub(crate) fn wildcard_easy(&self, control: &TransferControl) -> Result<GovernedEasy> {
+    /// A handle for `url` that follows redirects on its own. Automatic curl redirects
+    /// have no safe hostname hand-off point before the next socket callback. A wildcard
+    /// slot conservatively counts against every currently known host, so an undisclosed
+    /// redirect cannot bypass a host cap.
+    pub(crate) fn wildcard_easy(
+        &self,
+        url: &str,
+        control: &TransferControl,
+    ) -> Result<GovernedEasy> {
+        let url = Url::parse(url).context(crate::i18n::ui("URL geçersiz", "The URL is invalid"))?;
+        let host = canonical_host(&url)?;
         let first_socket = self.acquire_wildcard(control)?;
         let mut easy = GovernedEasy::new(
             self.clone(),
@@ -444,7 +451,7 @@ impl NetworkGovernor {
             control.clone(),
             Some(first_socket),
         )?;
-        crate::proxy::current().apply(&mut easy, None, false);
+        crate::proxy::current().apply_with_redirects(&mut easy, &host);
         Ok(easy)
     }
 
@@ -453,7 +460,7 @@ impl NetworkGovernor {
         let reservation = self.reserve_ftp(host.clone(), control)?;
         let mut easy = GovernedEasy::new(self.clone(), CurlScope::Ftp, control.clone(), None)
             .map(|easy| easy.with_ftp_reservation(reservation))?;
-        crate::proxy::current().apply(&mut easy, Some(&host), true);
+        crate::proxy::current().apply(&mut easy, &host, true);
         Ok(easy)
     }
 

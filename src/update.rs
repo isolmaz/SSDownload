@@ -187,7 +187,7 @@ fn fetch_document(
     limit: usize,
     staging: bool,
 ) -> Result<Vec<u8>> {
-    let mut easy = network.wildcard_easy(&Default::default())?;
+    let mut easy = network.wildcard_easy(url, &Default::default())?;
     restrict_transport(&mut easy, staging)?;
     easy.url(url)?;
     easy.useragent(USER_AGENT)?;
@@ -596,7 +596,7 @@ fn download_setup(
             destination.display()
         )
     })?;
-    let mut easy = network.wildcard_easy(&Default::default())?;
+    let mut easy = network.wildcard_easy(&manifest.url, &Default::default())?;
     restrict_transport(&mut easy, staging)?;
     easy.url(&manifest.url)?;
     easy.useragent(USER_AGENT)?;
