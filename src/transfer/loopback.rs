@@ -1177,17 +1177,15 @@ fn every_report_of_a_download_names_its_phase() {
         assert!(
             names
                 .iter()
-                .all(|name| ["downloading", "completing"].contains(name)),
+                .all(|name| ["downloading", "completing", "verifying"].contains(name)),
             "{connections} connection(s): {names:?}"
         );
-        // The last report of a download over several connections says that it completes; a single
-        // connection reports it is downloading until it is done.
-        let last = if connections == 1 {
-            "downloading"
-        } else {
-            "completing"
-        };
-        assert_eq!(names.last(), Some(&last), "{connections} connection(s)");
+        // A digest of a file of this size is looked up before it is published.
+        assert_eq!(
+            names.last(),
+            Some(&"verifying"),
+            "{connections} connection(s)"
+        );
     }
 }
 
@@ -3062,7 +3060,8 @@ fn a_worker_that_has_closed_its_socket_waits_for_a_new_connection_before_it_take
 #[test]
 fn a_lease_with_less_to_come_than_two_minimum_pieces_is_left_to_its_worker() {
     // Two leases of 4 MiB less one byte. The second is slow, so the worker of the first is idle
-    // for a second, while the second has one byte less to come than the least that is cut.
+    // for a second, while the second has one byte less to come than the least that is cut from a
+    // lease which ends within seconds.
     let size = 8 * MIB - 2;
     let lease = size / 2;
     let server = Server::start(Config {
@@ -5571,8 +5570,8 @@ fn a_fresh_target_on_another_host_gets_a_new_handle_and_not_the_site_login_of_th
 fn a_renewal_does_not_stall_the_download_while_another_job_takes_the_slot_it_gave_up() {
     // The original address is on a slow host of its own and the signed addresses are on the
     // host that another job also downloads from, under a limit of two connections per host. The
-    // refused worker frees its slot and the other job takes it; the download must not wait for
-    // that job to end.
+    // other job takes the first slot that a worker gives up, for the other job or to ask for a
+    // new address; the download must not wait for that job to end.
     let size = 40 * MIB + 123;
     let target = Server::start(Config {
         size,
@@ -6142,7 +6141,9 @@ fn a_restart_between_the_first_mismatch_and_the_second_download_allows_no_third(
     .unwrap_err();
     assert!(!is_trf_003(&error), "{error:#}");
     assert_eq!(heads(&server), 1);
-    assert!(!part_path(&output).exists() && !state_path(&output).exists());
+    // The file stays until the second download brings its bytes, but nothing continues it.
+    assert!(part_path(&output).exists());
+    assert_eq!(retained_bytes(&output), Some(0));
     let record = digest::retry_record(&state_path(&output));
     assert_eq!(
         digest::first_download(&record),
