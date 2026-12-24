@@ -8847,6 +8847,8 @@ mod tests {
         resume: bool,
         /// Ends the first transfer after this many bytes.
         cut_first_transfer: Option<usize>,
+        /// What `SIZE` answers when it should differ from the length of the file.
+        reported_size: Option<u64>,
     }
 
     /// A scripted FTP server on loopback: anonymous login, passive transfers, and the
@@ -8870,6 +8872,7 @@ mod tests {
                 behavior.modification_time,
                 behavior.resume,
                 Mutex::new(behavior.cut_first_transfer),
+                behavior.reported_size.unwrap_or(payload.len() as u64),
             ));
             let thread = {
                 let (commands, stop) = (commands.clone(), stop.clone());
@@ -8921,10 +8924,10 @@ mod tests {
     fn ftp_session(
         stream: TcpStream,
         payload: &[u8],
-        behavior: &(bool, bool, Mutex<Option<usize>>),
+        behavior: &(bool, bool, Mutex<Option<usize>>, u64),
         commands: &Mutex<Vec<String>>,
     ) {
-        let (modification_time, resume, cut_first_transfer) = behavior;
+        let (modification_time, resume, cut_first_transfer, reported_size) = behavior;
         stream
             .set_read_timeout(Some(Duration::from_secs(10)))
             .unwrap();
@@ -8951,7 +8954,7 @@ mod tests {
                 "CWD" => send("250 directory changed"),
                 "TYPE" => send("200 type set"),
                 "MDTM" if *modification_time => send("213 20260101000000"),
-                "SIZE" => send(&format!("213 {}", payload.len())),
+                "SIZE" => send(&format!("213 {reported_size}")),
                 "REST" if *resume => {
                     rest = argument.parse().unwrap();
                     send("350 restarting");
@@ -9005,6 +9008,80 @@ mod tests {
     }
 
     #[test]
+    fn an_ftp_file_that_does_not_fit_is_refused_before_it_is_transferred() {
+        let server = FtpFixture::start(
+            patterned(128),
+            FtpBehavior {
+                modification_time: true,
+                resume: true,
+                cut_first_transfer: None,
+                reported_size: Some(1 << 60),
+            },
+        );
+        let directory = TestDirectory::new("ftp-no-room");
+        ftp_download(&server, &directory.0.join("payload.bin")).unwrap_err();
+        assert!(
+            !server
+                .commands()
+                .iter()
+                .any(|command| command.starts_with("RETR")),
+            "{:#?}",
+            server.commands()
+        );
+    }
+
+    #[test]
+    fn an_ftp_file_that_is_whole_on_disk_is_finished_when_its_server_has_gone() {
+        let payload = patterned(128);
+        let server = FtpFixture::start(
+            payload.clone(),
+            FtpBehavior {
+                modification_time: true,
+                resume: true,
+                cut_first_transfer: None,
+                reported_size: None,
+            },
+        );
+        let directory = TestDirectory::new("ftp-whole");
+        let output = directory.0.join("payload.bin");
+        let request = AddRequest {
+            checksum: Some(hex::encode(Sha256::digest(&payload))),
+            ..local_request(server.url())
+        };
+        let attempt = |control: &TransferControl| {
+            download(
+                &request,
+                &output,
+                control,
+                &NetworkGovernor::new(16),
+                1,
+                None,
+                &mut |progress| {
+                    // The check of the finished file is what the first attempt is paused in.
+                    if progress.phase_name == "verifying" {
+                        control.pause();
+                    }
+                },
+            )
+        };
+        attempt(&TransferControl::default()).unwrap_err();
+        assert_eq!(retained_bytes(&output), Some(128));
+        drop(server);
+
+        let result = download(
+            &request,
+            &output,
+            &TransferControl::default(),
+            &NetworkGovernor::new(16),
+            1,
+            None,
+            &mut |_| {},
+        )
+        .unwrap_or_else(|error| panic!("{error:#}"));
+        assert_eq!(fs::read(result.path).unwrap(), payload);
+    }
+
+    #[test]
     fn an_ftp_partial_without_a_modification_time_restarts_from_zero() {
         let payload = patterned(128);
         let server = FtpFixture::start(
@@ -9013,6 +9090,7 @@ mod tests {
                 modification_time: false,
                 resume: true,
                 cut_first_transfer: Some(31),
+                reported_size: None,
             },
         );
         let directory = TestDirectory::new("ftp-no-mdtm");
@@ -9043,6 +9121,7 @@ mod tests {
                 modification_time: true,
                 resume: false,
                 cut_first_transfer: Some(31),
+                reported_size: None,
             },
         );
         let directory = TestDirectory::new("ftp-no-rest");
@@ -9079,6 +9158,7 @@ mod tests {
                 modification_time: true,
                 resume: true,
                 cut_first_transfer: Some(31),
+                reported_size: None,
             },
         );
         let directory = TestDirectory::new("ftp-longer-part");
@@ -9111,6 +9191,7 @@ mod tests {
                 modification_time: true,
                 resume: true,
                 cut_first_transfer: None,
+                reported_size: None,
             },
         );
         let directory = TestDirectory::new("ftp-complete");
@@ -9322,6 +9403,7 @@ mod tests {
                 modification_time: true,
                 resume: true,
                 cut_first_transfer: Some(31),
+                reported_size: None,
             },
         );
         let directory = TestDirectory::new("held-state-ftp");

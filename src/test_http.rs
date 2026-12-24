@@ -155,6 +155,8 @@ pub struct Config {
     pub head_hung: bool,
     /// Without it a `GET` answer has no `Content-Length` and its body ends with the connection.
     pub get_length_header: bool,
+    /// A 206 answer has no `Content-Length` and its body ends with the connection.
+    pub partial_unframed: bool,
     pub etag: EtagKind,
     /// Every request gets its own ETag for the same body.
     pub vary_etag: bool,
@@ -220,7 +222,8 @@ pub struct Config {
     pub scripted: Vec<Scripted>,
     pub redirect: Option<Redirect>,
     pub signing: Option<Signing>,
-    /// A request for a signed address that has expired is answered with this status and no body.
+    /// A request for a signed address that has expired is answered with this status and no body;
+    /// a redirect leads to `/login`.
     pub expiry: Option<u16>,
     /// The signed addresses issued from this ordinal on answer as a web page (text/html).
     pub signed_pages_from: Option<usize>,
@@ -248,6 +251,11 @@ pub struct Config {
     /// The n-th `HEAD` (from 0) is answered with this status and no body when its entry is
     /// `Some`; the others are served as usual.
     pub head_statuses: Vec<Option<u16>>,
+    /// The requests with these indexes (counting every request, from 0) are answered with the
+    /// status beside them and no body.
+    pub statuses: Vec<(usize, u16)>,
+    /// Header lines are sent with one byte per character (ISO-8859-1) instead of as UTF-8.
+    pub latin1_headers: bool,
     pub documents: Vec<Document>,
     /// A request for a digest file (see `Server::lookups`) is answered only after this long.
     pub lookup_delay: Option<Duration>,
@@ -268,6 +276,7 @@ impl Default for Config {
             head_dropped: false,
             head_hung: false,
             get_length_header: true,
+            partial_unframed: false,
             etag: EtagKind::Strong,
             vary_etag: false,
             last_modified: true,
@@ -309,6 +318,8 @@ impl Default for Config {
             extra_headers: Vec::new(),
             head_extra_headers: Vec::new(),
             head_statuses: Vec::new(),
+            statuses: Vec::new(),
+            latin1_headers: false,
             documents: Vec::new(),
             lookup_delay: None,
             logged_headers: vec!["authorization".into(), "cookie".into(), "referer".into()],
@@ -1077,7 +1088,11 @@ fn plan(shared: &Shared, request: &Request, index: usize, over_limit: bool) -> R
     }
     if let Some(status) = config.expiry {
         if signed_address_expired(shared, &request.path) {
-            return Reply::empty(status);
+            let mut reply = Reply::empty(status);
+            if (300..400).contains(&status) {
+                reply.headers.push("Location: /login".into());
+            }
+            return reply;
         }
     }
     if let Some(document) = config
@@ -1131,6 +1146,9 @@ fn plan(shared: &Shared, request: &Request, index: usize, over_limit: bool) -> R
         if let Some(Some(status)) = config.head_statuses.get(heads_seen - 1) {
             return Reply::empty(*status);
         }
+    }
+    if let Some((_, status)) = config.statuses.iter().find(|(at, _)| *at == index) {
+        return Reply::empty(*status);
     }
     let version = if index >= shared.switch_from.load(Ordering::Acquire)
         || config
@@ -1278,6 +1296,8 @@ fn plan(shared: &Shared, request: &Request, index: usize, over_limit: bool) -> R
                         length: if bodiless { 0 } else { end - start + 1 },
                         body: (!bodiless).then_some((start, end - start + 1)),
                         version,
+                        close: config.partial_unframed,
+                        omit_length: config.partial_unframed,
                         ..Reply::empty(206)
                     }
                 }
@@ -1405,7 +1425,12 @@ fn answer(
         head.push_str("Connection: close\r\n");
     }
     head.push_str("\r\n");
-    if stream.write_all(head.as_bytes()).is_err() {
+    let head: Vec<u8> = if config.latin1_headers {
+        head.chars().map(|character| character as u8).collect()
+    } else {
+        head.into_bytes()
+    };
+    if stream.write_all(&head).is_err() {
         return false;
     }
     if let Some(document) = &reply.document {
