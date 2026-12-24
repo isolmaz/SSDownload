@@ -700,3 +700,31 @@ fn a_long_name_outside_the_basic_plane_leaves_room_for_every_suffix() {
     assert_eq!(job.state, JobState::Completed, "{:?}", job.error);
     assert_eq!(fs::read(&job.path).unwrap(), vec![1; 4096]);
 }
+
+#[test]
+fn the_shares_of_the_global_limit_add_up_to_it_and_respect_each_own_limit() {
+    // (global limit, own limits) -> the limit of each job
+    for (global, own, expected) in [
+        (0, vec![None, Some(70)], vec![0, 70]),
+        (300, vec![None, None, None], vec![100, 100, 100]),
+        (300, vec![Some(50), None, None], vec![50, 125, 125]),
+        (300, vec![None, Some(500), Some(20)], vec![140, 140, 20]),
+        (300, vec![Some(500), Some(500), None], vec![100, 100, 100]),
+        (300, vec![Some(30), Some(40)], vec![30, 40]),
+        // No share may be 0, which would lift the limit.
+        (1, vec![None, None], vec![1, 1]),
+        (300, Vec::new(), Vec::new()),
+    ] {
+        assert_eq!(split_speed_limit(global, &own), expected, "{global} {own:?}");
+    }
+}
+
+#[test]
+fn only_a_retry_that_is_still_to_come_counts_as_work_ahead() {
+    let now = Instant::now();
+    let retry = |at| HashMap::from([("job".to_owned(), at)]);
+    assert!(retry_is_ahead(&retry(now + Duration::from_secs(60)), now));
+    // Its time has passed, and a closed window or a hold keeps the job waiting.
+    assert!(!retry_is_ahead(&retry(now), now));
+    assert!(!retry_is_ahead(&HashMap::new(), now));
+}

@@ -1657,7 +1657,8 @@ impl Actor {
             .jobs
             .values()
             .filter(|j| {
-                !matches!(j.state, JobState::Completed | JobState::AwaitingSource)
+                !j.state.is_terminal()
+                    && j.state != JobState::AwaitingSource
                     && j.remove_requested.is_none()
             })
             .map(|j| j.id.clone())
@@ -4099,7 +4100,7 @@ impl Actor {
             .map(|job| job.id.clone())
             .collect::<Vec<_>>();
         for id in forced {
-            if self.hold_for_disk_space(&id) {
+            if self.hold_for_disk_space(&id) || self.hold_for_running_downloads(&id) {
                 continue;
             }
             if let Err(error) = self.start_job(&id) {
@@ -4156,7 +4157,7 @@ impl Actor {
             let Some(id) = selected else {
                 break;
             };
-            if self.hold_for_disk_space(&id) {
+            if self.hold_for_disk_space(&id) || self.hold_for_running_downloads(&id) {
                 continue;
             }
             if let Err(error) = self.start_job(&id) {
@@ -4265,6 +4266,46 @@ impl Actor {
             let job = job.clone();
             if let Err(error) = self.store.save_job(&job) {
                 self.persistence_error = Some(error.to_string());
+            }
+        }
+        self.warning = Some(message);
+        self.publish();
+        true
+    }
+
+    /// Pauses a job that would start on space the running downloads still need.
+    fn hold_for_running_downloads(&mut self, id: &str) -> bool {
+        let Some(job) = self.jobs.get(id) else {
+            return false;
+        };
+        let running = self
+            .active
+            .iter()
+            .filter(|(_, active)| matches!(active.desired, DesiredStop::None))
+            .map(|(id, _)| id)
+            .chain(self.browser_transfers.keys())
+            .filter_map(|id| self.jobs.get(id));
+        let reserved = reserved_by_running_jobs(running, &job.path);
+        if reserved == 0 {
+            return false;
+        }
+        let needed = remaining_bytes(job).max(MIN_FREE_SPACE);
+        let Some(free) = free_space(&job.path) else {
+            return false;
+        };
+        if free >= needed.saturating_add(reserved) {
+            return false;
+        }
+        let mib = |bytes: u64| bytes.div_ceil(1024 * 1024);
+        let message = crate::i18n::ui_format!("Hedef diskte yeterli yer yok: {0} MiB gerekli, {1} MiB boş; süren indirmeler bunun {2} MiB kadarını kullanacak. Yer açın veya onların bitmesini bekleyip sürdürün.", "Not enough space on the destination disk: {0} MiB needed, {1} MiB free, and running downloads will use {2} MiB of it. Free some space or let them finish, then resume.", mib(needed), free / (1024 * 1024), mib(reserved));
+        if let Some(job) = self.jobs.get_mut(id) {
+            job.state = JobState::Paused;
+            job.force_start = false;
+            job.error = Some(message.clone());
+            job.phase = crate::i18n::ui("Disk alanı yetersiz", "Not enough disk space").into();
+            job.updated_at = Utc::now().timestamp();
+            if let Err(error) = self.store.save_job(job) {
+                self.persistence_error = Some(queue_save_stopped(&error));
             }
         }
         self.warning = Some(message);
@@ -4581,51 +4622,41 @@ impl Actor {
         settings.speed_limit_kib
     }
 
-    /// Jobs with their own limit run at it (capped by the global limit when one is set);
-    /// the remaining running jobs share the global limit equally.
+    /// Gives every transferring job its part of the global limit. A job that only merges or
+    /// verifies takes none; a playlist goes on to its next entry, so it always does.
     fn rebalance_speed_limits(&mut self) {
         let global = self.effective_speed_limit_kib().saturating_mul(1024);
-        let own_limit = |id: &str| {
-            self.jobs
-                .get(id)
-                .and_then(|job| job.request.speed_limit_kib)
-                .filter(|kib| *kib > 0)
-                .map(|kib| kib.saturating_mul(1024))
-        };
-        let shared = self
-            .active
-            .iter()
-            .filter(|(id, job)| matches!(job.desired, DesiredStop::None) && own_limit(id).is_none())
-            .count() as u64;
-        let per_job = if global == 0 || shared == 0 {
-            0
-        } else {
-            (global / shared).max(1)
-        };
+        let mut transferring = Vec::new();
         for (id, active) in &self.active {
-            let limit = if !matches!(active.desired, DesiredStop::None) {
-                0
-            } else if let Some(own) = own_limit(id) {
-                if global == 0 {
-                    own
-                } else {
-                    own.min(global)
-                }
-            } else {
-                per_job
+            if !matches!(active.desired, DesiredStop::None) {
+                active.control.set_speed_limit(0);
+                continue;
+            }
+            let Some(job) = self.jobs.get(id) else {
+                continue;
             };
-            active.control.set_speed_limit(limit);
+            if job.state != JobState::Processing || job.request.playlist {
+                let own = job.request.speed_limit_kib.filter(|kib| *kib > 0);
+                transferring.push((&active.control, own.map(|kib| kib.saturating_mul(1024))));
+            }
+        }
+        let own = transferring.iter().map(|(_, own)| *own).collect::<Vec<_>>();
+        for ((control, _), limit) in transferring.iter().zip(split_speed_limit(global, &own)) {
+            control.set_speed_limit(limit);
         }
         self.update_keep_awake();
     }
 
-    /// Asks Windows to stay awake (the display may still sleep) while a download runs.
-    /// The request belongs to the actor thread and is withdrawn when the last job stops.
+    /// Asks Windows to stay awake (the display may still sleep) while downloads are under way.
+    /// The request belongs to the actor thread and is withdrawn when none is.
     fn update_keep_awake(&mut self) {
         use windows_sys::Win32::System::Power::{
             SetThreadExecutionState, ES_CONTINUOUS, ES_SYSTEM_REQUIRED,
         };
-        let wanted = self.settings.keep_awake && !self.active.is_empty() && !self.stopping;
+        let running = !self.active.is_empty() || !self.browser_transfers.is_empty();
+        let wanted = self.settings.keep_awake
+            && !self.stopping
+            && (running || retry_is_ahead(&self.retry_at, Instant::now()));
         if wanted == self.keeping_awake {
             return;
         }
@@ -5432,6 +5463,71 @@ fn free_space(path: &Path) -> Option<u64> {
         )
     };
     (ok != 0).then_some(available)
+}
+
+/// The bytes a job still has to write, as far as its size is known.
+fn remaining_bytes(job: &Job) -> u64 {
+    job.total
+        .map_or(0, |total| total.saturating_sub(job.downloaded))
+}
+
+/// What the `running` jobs still have to write to the volume that holds `path`.
+fn reserved_by_running_jobs<'a>(running: impl Iterator<Item = &'a Job>, path: &Path) -> u64 {
+    let Some(volume) = volume_of(path) else {
+        return 0;
+    };
+    running
+        .filter(|job| remaining_bytes(job) > 0 && volume_of(&job.path).as_ref() == Some(&volume))
+        .map(remaining_bytes)
+        .fold(0, u64::saturating_add)
+}
+
+/// The mount point of the volume holding `path` (its folder, which need not exist yet), when
+/// Windows can tell.
+fn volume_of(path: &Path) -> Option<String> {
+    let folder = crate::winpath::wide_long(path.parent()?);
+    let mut mount = vec![0u16; folder.len() + 1];
+    let ok = unsafe {
+        windows_sys::Win32::Storage::FileSystem::GetVolumePathNameW(
+            folder.as_ptr(),
+            mount.as_mut_ptr(),
+            mount.len() as u32,
+        )
+    };
+    let length = mount.iter().position(|unit| *unit == 0)?;
+    (ok != 0).then(|| String::from_utf16_lossy(&mount[..length]).to_lowercase())
+}
+
+/// Divides the global limit among jobs with these own limits, all in bytes per second (0 = no
+/// limit). Each job gets an equal share; one whose own limit is lower keeps that, and the others
+/// divide what it leaves. Jobs with the same share get the very same number, because a changed
+/// limit makes a running media tool start again.
+fn split_speed_limit(global: u64, own: &[Option<u64>]) -> Vec<u64> {
+    let mut limits = own.iter().map(|own| own.unwrap_or(0)).collect::<Vec<_>>();
+    if global == 0 {
+        return limits;
+    }
+    let mut order = (0..own.len()).collect::<Vec<_>>();
+    order.sort_by_key(|index| own[*index].unwrap_or(u64::MAX));
+    let mut left = global;
+    for (position, index) in order.iter().enumerate() {
+        let share = (left / (order.len() - position) as u64).max(1);
+        match own[*index].filter(|own| *own < share) {
+            Some(own) => left -= own,
+            None => {
+                for index in &order[position..] {
+                    limits[*index] = share;
+                }
+                break;
+            }
+        }
+    }
+    limits
+}
+
+/// Whether a job waits for an automatic retry that is still to come.
+fn retry_is_ahead(retry_at: &HashMap<String, Instant>, now: Instant) -> bool {
+    retry_at.values().any(|at| *at > now)
 }
 
 #[cfg(test)]
