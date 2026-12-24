@@ -37,6 +37,10 @@ if ($Manifest.version -ne $Version) {
     throw "manifest.json version $($Manifest.version) does not match Cargo.toml $Version"
 }
 
+# Most of the add-on is a copy of browser/chromium; a stale copy must not be packaged.
+& python (Join-Path $PSScriptRoot 'sync-firefox-extension.py') --check
+if ($LASTEXITCODE -ne 0) { throw 'browser/firefox is not in sync with browser/chromium. Run: python scripts/sync-firefox-extension.py' }
+
 if (-not $OutputDirectory) { $OutputDirectory = "artifacts/$Version/extension" }
 $Dist = [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($ProjectRoot, $OutputDirectory))
 $XpiPath = Join-Path $Dist "SSDownload-$Version-firefox.xpi"
