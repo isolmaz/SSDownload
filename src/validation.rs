@@ -818,6 +818,8 @@ pub(crate) fn validate_proxy(proxy: &crate::model::ProxySettings) -> Result<()> 
 
 /// Upper bound of addresses one batch pattern may produce.
 pub(crate) const MAX_BATCH_URLS: usize = 1000;
+/// Upper bound of ranges in one batch address: each is one level of recursion.
+const MAX_BATCH_RANGES: usize = 8;
 
 /// Expands the first `[start-end]` range of a batch address, recursively, into the
 /// addresses it names: numeric ranges keep the start's zero padding (`[001-120]`), letter
@@ -826,6 +828,18 @@ pub(crate) fn expand_batch_pattern(value: &str) -> Result<Option<Vec<String>>> {
     let Some((prefix, range, suffix)) = find_batch_range(value) else {
         return Ok(None);
     };
+    let mut further =
+        std::iter::successors(find_batch_range(suffix), |&(_, _, rest)| find_batch_range(rest));
+    if further.nth(MAX_BATCH_RANGES - 1).is_some() {
+        bail!(
+            "{}",
+            crate::i18n::ui_format!(
+                "Bir toplu indirme deseni en fazla {limit} aralık içerebilir. Dosya adına ait köşeli parantezleri %5B ve %5D olarak yazın.",
+                "A batch pattern can hold at most {limit} ranges. Write square brackets that belong to a file name as %5B and %5D.",
+                limit = MAX_BATCH_RANGES
+            )
+        );
+    }
     let (start, end) = range.split_once('-').expect("checked by find_batch_range");
     let items: Vec<String> =
         if let (Ok(first), Ok(last)) = (start.parse::<u64>(), end.parse::<u64>()) {
