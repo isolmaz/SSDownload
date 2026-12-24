@@ -15,12 +15,53 @@ use std::{
 use windows_sys::Win32::{
     Foundation::{CloseHandle, INVALID_HANDLE_VALUE},
     Storage::FileSystem::*,
+    System::SystemServices::FILE_SUPPORTS_OPEN_BY_FILE_ID,
 };
 
+/// The size and the time of the last write (in the 100 ns steps of a `FILETIME`) of a file. They
+/// tell a file that was moved from another one on a volume that gives it a new index then.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+struct Stamp {
+    size: u64,
+    written: u64,
+}
+impl Stamp {
+    /// FAT keeps the time as local time in steps of two seconds: read later it is rounded, and
+    /// off by quarters of an hour after a change of the time zone or of daylight saving.
+    fn matches(self, other: Self) -> bool {
+        const STEP: u64 = 2 * 10_000_000;
+        const QUARTER: u64 = 15 * 60 * 10_000_000;
+        let apart = self.written.abs_diff(other.written) % QUARTER;
+        self.size == other.size && (apart <= STEP || QUARTER - apart <= STEP)
+    }
+}
+/// A file or folder as its volume reports it now.
+struct Found {
+    /// The serial number of the volume and the file index.
+    identity: [u32; 3],
+    stamp: Stamp,
+    /// Whether the index belongs to the file for as long as it exists. FAT and exFAT derive it
+    /// from the place of the folder entry, so a move changes it.
+    lasting: bool,
+}
 #[derive(Clone, Serialize, Deserialize)]
 struct Entry {
     relative: PathBuf,
     identity: [u32; 3],
+    #[serde(default)]
+    stamp: Option<Stamp>,
+}
+impl Entry {
+    /// Whether the file at `path` is the one the journal names.
+    fn is_at(&self, path: &Path) -> Result<bool> {
+        let found = look(path)?;
+        Ok(match self.stamp {
+            Some(stamp) if !found.lasting => {
+                found.identity[0] == self.identity[0] && stamp.matches(found.stamp)
+            }
+            _ => found.identity == self.identity,
+        })
+    }
 }
 #[derive(Clone, Serialize, Deserialize)]
 struct Receipt {
@@ -28,9 +69,33 @@ struct Receipt {
     source: PathBuf,
     target: PathBuf,
     identity: [u32; 3],
+    /// A journal of version 1.12.1 has none.
+    #[serde(default)]
+    stamp: Option<Stamp>,
     bytes: u64,
     directory: bool,
     files: Vec<Entry>,
+}
+impl Receipt {
+    /// Whether the file or folder at `path` is the one the journal names.
+    fn is_at(&self, path: &Path) -> Result<bool> {
+        let found = look(path)?;
+        if found.lasting {
+            return Ok(found.identity == self.identity);
+        }
+        let alike = if self.directory {
+            // Its files are compared one by one.
+            self.files
+                .iter()
+                .any(|entry| path.join(&entry.relative).exists())
+        } else {
+            match self.stamp {
+                Some(stamp) => stamp.matches(found.stamp),
+                None => found.stamp.size == self.bytes,
+            }
+        };
+        Ok(alike && found.identity[0] == self.identity[0])
+    }
 }
 fn wide(path: &Path) -> Vec<u16> {
     crate::winpath::wide_long(path)
@@ -45,7 +110,7 @@ fn receipt_path(paths: &AppPaths, id: &str) -> Result<PathBuf> {
         .join("completions")
         .join(format!("{id}.json")))
 }
-fn file_identity(path: &Path) -> Result<[u32; 3]> {
+fn look(path: &Path) -> Result<Found> {
     reject_link(path)?;
     unsafe {
         let handle = CreateFileW(
@@ -63,15 +128,38 @@ fn file_identity(path: &Path) -> Result<[u32; 3]> {
         let mut info: BY_HANDLE_FILE_INFORMATION = std::mem::zeroed();
         let ok = GetFileInformationByHandle(handle, &mut info);
         let error = std::io::Error::last_os_error();
+        let mut flags = 0u32;
+        let described = GetVolumeInformationByHandleW(
+            handle,
+            std::ptr::null_mut(),
+            0,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &mut flags,
+            std::ptr::null_mut(),
+            0,
+        );
         CloseHandle(handle);
         if ok == 0 {
             return Err(error.into());
         }
-        Ok([
-            info.dwVolumeSerialNumber,
-            info.nFileIndexHigh,
-            info.nFileIndexLow,
-        ])
+        let joined = |high: u32, low: u32| (u64::from(high) << 32) | u64::from(low);
+        let written = info.ftLastWriteTime;
+        let found = Found {
+            identity: [
+                info.dwVolumeSerialNumber,
+                info.nFileIndexHigh,
+                info.nFileIndexLow,
+            ],
+            stamp: Stamp {
+                size: joined(info.nFileSizeHigh, info.nFileSizeLow),
+                written: joined(written.dwHighDateTime, written.dwLowDateTime),
+            },
+            lasting: described != 0 && flags & FILE_SUPPORTS_OPEN_BY_FILE_ID != 0,
+        };
+        #[cfg(test)]
+        let found = tests::as_on_fat(path, found);
+        Ok(found)
     }
 }
 fn reject_link(path: &Path) -> Result<()> {
@@ -173,9 +261,9 @@ pub(crate) fn recovered(paths: &AppPaths, id: &str) -> Result<Option<TransferRes
     let Some(value) = read_receipt(paths, id)? else {
         return Ok(None);
     };
-    if value.target.exists() && file_identity(&value.target)? == value.identity {
+    if value.target.exists() && value.is_at(&value.target)? {
         for entry in &value.files {
-            if file_identity(&value.target.join(&entry.relative))? != entry.identity {
+            if !entry.is_at(&value.target.join(&entry.relative))? {
                 bail!(
                     "{}",
                     crate::i18n::ui(
@@ -191,10 +279,7 @@ pub(crate) fn recovered(paths: &AppPaths, id: &str) -> Result<Option<TransferRes
             warning: None,
         }));
     }
-    if value.source.exists()
-        && !value.target.exists()
-        && file_identity(&value.source)? == value.identity
-    {
+    if value.source.exists() && !value.target.exists() && value.is_at(&value.source)? {
         let _lock = crate::output::OutputLock::acquire(&value.target)?;
         if unsafe {
             MoveFileExW(
@@ -331,9 +416,11 @@ fn inventory(root: &Path, path: &Path, entries: &mut Vec<Entry>) -> Result<()> {
             inventory(root, &child?.path(), entries)?;
         }
     } else {
+        let found = look(path)?;
         entries.push(Entry {
             relative: path.strip_prefix(root)?.to_owned(),
-            identity: file_identity(path)?,
+            identity: found.identity,
+            stamp: Some(found.stamp),
         });
     }
     Ok(())
@@ -359,7 +446,7 @@ pub(crate) fn publish(
             "Çıktı adı eksik",
             "The output name is missing",
         ))?);
-    let identity = file_identity(&result.path)?;
+    let found = look(&result.path)?;
     for index in 0..10000 {
         let target = if index == 0 {
             desired.clone()
@@ -380,7 +467,8 @@ pub(crate) fn publish(
             owner: job.id.clone(),
             source: result.path.clone(),
             target: target.clone(),
-            identity,
+            identity: found.identity,
+            stamp: Some(found.stamp),
             bytes: result.bytes,
             directory,
             files: entries.clone(),
@@ -583,7 +671,7 @@ pub(crate) fn remove(paths: &AppPaths, job: &Job, delete_final: bool) -> Result<
     if delete_final {
         if let Some(receipt) = read_receipt(paths, &job.id)? {
             if receipt.target.exists() {
-                if file_identity(&receipt.target)? != receipt.identity {
+                if !receipt.is_at(&receipt.target)? {
                     bail!(
                         "{}",
                         crate::i18n::ui(
@@ -598,7 +686,7 @@ pub(crate) fn remove(paths: &AppPaths, job: &Job, delete_final: bool) -> Result<
                         if !file.exists() {
                             continue;
                         }
-                        if file_identity(&file)? != entry.identity {
+                        if !entry.is_at(&file)? {
                             bail!(
                                 "{}",
                                 crate::i18n::ui(
@@ -671,6 +759,49 @@ pub(crate) fn forget(paths: &AppPaths, id: &str) -> Result<()> {
 mod tests {
     use super::*;
     use crate::model::{AddRequest, JobState};
+    use std::{
+        cell::Cell,
+        hash::{DefaultHasher, Hash, Hasher},
+        time::{Duration, SystemTime},
+    };
+
+    thread_local! {
+        static ON_FAT: Cell<bool> = const { Cell::new(false) };
+    }
+
+    /// Makes this thread see every volume as FAT is while it lives.
+    struct OnFat;
+    impl OnFat {
+        fn new() -> Self {
+            ON_FAT.set(true);
+            Self
+        }
+    }
+    impl Drop for OnFat {
+        fn drop(&mut self) {
+            ON_FAT.set(false);
+        }
+    }
+
+    /// On FAT the index comes from the folder of a file and its entry there, and a time has steps
+    /// of two seconds.
+    pub(super) fn as_on_fat(path: &Path, found: Found) -> Found {
+        if !ON_FAT.get() {
+            return found;
+        }
+        let mut place = DefaultHasher::new();
+        path.parent().and_then(Path::file_name).hash(&mut place);
+        path.file_name().hash(&mut place);
+        let place = place.finish();
+        Found {
+            identity: [found.identity[0], (place >> 32) as u32, place as u32],
+            stamp: Stamp {
+                size: found.stamp.size,
+                written: found.stamp.written.next_multiple_of(20_000_000),
+            },
+            lasting: false,
+        }
+    }
 
     fn fixture() -> (AppPaths, PathBuf) {
         let root =
@@ -1373,6 +1504,83 @@ mod tests {
         fs::write(work.join("movie.mp4.ssdownload.part"), b"unknown").unwrap();
         assert!(remove(&paths, &job, false).is_err());
         assert!(work.join("movie.mp4.ssdownload.part").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_file_a_move_gave_a_new_index_is_still_the_published_one() {
+        let _fat = OnFat::new();
+        let (paths, root) = fixture();
+        let (job, _) = stopped_before_the_journal(&root, "movie.mp4", b"movie bytes");
+        adopt_finished(&paths, &job).unwrap().unwrap();
+        // The app ended before it saved the job as completed.
+        assert_eq!(recovered(&paths, &job.id).unwrap().unwrap().path, job.path);
+
+        let written = fs::metadata(&job.path).unwrap().modified().unwrap();
+        let write_time = |time: SystemTime| {
+            let file = OpenOptions::new().write(true).open(&job.path).unwrap();
+            file.set_modified(time).unwrap();
+        };
+        write_time(written - Duration::from_secs(5 * 60));
+        assert!(remove(&paths, &job, true).is_err());
+        assert!(job.path.exists());
+        // The volume keeps local time, which daylight saving shifts by an hour.
+        write_time(written - Duration::from_secs(60 * 60));
+        remove(&paths, &job, true).unwrap();
+        assert!(!job.path.exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_journal_of_version_1_12_1_names_a_file_with_a_new_index_by_its_size() {
+        let _fat = OnFat::new();
+        let (paths, root) = fixture();
+        let (job, _) = stopped_before_the_journal(&root, "movie.mp4", b"movie bytes");
+        adopt_finished(&paths, &job).unwrap().unwrap();
+        let path = receipt_path(&paths, &job.id).unwrap();
+        let journal = secure::unseal(&fs::read_to_string(&path).unwrap()).unwrap();
+        let mut journal: serde_json::Value = serde_json::from_str(&journal).unwrap();
+        journal.as_object_mut().unwrap().remove("stamp").unwrap();
+        fs::write(&path, secure::seal(journal.to_string()).unwrap()).unwrap();
+
+        fs::write(&job.path, b"another movie").unwrap();
+        assert!(remove(&paths, &job, true).is_err());
+        assert_eq!(fs::read(&job.path).unwrap(), b"another movie");
+        fs::write(&job.path, b"movie bytes").unwrap();
+        remove(&paths, &job, true).unwrap();
+        assert!(!job.path.exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_playlist_folder_a_move_gave_a_new_index_is_told_from_a_foreign_one() {
+        let _fat = OnFat::new();
+        let (paths, root) = fixture();
+        let job = job(&root, uuid::Uuid::new_v4().to_string(), "Playlist");
+        claim(&job.path, &job.id).unwrap();
+        let scratch = prepare_work(&job).unwrap();
+        fs::create_dir(&scratch).unwrap();
+        fs::write(scratch.join("1.mp4"), b"first").unwrap();
+        fs::write(scratch.join("2.mp4"), b"second").unwrap();
+        let result = TransferResult {
+            path: scratch,
+            bytes: 11,
+            warning: None,
+        };
+        publish(&paths, &job, result).unwrap();
+        assert_eq!(recovered(&paths, &job.id).unwrap().unwrap().path, job.path);
+
+        let aside = root.join("out").join("aside");
+        fs::rename(&job.path, &aside).unwrap();
+        fs::create_dir(&job.path).unwrap();
+        fs::write(job.path.join("own.txt"), b"user file").unwrap();
+        assert!(remove(&paths, &job, true).is_err());
+        assert_eq!(fs::read(job.path.join("own.txt")).unwrap(), b"user file");
+
+        fs::remove_dir_all(&job.path).unwrap();
+        fs::rename(&aside, &job.path).unwrap();
+        remove(&paths, &job, true).unwrap();
+        assert!(!job.path.exists());
         fs::remove_dir_all(root).unwrap();
     }
 
