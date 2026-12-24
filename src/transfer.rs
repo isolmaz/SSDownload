@@ -4836,10 +4836,29 @@ pub(crate) fn header_is_safe_across_origin(name: &str, same_origin: bool) -> boo
     same_origin || matches!(name, "accept" | "accept-language" | "user-agent")
 }
 
+/// A header line as text. A line that is not UTF-8 is read as ISO-8859-1, one character per byte,
+/// except that an address keeps such bytes as percent escapes: it has to be asked for with the
+/// very bytes the server sent.
+fn header_text(line: &[u8]) -> Cow<'_, str> {
+    if let Ok(text) = std::str::from_utf8(line) {
+        return Cow::Borrowed(text);
+    }
+    let address = line
+        .get(..9)
+        .is_some_and(|name| name.eq_ignore_ascii_case(b"location:"));
+    let mut text = String::with_capacity(line.len() * 2);
+    for &byte in line {
+        if address && !byte.is_ascii() {
+            text.push_str(&format!("%{byte:02X}"));
+        } else {
+            text.push(char::from(byte));
+        }
+    }
+    Cow::Owned(text)
+}
+
 fn parse_header_line(headers: &mut ResponseHeaders, bytes: &[u8]) {
-    let Ok(line) = std::str::from_utf8(bytes) else {
-        return;
-    };
+    let line = header_text(bytes);
     let trimmed = line.trim_end_matches(['\r', '\n']);
     if trimmed.starts_with("HTTP/") {
         *headers = ResponseHeaders::default();
@@ -4859,10 +4878,12 @@ fn parse_header_line(headers: &mut ResponseHeaders, bytes: &[u8]) {
         return;
     };
     let value = value.trim();
+    // An empty validator says nothing about the file, like a missing one.
+    let validator = || (!value.is_empty()).then(|| value.to_owned());
     match name.trim().to_ascii_lowercase().as_str() {
         "location" => headers.location = Some(value.into()),
-        "etag" => headers.etag = Some(value.into()),
-        "last-modified" => headers.last_modified = Some(value.into()),
+        "etag" => headers.etag = validator(),
+        "last-modified" => headers.last_modified = validator(),
         "content-disposition" => {
             headers.filename = disposition_name(value);
             headers.attachment = value
@@ -5594,8 +5615,10 @@ fn is_redirect(status: u32) -> bool {
 pub(crate) fn is_transient_server_error(status: u32) -> bool {
     (500..=599).contains(&status) && status != 501
 }
+/// An empty tag is the same for every file, so it identifies none.
 fn is_strong_etag(value: &str) -> bool {
-    !value.trim_start().starts_with("W/")
+    let value = value.trim();
+    !value.starts_with("W/") && !matches!(value, "" | "\"\"")
 }
 fn range_validator(remote: &RemoteInfo) -> Option<&str> {
     remote
@@ -5633,6 +5656,8 @@ fn is_media_content_type(value: &str) -> bool {
             | "application/xhtml+xml"
             | "application/vnd.apple.mpegurl"
             | "application/x-mpegurl"
+            | "audio/mpegurl"
+            | "audio/x-mpegurl"
             | "application/dash+xml"
     )
 }
@@ -6101,6 +6126,8 @@ fn disposition_name(value: &str) -> Option<String> {
                 name.push(ch);
                 escape = false;
             }
+            // Some servers send the plain name percent-encoded, and browsers decode it.
+            let name = percent_decode_utf8(&name).unwrap_or(name);
             if !name.is_empty() {
                 plain = Some(name);
             }
