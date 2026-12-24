@@ -12,6 +12,9 @@ pub(super) fn pretends_live(id: &str) -> bool {
     LIVE_JOBS.lock().unwrap().contains(id)
 }
 
+const NEVER_MATCHING_CHECKSUM: &str =
+    "0000000000000000000000000000000000000000000000000000000000000000";
+
 #[test]
 fn the_warning_about_orphaned_permits_is_worded_for_one_and_for_several() {
     crate::i18n::assert_worded_by_count(orphaned_permits_text);
@@ -3071,32 +3074,87 @@ fn synchronization_refuses_a_redirect_to_a_non_http_protocol() {
 fn serve_sync_once(body: &'static [u8]) -> (String, thread::JoinHandle<String>) {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
-    let server = thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        let mut head = Vec::new();
-        let mut buffer = [0u8; 1024];
-        while !head.windows(4).any(|window| window == b"\r\n\r\n") {
-            let count = std::io::Read::read(&mut stream, &mut buffer).unwrap();
-            assert!(count > 0, "the client closed before sending its request");
-            head.extend_from_slice(&buffer[..count]);
-        }
-        let head = String::from_utf8(head).unwrap();
-        let lower = head.to_ascii_lowercase();
-        let reply = if lower.contains("if-none-match:") || lower.contains("if-modified-since:") {
-            b"HTTP/1.1 304 Not Modified\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n".to_vec()
-        } else {
-            let mut reply = format!(
-                "HTTP/1.1 200 OK\r\nETag: \"v1\"\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                body.len()
-            )
-            .into_bytes();
-            reply.extend_from_slice(body);
-            reply
-        };
-        std::io::Write::write_all(&mut stream, &reply).unwrap();
-        head
-    });
+    let server = thread::spawn(move || answer_sync_request(&listener, body, || {}));
     (format!("http://{address}"), server)
+}
+
+fn answer_sync_request(
+    listener: &std::net::TcpListener,
+    body: &[u8],
+    before_reply: impl FnOnce(),
+) -> String {
+    let (mut stream, _) = listener.accept().unwrap();
+    let mut head = Vec::new();
+    let mut buffer = [0u8; 1024];
+    while !head.windows(4).any(|window| window == b"\r\n\r\n") {
+        let count = std::io::Read::read(&mut stream, &mut buffer).unwrap();
+        assert!(count > 0, "the client closed before sending its request");
+        head.extend_from_slice(&buffer[..count]);
+    }
+    let head = String::from_utf8(head).unwrap();
+    before_reply();
+    let lower = head.to_ascii_lowercase();
+    let reply = if lower.contains("if-none-match:") || lower.contains("if-modified-since:") {
+        b"HTTP/1.1 304 Not Modified\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n".to_vec()
+    } else {
+        let mut reply = format!(
+            "HTTP/1.1 200 OK\r\nETag: \"v1\"\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        )
+        .into_bytes();
+        reply.extend_from_slice(body);
+        reply
+    };
+    std::io::Write::write_all(&mut stream, &reply).unwrap();
+    head
+}
+
+#[test]
+fn a_synchronization_run_that_ends_after_its_target_was_edited_vouches_for_nothing_new() {
+    let root = std::env::temp_dir().join(format!("ssdownload-engine-sync-{}", Uuid::new_v4()));
+    let engine = Engine::open(AppPaths::new(root.clone()).unwrap()).unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/mirror.bin", listener.local_addr().unwrap());
+    let (started_tx, started_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel::<()>();
+    let server = thread::spawn(move || {
+        answer_sync_request(&listener, b"mirror content", || {
+            started_tx.send(()).unwrap();
+            release_rx.recv().unwrap();
+        });
+        answer_sync_request(&listener, b"mirror content", || {})
+    });
+    let id = Uuid::new_v4().to_string();
+    let mut settings = engine.snapshot().settings;
+    settings.synchronization_policies.push(SyncPolicy {
+        id: id.clone(),
+        url,
+        destination: root.join("first.bin"),
+        interval_minutes: 60,
+        overwrite: true,
+        ..Default::default()
+    });
+    engine.update_settings(settings).unwrap();
+    engine.run_synchronization(id.clone()).unwrap();
+    started_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+
+    let second = root.join("second.bin");
+    fs::write(&second, b"other content").unwrap();
+    let mut settings = engine.snapshot().settings;
+    settings.synchronization_policies[0].destination = second.clone();
+    engine.update_settings(settings).unwrap();
+    release_tx.send(()).unwrap();
+
+    wait_until("the first run to end", || {
+        engine.run_synchronization(id.clone()).is_ok()
+    });
+    let head = server.join().unwrap().to_ascii_lowercase();
+    assert!(!head.contains("if-none-match"), "{head}");
+    wait_until("the new target to be synchronized", || {
+        fs::read(&second).unwrap() == b"mirror content"
+    });
+    engine.shutdown();
+    fs::remove_dir_all(root).unwrap();
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
@@ -3255,6 +3313,49 @@ fn synchronization_accepts_an_empty_body_when_the_file_was_empty_before() {
     let outcome = perform_synchronization(&policy, &NetworkGovernor::new(4)).unwrap();
     server.join().unwrap();
     assert!(!outcome.changed);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn synchronization_without_overwrite_keeps_a_target_that_appears_during_the_run() {
+    let root = std::env::temp_dir().join(format!("ssdownload-engine-sync-{}", Uuid::new_v4()));
+    fs::create_dir_all(&root).unwrap();
+    let destination = root.join("mirror.bin");
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/mirror.bin", listener.local_addr().unwrap());
+    let server = {
+        let destination = destination.clone();
+        thread::spawn(move || {
+            answer_sync_request(&listener, b"mirror content", || {
+                fs::write(&destination, b"made meanwhile").unwrap()
+            })
+        })
+    };
+    let policy = SyncPolicy {
+        id: Uuid::new_v4().to_string(),
+        url,
+        destination: destination.clone(),
+        enabled: true,
+        interval_minutes: 60,
+        ..Default::default()
+    };
+    let outcome = perform_synchronization(&policy, &NetworkGovernor::new(4)).unwrap();
+    server.join().unwrap();
+    assert!(outcome.changed);
+    assert_eq!(fs::read(&destination).unwrap(), b"made meanwhile");
+    let version = root.join(format!("mirror.{}.bin", sha256_hex(b"mirror content")));
+    assert_eq!(fs::read(version).unwrap(), b"mirror content");
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_file_result_matches_a_checksum_written_with_a_space_after_its_algorithm() {
+    let root = std::env::temp_dir().join(format!("ssdownload-engine-checksum-{}", Uuid::new_v4()));
+    fs::create_dir_all(&root).unwrap();
+    let path = root.join("result.bin");
+    fs::write(&path, b"verified content").unwrap();
+    let checksum = format!("sha256: {}", sha256_hex(b"verified content"));
+    assert_eq!(verify_file_result(&path, Some(&checksum)).unwrap(), 16);
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -3633,6 +3734,33 @@ fn renaming_a_completed_file_replaces_bidirectional_controls() {
     fs::remove_dir_all(root).unwrap();
     assert_eq!(renamed.file_name().unwrap(), "_txt.exe");
     assert_eq!(on_disk, ["_txt.exe"]);
+}
+
+#[test]
+fn renaming_a_completed_file_to_a_name_taken_meanwhile_keeps_both_files() {
+    let root = std::env::temp_dir().join(format!("ssdownload-engine-rename-{}", Uuid::new_v4()));
+    let server = FileServer::start(vec![("/plain.bin".into(), vec![3; 2048], false)]);
+    let engine = Engine::open(AppPaths::new(root.clone()).unwrap()).unwrap();
+    let id = engine
+        .add(file_request(server.url("/plain.bin"), &root.join("out")))
+        .unwrap()
+        .remove(0);
+    wait_until("the download", || {
+        job_state(&engine, &id) == JobState::Completed
+    });
+    let downloaded = job_of(&engine, &id).path;
+    let taken = downloaded.with_file_name("taken.bin");
+    fs::write(&taken, b"made meanwhile").unwrap();
+
+    assert!(engine.rename(&id, "taken.bin").is_err());
+
+    let path = job_of(&engine, &id).path;
+    engine.shutdown();
+    let contents = (fs::read(&downloaded).unwrap(), fs::read(&taken).unwrap());
+    fs::remove_dir_all(root).unwrap();
+    assert_eq!(path, downloaded);
+    assert_eq!(contents.0, vec![3; 2048]);
+    assert_eq!(contents.1, b"made meanwhile");
 }
 
 /// The job log is read by people who do not share the interface language: its words are English
@@ -4424,6 +4552,36 @@ fn a_completed_job_shows_all_its_bytes_as_one_range() {
 }
 
 #[test]
+fn a_job_that_failed_and_kept_nothing_shows_no_ranges() {
+    let server = crate::test_http::Server::start(crate::test_http::Config {
+        size: 4 * 1024 * 1024,
+        throttle: Some(1024 * 1024),
+        ..crate::test_http::Config::default()
+    });
+    let root = crate::test_http::TempDir::new("ranges-kept-nothing");
+    let engine = Engine::open(AppPaths::new(root.0.clone()).unwrap()).unwrap();
+    let id = engine
+        .add(AddRequest {
+            checksum: Some(NEVER_MATCHING_CHECKSUM.to_owned()),
+            ..file_request(server.url("/ranges.bin"), &root.0.join("out"))
+        })
+        .unwrap()
+        .remove(0);
+    wait_until("the ranges of the running download", || {
+        let job = job_of(&engine, &id);
+        job.ranges.is_some_and(|ranges| !ranges.is_empty()) && job.resumable == Some(true)
+    });
+    wait_until("the failure", || {
+        job_state(&engine, &id) == JobState::Failed
+    });
+    let failed = job_of(&engine, &id);
+    assert_eq!(failed.downloaded, 0);
+    assert_eq!(failed.ranges, None);
+    assert_eq!(failed.resumable, None);
+    engine.shutdown();
+}
+
+#[test]
 fn a_completed_job_read_back_at_start_shows_all_its_bytes_as_one_range() {
     let root = std::env::temp_dir().join(format!("ssdownload-engine-ranges-{}", Uuid::new_v4()));
     let paths = AppPaths::new(root.clone()).unwrap();
@@ -4857,6 +5015,114 @@ fn moving_a_finished_job_into_its_own_queue_keeps_that_queue_s_shutdown() {
         || engine.snapshot().completion_countdown.is_some(),
     );
     engine.cancel_completion_action(queue.id).unwrap();
+    engine.shutdown();
+    fs::remove_dir_all(root).unwrap();
+}
+
+fn notify_when_the_default_queue_finishes(engine: &Engine) -> String {
+    let queue = engine.snapshot().settings.queues[0].clone();
+    engine
+        .update_queue_policy(QueuePolicy {
+            completion: CompletionAction::Notify,
+            ..queue.clone()
+        })
+        .unwrap();
+    queue.id
+}
+
+fn notified_finish(engine: &Engine, queue_id: &str) -> bool {
+    engine
+        .snapshot()
+        .completion_events
+        .iter()
+        .any(|event| event.queue_id == queue_id)
+}
+
+fn waiting_request(directory: &Path) -> AddRequest {
+    AddRequest {
+        start_at: Some(Utc::now().timestamp() + 3600),
+        ..file_request("https://waiting.example/file.bin".into(), directory)
+    }
+}
+
+#[test]
+fn clearing_completed_jobs_keeps_the_notice_of_a_queue_that_still_runs_a_job() {
+    let root =
+        std::env::temp_dir().join(format!("ssdownload-engine-clear-armed-{}", Uuid::new_v4()));
+    let server = FileServer::start(vec![
+        ("/fast.bin".into(), vec![1; 4096], false),
+        ("/slow.bin".into(), vec![2; 4096], true),
+    ]);
+    let engine = Engine::open(AppPaths::new(root.clone()).unwrap()).unwrap();
+    let queue = notify_when_the_default_queue_finishes(&engine);
+    let out = root.join("out");
+    let fast = engine
+        .add(file_request(server.url("/fast.bin"), &out))
+        .unwrap()
+        .remove(0);
+    let slow = engine
+        .add(file_request(server.url("/slow.bin"), &out))
+        .unwrap()
+        .remove(0);
+    wait_until("the fast job", || {
+        job_state(&engine, &fast) == JobState::Completed
+    });
+
+    engine.clear_completed().unwrap();
+    server.release();
+    wait_until("the slow job", || {
+        job_state(&engine, &slow) == JobState::Completed
+    });
+    assert!(notified_finish(&engine, &queue));
+    engine.shutdown();
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn removing_a_job_keeps_the_notice_of_a_queue_that_still_runs_a_job() {
+    let root =
+        std::env::temp_dir().join(format!("ssdownload-engine-remove-armed-{}", Uuid::new_v4()));
+    let server = FileServer::start(vec![("/slow.bin".into(), vec![2; 4096], true)]);
+    let engine = Engine::open(AppPaths::new(root.clone()).unwrap()).unwrap();
+    let queue = notify_when_the_default_queue_finishes(&engine);
+    let out = root.join("out");
+    let slow = engine
+        .add(file_request(server.url("/slow.bin"), &out))
+        .unwrap()
+        .remove(0);
+    let waiting = engine.add(waiting_request(&out)).unwrap().remove(0);
+
+    engine.remove(&waiting, false).unwrap();
+    server.release();
+    wait_until("the slow job", || {
+        job_state(&engine, &slow) == JobState::Completed
+    });
+    assert!(notified_finish(&engine, &queue));
+    engine.shutdown();
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn moving_a_job_away_keeps_the_notice_of_a_queue_that_still_runs_a_job() {
+    let root =
+        std::env::temp_dir().join(format!("ssdownload-engine-move-armed-{}", Uuid::new_v4()));
+    let server = FileServer::start(vec![("/slow.bin".into(), vec![2; 4096], true)]);
+    let engine = Engine::open(AppPaths::new(root.clone()).unwrap()).unwrap();
+    let queue = notify_when_the_default_queue_finishes(&engine);
+    let other = engine.create_queue("Other".into()).unwrap();
+    let out = root.join("out");
+    let slow = engine
+        .add(file_request(server.url("/slow.bin"), &out))
+        .unwrap()
+        .remove(0);
+    let waiting = engine.add(waiting_request(&out)).unwrap().remove(0);
+
+    engine.move_to_queue(vec![waiting], other).unwrap();
+    server.release();
+    wait_until("the slow job", || {
+        job_state(&engine, &slow) == JobState::Completed
+    });
+    assert!(notified_finish(&engine, &queue));
     engine.shutdown();
     fs::remove_dir_all(root).unwrap();
 }
@@ -5832,7 +6098,12 @@ mod retry_budget {
         let root = TempDir::new("retry-checksum");
         let limit = 1u8;
         let engine = engine_with_retry_limit(&root.0, limit);
-        let id = add_download(&engine, &server, &root.0.join("out"), Some(&"0".repeat(64)));
+        let id = add_download(
+            &engine,
+            &server,
+            &root.0.join("out"),
+            Some(NEVER_MATCHING_CHECKSUM),
+        );
 
         let job = finished_job(&engine, &id);
         assert_eq!(job.state, JobState::Failed);
@@ -5920,7 +6191,12 @@ mod retry_budget {
         let root = TempDir::new("retry-quota-again");
         let engine = engine_with_retry_limit(&root.0, 1);
         let queue = give_the_default_queue_a_quota(&engine);
-        let id = add_download(&engine, &server, &root.0.join("out"), Some(&"0".repeat(64)));
+        let id = add_download(
+            &engine,
+            &server,
+            &root.0.join("out"),
+            Some(NEVER_MATCHING_CHECKSUM),
+        );
         assert_eq!(finished_job(&engine, &id).state, JobState::Failed);
         assert_eq!(consumed_quota_bytes(&engine, &queue), size);
 

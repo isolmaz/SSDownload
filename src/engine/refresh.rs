@@ -152,23 +152,25 @@ pub(super) struct RefreshArchive {
 
 pub(super) fn restore_refresh_archive(archive: &RefreshArchive) -> Result<()> {
     for (original, saved) in archive.moves.iter().rev() {
-        if original.exists() {
-            bail!(
-                "{}: {}",
-                crate::i18n::ui(
-                    "Arşivlenen çalışma verisi geri alınırken hedef yeniden oluştu",
-                    "The target reappeared while restoring the archived work data"
-                ),
-                original.display()
-            );
+        if let Err(error) = move_file(saved, original, false) {
+            if original.exists() {
+                bail!(
+                    "{}: {}",
+                    crate::i18n::ui(
+                        "Arşivlenen çalışma verisi geri alınırken hedef yeniden oluştu",
+                        "The target reappeared while restoring the archived work data"
+                    ),
+                    original.display()
+                );
+            }
+            return Err(error).with_context(|| {
+                crate::i18n::ui_format!(
+                    "Arşivlenen çalışma verisi geri alınamadı: {0}",
+                    "The archived work data could not be restored: {0}",
+                    saved.display()
+                )
+            });
         }
-        fs::rename(saved, original).with_context(|| {
-            crate::i18n::ui_format!(
-                "Arşivlenen çalışma verisi geri alınamadı: {0}",
-                "The archived work data could not be restored: {0}",
-                saved.display()
-            )
-        })?;
     }
     Ok(())
 }
