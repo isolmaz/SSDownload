@@ -592,6 +592,72 @@ mod tests {
     }
 
     #[test]
+    fn a_database_with_a_damaged_page_opens_with_the_records_that_can_still_be_read() {
+        let root = scratch();
+        let path = root.join("queue.sqlite3");
+        let jobs = (0..60)
+            .map(|index| Job {
+                created_at: index,
+                ..job(Uuid::new_v4().to_string(), JobState::Queued)
+            })
+            .collect::<Vec<_>>();
+        let mut store = Store::open(&path).unwrap();
+        store.save_jobs(&jobs).unwrap();
+        let settings = Settings {
+            download_dir: PathBuf::from(r"D:\kept"),
+            ..Settings::default()
+        };
+        store.save_settings(&settings).unwrap();
+        drop(store);
+
+        // The start of the page that holds one job's row is overwritten; the header and the
+        // schema stay sound. 13 is the type of a page that holds the rows of a table.
+        let mut bytes = fs::read(&path).unwrap();
+        let page_size = usize::from(u16::from_be_bytes([bytes[16], bytes[17]]));
+        let lost = jobs[30].id.as_bytes();
+        let page = bytes
+            .chunks(page_size)
+            .position(|page| page[0] == 13 && page.windows(lost.len()).any(|text| text == lost))
+            .expect("the page of the job's row");
+        bytes[page * page_size..][..64].fill(0x5a);
+        fs::write(&path, &bytes).unwrap();
+
+        let mut store = Store::open(&path).unwrap();
+        let kept = store
+            .load_jobs()
+            .unwrap()
+            .into_iter()
+            .map(|job| job.id)
+            .collect::<Vec<_>>();
+        assert!(kept.contains(&jobs[0].id) && kept.contains(&jobs[59].id));
+        assert!(!kept.contains(&jobs[30].id));
+        assert!(kept.len() >= 40, "{} of 60 jobs were kept", kept.len());
+        assert_eq!(
+            store.load_settings().unwrap().unwrap().download_dir,
+            settings.download_dir
+        );
+        assert_eq!(store.warnings.len(), 1, "{:?}", store.warnings);
+        assert!(fs::read_dir(&root)
+            .unwrap()
+            .filter_map(|entry| entry.ok())
+            .any(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("queue.sqlite3.corrupt-")
+            }));
+        store.save_job(&jobs[0]).unwrap();
+        drop(store);
+
+        // The next start finds a sound database.
+        let mut store = Store::open(&path).unwrap();
+        assert_eq!(store.load_jobs().unwrap().len(), kept.len());
+        assert!(store.warnings.is_empty());
+        drop(store);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn corrupt_settings_are_quarantined_once_then_cleared() {
         let root = scratch();
         let mut store = Store::open(&root.join("queue.sqlite3")).unwrap();

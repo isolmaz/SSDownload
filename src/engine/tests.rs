@@ -1,6 +1,8 @@
 use super::*;
 use std::fs;
 
+mod resilience;
+
 static LIVE_JOBS: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 
 /// Stands in for the media analysis, which marks a live source on the job's control.
