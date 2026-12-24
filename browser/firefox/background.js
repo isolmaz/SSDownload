@@ -684,13 +684,6 @@ const noteAddressChange = async details => {
 };
 api.webNavigation?.onHistoryStateUpdated?.addListener(noteAddressChange);
 api.webNavigation?.onReferenceFragmentUpdated?.addListener(noteAddressChange);
-// Firefox names the document of a request only by its address, so what the document has requested
-// follows it to the new one.
-function followAddress(tabId, frameId, from, to) {
-  const follows = value => value.frameId === frameId && !value.documentId;
-  for (const item of mediaByTab.get(tabId)?.values() || []) if (follows(item) && item.pageUrl === from) item.pageUrl = to;
-  for (const context of requestContexts.values()) if (context.tabId === tabId && follows(context) && context.documentUrl === from) context.documentUrl = to;
-}
 async function ancestorUrl(tabId, frameId) {
   if (!api.webNavigation?.getFrame) return null;
   for (let id = frameId, depth = 0; id >= 0 && depth < 8; depth++) {
@@ -1845,7 +1838,6 @@ async function handleContentMessage(message, sender) {
         values.delete(key); manifestLinks.delete(manifestKey(tabId,item)); manifestTasks.delete(manifestKey(tabId,item));
       }
     }
-    if (moved) followAddress(tabId, frameId, previous.url, frameUrl);
     const response=frameResponses.get(key);
     const responseStatus=response && (!response.documentId || response.documentId===documentId) && response.url===frameUrl ? response.status : (otherDocument || moved ? undefined : previous?.responseStatus);
     // Player signals are page markup facts, not user data: they only say that this
