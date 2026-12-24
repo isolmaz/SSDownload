@@ -1240,15 +1240,21 @@ mod tests {
 
     #[test]
     fn each_hold_has_its_own_reason_and_none_without_a_hold() {
-        let notice = |metered, battery_saver| {
+        let notice = |metered, battery_saver, offline| {
             super::Hold {
                 metered,
                 battery_saver,
+                offline,
             }
             .notice()
         };
-        assert_eq!(notice(false, false), None);
-        let reasons = [notice(true, false), notice(false, true), notice(true, true)];
+        assert_eq!(notice(false, false, false), None);
+        let reasons = [
+            notice(true, false, false),
+            notice(false, true, false),
+            notice(true, true, false),
+            notice(false, false, true),
+        ];
         for (index, reason) in reasons.iter().enumerate() {
             assert!(reason.is_some_and(|text| !text.is_empty()));
             assert!(

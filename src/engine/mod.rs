@@ -4585,9 +4585,9 @@ impl Actor {
     fn enforce_running_limits(&mut self, local: &DateTime<Local>) {
         let now = local.timestamp();
         let limited = || {
-            self.active.iter().filter(|(_, active)| {
-                matches!(active.desired, DesiredStop::None) && !active.forced
-            })
+            self.active
+                .iter()
+                .filter(|(_, active)| matches!(active.desired, DesiredStop::None) && !active.forced)
         };
         let mut candidates = limited()
             .filter(|(_, active)| !active.control.is_live())

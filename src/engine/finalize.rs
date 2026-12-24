@@ -12,9 +12,11 @@ pub(super) fn finalize_file(
     log: impl FnOnce(crate::logging::Event),
 ) -> Option<String> {
     let error = install::mark_download(path, source).err()?;
-    log(crate::logging::Event::warn("file.mark_failed").detail(format!(
-        "could not apply the Windows download mark: {error:#}"
-    )));
+    log(
+        crate::logging::Event::warn("file.mark_failed").detail(format!(
+            "could not apply the Windows download mark: {error:#}"
+        )),
+    );
     Some(crate::i18n::ui_format!(
         "Windows indirme işareti uygulanamadı: {error:#}",
         "Could not apply the Windows download mark: {error:#}",

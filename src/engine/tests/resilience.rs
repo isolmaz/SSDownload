@@ -301,7 +301,10 @@ fn start_now_gives_a_failed_job_its_retries_and_its_queue_the_completion_action_
     engine.update_settings(settings).unwrap();
     let queue = notify_when_the_default_queue_finishes(&engine);
     let id = engine
-        .add(file_request(server.url("/payload.bin"), &root.0.join("out")))
+        .add(file_request(
+            server.url("/payload.bin"),
+            &root.0.join("out"),
+        ))
         .unwrap()
         .remove(0);
     wait_for_state(&engine, &id, JobState::Failed);
@@ -813,12 +816,16 @@ fn a_selection_is_paused_and_resumed_without_the_jobs_that_cannot_be() {
     assert_eq!(job_state(&engine, &failed), JobState::Failed);
     assert_eq!(job_state(&engine, &done), JobState::Completed);
 
-    engine.resume_jobs(vec![done.clone(), later.clone()]).unwrap();
+    engine
+        .resume_jobs(vec![done.clone(), later.clone()])
+        .unwrap();
     assert_eq!(job_state(&engine, &later), JobState::Scheduled);
     assert_eq!(job_state(&engine, &done), JobState::Completed);
 
     engine.pause_jobs(vec![done]).unwrap_err();
-    engine.remove_jobs(vec!["unknown".into()], false).unwrap_err();
+    engine
+        .remove_jobs(vec!["unknown".into()], false)
+        .unwrap_err();
     engine.shutdown();
 }
 
