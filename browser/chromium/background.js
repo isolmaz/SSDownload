@@ -23,8 +23,8 @@ const DUPLICATE_ADD_WINDOW = 10000;
 const PAGE_HTML_LIMIT = 192 * 1024;
 const PAGE_HTML_TRUNCATION = "<!-- ssdownload:page-html-truncated -->";
 const mediaByTab = new Map();
-const tabStatus = new Map();
-const playTimes = new Map();
+// Tab ID -> the text that tells the user in the popup which sign of DRM the page gave.
+const drmCues = new Map();
 const tickets = new Map();
 // launch key -> { id, tabId, url, at }; persisted so a service-worker restart
 // reuses the desktop launch the user is still looking at instead of re-analysing.
@@ -147,8 +147,7 @@ function clearDiscoveries() {
   manifestLinks.clear();
   manifestTasks.clear();
   frameResponses.clear();
-  tabStatus.clear();
-  playTimes.clear();
+  drmCues.clear();
 }
 async function setDetectionEnabled(enabled) {
   detectionEnabled = enabled === true;
@@ -291,8 +290,7 @@ const sessionReady = (async () => {
   }
   if (!saved.discovery || !detectionEnabled) return;
   for (const [tabId, entries] of saved.discovery.media) mediaByTab.set(tabId, new Map(entries.map(([,item])=>[sourceKey(item),item])));
-  for (const [tabId, status] of saved.discovery.status) tabStatus.set(tabId, status);
-  for (const [tabId, time] of saved.discovery.plays) playTimes.set(tabId, time);
+  for (const [tabId, cue] of saved.discovery.drm || []) drmCues.set(tabId, cue);
   for (const [key, frame] of saved.discovery.frames || []) frames.set(key, frame);
   for (const tabId of saved.discovery.evicted || []) evictedTabs.add(tabId);
   for (const [key, children] of saved.discovery.links || []) manifestLinks.set(key, normalizeRelations(children));
@@ -339,14 +337,14 @@ function writeSession() {
       }
       if (entries.length) media.unshift([tabId, entries]);
     }
-    const discovery = { media, status: Array.from(tabStatus), plays: Array.from(playTimes),
+    const discovery = { media, drm: Array.from(drmCues),
       frames:boundedEntries(Array.from(frames),1024*1024), evicted: Array.from(evictedTabs),
       links:boundedEntries(Array.from(manifestLinks),1024*1024),
       contexts:boundedEntries(Array.from(requestContexts).filter(([,context])=>Date.now()-context.observedAt<=REQUEST_CONTEXT_MAX_AGE),512*1024) };
     sessionWrite = sessionWrite
       .then(() => invoke(api.storage.session, "set", { discovery }))
       // A later successful save clears an earlier failure so a transient storage
-      // error does not stick to every status the worker reports.
+      // error does not stay in the popup.
       .then(() => { sessionError = null; })
       .catch(() => { sessionError = t("sessionSaveFailed"); });
 }
@@ -628,7 +626,7 @@ function videoRecords(tabId) {
   for (const item of roots) {
     if (used.has(`${item.frameId}\n${item.url}`) || !item.downloadable) continue;
     if (tabFrames.some(frame=>frame.frameId===item.frameId && frame.players.length)) continue;
-    result.push({...item, videoId:`network:${item.frameId}:${item.url}`, unassociated:true});
+    result.push({...item, videoId:`network:${item.frameId}:${item.url}`, selectable:true, unassociated:true});
   }
   return result;
 }
@@ -643,8 +641,7 @@ function forgetDocuments(tabId, shown = null) {
   if (values) for (const [key, item] of values) if (!stays(item)) values.delete(key);
   if (!values?.size) mediaByTab.delete(tabId);
   evictedTabs.delete(tabId);
-  tabStatus.delete(tabId);
-  playTimes.delete(tabId);
+  drmCues.delete(tabId);
 }
 
 async function pruneFrames(tabId) {
@@ -836,8 +833,7 @@ function record(tabId, item) {
     source:previous?.source==="network" ? "network" : item.source,
     generation: previous?.generation || crypto.randomUUID(),
     firstSeen: previous ? previous.firstSeen : Date.now(),
-    lastSeen: Date.now(),
-    afterPlay: Date.now() >= (playTimes.get(tabId) || Number.MAX_SAFE_INTEGER)
+    lastSeen: Date.now()
   });
   while (values.size > MAX_MEDIA_PER_TAB) values.delete(values.keys().next().value);
   mediaByTab.delete(tabId);
@@ -912,8 +908,7 @@ api.webRequest.onHeadersReceived.addListener(async (details) => {
   if(classification?.kind==="file" && mime==="application/octet-stream" && !suggested && !/\.(?:zip|rar|7z|exe|msi|iso|dmg|apk|pdf)(?:$|[?#])/i.test(details.url)) classification=null;
   if (!classification) {
     if (likelyDrmUrl(details.url)) {
-      const current = tabStatus.get(details.tabId) || {};
-      tabStatus.set(details.tabId, { ...current, drmCue: t("drmCueLicense") });
+      drmCues.set(details.tabId, "drmCueLicense");
       saveSession();
     }
     return;
@@ -1504,18 +1499,26 @@ async function startRelayForJob(tabId, job, restart) {
 // every selectable source the discovery cap retains (MAX_MEDIA_PER_TAB), in the
 // discovered order so an entry's index stays stable, each with its ordinal and a
 // separator every CANDIDATE_MENU_GROUP entries that groups the list without
-// truncating it.
-const candidateMenus = new Map(), relayMenus = new Map();
+// truncating it. An entry carries the ID of what it stands for: the browser keeps
+// the menu while the worker is stopped and the page's list changes its order.
+const CANDIDATE_ENTRY = "ssdownload-candidate:", RELAY_ENTRY = "ssdownload-relay:", RELAY_RESTART_ENTRY = "ssdownload-relay-restart:";
 const CANDIDATE_MENU_GROUP = 24;
+// Firefox counts a click inside a frame as "frame" where Chrome counts it as "page" as well.
+const PAGE_CONTEXTS = isFirefoxRuntime ? ["page", "frame"] : ["page"];
 let menuTask = null, menuSignature = null;
+function sourceId(item) { return item.candidateId || item.videoId; }
+function sourceAddress(item) { return [urlHost(item.url), pathFilename(item.url)].filter(Boolean).join("/"); }
 function menuCandidateLabel(item) {
-  const title = String(item.title || item.filename || urlHost(item.url) || t("candidateFallbackTitle")).slice(0, 60);
+  const title = String(item.title || item.filename || sourceAddress(item) || t("candidateFallbackTitle")).slice(0, 60);
   const flags = [item.preview ? t("candidateFlagPreview") : null, item.suspectedAd ? t("candidateFlagSuspectedAd") : null, item.ambiguous ? t("candidateFlagAmbiguous") : null].filter(Boolean).join(", ");
-  return flags ? `${title} · ${flags}` : title;
+  // The sources of one player share its title.
+  return [title, flags, item.ambiguous ? sourceAddress(item).slice(0, 80) : ""].filter(Boolean).join(" · ");
 }
-async function activeTabId() {
-  if (!api.tabs?.query) return null;
-  try { const tabs = await invoke(api.tabs, "query", { active: true, currentWindow: true }); return Number.isInteger(tabs?.[0]?.id) ? tabs[0].id : null; } catch (_) { return null; }
+async function activeTab() {
+  try {
+    const [tab] = await invoke(api.tabs, "query", { active: true, currentWindow: true });
+    return Number.isInteger(tab?.id) ? tab : null;
+  } catch (_) { return null; }
 }
 async function createMenus() {
   await refreshCapabilities();
@@ -1523,51 +1526,46 @@ async function createMenus() {
   menuTask=(async()=>{
   // The active tab and its candidates are read inside the serialized task so a
   // debounced rebuild cannot overwrite a newer menu with a stale signature.
-  const active = await activeTabId();
-  if (active !== null) await recoverFrames(active);
-  const selectable = active === null ? [] : selectableRecords(active).slice(0, MAX_MEDIA_PER_TAB);
-  const candidates = selectable.map(item => publicSource(active, item));
+  const active = await activeTab();
+  if (active) await recoverFrames(active.id);
+  const candidates = active ? selectableRecords(active.id).slice(0, MAX_MEDIA_PER_TAB).map(item => ({ id: sourceId(item), label: menuCandidateLabel(item) })) : [];
   const relays = capabilityState.status==="ready" ? (capabilityState.sourceRefreshJobs||[]) : [];
-  const signature=JSON.stringify([SSDownloadI18n.language(),capabilityState.status,capabilityState.appMissing===true,capabilityState.usageModes,capabilityState.siteEntries===true,detectionEnabled,active,selectable.length,
-    candidates.map(item=>[item.candidateId||item.videoId||item.url,item.title||"",item.kind]),
-    relays.map(job=>[job.id,job.title,job.pageUrl])]);
+  const signature=JSON.stringify([SSDownloadI18n.language(),capabilityState.status,capabilityState.appMissing===true,capabilityState.usageModes,capabilityState.siteEntries===true,detectionEnabled,active?.id,
+    candidates,relays.map(job=>[job.id,job.title,job.pageUrl])]);
   if(signature===menuSignature)return;
   menuSignature=signature;
   await invoke(api.contextMenus, "removeAll");
-  candidateMenus.clear();relayMenus.clear();
   const entries = [];
   if(modeAllows("file")) entries.push({ id:"ssdownload-link",title:t("menuDownloadLink"),contexts:["link"] });
   if(modeAllows("video")) {
     entries.push({id:"ssdownload-video",title:t("menuDownloadVideo"),contexts:["video"]});
     // The page's own entry is the desktop's privilege, never an extension default: a
     // desktop that does not offer site entries never sees the item registered at all.
-    if(capabilityState.siteEntries===true) entries.push({id:"ssdownload-page",title:t("menuDownloadPage"),contexts:["page"]});
+    if(capabilityState.siteEntries===true) entries.push({id:"ssdownload-page",title:t("menuDownloadPage"),contexts:PAGE_CONTEXTS});
   }
   if(modeAllows("audio")) entries.push({id:"ssdownload-audio",title:t("menuDownloadAudio"),contexts:["audio"]});
-  if(modeAllows("media")) entries.push({id:"ssdownload-media",title:t("menuOpenPicker"),contexts:["page","video","audio"]});
-  if(candidates.length && active !== null && capabilityState.appMissing!==true) {
-    candidateMenus.set(active, candidates);
-    const contexts = ["page","video","audio"];
+  if(modeAllows("media")) entries.push({id:"ssdownload-media",title:t("menuOpenPicker"),contexts:[...PAGE_CONTEXTS,"video","audio"]});
+  if(candidates.length && capabilityState.appMissing!==true) {
+    const contexts = [...PAGE_CONTEXTS,"video","audio"];
     entries.push({id:"ssdownload-candidates",title:t("menuChooseSource",candidates.length),contexts});
     candidates.forEach((item,index)=>{
       if(index && index % CANDIDATE_MENU_GROUP === 0) entries.push({id:`ssdownload-candidate-sep:${index}`,parentId:"ssdownload-candidates",type:"separator",contexts});
-      entries.push({id:`ssdownload-candidate:${index}`,parentId:"ssdownload-candidates",title:`${index+1}. ${menuCandidateLabel(item)}`,contexts});
+      entries.push({id:CANDIDATE_ENTRY+item.id,parentId:"ssdownload-candidates",title:`${index+1}. ${item.label}`,contexts});
     });
   }
-  if(relays.length && active !== null) {
-    relayMenus.set(active, relays);
-    const contexts = ["page","video","audio","link"];
-    entries.push({id:"ssdownload-relay",title:t("menuBrowserTransfer"),contexts});
-    relays.forEach((job,index)=>{
-      entries.push({id:`ssdownload-relay:${index}`,parentId:"ssdownload-relay",title:job.title||job.id,contexts});
-      entries.push({id:`ssdownload-relay-restart:${index}`,parentId:"ssdownload-relay",title:t("menuRelayRestart",job.title||job.id),contexts});
-    });
+  const everywhere = [...PAGE_CONTEXTS,"video","audio","link"];
+  if(relays.length && active) {
+    entries.push({id:"ssdownload-relay",title:t("menuBrowserTransfer"),contexts:everywhere});
+    for (const job of relays) {
+      entries.push({id:RELAY_ENTRY+job.id,parentId:"ssdownload-relay",title:job.title||job.id,contexts:everywhere});
+      entries.push({id:RELAY_RESTART_ENTRY+job.id,parentId:"ssdownload-relay",title:t("menuRelayRestart",job.title||job.id),contexts:everywhere});
+    }
   }
   // Without the app installed the extension stays out of the context menu entirely.
   if(capabilityState.appMissing!==true) {
-    entries.push({id:"ssdownload-session-grant",title:t("menuSessionGrant"),contexts:["page","video","audio","link"]});
-    entries.push({id:"ssdownload-session-revoke",title:t("menuSessionRevoke"),contexts:["page","video","audio","link"]});
-    entries.push({id:"ssdownload-app",title:t("menuOpenApp"),contexts:["page","video","audio","link"]});
+    entries.push({id:"ssdownload-session-grant",title:t("menuSessionGrant"),contexts:everywhere});
+    entries.push({id:"ssdownload-session-revoke",title:t("menuSessionRevoke"),contexts:everywhere});
+    entries.push({id:"ssdownload-app",title:t("menuOpenApp"),contexts:everywhere});
   }
   for (const entry of entries) {
     try {
@@ -1606,12 +1604,10 @@ async function runGuarded(tabId, purpose, task, host, frameId = 0) {
     if(!modeAllows(purpose)) throw new Error(capabilityState.error || t("usageModeOffInDesktop"));
     const response = await task();
     if (response && response.ok === false) throw new Error(response.message || t("operationFailed"));
-    tabStatus.set(tabId, { message: response?.message || (response?.duplicate ? t("alreadyQueued") : null), error: false });
     if (response?.duplicate) notifyTab(tabId, t("alreadyQueued"), false, frameId);
     logEvent("ext.menu.submit", { level: "info", outcome: "ok", host, detail: purpose });
     return response;
   } catch (error) {
-    tabStatus.set(tabId, { message: error.message, error: true });
     logEvent("ext.menu.fail", { level: "warn", outcome: "failed", code: replyCode(error) || "SSD-EXT-010", host, detail: purpose });
     notifyTab(tabId, String(error?.message || error), true, frameId);
     throw error;
@@ -1626,6 +1622,18 @@ function isPageLevel(item) {
 function selectableRecords(tabId) {
   return videoRecords(tabId).filter(item => item.selectable === true && item.downloadable === true
     && (capabilityState.siteEntries === true || !isPageLevel(item)));
+}
+// Hands over the source the user chose from a list. The list is read again and the source found in
+// it by its ID.
+function openListed(tabId, id, missing, frameId = 0) {
+  return runGuarded(tabId, "media", () => {
+    const item = selectableRecords(tabId).find(listed => sourceId(listed) === id);
+    if (!item) {
+      createMenus().catch(() => {});
+      throw new Error(t(missing));
+    }
+    return openMediaPicker(tabId, item, item.frameId, item.kind === "audio" ? "audio" : "video");
+  }, null, frameId);
 }
 // One exact source for a context-menu gesture. The acted-on address wins when exactly one
 // source has it; a page with exactly one selectable source is unambiguous; anything else
@@ -1674,6 +1682,8 @@ api.runtime.onInstalled.addListener(details=>{createMenus().catch(()=>{});sessio
 api.runtime.onStartup.addListener(()=>{createMenus().catch(()=>{});sessionReady.then(()=>applyActionState()).catch(()=>{});});
 api.runtime.onSuspend?.addListener(flushSession);
 api.tabs?.onActivated?.addListener?.(() => { createMenus().catch(() => {}); });
+// Another window shows another tab. A negative ID says that the browser itself lost the focus.
+api.windows?.onFocusChanged?.addListener(windowId => { if (windowId >= 0) createMenus().catch(() => {}); });
 api.tabs?.onUpdated?.addListener?.((_tabId, change) => { if (change?.url || change?.status === "complete") createMenus().catch(() => {}); });
 createMenus().catch(()=>{});
 // A restarted worker must present the persisted switch, not a default label.
@@ -1689,19 +1699,18 @@ api.contextMenus.onClicked.addListener((info, tab) => {
   const pageUrl = info.pageUrl || (tab && tab.url) || null;
   const target = info.linkUrl || info.srcUrl || pageUrl;
   const frameId = Number.isInteger(info.frameId) ? info.frameId : 0;
-  if (menuId.startsWith("ssdownload-candidate:")) {
-    const chosen = candidateMenus.get(tabId)?.[Number(menuId.slice("ssdownload-candidate:".length))];
-    if (!chosen) { notifyTab(tabId, t("candidateListRefreshed"), true, frameId); return; }
-    const chosenKind = chosen.kind === "audio" ? "audio" : "video";
-    runGuarded(tabId, chosenKind, () => openMediaPicker(tabId, { ...chosen, confirmed: true }, chosen.frameId, chosenKind), urlHost(chosen.url), frameId).catch(() => {});
+  if (menuId.startsWith(CANDIDATE_ENTRY)) {
+    openListed(tabId, menuId.slice(CANDIDATE_ENTRY.length), "candidateListRefreshed", frameId).catch(() => {});
     return;
   }
-  if (menuId.startsWith("ssdownload-relay-restart:") || menuId.startsWith("ssdownload-relay:")) {
-    const restart = menuId.startsWith("ssdownload-relay-restart:");
-    const index = Number(menuId.slice((restart ? "ssdownload-relay-restart:" : "ssdownload-relay:").length));
-    const job = relayMenus.get(tabId)?.[index];
-    if (!job) { notifyTab(tabId, t("relayListRefreshed"), true, frameId); return; }
-    runGuarded(tabId, "relay", () => startRelayForJob(tabId, job, restart), urlHost(job.pageUrl), frameId).catch(() => {});
+  if (menuId.startsWith(RELAY_RESTART_ENTRY) || menuId.startsWith(RELAY_ENTRY)) {
+    const restart = menuId.startsWith(RELAY_RESTART_ENTRY);
+    const jobId = menuId.slice((restart ? RELAY_RESTART_ENTRY : RELAY_ENTRY).length);
+    runGuarded(tabId, "relay", () => {
+      const job = capabilityState.sourceRefreshJobs.find(listed => listed.id === jobId);
+      if (!job) throw new Error(t("relayListRefreshed"));
+      return startRelayForJob(tabId, job, restart);
+    }, null, frameId).catch(() => {});
     return;
   }
   if (menuId === "ssdownload-session-grant") {
@@ -1714,9 +1723,7 @@ api.contextMenus.onClicked.addListener((info, tab) => {
   }
   if (menuId === "ssdownload-app") {
     sendNative({ type: "show_window" })
-      .then(() => { tabStatus.set(tabId, { message: null, error: false }); })
       .catch(error => {
-        tabStatus.set(tabId, { message: error.message, error: true });
         notifyTab(tabId, error.message, true, frameId);
         logEvent("ext.app.open", { level: "warn", outcome: "failed", code: replyCode(error) || "SSD-BRG-005", detail: String(error?.message || error).slice(0,300) });
       });
@@ -1856,11 +1863,7 @@ async function handleContentMessage(message, sender) {
       holdCapabilities(capabilitiesKey, documentId, frameCapabilities);
     }
   }
-  if (message.event === "play") playTimes.set(tabId, Date.now());
-  if (message.event === "drm") {
-    const current = tabStatus.get(tabId) || {};
-    tabStatus.set(tabId, { ...current, drmCue: t("drmCueEme") });
-  }
+  if (message.event === "drm") drmCues.set(tabId, "drmCueEme");
   saveSession();
   if (Array.isArray(message.sources)) {
     for (const source of message.sources.slice(0, 100)) {
@@ -1945,7 +1948,6 @@ async function handleContentMessage(message, sender) {
     // The requested kind travels with the handoff: without it the picker would open a
     // video request for the audio affordance of the same player.
     const response = await openMediaPicker(tabId, item, frameId, mediaKind);
-    tabStatus.set(tabId, { message: null, error: false });
     return { ok: true, request_id: response?.result?.request_id || null };
   }
   if (message.event === "download-page") {
@@ -1972,7 +1974,6 @@ async function handleContentMessage(message, sender) {
     if (!page) throw new Error(t("pageNoVerifiedSource"));
     if (page.downloadable !== true) throw new Error(page.note || t("pageNotDownloadable"));
     const response = await openMediaPicker(tabId, page, frameId, mediaKind);
-    tabStatus.set(tabId, { message: null, error: false });
     return { ok: true, request_id: response?.result?.request_id || null };
   }
   if(message.event==="manifest" && message.manifest && safeUrl(message.manifest.url)) {
@@ -2013,27 +2014,21 @@ function isPopupSender(sender) {
 async function hiddenHosts() {
   try { const saved = await invoke(api.storage.local, "get", { hiddenHosts: [] }); return Array.isArray(saved.hiddenHosts) ? saved.hiddenHosts : []; } catch (_) { return []; }
 }
-async function popupTab() {
-  const tabs = await invoke(api.tabs, "query", { active: true, currentWindow: true });
-  const tab = tabs?.[0];
-  return Number.isInteger(tab?.id) ? tab : null;
-}
 async function popupState() {
   pendingCompletions = 0;
   completedBaseline = capabilityState.completedJobs ?? completedBaseline;
   saveCompletion();
   applyActionState();
   await refreshCapabilities().catch(() => {});
-  const tab = await popupTab();
+  const tab = await activeTab();
   if (tab) await recoverFrames(tab.id);
   const host = safeUrl(tab?.url || "")?.hostname || "";
   const hidden = await hiddenHosts();
   const selectable = tab ? selectableRecords(tab.id).slice(0, MAX_MEDIA_PER_TAB) : [];
-  const media = selectable.map((item, index) => {
-    const source = publicSource(tab.id, item);
-    return { index, label: menuCandidateLabel(source), kind: source.kind === "audio" ? "audio" : "video" };
-  });
+  const media = selectable.map(item => ({ id: sourceId(item), label: menuCandidateLabel(item), kind: item.kind === "audio" ? "audio" : "video" }));
+  const drmCue = tab ? drmCues.get(tab.id) : null;
   return { detectionEnabled, host, siteHidden: !!host && hidden.includes(host), media,
+    notice: sessionError || (drmCue ? t(drmCue) : null),
     capabilityError: capabilityState.status === "ready" ? null : String(capabilityState.error || ""),
     appMissing: capabilityState.status !== "ready" && capabilityState.appMissing === true };
 }
@@ -2045,7 +2040,7 @@ async function handlePopupMessage(message) {
     case "state": return popupState();
     case "set-detection": await setDetectionEnabled(message.value === true); return popupState();
     case "hide-site": {
-      const tab = await popupTab();
+      const tab = await activeTab();
       const host = safeUrl(tab?.url || "")?.hostname || "";
       if (host) {
         const hosts = new Set(await hiddenHosts());
@@ -2055,13 +2050,9 @@ async function handlePopupMessage(message) {
       return popupState();
     }
     case "open-media": {
-      const tab = await popupTab();
+      const tab = await activeTab();
       if (!tab) throw new Error(t("popupNoActiveTab"));
-      const item = selectableRecords(tab.id).slice(0, MAX_MEDIA_PER_TAB)[Number(message.index)];
-      if (!item) throw new Error(t("popupListRefreshed"));
-      const chosen = publicSource(tab.id, item);
-      const kind = chosen.kind === "audio" ? "audio" : "video";
-      await runGuarded(tab.id, kind, () => openMediaPicker(tab.id, { ...chosen, confirmed: true }, chosen.frameId, kind), urlHost(chosen.url));
+      await openListed(tab.id, message.id, "popupListRefreshed");
       return { ok: true };
     }
     case "open-app": {
