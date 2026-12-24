@@ -205,10 +205,12 @@ function extensionVersion() {
 }
 // Validates an inbound relay batch exactly like this context's own events:
 // every field passes through SSDownloadEvents.log, invalid entries are dropped.
+// The desktop learns which page the user is on only from what the user hands over,
+// so a page's event never carries a host.
 function enqueueRelayEvents(events) {
   if (!Array.isArray(events)) return 0;
   let accepted = 0;
-  for (const raw of events.slice(0, 50)) if (raw && typeof raw === "object" && logEvent(raw.event, raw)) accepted += 1;
+  for (const raw of events.slice(0, 50)) if (raw && typeof raw === "object" && logEvent(raw.event, { ...raw, host: null })) accepted += 1;
   return accepted;
 }
 function submitDetail(request) {
@@ -781,7 +783,6 @@ function record(tabId, item) {
   }
   const key = sourceKey(item);
   let previous = values.get(key);
-  const fresh = !previous;
   if (!previous) for (const [oldKey, old] of values) {
     const frame = frames.get(`${tabId}\n${item.frameId}`);
     if (frame?.players.length===1 && old.frameId === item.frameId && old.kind === item.kind && old.url !== item.url && signedResourceIdentity(old.url) === signedResourceIdentity(item.url)) {
@@ -803,9 +804,6 @@ function record(tabId, item) {
   while (values.size > MAX_MEDIA_PER_TAB) values.delete(values.keys().next().value);
   mediaByTab.delete(tabId);
   mediaByTab.set(tabId, values);
-  if (fresh && ["hls", "dash", "video", "audio"].includes(item.kind)) {
-    logEvent("ext.capture", { level: "info", outcome: "ok", host: urlHost(item.url), detail: item.kind === "video" ? "mp4" : item.kind });
-  }
   linkManifest(tabId, item, values);
   saveSession();
 }
@@ -950,8 +948,10 @@ async function sendNative(action) {
 
 // The queue is forwarded through the existing native path; a failed call is
 // retried once inside events.js and then dropped without touching the caller.
+// Every call starts a native host process, so a desktop the last probe could not
+// reach is sent nothing.
 if (globalThis.SSDownloadEvents?.connect) {
-  globalThis.SSDownloadEvents.connect(events => sendNative({ type: "log", request: { events } }));
+  globalThis.SSDownloadEvents.connect(events => capabilityState.status === "error" ? null : sendNative({ type: "log", request: { events } }));
 }
 
 // The markup the content script hands over is bounded in bytes before it leaves the worker:
@@ -1244,7 +1244,7 @@ async function grantSessionConsent(tabId, pageUrl) {
   const scopes = (await invoke(api.storage.local, "get", { sessionScopes: [] })).sessionScopes || [];
   const next = [...scopes.filter(scope => !(scope?.site === site && scope?.storeId === storeId)), { site, storeId, grantedAt: Date.now() }];
   await invoke(api.storage.local, "set", { sessionScopes: next.slice(-64) });
-  logEvent("ext.session.consent", { level: "info", outcome: "ok", host: new URL(site).hostname, detail: "granted" });
+  logEvent("ext.session.consent", { level: "info", outcome: "ok", detail: "granted" });
   return { site, storeId };
 }
 async function revokeSessionConsent(tabId, pageUrl) {
@@ -1252,7 +1252,7 @@ async function revokeSessionConsent(tabId, pageUrl) {
   if (!site) throw new Error(t("sessionRevokeNeedsPage"));
   const scopes = (await invoke(api.storage.local, "get", { sessionScopes: [] })).sessionScopes || [];
   await invoke(api.storage.local, "set", { sessionScopes: scopes.filter(scope => scope?.site !== site) });
-  logEvent("ext.session.consent", { level: "info", outcome: "ok", host: new URL(site).hostname, detail: "revoked" });
+  logEvent("ext.session.consent", { level: "info", outcome: "ok", detail: "revoked" });
   return { site };
 }
 // The consent scopes when the user recorded session consent for `site`, otherwise null.
@@ -1721,7 +1721,10 @@ async function handleContentMessage(message, sender) {
   await sessionReady;
   if(!isExtensionContent(sender) || !message || message.channel!=="ssdownload-content")return;
   const tabId=sender.tab.id;
-  if(message.event==="log") { enqueueRelayEvents(message.events); return {ok:true}; }
+  if(message.event==="log") {
+    if(detectionEnabled && sender.tab.incognito!==true) enqueueRelayEvents(message.events);
+    return {ok:true};
+  }
   if(message.event==="usage-modes") {
     await refreshCapabilities();
     return {ok:capabilityState.status==="ready",status:capabilityState.status,usageModes:capabilityState.usageModes,
@@ -1956,8 +1959,9 @@ async function handleContentMessage(message, sender) {
     }
   }
   // A frame that reported players or observation capabilities but produced no
-  // usable candidate is recorded once per document for the failure report.
-  if (Array.isArray(message.players)) {
+  // usable candidate is recorded once per document for the failure report,
+  // without its address: the user has handed nothing over.
+  if (Array.isArray(message.players) && sender.tab.incognito !== true) {
     const frameId = sender.frameId || 0;
     const frame = frames.get(`${tabId}\n${frameId}`);
     const key = `${tabId}\n${frameId}\n${frame?.documentId || ""}`;
@@ -1965,8 +1969,7 @@ async function handleContentMessage(message, sender) {
       && !videoRecords(tabId).some(video => video.frameId === frameId && video.downloadable === true)) {
       observationLimits.add(key);
       while (observationLimits.size > 200) observationLimits.delete(observationLimits.values().next().value);
-      logEvent("ext.observe.limit", { level: "warn", outcome: "failed", code: "SSD-EXT-010",
-        host: urlHost(frame.url), detail: observationFacts(frame) });
+      logEvent("ext.observe.limit", { level: "warn", outcome: "failed", code: "SSD-EXT-010", detail: observationFacts(frame) });
     }
   }
   if (Array.isArray(message.players) || Array.isArray(message.sources)) scheduleMenuRefresh();

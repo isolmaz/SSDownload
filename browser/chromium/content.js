@@ -164,13 +164,11 @@ function pageHtml() {
   } catch (_) { return ""; }
 }
 // The content script relays its own events to the background; sendToExtension keeps an
-// invalidated context silent and every field is bounded before it leaves the page.
-function pageHost() { try { return new URL(pageUrl()).hostname; } catch (_) { return null; } }
+// invalidated context silent, every field is bounded before it leaves the page and none names it.
 function sendLogEvent(event, fields) {
   try {
     const entry = { event, level: fields.level || "info", outcome: fields.outcome || "ok" };
     if (fields.code) entry.code = fields.code;
-    if (fields.host) entry.host = String(fields.host).slice(0, 190);
     if (fields.detail) entry.detail = String(fields.detail).replace(/[\u0000-\u001f\u007f]+/g, " ").slice(0, 200);
     const pending = sendToExtension({ channel: "ssdownload-content", event: "log", events: [entry] });
     if (pending && typeof pending.catch === "function") pending.catch(() => {});
@@ -966,8 +964,7 @@ function report(event) {
     lastScan = signature;
     if (!observeLimitSent && currentPlayers.length && currentPlayers.every(player => player.visible === false && !player.active && !player.played)) {
       observeLimitSent = true;
-      sendLogEvent("ext.observe.limit", { level: "warn", outcome: "failed", code: "SSD-EXT-010",
-        host: pageHost(), detail: observeLimitFacts(currentPlayers) });
+      sendLogEvent("ext.observe.limit", { level: "warn", outcome: "failed", code: "SSD-EXT-010", detail: observeLimitFacts(currentPlayers) });
     }
     const result = sendToExtension({
       channel: "ssdownload-content",
@@ -1065,7 +1062,6 @@ async function refreshUsageModes() {
   updateOverlays();
 }
 
-sendLogEvent("ext.content.session", { level: "info", outcome: "ok", host: pageHost() });
 report("scan");
 refreshUsageModes();
 if (extensionApi.storage?.local) {

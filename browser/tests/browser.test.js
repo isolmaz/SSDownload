@@ -3320,14 +3320,13 @@ test("content log messages are accepted only from extension senders", async () =
   const h = backgroundHarness();
   await vm.runInContext("SSDownloadEvents.flush()", h.context);
   h.logs.length = 0;
-  await h.content({ channel: "ssdownload-content", event: "log", events: [{ event: "ext.content.session", level: "info", outcome: "ok", host: "player.example" }] });
+  await h.content({ channel: "ssdownload-content", event: "log", events: [{ event: "ext.observe.limit", level: "warn", outcome: "failed", host: "player.example" }] });
   await vm.runInContext("SSDownloadEvents.flush()", h.context);
-  assert.equal(h.logs.flat().length, 1);
-  assert.equal(h.logs.flat()[0].event, "ext.content.session");
+  assert.deepEqual(plain(h.logs.flat()), [{ event: "ext.observe.limit", level: "warn", outcome: "failed" }], "the page's host is left out");
   h.logs.length = 0;
   const listener = h.events.message.listeners.at(-1);
   let contentReply = null;
-  listener({ channel: "ssdownload-content", event: "log", events: [{ event: "ext.content.session", host: "evil.example" }] },
+  listener({ channel: "ssdownload-content", event: "log", events: [{ event: "ext.observe.limit" }] },
     { id: "other-extension", url: "https://evil.example/page", tab: { id: 9 }, frameId: 0 }, value => { contentReply = value; });
   assert.match(contentReply.error, /Geçersiz içerik göndericisi/);
   await new Promise(resolve => setImmediate(resolve));
