@@ -1311,14 +1311,10 @@ async function sessionMetadata(tabId, item) {
   const observed = item.requestHeaders || {};
   const headers = {};
   for (const name of ["origin", "accept", "accept-language", "user-agent"]) if (observed[name]) headers[name] = observed[name];
-  // Only the observed Referer travels; an unobserved request is never given one.
+  // Only the observed Referer travels; a request that was not observed, or too long ago for its
+  // headers to be kept (see `publicSource`), is never given one.
   const referer = observed.referer || null;
   const page = safeUrl(item.pageUrl)?.href || null;
-  if (item.requestContext?.observedAt && Date.now() - item.requestContext.observedAt > REQUEST_CONTEXT_MAX_AGE) {
-    const error = new Error(t("requestContextExpired"));
-    error.code = "SSD-EXT-005";
-    throw error;
-  }
   const site = siteOf(page) || siteOf(item.url);
   const scopes = site ? await recordedConsent(site) : null;
   if (!scopes) return { headers, referer };
