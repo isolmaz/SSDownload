@@ -1299,6 +1299,7 @@ impl Actor {
             {
                 continue;
             }
+            job.force_start = false;
             job.state = if pause {
                 JobState::Paused
             } else {
@@ -1322,6 +1323,7 @@ impl Actor {
                 self.source_refresh.remove(&job.id);
             }
             if let Some(active) = self.active.get_mut(&job.id) {
+                active.forced = false;
                 if pause {
                     active.control.pause();
                     active.desired = DesiredStop::Pause;
@@ -1329,11 +1331,11 @@ impl Actor {
                     active.desired = DesiredStop::Resume;
                 }
             }
-            if !pause {
-                self.completion_armed.insert(job_queue_id(&job).to_owned());
-                self.forget_retry_state(&job.id);
+            if pause {
+                self.retry_at.remove(&job.id);
+            } else {
+                self.rearm(&job);
             }
-            self.retry_at.remove(&job.id);
             crate::logging::record_job(
                 &job.id,
                 crate::logging::Event::info(if pause { "job.paused" } else { "job.resumed" })
@@ -1345,6 +1347,15 @@ impl Actor {
         self.publish();
         Ok(())
     }
+
+    /// What a job the user starts again gets back: its whole retry budget and the completion
+    /// action of its queue, which a failure withdraws.
+    fn rearm(&mut self, job: &Job) {
+        self.completion_armed.insert(job_queue_id(job).to_owned());
+        self.forget_retry_state(&job.id);
+        self.retry_at.remove(&job.id);
+    }
+
     fn pause(&mut self, id: &str) -> Result<()> {
         self.transition(vec![id.into()], true)
     }
@@ -1426,9 +1437,10 @@ impl Actor {
     }
 
     fn start_now(&mut self, id: &str) -> Result<()> {
-        let job = self
+        let mut job = self
             .jobs
-            .get_mut(id)
+            .get(id)
+            .cloned()
             .context(crate::i18n::ui("İş bulunamadı", "Job not found"))?;
         // A job that a browser transfer was begun for belongs to that transfer until it ends (see
         // `transition`).
@@ -1442,7 +1454,11 @@ impl Actor {
                 crate::i18n::ui("Bu iş hemen başlatılamaz", "This job cannot be started now")
             );
         }
-        if self.active.contains_key(id) {
+        if self
+            .active
+            .get(id)
+            .is_some_and(|active| matches!(active.desired, DesiredStop::None))
+        {
             return Ok(());
         }
         if job.state == JobState::AwaitingSource {
@@ -1452,10 +1468,15 @@ impl Actor {
         job.state = JobState::Queued;
         job.request.start_at = None;
         job.error = None;
+        job.attempts = 0;
         job.phase = crate::i18n::ui("Hemen başlatılıyor", "Starting now").into();
-        let job = job.clone();
-        self.retry_at.remove(id);
         self.store.save_job(&job)?;
+        self.rearm(&job);
+        // A run that is still ending makes way for the new one.
+        if let Some(active) = self.active.get_mut(id) {
+            active.desired = DesiredStop::Resume;
+        }
+        self.jobs.insert(id.into(), job);
         self.publish();
         Ok(())
     }
@@ -3636,8 +3657,8 @@ impl Actor {
                     DesiredStop::Resume => {
                         if let Some(job) = self.jobs.get_mut(&id) {
                             let local = Local::now();
-                            let state =
-                                job_scheduling_state_at(&self.settings, &job.request, &local);
+                            job.force_start |= active.forced;
+                            let state = waiting_state_at(&self.settings, job, &local);
                             job.state = state;
                             job.speed = 0;
                             job.eta = None;
@@ -3652,6 +3673,9 @@ impl Actor {
                         if let Err(failure) = &mut result {
                             failure.progressed = progressed;
                             failure.kept_nothing = kept_nothing;
+                        }
+                        if let Some(job) = self.jobs.get_mut(&id) {
+                            job.force_start = active.forced;
                         }
                         self.update_retry_connection_cap(
                             &id,
@@ -3903,6 +3927,8 @@ impl Actor {
                 }
             }
         }
+        // An automatic retry goes on under the terms its job was started with.
+        job.force_start &= job.state == JobState::Queued;
         if job.state == JobState::Failed {
             self.forget_retry_state(id);
             self.completion_armed.remove(&queue_id);
@@ -4090,13 +4116,14 @@ impl Actor {
         if self.persistence_error.is_some() {
             return;
         }
-        // "Hemen başlat" jobs start now, outside every concurrency limit.
+        // "Hemen başlat" jobs start now, outside every window, quota and concurrency limit.
         let forced = self
             .jobs
             .values()
             .filter(|job| {
                 job.force_start
                     && job.state == JobState::Queued
+                    && self.retry_is_due(&job.id)
                     && !self.active.contains_key(&job.id)
                     && !self.browser_transfers.contains_key(&job.id)
             })
@@ -4143,12 +4170,7 @@ impl Actor {
                             && job_queue_id(job) == queue.id
                     })
                     .filter(|job| job.request.start_at.map(|at| at <= now).unwrap_or(true))
-                    .filter(|job| {
-                        self.retry_at
-                            .get(&job.id)
-                            .map(|at| Instant::now() >= *at)
-                            .unwrap_or(true)
-                    })
+                    .filter(|job| self.retry_is_due(&job.id))
                     .filter(|job| {
                         let host = job_host(&job.request.url);
                         host_counts.get(&host).copied().unwrap_or(0)
@@ -4172,6 +4194,10 @@ impl Actor {
                 self.fail_start(&id, error);
             }
         }
+    }
+
+    fn retry_is_due(&self, id: &str) -> bool {
+        self.retry_at.get(id).is_none_or(|at| Instant::now() >= *at)
     }
 
     fn fail_start(&mut self, id: &str, error: anyhow::Error) {

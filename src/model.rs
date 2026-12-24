@@ -440,7 +440,7 @@ pub struct Job {
     pub updated_at: i64,
     /// Attempts in a row since the last progress, that attempt included: 1 after a retryable
     /// failure that kept new bytes, one more for each such failure that kept nothing. A manual
-    /// resume and a source refresh start the count again at 0.
+    /// resume, "Start now" and a source refresh start the count again at 0.
     pub attempts: u32,
     #[serde(default)]
     pub work_dir: Option<PathBuf>,
@@ -455,7 +455,7 @@ pub struct Job {
     /// Queue order: a higher value starts first; equal values keep creation order.
     #[serde(default)]
     pub priority: i64,
-    /// Started at the next scheduling pass regardless of the concurrency limits.
+    /// Started at the next scheduling pass regardless of windows, quotas and concurrency limits.
     #[serde(default)]
     pub force_start: bool,
     /// The desktop opens the file once this job completes.
