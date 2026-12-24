@@ -715,7 +715,7 @@ fn the_shares_of_the_global_limit_add_up_to_it_and_respect_each_own_limit() {
         (1, vec![None, None], vec![1, 1]),
         (300, Vec::new(), Vec::new()),
     ] {
-        assert_eq!(split_speed_limit(global, &own), expected, "{global} {own:?}");
+        assert_eq!(split_speed_limit(global, &own), expected, "{own:?}");
     }
 }
 
@@ -727,4 +727,16 @@ fn only_a_retry_that_is_still_to_come_counts_as_work_ahead() {
     // Its time has passed, and a closed window or a hold keeps the job waiting.
     assert!(!retry_is_ahead(&retry(now), now));
     assert!(!retry_is_ahead(&HashMap::new(), now));
+}
+
+#[test]
+fn a_media_tool_without_a_route_to_the_server_is_tried_again() {
+    for message in [
+        "<urlopen error [WinError 10051] Ulaşılamayan bir ağda yuva işlemi denendi>",
+        "[WinError 10065] A socket operation was attempted to an unreachable host",
+        "[Errno 101] Network is unreachable",
+        "[Errno 113] No route to host",
+    ] {
+        assert!(retryable_error(&anyhow!("{message}")), "{message}");
+    }
 }

@@ -1354,9 +1354,10 @@ impl Actor {
         Ok(())
     }
 
-    /// What a job the user starts again gets back: its whole retry budget and the completion
-    /// action of its queue, which a failure withdraws.
+    /// What a job the user starts again gets back: its whole retry budget, an attempt at a server
+    /// that was out of reach, and the completion action of its queue, which a failure withdraws.
     fn rearm(&mut self, job: &Job) {
+        self.hold_monitor.try_again(&job.request.url);
         self.completion_armed.insert(job_queue_id(job).to_owned());
         self.forget_retry_state(&job.id);
         self.retry_at.remove(&job.id);
@@ -1596,8 +1597,8 @@ impl Actor {
         }
         self.hold = hold;
         crate::logging::record(crate::logging::Event::info("engine.hold").detail(format!(
-            "metered={} battery_saver={}",
-            hold.metered, hold.battery_saver
+            "metered={} battery_saver={} offline={}",
+            hold.metered, hold.battery_saver, hold.offline
         )));
         self.publish();
     }
@@ -3681,16 +3682,23 @@ impl Actor {
                         if let Err(failure) = &mut result {
                             failure.progressed = progressed;
                             failure.kept_nothing = kept_nothing;
+                            failure.offline = failure.unanswered
+                                && self.jobs.get(&id).is_some_and(|job| {
+                                    self.hold_monitor.out_of_reach(&job.request.url)
+                                });
                         }
                         if let Some(job) = self.jobs.get_mut(&id) {
                             job.force_start = active.forced;
                         }
-                        self.update_retry_connection_cap(
-                            &id,
-                            retry_connection_cap,
-                            configured_connections,
-                            &result,
-                        );
+                        // An attempt without a connection says nothing about the server.
+                        if !matches!(&result, Err(failure) if failure.offline) {
+                            self.update_retry_connection_cap(
+                                &id,
+                                retry_connection_cap,
+                                configured_connections,
+                                &result,
+                            );
+                        }
                         self.finish_job(&id, result)
                     }
                 }
@@ -3849,6 +3857,25 @@ impl Actor {
                             job.downloaded,
                             job.attempts.saturating_add(1)
                         )),
+                );
+            }
+            // The job waits in the queue until the connection is back, and the attempt takes none
+            // of its retries.
+            Err(failure) if failure.offline => {
+                if failure.progressed {
+                    job.attempts = 0;
+                }
+                job.speed = 0;
+                job.eta = None;
+                job.error = None;
+                job.state = JobState::Queued;
+                job.phase = job.state.label().into();
+                self.retry_at.remove(id);
+                crate::logging::record_job(
+                    id,
+                    failure_event(&job, &failure.logged)
+                        .outcome(crate::logging::Outcome::Retry)
+                        .detail(format!("{} (waits for the connection)", failure.logged)),
                 );
             }
             Err(failure) => {
@@ -4093,7 +4120,7 @@ impl Actor {
             .filter(|job| {
                 job.force_start
                     && job.state == JobState::Queued
-                    && self.retry_is_due(&job.id)
+                    && self.may_try_now(job)
                     && !self.active.contains_key(&job.id)
                     && !self.browser_transfers.contains_key(&job.id)
             })
@@ -4140,7 +4167,7 @@ impl Actor {
                             && job_queue_id(job) == queue.id
                     })
                     .filter(|job| job.request.start_at.map(|at| at <= now).unwrap_or(true))
-                    .filter(|job| self.retry_is_due(&job.id))
+                    .filter(|job| self.may_try_now(job))
                     .filter(|job| {
                         let host = job_host(&job.request.url);
                         host_counts.get(&host).copied().unwrap_or(0)
@@ -4220,8 +4247,12 @@ impl Actor {
         self.maybe_begin_completions();
     }
 
-    fn retry_is_due(&self, id: &str) -> bool {
-        self.retry_at.get(id).is_none_or(|at| Instant::now() >= *at)
+    /// Whether the time of a job's automatic retry has come and its server is not out of reach.
+    fn may_try_now(&self, job: &Job) -> bool {
+        self.retry_at
+            .get(&job.id)
+            .is_none_or(|at| Instant::now() >= *at)
+            && !self.hold_monitor.waits(&job.request.url)
     }
 
     fn fail_start(&mut self, id: &str, error: anyhow::Error) {
@@ -4656,7 +4687,7 @@ impl Actor {
         let running = !self.active.is_empty() || !self.browser_transfers.is_empty();
         let wanted = self.settings.keep_awake
             && !self.stopping
-            && (running || retry_is_ahead(&self.retry_at, Instant::now()));
+            && (running || self.hold.offline || retry_is_ahead(&self.retry_at, Instant::now()));
         if wanted == self.keeping_awake {
             return;
         }
@@ -4708,13 +4739,20 @@ impl Actor {
         parent.join(format!("{name}-{}", Uuid::new_v4()))
     }
 
-    /// What keeps a queued job from starting besides its turn: the queue cannot be saved, or a hold
-    /// is on.
+    /// What keeps a queued job from starting besides its turn: the queue cannot be saved, a guard
+    /// holds it or its server is out of reach.
     fn waiting_notice(&self, job: &Job) -> Option<&str> {
         if let Some(error) = &self.persistence_error {
             return Some(error);
         }
-        self.hold.notice().filter(|_| !job.force_start)
+        if self.hold.is_active() && !job.force_start {
+            return self.hold.notice();
+        }
+        let offline = Hold {
+            offline: self.hold_monitor.waits(&job.request.url),
+            ..Hold::default()
+        };
+        offline.notice()
     }
 
     fn publish(&mut self) {
@@ -5551,6 +5589,11 @@ struct TransferFailure {
     kept_nothing: bool,
     /// The server answered 429 or 503.
     throttled: bool,
+    /// The connection failed before a server answered.
+    unanswered: bool,
+    /// The attempt was unanswered because the computer has no connection to the server; the
+    /// engine judges it when the attempt ends.
+    offline: bool,
 }
 
 /// The warning after the sender of a browser transfer exited while it held `permits` (at least
@@ -5575,17 +5618,25 @@ fn transfer_failure(request: &AddRequest, error: anyhow::Error) -> TransferFailu
     };
     let detail = format!("{error:#}");
     let shown = tls.map_or_else(|| detail.clone(), transfer::TlsFailure::shown);
+    let status =
+        transfer::http_status(&error).or_else(|| http_status_in_text(&detail.to_lowercase()));
+    let retryable = retryable_error(&error);
     TransferFailure {
-        retryable: retryable_error(&error),
+        retryable,
         retry_after: transfer::retry_after(&error),
         source_refresh: source_refresh_needed(request, &error),
         message: safe_error(request, &shown),
         logged: safe_error(request, &detail),
         progressed: false,
         kept_nothing: false,
-        throttled: transfer::http_status(&error)
-            .or_else(|| http_status_in_text(&detail.to_lowercase()))
-            .is_some_and(|status| matches!(status, 429 | 503)),
+        throttled: status.is_some_and(|status| matches!(status, 429 | 503)),
+        unanswered: retryable
+            && status.is_none()
+            && !error
+                .chain()
+                .filter_map(|cause| cause.downcast_ref::<std::io::Error>())
+                .any(is_lock_violation),
+        offline: false,
     }
 }
 
@@ -5673,15 +5724,19 @@ fn curl_codes_in_text(message: &str) -> impl Iterator<Item = i32> + '_ {
         })
 }
 
+/// ERROR_SHARING_VIOLATION / ERROR_LOCK_VIOLATION: a virus scanner or indexer holds the file for a
+/// moment, the same retry later succeeds.
+fn is_lock_violation(error: &std::io::Error) -> bool {
+    matches!(error.raw_os_error(), Some(32 | 33))
+}
+
 pub(crate) fn retryable_error(error: &anyhow::Error) -> bool {
     if transfer::http_status(error).is_some_and(retryable_status) {
         return true;
     }
     for cause in error.chain() {
         if let Some(error) = cause.downcast_ref::<std::io::Error>() {
-            // ERROR_SHARING_VIOLATION / ERROR_LOCK_VIOLATION: a virus scanner or indexer
-            // holds the file for a moment, the same retry later succeeds.
-            if matches!(error.raw_os_error(), Some(32 | 33)) {
+            if is_lock_violation(error) {
                 return true;
             }
             if matches!(
@@ -5725,6 +5780,12 @@ pub(crate) fn retryable_error(error: &anyhow::Error) -> bool {
             // in name resolution` is matched above.
             "getaddrinfo failed",
             "name or service not known",
+            // No route to the server (WSAENETUNREACH, WSAEHOSTUNREACH), as the tool's Python words
+            // it on Windows, in the language of Windows after the number, and on Linux.
+            "winerror 10051",
+            "winerror 10065",
+            "network is unreachable",
+            "no route to host",
             "nodename nor servname provided",
             // Python's wording of an empty reply, as curl's is `curl: (52)`.
             "remote end closed connection without response",

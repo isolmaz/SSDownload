@@ -888,16 +888,21 @@ impl Settings {
     }
 }
 
-/// The guards that hold the queue right now: a guard counts only while its setting is on and
-/// Windows reports its condition. While any holds, no download starts and running ones wait,
-/// except a live recording, which cannot continue once it is stopped.
+/// What holds the queue right now: a guard counts only while its setting is on and Windows reports
+/// its condition. While a guard holds, no download starts and running ones wait, except a live
+/// recording, which cannot continue once it is stopped.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hold {
     pub metered: bool,
     pub battery_saver: bool,
+    /// Windows reports no connection to the servers of some downloads. Only those wait, and none
+    /// of their retries is used up.
+    #[serde(default)]
+    pub offline: bool,
 }
 
 impl Hold {
+    /// Whether a guard holds the whole queue.
     pub fn is_active(self) -> bool {
         self.metered || self.battery_saver
     }
@@ -905,7 +910,12 @@ impl Hold {
     /// Why downloads are waiting, for the status line and the phase of a held job.
     pub fn notice(self) -> Option<&'static str> {
         match (self.metered, self.battery_saver) {
-            (false, false) => None,
+            (false, false) => self.offline.then(|| {
+                crate::i18n::ui(
+                    "Bağlantı yok: indirmeler bağlantının geri gelmesini bekliyor",
+                    "No connection: downloads are waiting for it to come back",
+                )
+            }),
             (true, false) => Some(crate::i18n::ui(
                 "Ölçülü bağlantı: indirmeler bekletiliyor",
                 "Metered connection: downloads are on hold",

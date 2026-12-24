@@ -6832,6 +6832,44 @@ mod holds {
     }
 
     #[test]
+    fn a_download_without_a_connection_to_its_server_waits_for_it_and_keeps_its_retries() {
+        let root = std::env::temp_dir().join(format!("ssdownload-hold-{}", Uuid::new_v4()));
+        let server = FileServer::start(vec![("/near.bin".into(), vec![5; 4096], false)]);
+        let sensors = FakeSensors::default();
+        sensors.disconnected.store(true, Ordering::Release);
+        let engine = open(&root, &sensors);
+        let mut settings = engine.snapshot().settings;
+        settings.retry_limit = 0;
+        engine.update_settings(settings).unwrap();
+        // Windows refuses a connection to the unspecified address, without asking a network.
+        let far = file_request("http://0.0.0.0:9/far.bin".into(), &root.join("out"));
+        let far = engine.add(far).unwrap().remove(0);
+        wait_until("the download to wait for the connection", || {
+            engine.snapshot().hold.offline
+        });
+        let near = add(&engine, &server, "/near.bin", &root.join("out"));
+        wait_until("the download from this computer to finish", || {
+            job_state(&engine, &near) == JobState::Completed
+        });
+        let waiting = job(&engine, &far);
+        assert_eq!((waiting.state, waiting.attempts), (JobState::Queued, 0));
+        assert_eq!(waiting.error, None);
+        assert_eq!(
+            Some(waiting.phase.as_str()),
+            engine.snapshot().hold.notice()
+        );
+
+        // With the connection back the server is tried again, and its refusal is one of the server.
+        sensors.disconnected.store(false, Ordering::Release);
+        wait_until("the server to refuse the download", || {
+            job_state(&engine, &far) == JobState::Failed
+        });
+        assert!(!engine.snapshot().hold.offline);
+        engine.shutdown();
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn a_job_the_hold_stops_names_the_hold_in_every_snapshot_that_shows_it_queued() {
         for battery_saver in [false, true] {
             let root = std::env::temp_dir().join(format!("ssdownload-hold-{}", Uuid::new_v4()));
