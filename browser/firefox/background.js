@@ -36,6 +36,8 @@ const frameResponses = new Map();
 const manifestLinks = new Map();
 const manifestTasks = new Map();
 const observationLimits = new Set();
+// Addresses a page sent a form to, newest last (see `takeoverCandidate`).
+const postedAddresses = new Set();
 let manifestActive = 0;
 let detectionEnabled = true;
 let capabilityState = { status:"unknown", usageModes:null, sourceRefreshJobs:[], checkedAt:0, error:t("capabilitiesNotVerified") };
@@ -907,6 +909,10 @@ api.webRequest.onHeadersReceived.addListener(async (details) => {
     const key=`${details.tabId}\n${details.frameId}`;
     frameResponses.set(key,{status:details.statusCode,documentId:details.documentId,url:details.url});
     while(frameResponses.size>100)frameResponses.delete(frameResponses.keys().next().value);
+    if(details.method && details.method!=="GET") {
+      postedAddresses.delete(details.url);postedAddresses.add(details.url);
+      while(postedAddresses.size>100)postedAddresses.delete(postedAddresses.values().next().value);
+    }
   }
   let requestContext=requestContexts.get(`${details.tabId}\n${details.requestId}`);
   if(!requestContext && !["main_frame","sub_frame"].includes(details.type)) requestContext=rememberUnavailableContext(details);
@@ -2119,28 +2125,38 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
 // answers `add_status` (capability add_status) keeps Chrome's paused copy until the job has
 // received file bytes: only then is the copy erased, and a job that failed before that hands
 // the download back to Chrome (`checkTakeovers`, one question for all waiting copies). An older
-// desktop erases the copy as soon as it accepted the job. Incognito, blob/data and
-// extension-made downloads always stay in the browser. Cookies leave the browser on this path
+// desktop erases the copy as soon as it accepted the job. Firefox pauses a download by cancelling
+// its request: a file that is sent only once, or not in ranges, would be lost, so its copy goes on
+// until it is erased. Incognito, blob/data and extension-made downloads, a file whose type is not
+// known and one a form asked for always stay in the browser. Cookies leave the browser on this path
 // only for a site whose session consent the user recorded (`takeoverCookies`); without consent
 // none does.
 const TAKEOVER_EXTENSIONS = new Set(["7z","aac","apk","avi","bin","bz2","cab","deb","dmg","doc","docx","epub","exe","flac","gz","img","iso","jar","m4a","mkv","mov","mp3","mp4","msi","msix","ogg","pdf","pkg","ppt","pptx","rar","rpm","tar","tgz","torrent","wav","webm","xls","xlsx","xz","zip","zst"]);
-function takeoverExtension(item) {
-  const name = String(item?.filename || "").split(/[\\/]/).pop() || pathFilename(item?.finalUrl || item?.url || "") || "";
-  const match = /\.([a-z0-9]{1,8})$/i.exec(name);
-  return match ? match[1].toLowerCase() : "";
+// The media types of the same files, for a download whose addresses name none.
+const TAKEOVER_TYPES = new RegExp("^(?:audio/(?!(?:x-)?mpegurl$).+|video/.+|application/(?:epub\\+zip|gzip|java-archive|msword|pdf|zip|zstd"
+  + "|vnd\\.(?:android\\.package-archive|debian\\.binary-package|microsoft\\.portable-executable|ms-cab-compressed|ms-excel|ms-powerpoint|openxmlformats-officedocument\\..+|rar)"
+  + "|x-(?:7z-compressed|apple-diskimage|bittorrent|bzip2|gzip|iso9660-image|msdownload|msi|rar-compressed|rpm|tar|xz|zip-compressed)))$");
+function fileExtension(name) { return /\.([a-z0-9]{1,8})$/i.exec(name)?.[1].toLowerCase() || ""; }
+// The name the browser has given the file decides. Chrome has none yet when it announces the
+// download; the final address, the one before its redirects and the media type stand in for it.
+function takeoverFile(item) {
+  const named = fileExtension(String(item.filename || "").split(/[\\/]/).pop());
+  if (named) return TAKEOVER_EXTENSIONS.has(named);
+  return [item.finalUrl, item.url].some(url => TAKEOVER_EXTENSIONS.has(fileExtension(pathFilename(url || ""))))
+    || TAKEOVER_TYPES.test(String(item.mime || "").split(";", 1)[0].trim().toLowerCase());
 }
 function takeoverCandidate(item) {
-  if (!item || item.incognito || item.byExtensionId || item.state !== "in_progress") return false;
-  const address = safeUrl(item.finalUrl || item.url);
-  if (!address || !/^https?:$/.test(address.protocol)) return false;
-  return TAKEOVER_EXTENSIONS.has(takeoverExtension(item));
+  if (!item || item.incognito || item.byExtensionId || item.state !== "in_progress" || !safeUrl(item.finalUrl || item.url)) return false;
+  // The app can only ask for an address, which gives another answer than the form that was sent to it.
+  return !postedAddresses.has(item.url) && !postedAddresses.has(item.finalUrl) && takeoverFile(item);
 }
 // A takeover candidate is never incognito and a DownloadItem names no tab, so its cookie store
-// cannot be read from a tab as `currentCookieStore` does. It is the one store that holds the
-// browser's regular (non-incognito) tabs: tabs.query takes no `incognito` filter, so every tab is
-// listed and the tab's own flag decides, and a store counts only when the store list names one of
-// those tabs in it. Anything but exactly one such store (no regular tab open, several regular
-// stores as with containers, no store list) is unverifiable and throws.
+// cannot be read from a tab as `currentCookieStore` does. Firefox names the store of a download
+// (`cookieStoreId`); in Chrome it is the one store that holds the browser's regular (non-incognito)
+// tabs: tabs.query takes no `incognito` filter, so every tab is listed and the tab's own flag
+// decides, and a store counts only when the store list names one of those tabs in it. Anything but
+// exactly one such store (no regular tab open, several regular stores, no store list) is
+// unverifiable and throws.
 function consentError(message) {
   const error = new Error(message);
   error.code = "SSD-EXT-001";
@@ -2169,7 +2185,7 @@ async function takeoverCookies(item, address) {
   const site = siteOf(item.referrer);
   const scopes = site ? await recordedConsent(site) : null;
   if (!scopes) return null;
-  const storeId = await regularCookieStore();
+  const storeId = item.cookieStoreId || await regularCookieStore();
   if (!hasSessionConsent(scopes, site, storeId)) throw consentError(t("takeoverSessionWrongStore"));
   const first = safeUrl(item.url);
   const chain = first && first.origin === new URL(address).origin ? [{ url: first.href }] : [];
@@ -2190,8 +2206,13 @@ async function takeOverDownload(item) {
   if (!detectionEnabled || !takeoverCandidate(item)) return;
   const state = await refreshCapabilities();
   if (state.status !== "ready" || state.browserTakeover !== true || !modeAllows("file")) return;
-  const address = safeUrl(item.finalUrl || item.url).href;
-  try { await invoke(api.downloads, "pause", item.id); } catch (_) { return; }
+  const address = safeUrl(item.finalUrl || item.url).href, original = safeUrl(item.url)?.href;
+  const host = urlHost(address);
+  const refused = (code, detail) => { logEvent("ext.takeover.refused", { level: "warn", outcome: "failed", code, host, detail }); };
+  const failed = error => refused(error?.code, String(error?.message || error).slice(0, 300));
+  // Whatever keeps the download in the browser is known before the download is touched.
+  let cookies;
+  try { cookies = await takeoverCookies(item, address); } catch (error) { failed(error); return; }
   const referer = safeUrl(item.referrer || "")?.href || null;
   // No request header travels besides the referrer: a DownloadItem names neither its request nor
   // its tab, and a navigation download is outside the capture filter, so no observed header can
@@ -2199,35 +2220,38 @@ async function takeOverDownload(item) {
   const request = { url: address, kind: "file", headers: {}, referer, page_url: referer, playlist: false,
     container: null, filename: fileName(String(item.filename || "").split(/[\\/]/).pop()),
     request_id: crypto.randomUUID() };
+  // A signed final address stops working after a while; the one the site linked gives a new one.
+  if (original && original !== address) request.original_url = original;
+  if (cookies?.length) request.session_cookies = cookies;
+  if (!isFirefoxRuntime) {
+    try { await invoke(api.downloads, "pause", item.id); } catch (_) { return; }
+  }
   let accepted = false;
   try {
-    const cookies = await takeoverCookies(item, address);
-    if (cookies?.length) request.session_cookies = cookies;
     const response = await sendNative({ type: "add", request });
-    accepted = response?.ok === true;
-    logEvent(accepted ? "ext.takeover.ok" : "ext.takeover.refused", { level: accepted ? "info" : "warn",
-      outcome: accepted ? "ok" : "failed", host: urlHost(address), code: accepted ? undefined : (replyCode(response) || undefined) });
-  } catch (error) {
-    logEvent("ext.takeover.refused", { level: "warn", outcome: "failed", code: error?.code, host: urlHost(address), detail: String(error?.message || error).slice(0, 300) });
+    accepted = response.ok;
+    if (!accepted) refused(replyCode(response) || undefined);
+  } catch (error) { failed(error); }
+  if (!accepted) {
+    if (!isFirefoxRuntime) try { await invoke(api.downloads, "resume", item.id); } catch (_) {}
+    return;
   }
-  if (accepted) {
-    noteHandoff();
-    if (state.addStatus === true) await holdBrowserCopy(item.id, request.request_id, urlHost(address));
-    else await discardBrowserCopy(item.id);
-  } else {
-    try { await invoke(api.downloads, "resume", item.id); } catch (_) {}
-  }
+  logEvent("ext.takeover.ok", { level: "info", outcome: "ok", host });
+  noteHandoff();
+  if (state.addStatus === true) await holdBrowserCopy(item, request.request_id, host);
+  else await discardBrowserCopy(item.id);
 }
 async function discardBrowserCopy(downloadId) {
   try { await invoke(api.downloads, "cancel", downloadId); await invoke(api.downloads, "erase", { id: downloadId }); } catch (_) {}
 }
 
-// The paused browser copies that wait for the desktop's job to receive the file, as
-// { downloadId, requestId, host } in storage.local, oldest first and at most TAKEOVER_LIMIT, the
-// most request ids one `add_status` question may carry: a worker restart finds them again, and
-// the one that falls off the end stays paused in the browser. A copy waits as long as its job
-// does (queued, scheduled, held, paused). A browser that quits normally cancels its paused
-// downloads, so only a crash leaves a copy to find again after a browser restart.
+// The browser copies that wait for the desktop's job to receive the file, as
+// { downloadId, startTime, requestId, host } in storage.local, oldest first and at most
+// TAKEOVER_LIMIT, the most request ids one `add_status` question may carry: a worker restart finds
+// them again, and the one that falls off the end stays in the browser as it is. A copy waits as
+// long as its job does (queued, scheduled, held, paused). Chrome cancels its paused downloads when
+// it quits normally, so only a crash leaves a copy to find again after a browser restart. Firefox
+// numbers its downloads anew in every session: the start time tells the copy from another download.
 const TAKEOVER_LIMIT = 100;
 const TAKEOVER_ALARM = "ssdownload-takeover-poll";
 const TAKEOVER_POLL_FIRST = 2000;
@@ -2255,24 +2279,27 @@ function updateTakeovers(change) {
 function releaseTakeover(downloadId) {
   return updateTakeovers(list => list.some(entry => entry.downloadId === downloadId) ? list.filter(entry => entry.downloadId !== downloadId) : list);
 }
-// Keeps the paused browser copy of a download the desktop accepted until its job has the file.
-async function holdBrowserCopy(downloadId, requestId, host) {
+// Keeps the browser copy of a download the desktop accepted until its job has the file.
+async function holdBrowserCopy({ id: downloadId, startTime }, requestId, host) {
   try {
-    await updateTakeovers(list => [...list.filter(entry => entry.downloadId !== downloadId), { downloadId, requestId, host }].slice(-TAKEOVER_LIMIT));
+    await updateTakeovers(list => [...list.filter(entry => entry.downloadId !== downloadId), { downloadId, startTime, requestId, host }].slice(-TAKEOVER_LIMIT));
   } catch (_) {
-    // Nothing would remember the paused copy, so it follows the older desktops' way.
-    await discardBrowserCopy(downloadId);
+    // Nothing would remember a paused copy, so it follows the older desktops' way.
+    if (!isFirefoxRuntime) await discardBrowserCopy(downloadId);
     return;
   }
   wakeTakeovers();
 }
-// Whether the browser's copy is still the paused one this extension left: a copy that is gone,
-// finished, cancelled or resumed by the user is theirs now. A paused copy whose connection the
-// server closed meanwhile is interrupted but resumable, and still ours.
-async function browserCopyHeld(downloadId) {
+// Whether the browser's copy is still as this extension left it, paused in Chrome and running in
+// Firefox: a copy that is gone, finished, cancelled, or resumed or paused by the user is theirs
+// now. A paused copy whose connection the server closed meanwhile is interrupted but resumable,
+// and still ours. An entry without a start time names a copy only in Chrome, which gives a number once.
+async function browserCopyHeld({ downloadId, startTime }) {
   try {
     const [item] = await invoke(api.downloads, "search", { id: downloadId });
-    return !!item && ((item.state === "in_progress" && item.paused === true) || (item.state === "interrupted" && item.canResume === true));
+    if (!item || (startTime ? item.startTime !== startTime : isFirefoxRuntime)) return false;
+    if (isFirefoxRuntime) return item.state === "in_progress";
+    return ((item.state === "in_progress" && item.paused === true) || (item.state === "interrupted" && item.canResume === true));
   } catch (_) { return true; }
 }
 // What the desktop's answer for one copy means for the browser's copy: "wait" for an answer
@@ -2300,21 +2327,21 @@ async function settleTakeover(entry, status) {
   if (verdict === "erase") await discardBrowserCopy(entry.downloadId);
   if (verdict === "resume") {
     try {
-      await invoke(api.downloads, "resume", entry.downloadId);
+      if (!isFirefoxRuntime) await invoke(api.downloads, "resume", entry.downloadId);
       logEvent("ext.takeover.returned", { level: "warn", outcome: "failed", code: status.error_code, host: entry.host, detail: `state=${status.state}` });
       await noticeTakeoverReturned();
     } catch (_) {}
   }
   await releaseTakeover(entry.downloadId);
 }
-// One pass over the waiting copies: a copy that is not the paused one any more is dropped, and
+// One pass over the waiting copies: a copy that is not as it was left any more is dropped, and
 // the desktop is asked about all the others in one question. Resolves to how many still wait and
 // whether the desktop could not be asked.
 async function checkTakeovers() {
   const held = [];
   for (const entry of await updateTakeovers(list => list)) {
     try {
-      if (await browserCopyHeld(entry.downloadId)) held.push(entry);
+      if (await browserCopyHeld(entry)) held.push(entry);
       else await releaseTakeover(entry.downloadId);
     } catch (_) {}
   }

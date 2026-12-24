@@ -22,6 +22,15 @@ for (const [label, download] of [
   assert.deepEqual(h.adds().map(({ url }) => url), [download.finalUrl]);
 });
 
+for (const [label, download] of [
+  ["whose addresses and media type say nothing about the file", { url: "https://files.example/download?id=5", mime: "application/octet-stream" }],
+  ["the browser named as a file of another kind", { url: "https://files.example/app.zip", filename: "C:\\Users\\me\\Downloads\\notes.html" }]
+]) test(`a download ${label} stays in the browser`, async () => {
+  const h = await openBrowser();
+  await h.downloads.start(download);
+  assert.deepEqual([h.adds(), h.downloads.calls], [[], []]);
+});
+
 test("a taken-over download names the address it was redirected from beside the final one", async () => {
   const h = await openBrowser();
   await h.downloads.start({ url: "https://files.example/get?id=7", finalUrl: "https://cdn.example/clip.mkv?sig=a" });
@@ -66,6 +75,17 @@ test("in Firefox a download whose job fails before its first byte goes on", asyn
   assert.equal(h.calls("add_status").length, 1, "the job's end settles the handover");
   assert.deepEqual(states(h), [[ONCE.url, "in_progress", false]]);
   assert.deepEqual(h.notices(), ["SSDownload could not receive this file, so the browser continues the download."]);
+});
+
+test("in Firefox the browser's copy goes once the desktop has the file, and stays when it was finished first", async () => {
+  const h = await openBrowser({ firefox: true });
+  await h.downloads.start({ ...ONCE, bytesReceived: 4096 });
+  const finished = await h.downloads.start({ ...ONCE, url: "https://files.example/once/short.mkv" });
+  h.downloads.change(finished, { state: "complete" });
+  h.desktop.status = received;
+  await h.advance(60000);
+  assert.deepEqual(states(h), [["https://files.example/once/short.mkv", "complete", false]]);
+  assert.equal(h.downloads.calls.some(([method]) => method === "pause"), false);
 });
 
 test("after a restart of Firefox another download that has the old number is left alone", async () => {

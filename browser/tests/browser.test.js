@@ -1435,8 +1435,8 @@ for (const [label, options, expected = {}] of [
 ]) test(`a takeover from a consented site whose cookies cannot be verified (${label}) stays in the browser`, async () => {
   const { h, calls } = consentedTakeoverHarness({ cookies: [cookieFor("sid")], ...options });
   h.events.download.listeners.at(-1)(takeoverItem());
-  await h.waitFor(() => h.downloadCalls.some(call => call.method === "resume"));
-  assert.deepEqual(h.downloadCalls.map(call => call.method), ["pause", "resume"]);
+  await h.settle();
+  assert.deepEqual(h.downloadCalls, [], "the browser's download goes on untouched");
   assert.equal(addRequestOf(h), undefined, "nothing is handed to the desktop, not even without cookies");
   if (!expected.reads) assert.deepEqual(calls.getAll, [], "an unverified store is never read");
   await vm.runInContext("SSDownloadEvents.flush()", h.context);
@@ -1920,7 +1920,7 @@ test("two takeovers at once are both remembered", async () => {
 test("at most one hundred copies are remembered and the oldest falls off", async () => {
   const h = backgroundHarness({ native: statusNative() });
   await h.settle();
-  for (let id = 1; id <= 101; id += 1) await vm.runInContext(`holdBrowserCopy(${id}, "request-${id}", "files.example")`, h.context);
+  for (let id = 1; id <= 101; id += 1) await vm.runInContext(`holdBrowserCopy({ id: ${id} }, "request-${id}", "files.example")`, h.context);
   const ids = plain(h.storage.local.takeovers).map(entry => entry.downloadId);
   assert.equal(ids.length, 100);
   assert.equal(ids[0], 2, "the oldest entry is dropped");
@@ -1930,8 +1930,8 @@ test("at most one hundred copies are remembered and the oldest falls off", async
 test("a download that is handed over again is remembered once", async () => {
   const h = backgroundHarness({ native: statusNative() });
   await h.settle();
-  await vm.runInContext(`holdBrowserCopy(41, "first", "files.example")`, h.context);
-  await vm.runInContext(`holdBrowserCopy(41, "second", "files.example")`, h.context);
+  await vm.runInContext(`holdBrowserCopy({ id: 41 }, "first", "files.example")`, h.context);
+  await vm.runInContext(`holdBrowserCopy({ id: 41 }, "second", "files.example")`, h.context);
   assert.deepEqual(plain(h.storage.local.takeovers), [{ downloadId: 41, requestId: "second", host: "files.example" }]);
 });
 
