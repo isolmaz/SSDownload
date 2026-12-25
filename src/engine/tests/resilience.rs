@@ -973,6 +973,22 @@ fn shut_down_when_done_counts_down_once_every_queue_is_done() {
     thread::sleep(SETTLE);
     assert!(countdown().is_none());
 
+    let second = add(&engine, &server, "/second.bin", &root);
+    wait_until("the countdown", || countdown().is_some());
+    // Some downloads fewer leave the countdown alone. An empty list ends it, and the option waits
+    // for the next download.
+    engine.remove_jobs(vec![first], false).unwrap();
+    assert!(countdown().is_some());
+    engine.remove_jobs(vec![second], false).unwrap();
+    assert!(countdown().is_none());
+    add(&engine, &server, "/second.bin", &root);
+    wait_until("the countdown", || countdown().is_some());
+    engine.clear_completed().unwrap();
+    assert!(countdown().is_none());
+    thread::sleep(SETTLE);
+    assert!(countdown().is_none());
+    assert!(engine.snapshot().shutdown_when_done);
+
     add(&engine, &server, "/second.bin", &root);
     wait_until("the countdown", || countdown().is_some());
     engine

@@ -1922,10 +1922,11 @@ impl Actor {
             return;
         }
         self.completion_armed.remove(queue_id);
+        // An empty list ends the countdown of "Shut down when done" as well.
         if self
             .completion_countdown
             .as_ref()
-            .is_some_and(|countdown| countdown.queue_id == queue_id)
+            .is_some_and(|countdown| countdown.queue_id == queue_id || self.jobs.is_empty())
         {
             self.completion_countdown = None;
         }
