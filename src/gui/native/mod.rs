@@ -2246,6 +2246,10 @@ unsafe extern "system" fn main_proc(
         }
         WM_LIST_READ => {
             let list = *Box::from_raw(lparam as *mut ListRead);
+            if ui.exiting {
+                // The window goes before anyone could answer the dialog.
+                return 0;
+            }
             if IsWindowEnabled(hwnd) == 0 {
                 // It waits for the modal dialog that has opened meanwhile.
                 ui.lists_read.push(list);
@@ -5209,7 +5213,18 @@ unsafe fn offer_links(
     let spawned = std::thread::Builder::new()
         .name("read-list".into())
         .spawn(move || {
-            let links = read();
+            let links = std::panic::catch_unwind(std::panic::AssertUnwindSafe(read))
+                .unwrap_or_else(|panic| {
+                    crate::logging::record(crate::logging::Event::panic(
+                        "gui.list_panic",
+                        panic.as_ref(),
+                    ));
+                    let failed = crate::i18n::ui(
+                        "Dosya beklenmeyen bir hata nedeniyle okunamadı.",
+                        "The file could not be read because of an unexpected error.",
+                    );
+                    Err((failed.to_owned(), MB_ICONERROR))
+                });
             unsafe { post_list(window as HWND, ListRead { title, links }) };
         });
     if let Err(error) = spawned {
@@ -6751,7 +6766,6 @@ unsafe fn begin_source_refresh(ui: &MainUi) {
     if targets.is_empty() {
         return;
     }
-    let total = targets.len();
     let mut opened = 0usize;
     let mut failures: Vec<String> = Vec::new();
     for id in targets {
@@ -6831,30 +6845,30 @@ unsafe fn begin_source_refresh(ui: &MainUi) {
             refresh_title,
             MB_OK | MB_ICONERROR,
         );
-    } else if total == 1 {
+    } else {
         message(
             ui.hwnd,
-            crate::i18n::ui(
-                "İlgili sayfa açıldı. Tarayıcıdaki SSDownload düğmesi bu bekleyen işe güvenli biçimde bağlanacaktır.",
-                "The related page was opened. The SSDownload button in the browser will safely link it to this pending job.",
-            ),
+            &refresh_pages_text(opened),
             refresh_title,
             MB_OK | MB_ICONINFORMATION,
         );
-    } else if opened > 0 {
-        message(
-            ui.hwnd,
-            &format!(
-                "{} {}",
-                opened,
-                crate::i18n::ui(
-                    "kaynak yenileme sayfası açıldı. Tarayıcıdaki SSDownload düğmesi bekleyen işlere güvenli biçimde bağlanacaktır.",
-                    "source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.",
-                )
-            ),
-            refresh_title,
-            MB_OK | MB_ICONINFORMATION,
-        );
+    }
+}
+
+/// What the user is told once the pages of `opened` downloads are open in the browser.
+fn refresh_pages_text(opened: usize) -> String {
+    if opened == 1 {
+        crate::i18n::ui(
+            "İlgili sayfa açıldı. Tarayıcıdaki SSDownload düğmesi bu bekleyen işe güvenli biçimde bağlanacaktır.",
+            "The related page was opened. The SSDownload button in the browser will safely link it to this pending job.",
+        )
+        .to_owned()
+    } else {
+        crate::i18n::ui_format!(
+            "{count} kaynak yenileme sayfası açıldı. Tarayıcıdaki SSDownload düğmesi bekleyen işlere güvenli biçimde bağlanacaktır.",
+            "{count} source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.",
+            count = opened
+        )
     }
 }
 
@@ -10162,16 +10176,18 @@ unsafe fn show_dialog_page(dlg: &DialogUi) {
 }
 
 /// Brings out a `field` that is not on the open page of Settings or that lies in the folded options
-/// of New download. The layout alone knows the page of a field, so the pages are laid out in turn
-/// until it is placed.
+/// of New download or of the media picker. The layout alone knows the page of a field, so the pages
+/// are laid out in turn until it is placed.
 unsafe fn uncover_field(dlg: &DialogUi, field: HWND) {
     let placed = || GetWindowLongPtrW(field, GWL_STYLE) as u32 & WS_VISIBLE != 0;
     if placed() {
         return;
     }
-    match dlg.kind {
+    match &dlg.kind {
         DialogKind::Settings(_) => {}
-        DialogKind::Add(_) => {
+        // A picker that still prepares shows none of its fields.
+        DialogKind::Media(f) if !f.held.is_empty() => return,
+        DialogKind::Add(_) | DialogKind::Media(_) => {
             // As a press on the button does it.
             SendMessageW(dlg.hwnd, WM_COMMAND, D_ADVANCED as usize, 0);
             return;

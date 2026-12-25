@@ -496,11 +496,16 @@ def untyped_letters(extraction, catalogs):
 def access_letter_scan_problems():
     """The scans of the access letters find what they must: a button of the main window that takes
     the letter of a menu or of another label of the pause button, and a letter that needs AltGr."""
-    clashes = menu_letter_clashes({"pl": {"&File": "&Plik", "&New download": "&Pobierz", "&Resume": "W&znów", "Re&move": "&Zabierz"}})
+    sample = {"&File": "&Plik", "&New download": "&Pobierz", "&Resume": "W&znów", "Re&move": "&Zabierz"}
+    shown = {en for (_, menu), items in menus().items() if menu == "bar with MAIN_BUTTONS" for _, pairs in items for _, en in pairs}
+    gone = [json.dumps(en) for en in sample if en not in shown]
+    if gone:
+        return [f"the main window has no label {', '.join(gone)} any more: put its new text into the sample of access_letter_scan_problems() in scripts/i18n.py"]
+    clashes = menu_letter_clashes({"pl": sample})
     letters = sorted(re.search(r"letter '(.)'", clash).group(1) for clash in clashes if "with MAIN_BUTTONS (pl)" in clash)
-    sample = Extraction()
-    sample.add("&Open", "A&ç", "text", "")
-    untyped = untyped_letters(sample, {"pl": {"&Open": "&Źródło"}, "de": {"&Open": "&Öffnen"}, "ro": {"&Open": "&Șterge"}})
+    texts = Extraction()
+    texts.add("&Open", "A&ç", "text", "")
+    untyped = untyped_letters(texts, {"pl": {"&Open": "&Źródło"}, "de": {"&Open": "&Öffnen"}, "ro": {"&Open": "&Șterge"}})
     if letters == ["p", "z"] and [re.search(r"\((..)\)", text).group(1) for text in untyped] == ["pl", "ro"]:
         return []
     return [f"the scans of the access letters misread their samples: {clashes} {untyped}"]

@@ -1613,7 +1613,7 @@
   "runtime": "Laufzeitumgebung",
   "selected": "ausgewählt",
   "selected audio": "ausgewähltes Audio",
-  "source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.": "Seiten zur Aktualisierung der Quelle wurden geöffnet. Die SSDownload-Schaltfläche im Browser verknüpft sie sicher mit den ausstehenden Aufträgen.",
+  "{count} source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.": "{count} Seiten zur Aktualisierung der Quelle wurden geöffnet. Die SSDownload-Schaltfläche im Browser verknüpft sie sicher mit den ausstehenden Aufträgen.",
   "ssdownload-list.txt": "ssdownload-list.txt",
   "ssdownload.exe was not found next to this program": "ssdownload.exe wurde neben diesem Programm nicht gefunden",
   "sub-playlist": "Unter-Playlist",
@@ -1876,5 +1876,6 @@
   "The user name has changed; enter its password too.": "Der Benutzername wurde geändert; geben Sie auch das zugehörige Passwort ein.",
   "The proxy address or user name has changed; enter its password too.": "Die Proxy-Adresse oder der Benutzername wurde geändert; geben Sie auch das zugehörige Passwort ein.",
   "The app cannot prove that this is the file it downloaded, so it was not deleted; you can delete it yourself": "Die App kann nicht nachweisen, dass dies die von ihr heruntergeladene Datei ist; sie wurde daher nicht gelöscht. Sie können sie selbst löschen",
-  "The media components folder cannot be used, so the download was not started": "Der Ordner für Medienkomponenten kann nicht verwendet werden, daher wurde der Download nicht gestartet"
+  "The media components folder cannot be used, so the download was not started": "Der Ordner für Medienkomponenten kann nicht verwendet werden, daher wurde der Download nicht gestartet",
+  "The file could not be read because of an unexpected error.": "Die Datei konnte wegen eines unerwarteten Fehlers nicht gelesen werden."
 }

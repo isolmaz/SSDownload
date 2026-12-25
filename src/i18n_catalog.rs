@@ -984,6 +984,7 @@ static AR: &[(&str, &str)] = &[
     ("The external track kind can only be subtitles or captions", "لا يمكن أن يكون نوع المسار الخارجي إلا subtitles أو captions"),
     ("The failure report could not be started", "تعذّر بدء تقرير الفشل"),
     ("The file contains no HTTP, HTTPS or FTP address.", "لا يحتوي الملف على أي عنوان HTTP أو HTTPS أو FTP."),
+    ("The file could not be read because of an unexpected error.", "تعذّرت قراءة الملف بسبب خطأ غير متوقع."),
     ("The file could not be renamed", "تعذّر إعادة تسمية الملف"),
     ("The file could not be written; the disk is full or access was denied", "تعذّرت كتابة الملف؛ القرص ممتلئ أو تم رفض الوصول"),
     ("The file identity could not be verified", "تعذّر التحقق من هوية الملف"),
@@ -1559,7 +1560,6 @@ static AR: &[(&str, &str)] = &[
     ("runtime", "بيئة التشغيل"),
     ("selected", "محدد"),
     ("selected audio", "الصوت المحدد"),
-    ("source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.", "تم فتح صفحات تحديث المصدر. سيربطها زر SSDownload في المتصفح بأمان بالمهام المعلّقة."),
     ("ssdownload-list.txt", "ssdownload-list.txt"),
     ("ssdownload.exe was not found next to this program", "لم يُعثر على ssdownload.exe بجانب هذا البرنامج"),
     ("sub-playlist", "قائمة التشغيل الفرعية"),
@@ -2546,6 +2546,7 @@ static ES: &[(&str, &str)] = &[
     ("The external track kind can only be subtitles or captions", "El tipo de pista externa solo puede ser subtitles o captions"),
     ("The failure report could not be started", "No se pudo iniciar el informe de fallos"),
     ("The file contains no HTTP, HTTPS or FTP address.", "El archivo no contiene ninguna dirección HTTP, HTTPS ni FTP."),
+    ("The file could not be read because of an unexpected error.", "No se pudo leer el archivo por un error inesperado."),
     ("The file could not be renamed", "No se pudo cambiar el nombre del archivo"),
     ("The file could not be written; the disk is full or access was denied", "No se pudo escribir el archivo; el disco está lleno o se ha denegado el acceso"),
     ("The file identity could not be verified", "No se pudo verificar la identidad del archivo"),
@@ -3121,7 +3122,6 @@ static ES: &[(&str, &str)] = &[
     ("runtime", "entorno de ejecución"),
     ("selected", "seleccionadas"),
     ("selected audio", "audio seleccionado"),
-    ("source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.", "se han abierto las páginas de actualización del origen. El botón de SSDownload del navegador las vinculará de forma segura a las tareas pendientes."),
     ("ssdownload-list.txt", "ssdownload-list.txt"),
     ("ssdownload.exe was not found next to this program", "No se ha encontrado ssdownload.exe junto a este programa"),
     ("sub-playlist", "sublista"),
@@ -4108,6 +4108,7 @@ static PT: &[(&str, &str)] = &[
     ("The external track kind can only be subtitles or captions", "O tipo da faixa externa só pode ser subtitles ou captions"),
     ("The failure report could not be started", "Não foi possível iniciar o relatório de falha"),
     ("The file contains no HTTP, HTTPS or FTP address.", "O arquivo não contém nenhum endereço HTTP, HTTPS ou FTP."),
+    ("The file could not be read because of an unexpected error.", "Não foi possível ler o arquivo devido a um erro inesperado."),
     ("The file could not be renamed", "Não foi possível renomear o arquivo"),
     ("The file could not be written; the disk is full or access was denied", "Não foi possível gravar o arquivo; o disco está cheio ou o acesso foi negado"),
     ("The file identity could not be verified", "Não foi possível verificar a identidade do arquivo"),
@@ -4683,7 +4684,6 @@ static PT: &[(&str, &str)] = &[
     ("runtime", "ambiente de execução"),
     ("selected", "selecionado"),
     ("selected audio", "áudio selecionado"),
-    ("source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.", "páginas de atualização da fonte foram abertas. O botão do SSDownload no navegador vai vinculá-las com segurança às tarefas pendentes."),
     ("ssdownload-list.txt", "ssdownload-list.txt"),
     ("ssdownload.exe was not found next to this program", "ssdownload.exe não foi encontrado ao lado deste programa"),
     ("sub-playlist", "sub-playlist"),
@@ -5670,6 +5670,7 @@ static FR: &[(&str, &str)] = &[
     ("The external track kind can only be subtitles or captions", "Le type de piste externe ne peut être que subtitles ou captions"),
     ("The failure report could not be started", "Le rapport d'erreur n'a pas pu être démarré"),
     ("The file contains no HTTP, HTTPS or FTP address.", "Le fichier ne contient aucune adresse HTTP, HTTPS ou FTP."),
+    ("The file could not be read because of an unexpected error.", "Le fichier n'a pas pu être lu à cause d'une erreur inattendue."),
     ("The file could not be renamed", "Le fichier n'a pas pu être renommé"),
     ("The file could not be written; the disk is full or access was denied", "Le fichier n'a pas pu être écrit ; le disque est plein ou l'accès a été refusé"),
     ("The file identity could not be verified", "L'identité du fichier n'a pas pu être vérifiée"),
@@ -6245,7 +6246,6 @@ static FR: &[(&str, &str)] = &[
     ("runtime", "environnement d'exécution"),
     ("selected", "sélectionné"),
     ("selected audio", "audio sélectionné"),
-    ("source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.", "les pages d'actualisation de la source ont été ouvertes. Le bouton SSDownload du navigateur les reliera en toute sécurité aux tâches en attente."),
     ("ssdownload-list.txt", "ssdownload-list.txt"),
     ("ssdownload.exe was not found next to this program", "ssdownload.exe est introuvable à côté de ce programme"),
     ("sub-playlist", "sous-liste de lecture"),
@@ -7232,6 +7232,7 @@ static DE: &[(&str, &str)] = &[
     ("The external track kind can only be subtitles or captions", "Der Typ der externen Spur darf nur subtitles oder captions sein"),
     ("The failure report could not be started", "Der Fehlerbericht konnte nicht gestartet werden"),
     ("The file contains no HTTP, HTTPS or FTP address.", "Die Datei enthält keine HTTP-, HTTPS- oder FTP-Adresse."),
+    ("The file could not be read because of an unexpected error.", "Die Datei konnte wegen eines unerwarteten Fehlers nicht gelesen werden."),
     ("The file could not be renamed", "Die Datei konnte nicht umbenannt werden"),
     ("The file could not be written; the disk is full or access was denied", "Die Datei konnte nicht geschrieben werden; der Datenträger ist voll oder der Zugriff wurde verweigert"),
     ("The file identity could not be verified", "Die Dateiidentität konnte nicht geprüft werden"),
@@ -7807,7 +7808,6 @@ static DE: &[(&str, &str)] = &[
     ("runtime", "Laufzeitumgebung"),
     ("selected", "ausgewählt"),
     ("selected audio", "ausgewähltes Audio"),
-    ("source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.", "Seiten zur Aktualisierung der Quelle wurden geöffnet. Die SSDownload-Schaltfläche im Browser verknüpft sie sicher mit den ausstehenden Aufträgen."),
     ("ssdownload-list.txt", "ssdownload-list.txt"),
     ("ssdownload.exe was not found next to this program", "ssdownload.exe wurde neben diesem Programm nicht gefunden"),
     ("sub-playlist", "Unter-Playlist"),
@@ -8794,6 +8794,7 @@ static ID: &[(&str, &str)] = &[
     ("The external track kind can only be subtitles or captions", "Jenis trek eksternal hanya dapat berupa subjudul atau takarir"),
     ("The failure report could not be started", "Laporan kegagalan tidak dapat dimulai"),
     ("The file contains no HTTP, HTTPS or FTP address.", "File tidak berisi alamat HTTP, HTTPS, atau FTP."),
+    ("The file could not be read because of an unexpected error.", "File tidak dapat dibaca karena kesalahan tak terduga."),
     ("The file could not be renamed", "File tidak dapat diganti namanya"),
     ("The file could not be written; the disk is full or access was denied", "File tidak dapat ditulis; disk penuh atau akses ditolak"),
     ("The file identity could not be verified", "Identitas file tidak dapat diverifikasi"),
@@ -9369,7 +9370,6 @@ static ID: &[(&str, &str)] = &[
     ("runtime", "runtime"),
     ("selected", "dipilih"),
     ("selected audio", "audio yang dipilih"),
-    ("source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.", "halaman penyegaran sumber dibuka. Tombol SSDownload di browser akan menautkannya dengan aman ke tugas tertunda."),
     ("ssdownload-list.txt", "ssdownload-list.txt"),
     ("ssdownload.exe was not found next to this program", "ssdownload.exe tidak ditemukan di samping program ini"),
     ("sub-playlist", "sub-daftar putar"),
@@ -10356,6 +10356,7 @@ static RO: &[(&str, &str)] = &[
     ("The external track kind can only be subtitles or captions", "Tipul pistei externe poate fi doar subtitrare sau legendă"),
     ("The failure report could not be started", "Raportul de eroare nu a putut fi pornit"),
     ("The file contains no HTTP, HTTPS or FTP address.", "Fișierul nu conține nicio adresă HTTP, HTTPS sau FTP."),
+    ("The file could not be read because of an unexpected error.", "Fișierul nu a putut fi citit din cauza unei erori neașteptate."),
     ("The file could not be renamed", "Fișierul nu a putut fi redenumit"),
     ("The file could not be written; the disk is full or access was denied", "Fișierul nu a putut fi scris; discul este plin sau accesul a fost refuzat"),
     ("The file identity could not be verified", "Identitatea fișierului nu a putut fi verificată"),
@@ -10931,7 +10932,6 @@ static RO: &[(&str, &str)] = &[
     ("runtime", "runtime"),
     ("selected", "selectat"),
     ("selected audio", "audio selectat"),
-    ("source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.", "paginile de reîmprospătare a sursei au fost deschise. Butonul SSDownload din browser le va asocia în siguranță activităților în așteptare."),
     ("ssdownload-list.txt", "ssdownload-list.txt"),
     ("ssdownload.exe was not found next to this program", "ssdownload.exe nu a fost găsit lângă acest program"),
     ("sub-playlist", "sub-listă de redare"),
@@ -11918,6 +11918,7 @@ static ZH: &[(&str, &str)] = &[
     ("The external track kind can only be subtitles or captions", "外部轨道类型只能是字幕或隐藏式字幕"),
     ("The failure report could not be started", "无法启动失败报告"),
     ("The file contains no HTTP, HTTPS or FTP address.", "文件中不包含 HTTP、HTTPS 或 FTP 地址。"),
+    ("The file could not be read because of an unexpected error.", "因意外错误无法读取文件。"),
     ("The file could not be renamed", "无法重命名文件"),
     ("The file could not be written; the disk is full or access was denied", "无法写入文件；磁盘已满或访问被拒绝"),
     ("The file identity could not be verified", "无法验证文件标识"),
@@ -12493,7 +12494,6 @@ static ZH: &[(&str, &str)] = &[
     ("runtime", "运行时间"),
     ("selected", "已选择"),
     ("selected audio", "已选音频"),
-    ("source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.", "已打开源刷新页面。浏览器中的 SSDownload 按钮会将它们安全地关联到待处理任务。"),
     ("ssdownload-list.txt", "ssdownload-list.txt"),
     ("ssdownload.exe was not found next to this program", "未在此程序旁边找到 ssdownload.exe"),
     ("sub-playlist", "子播放列表"),
@@ -13480,6 +13480,7 @@ static PL: &[(&str, &str)] = &[
     ("The external track kind can only be subtitles or captions", "Ścieżką zewnętrzną mogą być tylko napisy lub napisy dla niesłyszących"),
     ("The failure report could not be started", "Nie udało się uruchomić raportu awarii"),
     ("The file contains no HTTP, HTTPS or FTP address.", "Plik nie zawiera adresu HTTP, HTTPS ani FTP."),
+    ("The file could not be read because of an unexpected error.", "Nie udało się odczytać pliku z powodu nieoczekiwanego błędu."),
     ("The file could not be renamed", "Nie udało się zmienić nazwy pliku"),
     ("The file could not be written; the disk is full or access was denied", "Nie udało się zapisać pliku; dysk jest pełny lub odmówiono dostępu"),
     ("The file identity could not be verified", "Nie udało się zweryfikować tożsamości pliku"),
@@ -14055,7 +14056,6 @@ static PL: &[(&str, &str)] = &[
     ("runtime", "środowisko uruchomieniowe"),
     ("selected", "zazn."),
     ("selected audio", "wybrany dźwięk"),
-    ("source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.", "× otwarto stronę odświeżania źródła. Przycisk SSDownload w przeglądarce bezpiecznie powiąże je z oczekującymi zadaniami."),
     ("ssdownload-list.txt", "ssdownload-list.txt"),
     ("ssdownload.exe was not found next to this program", "nie znaleziono ssdownload.exe obok tego programu"),
     ("sub-playlist", "podplaylista"),
@@ -14954,6 +14954,9 @@ macro_rules! __ui_template_ar {
     };
     ("{count} downloads added to the queue.") => {
         "تمت إضافة التنزيلات: {count} إلى قائمة الانتظار."
+    };
+    ("{count} source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.") => {
+        "صفحات تحديث المصدر التي فُتحت: {count}. سيربطها زر SSDownload في المتصفح بأمان بالمهام المعلّقة."
     };
     ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
         "العناوين الموجودة بالفعل في قائمة التنزيلات: {duplicates}.\n\nهل تريد استخدام المهام الموجودة، أم تنزيل نسخ جديدة؟"
@@ -15920,6 +15923,9 @@ macro_rules! __ui_template_es {
     ("{count} downloads added to the queue.") => {
         "{count} descargas añadidas a la cola."
     };
+    ("{count} source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.") => {
+        "Se han abierto {count} páginas de actualización del origen. El botón de SSDownload del navegador las vinculará de forma segura a las tareas pendientes."
+    };
     ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
         "{duplicates} direcciones ya están en la lista de descargas.\n\n¿Usar las tareas existentes o descargar copias nuevas?"
     };
@@ -16884,6 +16890,9 @@ macro_rules! __ui_template_pt {
     };
     ("{count} downloads added to the queue.") => {
         "{count} downloads adicionados à fila."
+    };
+    ("{count} source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.") => {
+        "{count} páginas de atualização da fonte foram abertas. O botão do SSDownload no navegador vai vinculá-las com segurança às tarefas pendentes."
     };
     ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
         "{duplicates} endereços já estão na lista de downloads.\n\nUsar as tarefas existentes ou baixar novas cópias?"
@@ -17850,6 +17859,9 @@ macro_rules! __ui_template_fr {
     ("{count} downloads added to the queue.") => {
         "{count} téléchargements ajoutés à la file d'attente."
     };
+    ("{count} source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.") => {
+        "{count} pages d'actualisation de la source ont été ouvertes. Le bouton SSDownload du navigateur les reliera en toute sécurité aux tâches en attente."
+    };
     ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
         "{duplicates} adresses figurent déjà dans la liste des téléchargements.\n\nUtiliser les tâches existantes ou télécharger de nouvelles copies ?"
     };
@@ -18814,6 +18826,9 @@ macro_rules! __ui_template_de {
     };
     ("{count} downloads added to the queue.") => {
         "{count} Downloads zur Warteschlange hinzugefügt."
+    };
+    ("{count} source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.") => {
+        "{count} Seiten zur Aktualisierung der Quelle wurden geöffnet. Die SSDownload-Schaltfläche im Browser verknüpft sie sicher mit den ausstehenden Aufträgen."
     };
     ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
         "{duplicates} Adressen befinden sich bereits in der Downloadliste.\n\nVorhandene Aufträge verwenden oder neue Kopien herunterladen?"
@@ -19780,6 +19795,9 @@ macro_rules! __ui_template_id {
     ("{count} downloads added to the queue.") => {
         "{count} unduhan ditambahkan ke antrean."
     };
+    ("{count} source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.") => {
+        "{count} halaman penyegaran sumber dibuka. Tombol SSDownload di browser akan menautkannya dengan aman ke tugas tertunda."
+    };
     ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
         "{duplicates} alamat sudah ada di daftar unduhan.\n\nGunakan tugas yang ada, atau unduh salinan baru?"
     };
@@ -20744,6 +20762,9 @@ macro_rules! __ui_template_ro {
     };
     ("{count} downloads added to the queue.") => {
         "{count} descărcări adăugate în coadă."
+    };
+    ("{count} source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.") => {
+        "Pagini de reîmprospătare a sursei deschise: {count}. Butonul SSDownload din browser le va asocia în siguranță activităților în așteptare."
     };
     ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
         "{duplicates} adrese sunt deja în lista de descărcări.\n\nFolosiți activitățile existente sau descărcați copii noi?"
@@ -21710,6 +21731,9 @@ macro_rules! __ui_template_zh {
     ("{count} downloads added to the queue.") => {
         "已将 {count} 个下载添加到队列。"
     };
+    ("{count} source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.") => {
+        "已打开 {count} 个源刷新页面。浏览器中的 SSDownload 按钮会将它们安全地关联到待处理任务。"
+    };
     ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
         "{duplicates} 个地址已在下载列表中。\n\n使用现有任务，还是下载新副本？"
     };
@@ -22674,6 +22698,9 @@ macro_rules! __ui_template_pl {
     };
     ("{count} downloads added to the queue.") => {
         "Dodano pobrań do kolejki: {count}."
+    };
+    ("{count} source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.") => {
+        "Otwarte strony odświeżania źródła: {count}. Przycisk SSDownload w przeglądarce bezpiecznie powiąże je z oczekującymi zadaniami."
     };
     ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
         "Adresy już na liście pobierania: {duplicates}.\n\nUżyć istniejących zadań czy pobrać nowe kopie?"

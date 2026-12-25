@@ -624,6 +624,37 @@ fn media_tools_keeps_an_error_until_the_next_action() {
 }
 
 #[test]
+fn a_refused_field_in_the_folded_options_of_the_picker_unfolds_them() {
+    in_both_themes(media_kind, 640, 420, |dialog, in_modern| unsafe {
+        show(dialog);
+        load_analysis(dialog);
+        let DialogKind::Media(f) = dialog.kind() else {
+            unreachable!()
+        };
+        for (field, wrong) in [(f.playlist_items, "a-b"), (f.external_url, "no address")] {
+            let case = format!("modern {in_modern}, {wrong:?}");
+            set_text(field, wrong);
+            assert_eq!(IsWindowVisible(field), 0, "{case}: the options are folded");
+            // The second time the field is visible already.
+            for time in ["first", "second"] {
+                command(dialog, M_QUEUE);
+                assert!(dialog.is_open(), "{case}: nothing is added");
+                assert!(!text(dialog.error_line()).is_empty(), "{case}");
+                assert_ne!(IsWindowVisible(field), 0, "{case}, {time}: it is shown");
+                assert_eq!(GetFocus(), field, "{case}, {time}");
+            }
+            set_text(field, "");
+            command(dialog, D_ADVANCED);
+        }
+        // A field above the options leaves them folded.
+        set_text(f.name, "a/b");
+        command(dialog, M_QUEUE);
+        assert_eq!(GetFocus(), f.name, "modern {in_modern}");
+        assert_eq!(IsWindowVisible(f.playlist_items), 0, "modern {in_modern}");
+    });
+}
+
+#[test]
 fn a_choice_is_remembered_for_a_site_only_once_its_download_is_queued() {
     in_both_themes(media_kind, 640, 730, |dialog, in_modern| unsafe {
         load_analysis(dialog);

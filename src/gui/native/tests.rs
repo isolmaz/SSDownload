@@ -1969,6 +1969,20 @@ fn the_media_tools_report_names_no_program_behind_a_component_in_any_language() 
 }
 
 #[test]
+fn the_message_about_opened_refresh_pages_is_worded_by_count_in_every_language() {
+    crate::i18n::assert_worded_by_count(super::refresh_pages_text);
+    for (language, start) in [
+        ("en", "3 source refresh pages were opened. "),
+        ("pl", "Otwarte strony odświeżania źródła: 3. "),
+        ("es", "Se han abierto 3 páginas "),
+        ("zh", "已打开 3 个"),
+    ] {
+        let several = crate::i18n::with_language(language, || super::refresh_pages_text(3));
+        assert!(several.starts_with(start), "{language}: {several}");
+    }
+}
+
+#[test]
 fn the_question_about_duplicate_addresses_is_worded_for_one_and_for_several_in_every_language() {
     crate::i18n::with_language("en", || {
         assert_eq!(
