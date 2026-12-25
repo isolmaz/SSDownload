@@ -3139,6 +3139,40 @@ fn a_recording_is_as_long_as_its_longest_stream() {
     assert!(video >= 76.0 && audio >= 76.0, "{video} s and {audio} s");
 }
 
+/// The sound broke off within its first second.
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn the_first_moments_of_a_stream_that_stopped_early_stay_in_the_recording() {
+    let fixture = muxed_fixture();
+    let whole = ["-c", "copy", "-bsf:a", "aac_adtstoasc", "-f", "mp4"];
+    let whole = converted(&fixture, &recorded_segments(&fixture, 0..5), &whole);
+    let fragmented = |stream, seconds| {
+        let args = [
+            &["-map", stream, "-t", seconds, "-c", "copy"][..],
+            &["-frag_duration", "100000", "-movflags"],
+            &["+empty_moov+frag_keyframe", "-f", "mp4"],
+        ];
+        converted(&fixture, &whole, &args.concat())
+    };
+
+    let result = publish_recorded(
+        &fixture,
+        &[
+            (
+                "recording-001-now-media.f1.mp4.part",
+                &fragmented("0:v", "20"),
+            ),
+            (
+                "recording-001-now-media.f2.m4a.part",
+                &fragmented("0:a", "0.8"),
+            ),
+        ],
+    );
+
+    let audio = fixture.stream_seconds(&result.path, "audio");
+    assert!((0.2..1.0).contains(&audio), "{audio} s");
+}
+
 /// Version 1.12.1 was stopped in a recording, and the stream has ended since then.
 #[test]
 #[ignore = "needs the installed media tools; run explicitly"]

@@ -683,8 +683,8 @@ fn recorded_runs(
 }
 
 /// Runs that started at the beginning of the stream hold the same from there on: only the longest
-/// of them is of use, and it comes before every run that started later. It holds those runs as well
-/// where the tool ended it by itself, which it does at the end of the stream.
+/// of them is of use, and it comes before every run that started later. Where the tool ended it by
+/// itself, it had reached the moment at which it ran, and so it holds the runs before it as well.
 fn keep_longest_from_start(runs: &mut Vec<Run>) {
     let longest = runs
         .iter()
@@ -693,13 +693,20 @@ fn keep_longest_from_start(runs: &mut Vec<Run>) {
         .map(|run| run.number);
     runs.retain(|run| !run.from_start || Some(run.number) == longest);
     runs.sort_by_key(|run| !run.from_start);
-    let later = runs.iter().skip(1).map(Run::bytes).sum::<u64>();
-    let whole = |run: &Run| {
+    let whole = |run: &&Run| {
         let file = run.finished_file().filter(|file| !is_half(file));
-        run.from_start && file.is_some() && run.bytes() >= later
+        run.from_start && file.is_some()
     };
-    if runs.first().is_some_and(whole) {
-        runs.truncate(1);
+    let Some((number, bytes)) = runs
+        .first()
+        .filter(whole)
+        .map(|run| (run.number, run.bytes()))
+    else {
+        return;
+    };
+    let before = runs.iter().filter(|run| run.number < number);
+    if bytes >= before.map(Run::bytes).sum() {
+        runs.retain(|run| run.number >= number);
     }
 }
 
@@ -1120,7 +1127,9 @@ fn copy_run(job: &MediaJob, workspace: &Path, joined: &Path, run: &Run) -> Resul
         // For the time of this step the run is on the disk three times.
         require_space(&trimmed, path_bytes(&staged)?)?;
         let kind = ["v", "a"][shorter];
-        let keep = (ends[shorter] - 1.0).max(0.0);
+        // A stream that ends in the first moments of the run keeps half of them.
+        let left_out = (ends[shorter] / 2.0).min(1.0);
+        let keep = ends[shorter] - left_out;
         let trim = [
             format!("-bsf:{kind}"),
             format!("noise=drop='gte(dts*tb,{keep:.3})'"),
@@ -1645,6 +1654,21 @@ mod tests {
             )],
         );
         assert_eq!(numbers(&single(true)), [4]);
+
+        // The app was closed before that file was saved, and the stream went on after all. What
+        // was recorded then is not in the file.
+        write(
+            &folder,
+            &[
+                (
+                    "recording-004-start-media.mp4",
+                    "the whole stream from its beginning to a break",
+                ),
+                ("recording-005-now-media.mp4.part", "after the break"),
+            ],
+        );
+        fs::remove_file(folder.0.join("media.mp4")).unwrap();
+        assert_eq!(numbers(&single(false)), [4, 5]);
     }
 
     #[test]
