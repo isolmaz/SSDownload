@@ -2830,6 +2830,12 @@ fn a_live_recording_holds_every_run_after_a_pause_and_a_break_of_its_source() {
         "{seconds} s of {segments} requested segments"
     );
     assert!(segments >= 24.0, "{segments} requested segments");
+    let sound = fixture.stream_seconds(&result.path, "audio");
+    let apart = (sound - seconds).abs();
+    assert!(
+        apart <= 0.5,
+        "{sound} s of sound for {seconds} s of picture"
+    );
 }
 
 #[test]
@@ -2884,7 +2890,7 @@ fn recorded_segments(fixture: &Fixture, range: std::ops::Range<usize>) -> Vec<u8
 }
 
 /// Neither an error of the disk nor another program that holds a file ends FFmpeg with an error:
-/// it writes what it could read. A run stays as it was recorded until all of it can be read.
+/// it writes what it could read. The recording stays as it is until all of it can be read.
 #[test]
 #[ignore = "needs the installed media tools; run explicitly"]
 fn a_recording_is_joined_only_from_all_that_was_recorded() {
@@ -2911,7 +2917,7 @@ fn a_recording_is_joined_only_from_all_that_was_recorded() {
     fs::write(part(1), &recorded).unwrap();
     fs::write(part(2), &recorded).unwrap();
     let tools = tools::verified_toolchain(&fixture.paths, &TransferControl::default()).unwrap();
-    let join = || {
+    let join = || -> Result<f64> {
         let job = MediaJob {
             request: &request,
             output: &output,
@@ -2922,15 +2928,8 @@ fn a_recording_is_joined_only_from_all_that_was_recorded() {
         };
         let run = LiveRun::new(&MediaInfo::default(), false, &Value::Null, false);
         let (mut files, mut last) = (HashSet::new(), None);
-        let recording = join_recording(&job, &plan, &run, &mut files, &mut last).unwrap();
-        let names = recording.names.into_values().collect::<Vec<_>>();
-        let last = last.expect("a file");
-        (names, last)
-    };
-    let is_whole = |(names, file): (Vec<String>, PathBuf)| {
-        assert_eq!(names, Vec::<String>::new());
-        let seconds = fixture.stream_seconds(&file, "video");
-        assert!(seconds >= 116.0, "{seconds}");
+        join_recording(&job, &plan, &run, &mut files, &mut last)?;
+        Ok(fixture.stream_seconds(&last.expect("a joined file"), "video"))
     };
 
     // Nothing else can read a locked range, as if the disk had lost it.
@@ -2938,14 +2937,10 @@ fn a_recording_is_joined_only_from_all_that_was_recorded() {
     let from = u32::try_from(recorded.len() * 2 / 5).unwrap();
     let handle = locked.as_raw_handle();
     assert_ne!(unsafe { LockFile(handle, from, 0, 4096, 0) }, 0);
-    assert_eq!(
-        join().0,
-        ["media - part 1.mp4", "media - part 2.ts"],
-        "the run that cannot be read is left as it is"
-    );
+    assert!(join().is_err());
     assert_eq!(fs::metadata(part(2)).unwrap().len(), recorded.len() as u64);
     drop(locked);
-    is_whole(join());
+    assert!(join().unwrap() >= 116.0);
 
     let copy = plan.workspace.join("recording-002-now-media.cut.mkv");
     let held = fs::OpenOptions::new()
@@ -2953,9 +2948,9 @@ fn a_recording_is_joined_only_from_all_that_was_recorded() {
         .share_mode(0)
         .open(copy)
         .unwrap();
-    assert_eq!(join().0, ["media - part 1.mp4", "media - part 2.mkv"]);
+    assert!(join().is_err());
     drop(held);
-    is_whole(join());
+    assert!(join().unwrap() >= 116.0);
 }
 
 /// What FFmpeg makes of `input` with `args`.
@@ -3173,6 +3168,54 @@ fn a_recording_an_earlier_version_left_is_published() {
     let mut missed_end = Reconnects::default();
     missed_end.ended_unseen = true;
     assert_eq!(result.warning, Some(missed_end.warnings().concat()));
+}
+
+/// The tool names each entry as the analysis does, and a page with several videos, which is a list
+/// itself, does not make it look as if the list had changed: the list is read once for the analysis
+/// and once for the download.
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn a_list_that_stays_the_same_is_downloaded_by_the_first_run() {
+    let fixture = muxed_fixture();
+    let site = fixture.server.site.clone();
+    let videos = ["first.m3u8", "second.m3u8"].map(|name| {
+        fs::copy(site.join("master.m3u8"), site.join(name)).unwrap();
+        format!("<video><source src=\"{name}\" type=\"application/x-mpegURL\"></video>")
+    });
+    let page = videos.concat();
+    let page = format!("<html><head><title>Page</title></head><body>{page}</body></html>");
+    fs::write(site.join("page.html"), page).unwrap();
+    let items = ["page.html", "master.m3u8"].map(|name| {
+        let address = fixture.master.replace("master.m3u8", name);
+        format!("<item><title>Item</title><link>{address}</link></item>")
+    });
+    let feed = format!(
+        "<?xml version=\"1.0\"?><rss version=\"2.0\"><channel><title>Feed</title>{}</channel></rss>",
+        items.concat()
+    );
+    fs::write(site.join("feed.rss"), feed).unwrap();
+    let request = AddRequest {
+        url: fixture.master.replace("master.m3u8", "feed.rss"),
+        kind: DownloadKind::Video,
+        container: Some("mp4".into()),
+        playlist: true,
+        ..AddRequest::default()
+    };
+
+    download(
+        &fixture.paths,
+        &request,
+        &fixture.folder.join("feed"),
+        &TransferControl::default(),
+        &NetworkGovernor::new(16),
+        &mut |_| {},
+        "list",
+    )
+    .unwrap_or_else(|error| panic!("{error:#}"));
+
+    let requests = fixture.server.requests.lock().unwrap();
+    let read = requests.iter().filter(|name| *name == "feed.rss").count();
+    assert_eq!(read, 2);
 }
 
 /// The first item is a video and the second one a channel that is off the air when the paused job

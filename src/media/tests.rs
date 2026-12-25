@@ -6300,39 +6300,42 @@ fn a_file_the_tools_could_not_check_is_not_called_bad() {
     drop(held);
 }
 
+/// Tools that write a recording of four seconds: FFmpeg says `said` and writes a file, and ffprobe
+/// counts 1000 packets in what was recorded and `copied` in what FFmpeg wrote.
+fn scripted_recorder(said: &str, copied: &str) -> ScriptedTools {
+    let mut scripted = ScriptedTools::new(&[]);
+    let [ffmpeg, ffprobe] = ["ffmpeg.cmd", "ffprobe.cmd"].map(|name| scripted.root.join(name));
+    // The file is the last argument.
+    let last = "@echo off\r\n:next\r\nif not \"%~2\"==\"\" (shift & goto next)\r\n";
+    let write = format!("{last}>\"%~1\" echo copy\r\n>&2 echo {said}\r\nexit /b 0\r\n");
+    fs::write(&ffmpeg, write).unwrap();
+    let probe = format!(
+        "{last}set count={copied}\r\nif \"%~x1\"==\".part\" set count=1000\r\n\
+         echo {{\"streams\":[{{\"codec_type\":\"video\",\"nb_read_packets\":\"%count%\",\
+         \"start_time\":\"0\",\"duration\":\"4\"}}]}}\r\n"
+    );
+    fs::write(&ffprobe, probe).unwrap();
+    scripted.tools = Arc::new(tools::VerifiedTools::staged(
+        "yt-dlp".into(),
+        "deno".into(),
+        ffmpeg,
+        ffprobe,
+    ));
+    scripted
+}
+
 /// The recording of one run is copied and then written to the finished file. What FFmpeg says and
-/// how much of the four seconds it writes decide whether the recording may be deleted; otherwise it
-/// is published as it was recorded.
+/// how much of the recording it writes decide whether the recording may be deleted. It is published
+/// as it was recorded only if the recording is the reason, and not this computer.
 #[test]
 fn a_recording_is_deleted_only_for_a_copy_that_holds_all_of_it() {
     let refused = "[in#0/mpegts] Error during demuxing: Permission denied";
-    for (said, copied, joined) in [
-        (refused, "1000", false),
-        ("nothing of note", "400", false),
-        ("nothing of note", "1000", true),
+    for (said, copied, published) in [
+        (refused, "1000", None),
+        ("nothing of note", "400", Some("part")),
+        ("nothing of note", "1000", Some("mp4")),
     ] {
-        let mut scripted = ScriptedTools::new(&[]);
-        let [ffmpeg, ffprobe] = ["ffmpeg.cmd", "ffprobe.cmd"].map(|name| scripted.root.join(name));
-        // The output is the last argument.
-        let write = format!(
-            "@echo off\r\n:next\r\nif not \"%~2\"==\"\" (shift & goto next)\r\n\
-             >\"%~1\" echo copy\r\n>&2 echo {said}\r\nexit /b 0\r\n"
-        );
-        fs::write(&ffmpeg, write).unwrap();
-        // Of the recording it counts 1000 packets.
-        let probe = format!(
-            "@echo off\r\n:next\r\nif not \"%~2\"==\"\" (shift & goto next)\r\n\
-             set count={copied}\r\nif \"%~x1\"==\".part\" set count=1000\r\n\
-             echo {{\"streams\":[{{\"codec_type\":\"video\",\"nb_read_packets\":\"%count%\",\
-             \"start_time\":\"0\",\"duration\":\"4\"}}]}}\r\n"
-        );
-        fs::write(&ffprobe, probe).unwrap();
-        scripted.tools = Arc::new(tools::VerifiedTools::staged(
-            "yt-dlp".into(),
-            "deno".into(),
-            ffmpeg,
-            ffprobe,
-        ));
+        let scripted = scripted_recorder(said, copied);
         let request = hls_request();
         let output = scripted.root.join("channel");
         let plan = OutputPlan::new(&output, &request, None).unwrap();
@@ -6349,13 +6352,88 @@ fn a_recording_is_deleted_only_for_a_copy_that_holds_all_of_it() {
         let run = LiveRun::new(&MediaInfo::default(), false, &Value::Null, false);
 
         let mut files = HashSet::new();
-        join_recording(&job, &plan, &run, &mut files, &mut None).unwrap();
+        let joined = join_recording(&job, &plan, &run, &mut files, &mut None);
 
-        assert_eq!(recording.exists(), !joined, "{said}, {copied}");
-        let published = files.iter().next().unwrap().extension().unwrap();
-        let expected = if joined { "mp4" } else { "part" };
-        assert_eq!(published, expected, "{said}, {copied}");
+        assert_eq!(joined.is_ok(), published.is_some(), "{said}, {copied}");
+        let end = files.iter().next().and_then(|file| file.extension());
+        assert_eq!(end, published.map(std::ffi::OsStr::new), "{said}, {copied}");
+        let deleted = published == Some("mp4");
+        assert_eq!(recording.exists(), !deleted, "{said}, {copied}");
     }
+}
+
+/// The run breaks off, and the stream is over when the source is asked again. A run from the
+/// beginning that has everything ends by itself, so this one lacks the end.
+#[test]
+fn a_recording_from_the_beginning_that_broke_off_says_that_the_end_is_missing() {
+    for from_start in [true, false] {
+        let run = "for /d %%w in (\"%~dp0.ssdownload-work\\*\") do \
+             copy /b /y \"%~dp0recorded\" \"%%w\\media.mp4.part\" > nul\r\n\
+             >&2 echo ERROR: unable to download video data: timed out\r\nexit /b 1\r\n";
+        let over =
+            ">&2 echo ERROR: [site] film: The channel is not currently live\r\nexit /b 1\r\n";
+        // A source that is wanted from its beginning is asked a second time without that.
+        let scripted =
+            ScriptedTools::new(&[analysis_answer(), run.into(), over.into(), over.into()]);
+        fs::write(scripted.root.join("recorded"), unreadable_recording()).unwrap();
+        let film = json!({
+            "id": "film", "title": "Film", "webpage_url": FRAME, "extractor_key": "Site",
+            "is_live": true,
+            "formats": [{
+                "format_id": "18", "ext": "mp4", "protocol": "https",
+                "url": "https://media.example/live", "vcodec": "avc1", "acodec": "mp4a",
+                "is_from_start": from_start,
+            }],
+        });
+        fs::write(scripted.root.join("analysis.json"), film.to_string()).unwrap();
+        let request = AddRequest {
+            url: FRAME.into(),
+            kind: DownloadKind::Video,
+            live_from_start: from_start,
+            ..AddRequest::default()
+        };
+        let output = scripted.root.join("film");
+
+        let result = start_scripted(&(scripted, request, output)).unwrap();
+
+        let warning = result.warning.unwrap();
+        let told = warning.contains("kayıt yapılmadığı sırada bitti");
+        assert_eq!(told, from_start, "{warning}");
+    }
+}
+
+/// The joined file is whole, and this computer does not let ffprobe look at it.
+#[test]
+fn a_recording_that_could_not_be_checked_stays_for_another_try() {
+    let scripted = scripted_recorder("nothing of note", "1000");
+    let ffprobe = scripted.root.join("ffprobe.cmd");
+    let refuse =
+        ":next\r\nif \"%~1\"==\"-show_format\" (>&2 echo Permission denied& exit /b 1)\r\n";
+    let script = fs::read_to_string(&ffprobe).unwrap();
+    fs::write(&ffprobe, script.replace(":next\r\n", refuse)).unwrap();
+    let request = hls_request();
+    let output = scripted.root.join("channel");
+    let workspace = OutputPlan::new(&output, &request, None).unwrap().workspace;
+    fs::write(workspace.join("media.mp4.part"), "recorded").unwrap();
+    let job = MediaJob {
+        request: &request,
+        output: &output,
+        toolchain: &scripted.tools,
+        control: &TransferControl::default(),
+        network: &NetworkGovernor::new(2),
+        id: "job-1",
+    };
+    let run = LiveRun::new(&MediaInfo::default(), false, &Value::Null, false);
+
+    let published = publish_recording(&job, &run, &Reconnects::default(), &mut |_| {});
+
+    let error = published.expect_err("no file is published unchecked");
+    assert!(
+        format!("{error:#}").contains("Permission denied"),
+        "{error:#}"
+    );
+    let copy = workspace.join("recording-001-now-media.cut.mkv");
+    assert!(copy.exists(), "the recording is gone");
 }
 
 /// A playlist whose second entry is a channel, on tools that answer with `answers`, and the work
@@ -6427,6 +6505,47 @@ fn a_playlist_whose_page_is_gone_is_published_with_its_recordings() {
     assert!(start_scripted(&job).is_err());
 }
 
+#[test]
+fn a_playlist_whose_page_refuses_for_now_keeps_everything_for_another_try() {
+    for refusal in [
+        "[site] list: Unable to download webpage: HTTP Error 403: Forbidden",
+        "[site] list: Sign in to confirm you are not a bot",
+        "[site] list: Unable to extract the list; please report this issue",
+    ] {
+        let answer = format!(">&2 echo ERROR: {refusal}\r\nexit /b 1\r\n");
+        let job = recorded_playlist(&vec![answer; 12]);
+        let workspace = OutputPlan::new(&job.2, &job.1, None).unwrap().workspace;
+        fs::write(workspace.join("001 - Entry.mp4"), "finished").unwrap();
+
+        assert!(start_scripted(&job).is_err(), "{refusal}");
+
+        for name in ["001 - Entry.mp4", "002 - Entry.mp4.part"] {
+            assert!(workspace.join(name).exists(), "{refusal}: {name}");
+        }
+    }
+}
+
+/// The page is gone, so nothing says which of the chosen subtitles an item was to have.
+#[test]
+fn a_finished_item_of_a_playlist_that_is_gone_is_kept_when_it_does_not_pass_the_check() {
+    let gone = ">&2 echo ERROR: [site] list: HTTP Error 410: Gone\r\nexit /b 1\r\n".to_owned();
+    let job = recorded_playlist(&vec![gone; 12]);
+    let workspace = OutputPlan::new(&job.2, &job.1, None).unwrap().workspace;
+    fs::write(workspace.join("001 - Entry.mp4"), "finished").unwrap();
+
+    let result = start_scripted(&job).unwrap_or_else(|error| panic!("{error:#}"));
+
+    let names = file_names(&result.path).unwrap();
+    assert_eq!(names, ["001 - Entry.mp4", "002 - Entry.mp4"]);
+    let finished = fs::read_to_string(result.path.join(&names[0])).unwrap();
+    assert_eq!(finished, "finished");
+    let warning = result.warning.unwrap();
+    assert!(
+        warning.contains("denetimi geçemedi, oldukları gibi"),
+        "{warning}"
+    );
+}
+
 /// An item was added in front of the others after the analysis: the tool numbers the entries by its
 /// own look at the list.
 #[test]
@@ -6447,6 +6566,92 @@ fn a_playlist_that_changed_since_its_analysis_is_analysed_again() {
     assert_eq!(started(&["entry-1", "entry-1"]), 2);
     // A list that never stays the same is downloaded as it comes.
     assert_eq!(started(&["entry-0"; 6]), 8);
+}
+
+/// The tool numbers the items of a list within the list from one again.
+#[test]
+fn the_numbers_of_a_list_of_lists_stand_for_no_entry() {
+    let item = |id: &str| json!({"id": id, "extractor_key": "Site", "_type": "video"});
+    let flat = json!({"entries": [item("a"), item("b")]});
+    assert_eq!(entry_ids(&flat).len(), 2);
+    let page = json!({"id": "page", "_type": "playlist", "entries": [item("a"), item("b")]});
+    let nested = json!({"entries": [page, item("clip")]});
+    assert_eq!(entry_ids(&nested), EntryIds::new());
+}
+
+/// Another program reads one of the files, so the folder cannot be moved. The file itself can.
+#[test]
+fn a_publication_that_fails_leaves_the_files_where_they_were() {
+    let folder = crate::test_http::TempDir::new("recording-parts");
+    let output = folder.0.join("channel");
+    let plan = OutputPlan::new(&output, &hls_request(), None).unwrap();
+    let workspace = plan.workspace.canonicalize().unwrap();
+    fs::create_dir(workspace.join("joined")).unwrap();
+    let files = [
+        ("joined/media - part 1.mp4", "channel - part 1.mp4"),
+        ("recording-002-now-media.mp4.part", "channel - part 2.mp4"),
+    ]
+    .map(|(file, name)| {
+        let path = workspace.join(Path::new(file));
+        fs::write(&path, name).unwrap();
+        (path, name.to_owned())
+    });
+    let completed = HashSet::from(files.clone().map(|(path, _)| path));
+    let names = BTreeMap::from(files.clone());
+    let publish = || plan.publish(&output, true, &completed, &names, None);
+
+    let reader = File::open(&files[0].0).unwrap();
+    assert!(publish().is_err());
+    for (path, name) in &files {
+        assert_eq!(fs::read_to_string(path).unwrap(), *name);
+    }
+    assert!(!plan.has_ready_files());
+
+    drop(reader);
+    let published = publish().unwrap();
+    assert_eq!(
+        file_names(&published).unwrap(),
+        ["channel - part 1.mp4", "channel - part 2.mp4"]
+    );
+}
+
+/// The app was closed while a playlist was published, and then the channel went on. The second time
+/// the recording is joined, or the tool recorded the stream to its end.
+#[test]
+fn a_recording_does_not_give_way_to_what_a_cut_off_publication_left() {
+    for recorded in ["002 - Entry.mp4.part", "002 - Entry.mp4"] {
+        let scripted = scripted_recorder("nothing of note", "1000");
+        let request = AddRequest {
+            playlist: true,
+            ..hls_request()
+        };
+        let output = scripted.root.join("list");
+        let plan = OutputPlan::new(&output, &request, None).unwrap();
+        fs::write(plan.workspace.join(recorded), "copy\r\n").unwrap();
+        let ready = plan.workspace.join(READY_DIR);
+        fs::create_dir(&ready).unwrap();
+        fs::write(ready.join("002 - Entry.mp4"), "the first run").unwrap();
+        let job = MediaJob {
+            request: &request,
+            output: &output,
+            toolchain: &scripted.tools,
+            control: &TransferControl::default(),
+            network: &NetworkGovernor::new(2),
+            id: "job-1",
+        };
+        let list = json!({"entries": [{}, {"is_live": true}]});
+        let run = LiveRun::new(&MediaInfo::default(), false, &list, true);
+        let mut files = HashSet::new();
+        let recording = join_recording(&job, &plan, &run, &mut files, &mut None).unwrap();
+
+        let published = plan
+            .publish(&output, true, &files, &recording.names, None)
+            .unwrap();
+
+        let text = |name: &str| fs::read_to_string(published.join(name)).unwrap();
+        assert_eq!(text("002 - Entry.mp4"), "the first run", "{recorded}");
+        assert_eq!(text("002 - Entry (1).mp4"), "copy\r\n", "{recorded}");
+    }
 }
 
 /// A publication that was cut off has moved the first part of a recording.

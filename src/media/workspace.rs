@@ -150,28 +150,18 @@ impl OutputPlan {
             }
             let ready = self.workspace.join(READY_DIR);
             fs::create_dir_all(&ready)?;
-            for path in completed {
-                let given = names.get(path);
-                let path = self.checked_output(path)?;
-                let name = path.file_name().context(crate::i18n::ui(
-                    "Dosya adı eksik",
-                    "The file name is missing",
-                ))?;
-                let name = given
-                    .cloned()
-                    .unwrap_or_else(|| name.to_string_lossy().into());
-                let mut target = ready.join(crate::engine::safe_filename(&name, "item"));
-                if given.is_some() && target.exists() {
-                    // The parts were counted anew after a publication that was cut off, so the file
-                    // that is there can be another one.
-                    let mut free = (1..).map(|index| crate::output::numbered(&target, index));
-                    target = free.find(|free| !free.exists()).unwrap_or(target);
+            let mut moved = Vec::new();
+            let published = self
+                .fill_ready(&ready, completed, names, &mut moved)
+                .and_then(|()| crate::output::publish(&ready, &without_media_extension(output)));
+            if published.is_err() {
+                // The next attempt starts from the files as they were.
+                for (path, target) in &moved {
+                    let _ = fs::rename(target, path);
                 }
-                if !target.exists() {
-                    fs::rename(&path, &target)?;
-                }
+                let _ = fs::remove_dir(&ready);
             }
-            crate::output::publish(&ready, &without_media_extension(output))?
+            published?
         } else {
             let last = last.context(crate::i18n::ui(
                 "Tamamlanan medya dosyası bulunamadı",
@@ -192,6 +182,40 @@ impl OutputPlan {
         // A cleanup failure must not turn an already published video into a duplicate retry.
         let _ = remove_workspace(&self.workspace, &self.owner);
         Ok(final_path)
+    }
+
+    /// Moves the `completed` files into the folder that is published, and records in `moved` where
+    /// each of them came from.
+    fn fill_ready(
+        &self,
+        ready: &Path,
+        completed: &HashSet<PathBuf>,
+        names: &BTreeMap<PathBuf, String>,
+        moved: &mut Vec<(PathBuf, PathBuf)>,
+    ) -> Result<()> {
+        for path in completed {
+            let given = names.get(path);
+            let path = self.checked_output(path)?;
+            let name = path.file_name().context(crate::i18n::ui(
+                "Dosya adı eksik",
+                "The file name is missing",
+            ))?;
+            let name = given
+                .cloned()
+                .unwrap_or_else(|| name.to_string_lossy().into());
+            let mut target = ready.join(crate::engine::safe_filename(&name, "item"));
+            if given.is_some() && target.exists() {
+                // What a publication that was cut off has left here can be a shorter recording or
+                // another part of it.
+                let mut free = (1..).map(|index| crate::output::numbered(&target, index));
+                target = free.find(|free| !free.exists()).unwrap_or(target);
+            }
+            if !target.exists() {
+                fs::rename(&path, &target)?;
+                moved.push((path, target));
+            }
+        }
+        Ok(())
     }
 
     /// Whether a publication that was cut off, or `keep_unexplained_parts`, has left finished files.
