@@ -56,12 +56,14 @@ VIAddVersionKey /LANG=1055 "LegalCopyright" "Copyright (c) 2026 SSDownload contr
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_LICENSE "${STAGE_DIR}\LICENSE.txt"
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE LeaveDirectoryPage
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
 
 !insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_COMPONENTS
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_UNPAGE_FINISH
 
@@ -160,6 +162,36 @@ LangString ERR_FILE_IN_USE ${LANG_GERMAN} "Die Installation konnte $R0 nicht ers
 LangString ERR_FILE_IN_USE ${LANG_SIMPCHINESE} "安装程序无法替换 $R0，因为仍有程序在使用它。请关闭 SSDownload 和网页浏览器，然后再次运行安装程序。"
 LangString ERR_FILE_IN_USE ${LANG_INDONESIAN} "Instalasi tidak dapat mengganti $R0 karena masih ada program yang menggunakannya. Tutup SSDownload dan browser web Anda, lalu jalankan instalasi lagi."
 LangString ERR_FILE_IN_USE ${LANG_ROMANIAN} "Instalarea nu a putut înlocui $R0 deoarece un program îl folosește încă. Închideți SSDownload și browserul web, apoi rulați din nou instalarea."
+LangString ERR_FILE_IN_USE_REMOVE ${LANG_ENGLISH} "SSDownload could not be removed because a program is still using $R0. Close SSDownload and your web browser, then uninstall it again."
+LangString ERR_FILE_IN_USE_REMOVE ${LANG_TURKISH} "SSDownload kaldırılamadı; bir program hâlâ $R0 dosyasını kullanıyor. SSDownload'u ve tarayıcıyı kapatıp yeniden kaldırın."
+LangString ERR_FILE_IN_USE_REMOVE ${LANG_ARABIC} "تعذّرت إزالة SSDownload لأن برنامجًا لا يزال يستخدم $R0. أغلق SSDownload والمتصفح ثم أعد إلغاء التثبيت."
+LangString ERR_FILE_IN_USE_REMOVE ${LANG_SPANISH} "No se ha podido desinstalar SSDownload porque un programa todavía está usando $R0. Cierre SSDownload y el navegador, y vuelva a desinstalarlo."
+LangString ERR_FILE_IN_USE_REMOVE ${LANG_PORTUGUESEBR} "Não foi possível desinstalar o SSDownload porque um programa ainda está usando $R0. Feche o SSDownload e o navegador e desinstale novamente."
+LangString ERR_FILE_IN_USE_REMOVE ${LANG_FRENCH} "SSDownload n'a pas pu être désinstallé car un programme utilise encore $R0. Fermez SSDownload et le navigateur, puis relancez la désinstallation."
+LangString ERR_FILE_IN_USE_REMOVE ${LANG_GERMAN} "SSDownload konnte nicht deinstalliert werden, weil ein Programm $R0 noch verwendet. Beenden Sie SSDownload und den Browser und starten Sie die Deinstallation erneut."
+LangString ERR_FILE_IN_USE_REMOVE ${LANG_SIMPCHINESE} "无法卸载 SSDownload，因为仍有程序在使用 $R0。请关闭 SSDownload 和网页浏览器，然后再次卸载。"
+LangString ERR_FILE_IN_USE_REMOVE ${LANG_INDONESIAN} "SSDownload tidak dapat dihapus karena masih ada program yang menggunakan $R0. Tutup SSDownload dan browser web Anda, lalu hapus lagi."
+LangString ERR_FILE_IN_USE_REMOVE ${LANG_ROMANIAN} "SSDownload nu a putut fi dezinstalat deoarece un program folosește încă $R0. Închideți SSDownload și browserul web, apoi dezinstalați din nou."
+LangString SEC_TOOLS_NAME ${LANG_ENGLISH} "Delete the media components"
+LangString SEC_TOOLS_NAME ${LANG_TURKISH} "Medya bileşenlerini sil"
+LangString SEC_TOOLS_NAME ${LANG_ARABIC} "حذف مكونات الوسائط"
+LangString SEC_TOOLS_NAME ${LANG_SPANISH} "Eliminar los componentes multimedia"
+LangString SEC_TOOLS_NAME ${LANG_PORTUGUESEBR} "Excluir os componentes de mídia"
+LangString SEC_TOOLS_NAME ${LANG_FRENCH} "Supprimer les composants multimédias"
+LangString SEC_TOOLS_NAME ${LANG_GERMAN} "Medienkomponenten löschen"
+LangString SEC_TOOLS_NAME ${LANG_SIMPCHINESE} "删除媒体组件"
+LangString SEC_TOOLS_NAME ${LANG_INDONESIAN} "Hapus komponen media"
+LangString SEC_TOOLS_NAME ${LANG_ROMANIAN} "Ștergeți componentele media"
+LangString DESC_SEC_TOOLS ${LANG_ENGLISH} "Deletes the programs SSDownload downloaded for video and audio. Your settings, the download list and your files stay."
+LangString DESC_SEC_TOOLS ${LANG_TURKISH} "SSDownload'un video ve ses için indirdiği programları siler. Ayarlarınız, indirme listesi ve dosyalarınız kalır."
+LangString DESC_SEC_TOOLS ${LANG_ARABIC} "يحذف البرامج التي نزّلها SSDownload للفيديو والصوت. تبقى إعداداتك وقائمة التنزيلات وملفاتك."
+LangString DESC_SEC_TOOLS ${LANG_SPANISH} "Elimina los programas que SSDownload descargó para vídeo y audio. La configuración, la lista de descargas y sus archivos se conservan."
+LangString DESC_SEC_TOOLS ${LANG_PORTUGUESEBR} "Exclui os programas que o SSDownload baixou para vídeo e áudio. As configurações, a lista de downloads e os seus arquivos permanecem."
+LangString DESC_SEC_TOOLS ${LANG_FRENCH} "Supprime les programmes que SSDownload a téléchargés pour la vidéo et l'audio. Vos réglages, la liste des téléchargements et vos fichiers restent."
+LangString DESC_SEC_TOOLS ${LANG_GERMAN} "Löscht die Programme, die SSDownload für Video und Audio heruntergeladen hat. Einstellungen, Downloadliste und Ihre Dateien bleiben erhalten."
+LangString DESC_SEC_TOOLS ${LANG_SIMPCHINESE} "删除 SSDownload 为视频和音频下载的程序。您的设置、下载列表和文件会保留。"
+LangString DESC_SEC_TOOLS ${LANG_INDONESIAN} "Menghapus program yang diunduh SSDownload untuk video dan audio. Pengaturan, daftar unduhan, dan file Anda tetap ada."
+LangString DESC_SEC_TOOLS ${LANG_ROMANIAN} "Șterge programele descărcate de SSDownload pentru video și audio. Setările, lista de descărcări și fișierele dumneavoastră rămân."
 LangString DETAIL_FILE_IN_USE ${LANG_ENGLISH} "Waiting for $R0 to be released…"
 LangString DETAIL_FILE_IN_USE ${LANG_TURKISH} "$R0 dosyasının serbest kalması bekleniyor…"
 LangString DETAIL_FILE_IN_USE ${LANG_ARABIC} "جارٍ انتظار تحرير $R0…"
@@ -170,26 +202,6 @@ LangString DETAIL_FILE_IN_USE ${LANG_GERMAN} "Warten, bis $R0 freigegeben wird�
 LangString DETAIL_FILE_IN_USE ${LANG_SIMPCHINESE} "正在等待 $R0 释放..."
 LangString DETAIL_FILE_IN_USE ${LANG_INDONESIAN} "Menunggu $R0 dilepaskan..."
 LangString DETAIL_FILE_IN_USE ${LANG_ROMANIAN} "Se așteaptă eliberarea $R0..."
-LangString DETAIL_COMPONENTS ${LANG_ENGLISH} "Downloading and installing missing components…"
-LangString DETAIL_COMPONENTS ${LANG_TURKISH} "Eksik bileşenler indiriliyor ve kuruluyor…"
-LangString DETAIL_COMPONENTS ${LANG_ARABIC} "جارٍ تنزيل المكونات المفقودة وتثبيتها…"
-LangString DETAIL_COMPONENTS ${LANG_SPANISH} "Descargando e instalando los componentes que faltan…"
-LangString DETAIL_COMPONENTS ${LANG_PORTUGUESEBR} "Baixando e instalando os componentes ausentes…"
-LangString DETAIL_COMPONENTS ${LANG_FRENCH} "Téléchargement et installation des composants manquants…"
-LangString DETAIL_COMPONENTS ${LANG_GERMAN} "Fehlende Komponenten werden heruntergeladen und installiert…"
-LangString DETAIL_COMPONENTS ${LANG_SIMPCHINESE} "正在下载并安装缺失的组件..."
-LangString DETAIL_COMPONENTS ${LANG_INDONESIAN} "Mengunduh dan memasang komponen yang belum ada..."
-LangString DETAIL_COMPONENTS ${LANG_ROMANIAN} "Se descarcă și se instalează componentele lipsă..."
-LangString WARN_COMPONENTS ${LANG_ENGLISH} "Missing components could not be downloaded. SSDownload will try again when it starts."
-LangString WARN_COMPONENTS ${LANG_TURKISH} "Eksik bileşenler indirilemedi. SSDownload açıldığında yeniden deneyecek."
-LangString WARN_COMPONENTS ${LANG_ARABIC} "تعذّر تنزيل المكونات المفقودة. سيحاول SSDownload مرة أخرى عند بدء التشغيل."
-LangString WARN_COMPONENTS ${LANG_SPANISH} "No se han podido descargar los componentes que faltan. SSDownload volverá a intentarlo al iniciarse."
-LangString WARN_COMPONENTS ${LANG_PORTUGUESEBR} "Não foi possível baixar os componentes ausentes. O SSDownload tentará novamente ao iniciar."
-LangString WARN_COMPONENTS ${LANG_FRENCH} "Les composants manquants n'ont pas pu être téléchargés. SSDownload réessaiera au démarrage."
-LangString WARN_COMPONENTS ${LANG_GERMAN} "Fehlende Komponenten konnten nicht heruntergeladen werden. SSDownload versucht es beim Start erneut."
-LangString WARN_COMPONENTS ${LANG_SIMPCHINESE} "无法下载缺失的组件。SSDownload 将在启动时重试。"
-LangString WARN_COMPONENTS ${LANG_INDONESIAN} "Komponen yang belum ada tidak dapat diunduh. SSDownload akan mencoba lagi saat dimulai."
-LangString WARN_COMPONENTS ${LANG_ROMANIAN} "Componentele lipsă nu au putut fi descărcate. SSDownload va încerca din nou la pornire."
 LangString SHORTCUT_UNINSTALL ${LANG_ENGLISH} "Uninstall SSDownload"
 LangString SHORTCUT_UNINSTALL ${LANG_TURKISH} "SSDownload kaldır"
 LangString SHORTCUT_UNINSTALL ${LANG_ARABIC} "إلغاء تثبيت SSDownload"
@@ -201,7 +213,9 @@ LangString SHORTCUT_UNINSTALL ${LANG_SIMPCHINESE} "卸载 SSDownload"
 LangString SHORTCUT_UNINSTALL ${LANG_INDONESIAN} "Hapus SSDownload"
 LangString SHORTCUT_UNINSTALL ${LANG_ROMANIAN} "Dezinstalați SSDownload"
 
-Function ValidateInstallDirectory
+; Puts 1 on the stack when Setup may write to $INSTDIR, which is a folder that is missing, empty or
+; holds an SSDownload installation, else 0.
+Function InstallDirectoryIsUsable
   IfFileExists "$INSTDIR\ssdownload.install" valid_directory
   FindFirst $0 $1 "$INSTDIR\*"
   directory_entry:
@@ -209,32 +223,38 @@ Function ValidateInstallDirectory
     StrCmp $1 "." next_directory_entry
     StrCmp $1 ".." next_directory_entry
     FindClose $0
-    IfSilent unsafe_directory
-    MessageBox MB_ICONSTOP "$(ERR_INSTALL_DIR)"
-  unsafe_directory:
-    SetErrorLevel 2
-    Abort
+    Push 0
+    Return
   next_directory_entry:
     FindNext $0 $1
     Goto directory_entry
   empty_directory:
     FindClose $0
   valid_directory:
+    Push 1
 FunctionEnd
 
-Function .onVerifyInstDir
-  Call ValidateInstallDirectory
+; The user stays on the page until the folder can be used. A check while the path is being typed
+; would judge its first letters.
+Function LeaveDirectoryPage
+  Call InstallDirectoryIsUsable
+  Pop $0
+  ${If} $0 = 0
+    MessageBox MB_ICONSTOP "$(ERR_INSTALL_DIR)"
+    Abort
+  ${EndIf}
 FunctionEnd
 
-; A program that runs a file keeps it from being replaced. The Native Messaging host is
-; ssdownload.exe itself, started by a browser for as long as one request lasts, so Setup waits
-; a bounded time for such a program to end. It never terminates one.
+; A program that runs a file keeps it from being replaced or deleted. The Native Messaging host is
+; ssdownload.exe itself, started by a browser for as long as one request lasts, so Setup and the
+; uninstaller wait a bounded time for such a program to end. They never terminate one.
 !define FILE_WAIT_ATTEMPTS 60
 !define FILE_WAIT_STEP_MS 500
 
-; Takes the path of a file on the stack. Setup stops when the file still cannot be opened for
-; writing after the wait.
-Function WaitUntilWritable
+; Takes the path of a file on the stack. Setup or the uninstaller stops with exit code 2 and the
+; text ERROR when the file still cannot be opened for writing after the wait.
+!macro WAIT_UNTIL_WRITABLE PREFIX ERROR
+Function ${PREFIX}WaitUntilWritable
   Exch $R0
   Push $R1
   Push $R2
@@ -250,9 +270,9 @@ Function WaitUntilWritable
       DetailPrint "$(DETAIL_FILE_IN_USE)"
     ${EndIf}
     ${If} $R2 >= ${FILE_WAIT_ATTEMPTS}
-      DetailPrint "$(ERR_FILE_IN_USE)"
+      DetailPrint "$(${ERROR})"
       ${IfNot} ${Silent}
-        MessageBox MB_ICONSTOP "$(ERR_FILE_IN_USE)"
+        MessageBox MB_ICONSTOP "$(${ERROR})"
       ${EndIf}
       SetErrorLevel 2
       Abort
@@ -264,11 +284,20 @@ Function WaitUntilWritable
   Pop $R1
   Pop $R0
 FunctionEnd
+!macroend
+!insertmacro WAIT_UNTIL_WRITABLE "" ERR_FILE_IN_USE
+!insertmacro WAIT_UNTIL_WRITABLE "un." ERR_FILE_IN_USE_REMOVE
 
 Section "$(SEC_CORE_NAME)" SEC_CORE
   SectionIn RO
   SetShellVarContext current
-  Call ValidateInstallDirectory
+  Call InstallDirectoryIsUsable
+  Pop $0
+  ${If} $0 = 0
+    MessageBox MB_ICONSTOP "$(ERR_INSTALL_DIR)" /SD IDOK
+    SetErrorLevel 2
+    Abort
+  ${EndIf}
 
   ${IfNot} ${RunningX64}
     MessageBox MB_ICONSTOP "$(ERR_WINDOWS_64)"
@@ -291,7 +320,6 @@ Section "$(SEC_CORE_NAME)" SEC_CORE
   ; checked again right before they are replaced.
   SetOutPath "$INSTDIR"
   ; Remove only application-owned documents that earlier versions installed.
-  Delete "$INSTDIR\THIRD-PARTY-NOTICES.txt"
   RMDir /r "$INSTDIR\licenses"
   Delete "$INSTDIR\CHANGELOG.md"
   Delete "$INSTDIR\RECOVERY.md"
@@ -301,6 +329,7 @@ Section "$(SEC_CORE_NAME)" SEC_CORE
   Delete "$INSTDIR\TESTING.md"
   RMDir /r "$INSTDIR\verification"
   File "${STAGE_DIR}\LICENSE.txt"
+  File "${STAGE_DIR}\THIRD-PARTY-NOTICES.txt"
   File "${STAGE_DIR}\README.md"
   File "${STAGE_DIR}\PRIVACY.md"
   File "${STAGE_DIR}\sbom.cdx.json"
@@ -345,22 +374,7 @@ Section "$(SEC_CORE_NAME)" SEC_CORE
     MessageBox MB_ICONSTOP "$(ERR_REGISTER_HOST)" /SD IDOK
     Abort
   ${EndIf}
-
-  ; Missing media components are fetched now; already installed ones return at once without a
-  ; network request. A failure does not fail the installation: the app retries on its start.
-  ; A silent install is the app's own update, which waits for Setup before it restarts the
-  ; app; the app installs anything missing itself right after that restart.
-  ; The generic text stays on screen while the command runs; its raw command line is not shown.
-  ${IfNot} ${Silent}
-    DetailPrint "$(DETAIL_COMPONENTS)"
-    SetDetailsPrint none
-    ExecWait '$\"$INSTDIR\ssdownload.exe$\" --setup-tools' $0
-    SetDetailsPrint both
-    ${If} $0 != 0
-      DetailPrint "$(WARN_COMPONENTS)"
-      MessageBox MB_ICONEXCLAMATION "$(WARN_COMPONENTS)"
-    ${EndIf}
-  ${EndIf}
+  ; The app fetches the media components itself when it starts, where it can show the progress.
 SectionEnd
 
 Section /o "$(SEC_AUTOSTART_NAME)" SEC_AUTOSTART
@@ -368,16 +382,16 @@ Section /o "$(SEC_AUTOSTART_NAME)" SEC_AUTOSTART
   ExecWait '$\"$INSTDIR\ssdownload.exe$\" --enable-autostart' $0
 SectionEnd
 
-LangString DESC_SEC_CORE ${LANG_TURKISH} "Uygulama, tarayıcı eklentileri, Başlat menüsü kısayolları, Native Messaging kaydı ve eksik bileşenlerin indirilmesi."
-LangString DESC_SEC_CORE ${LANG_ENGLISH} "Application, browser extensions, Start Menu shortcuts, Native Messaging registration, and downloading missing components."
-LangString DESC_SEC_CORE ${LANG_ARABIC} "التطبيق، وإضافات المتصفح، واختصارات قائمة ابدأ، وتسجيل Native Messaging، وتنزيل المكونات المفقودة."
-LangString DESC_SEC_CORE ${LANG_SPANISH} "Aplicación, extensiones del navegador, accesos directos del menú Inicio, registro de mensajería nativa y descarga de los componentes que faltan."
-LangString DESC_SEC_CORE ${LANG_PORTUGUESEBR} "Aplicativo, extensões do navegador, atalhos do Menu Iniciar, registro do Native Messaging e download dos componentes ausentes."
-LangString DESC_SEC_CORE ${LANG_FRENCH} "Application, extensions de navigateur, raccourcis du menu Démarrer, enregistrement Native Messaging et téléchargement des composants manquants."
-LangString DESC_SEC_CORE ${LANG_GERMAN} "Anwendung, Browsererweiterungen, Startmenü-Verknüpfungen, Native-Messaging-Registrierung und Download fehlender Komponenten."
-LangString DESC_SEC_CORE ${LANG_SIMPCHINESE} "应用程序、浏览器扩展、开始菜单快捷方式、Native Messaging 注册，以及下载缺失的组件。"
-LangString DESC_SEC_CORE ${LANG_INDONESIAN} "Aplikasi, ekstensi browser, pintasan Menu Mulai, pendaftaran Native Messaging, dan pengunduhan komponen yang belum ada."
-LangString DESC_SEC_CORE ${LANG_ROMANIAN} "Aplicația, extensiile de browser, comenzile rapide din meniul Start, înregistrarea Native Messaging și descărcarea componentelor lipsă."
+LangString DESC_SEC_CORE ${LANG_TURKISH} "Uygulama, tarayıcı eklentileri, Başlat menüsü kısayolları ve Native Messaging kaydı."
+LangString DESC_SEC_CORE ${LANG_ENGLISH} "Application, browser extensions, Start Menu shortcuts and Native Messaging registration."
+LangString DESC_SEC_CORE ${LANG_ARABIC} "التطبيق، وإضافات المتصفح، واختصارات قائمة ابدأ، وتسجيل Native Messaging."
+LangString DESC_SEC_CORE ${LANG_SPANISH} "Aplicación, extensiones del navegador, accesos directos del menú Inicio y registro de mensajería nativa."
+LangString DESC_SEC_CORE ${LANG_PORTUGUESEBR} "Aplicativo, extensões do navegador, atalhos do Menu Iniciar e registro do Native Messaging."
+LangString DESC_SEC_CORE ${LANG_FRENCH} "Application, extensions de navigateur, raccourcis du menu Démarrer et enregistrement Native Messaging."
+LangString DESC_SEC_CORE ${LANG_GERMAN} "Anwendung, Browsererweiterungen, Startmenü-Verknüpfungen und Native-Messaging-Registrierung."
+LangString DESC_SEC_CORE ${LANG_SIMPCHINESE} "应用程序、浏览器扩展、开始菜单快捷方式和 Native Messaging 注册。"
+LangString DESC_SEC_CORE ${LANG_INDONESIAN} "Aplikasi, ekstensi browser, pintasan Menu Mulai, dan pendaftaran Native Messaging."
+LangString DESC_SEC_CORE ${LANG_ROMANIAN} "Aplicația, extensiile de browser, comenzile rapide din meniul Start și înregistrarea Native Messaging."
 LangString DESC_SEC_AUTOSTART ${LANG_TURKISH} "SSDownload uygulamasını oturum açıldığında arka planda başlatır."
 LangString DESC_SEC_AUTOSTART ${LANG_ENGLISH} "Starts SSDownload in the background when you sign in."
 LangString DESC_SEC_AUTOSTART ${LANG_ARABIC} "يبدأ SSDownload في الخلفية عند تسجيل الدخول."
@@ -393,28 +407,48 @@ LangString DESC_SEC_AUTOSTART ${LANG_ROMANIAN} "Pornește SSDownload în fundal 
   !insertmacro MUI_DESCRIPTION_TEXT ${SEC_AUTOSTART} $(DESC_SEC_AUTOSTART)
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 
-Section "Uninstall"
+Section "un.$(SEC_CORE_NAME)" SEC_UN_CORE
+  SectionIn RO
   SetShellVarContext current
 
-  ; Gracefully stop the app, then let its own implementation remove manifests and HKCU keys.
-  IfFileExists "$INSTDIR\ssdownload.exe" 0 +4
+  ; Ask the app to stop, then wait for every program that still runs one of the files. Nothing is
+  ; removed before that, so an uninstall that stops here can simply be started again.
+  ${If} ${FileExists} "$INSTDIR\ssdownload.exe"
     ExecWait '$\"$INSTDIR\ssdownload.exe$\" --quit' $0
     Sleep 1200
-    ExecWait '$\"$INSTDIR\ssdownload.exe$\" --unregister-host' $0
+  ${EndIf}
+  Push "$INSTDIR\ssdownload.exe"
+  Call un.WaitUntilWritable
+  Push "$INSTDIR\ssdownload-cli.exe"
+  Call un.WaitUntilWritable
 
-  ; Only the owning executable may unregister its profile. Another portable or
-  ; installed copy may currently own the browser keys; never delete them blindly.
-  ExecWait '$\"$INSTDIR\ssdownload.exe$\" --disable-autostart' $0
-  DeleteRegKey HKCU "${PRODUCT_KEY}"
+  ; The app removes its own registrations. Another portable or installed copy may own the browser
+  ; keys now, so the uninstaller never deletes them blindly. The start entry comes first: the
+  ; browser registration tells which profile it is for.
+  ${If} ${FileExists} "$INSTDIR\ssdownload.exe"
+    ExecWait '$\"$INSTDIR\ssdownload.exe$\" --disable-autostart' $0
+    ExecWait '$\"$INSTDIR\ssdownload.exe$\" --unregister-host' $0
+  ${EndIf}
+
+  ; A browser can have started a host until the registration was gone.
+  Push "$INSTDIR\ssdownload.exe"
+  Call un.WaitUntilWritable
+  Push "$INSTDIR\ssdownload-cli.exe"
+  Call un.WaitUntilWritable
+  Delete "$INSTDIR\ssdownload.exe"
+  Delete "$INSTDIR\ssdownload-cli.exe"
+  ${If} ${FileExists} "$INSTDIR\ssdownload.exe"
+    SetErrorLevel 2
+    Abort
+  ${EndIf}
 
   ; The uninstall shortcut carries the installer's language in its name, which need not be the
   ; uninstaller's. The folder holds only SSDownload's own shortcuts.
   Delete "$SMPROGRAMS\SSDownload\*.lnk"
   RMDir "$SMPROGRAMS\SSDownload"
 
-  Delete /REBOOTOK "$INSTDIR\ssdownload.exe"
-  Delete /REBOOTOK "$INSTDIR\ssdownload-cli.exe"
   Delete "$INSTDIR\LICENSE.txt"
+  Delete "$INSTDIR\THIRD-PARTY-NOTICES.txt"
   Delete "$INSTDIR\README.md"
   Delete "$INSTDIR\PRIVACY.md"
   Delete "$INSTDIR\plan.md"
@@ -428,8 +462,20 @@ Section "Uninstall"
   Delete "$INSTDIR\app.ico"
   RMDir /r "$INSTDIR\browser"
   Delete "$INSTDIR\ssdownload.install"
-  Delete /REBOOTOK "$INSTDIR\Uninstall.exe"
+  Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
+  ; The entry in the list of installed apps goes last: until here it can start the uninstall again.
+  DeleteRegKey HKCU "${PRODUCT_KEY}"
 
   ; Intentionally preserve $LOCALAPPDATA\SSDownload and every downloaded file.
 SectionEnd
+
+; Never part of a silent uninstall, which runs the sections that are selected at first.
+Section /o "un.$(SEC_TOOLS_NAME)" SEC_UN_TOOLS
+  SetShellVarContext current
+  RMDir /r "$LOCALAPPDATA\SSDownload\tools"
+SectionEnd
+
+!insertmacro MUI_UNFUNCTION_DESCRIPTION_BEGIN
+  !insertmacro MUI_DESCRIPTION_TEXT ${SEC_UN_TOOLS} $(DESC_SEC_TOOLS)
+!insertmacro MUI_UNFUNCTION_DESCRIPTION_END

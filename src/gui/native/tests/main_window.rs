@@ -1276,3 +1276,26 @@ fn a_dragged_split_reaches_the_screen_in_mirrored_windows_too() {
         }
     });
 }
+
+#[test]
+fn the_media_support_entry_can_be_used_while_the_support_is_installed() {
+    on_main_window(
+        true,
+        |_| {},
+        |window| unsafe {
+            let ui = &*window.raw;
+            let mut snapshot = window.app.snapshot();
+            for tool in &mut snapshot.tools {
+                tool.installed = true;
+            }
+            let usable = |snapshot: &AppSnapshot| {
+                update_tools_menu(ui, snapshot);
+                let state = GetMenuState(GetMenu(ui.hwnd), ID_INSTALL_TOOLS as u32, MF_BYCOMMAND);
+                state & MF_GRAYED == 0
+            };
+            assert!(usable(&snapshot), "it brings the newest components");
+            snapshot.installing_tools = true;
+            assert!(!usable(&snapshot), "an installation is running");
+        },
+    );
+}
