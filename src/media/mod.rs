@@ -834,7 +834,12 @@ fn attempt(
         "Medya bileşenleri klasörü oluşturulamadı",
         "The media components folder could not be created",
     ))?;
-    let mut base_args = common_args(deno, ffmpeg, Some(plugins.folder()?), request.playlist);
+    let mut base_args = common_args(
+        deno,
+        ffmpeg,
+        Some(plugins.required_folder()?),
+        request.playlist,
+    );
     if let Some(items) = items {
         base_args.extend(["--playlist-items".into(), items]);
     }
@@ -1092,7 +1097,7 @@ fn attempt(
                 )),
             );
         }
-        plugins.folder()?;
+        plugins.required_folder()?;
         let mut running = RunningDownload::spawn_ytdlp(
             yt_dlp,
             &args,
