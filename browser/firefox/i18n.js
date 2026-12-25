@@ -70,6 +70,7 @@
     tileHideSiteHint: "Turn it back on from the SSDownload icon in the browser toolbar.",
     extensionConnectionFailed: "Could not connect to the extension",
     pageUiUpdateFailed: "SSDownload could not update its page interface",
+    pageReloadNeeded: "The SSDownload extension was updated or turned off. Reload this page to use its button.",
     videoTitleFallback: "Video",
 
     // ---- context menus
@@ -338,6 +339,7 @@
     tileHideSiteHint: "Tarayıcı araç çubuğundaki SSDownload simgesinden yeniden açabilirsiniz.",
     extensionConnectionFailed: "Eklenti bağlantısı kurulamadı",
     pageUiUpdateFailed: "SSDownload sayfa arayüzü güncellenemedi",
+    pageReloadNeeded: "SSDownload eklentisi güncellendi veya kapatıldı. Düğmesini kullanmak için bu sayfayı yeniden yükleyin.",
     videoTitleFallback: "Video",
 
     // ---- context menus
@@ -411,7 +413,7 @@
     noteEmbed: "Gömülü oynatıcı adresi uygulamada çözümlenerek indirilecek.",
 
     // ---- native connection
-    nativeForbidden: "SSDownload yerel bağlantısı bu eklentiye izin vermiyor (eklenti kimliği izinli değil). SSDownload'ın sunduğu eklenti sürümünü kurun (Tarayıcı Kurulumu); ardından tarayıcıyı yeniden başlatın.",
+    nativeForbidden: "SSDownload yerel bağlantısı bu eklentiye izin vermiyor (eklenti kimliği izinli değil). SSDownload'ın sunduğu eklenti sürümünü kurun (Tarayıcı kurulumu); ardından tarayıcıyı yeniden başlatın.",
     nativeAppMissing: "SSDownload uygulaması bu bilgisayarda bulunamadı. Eklenti, Windows için ücretsiz SSDownload uygulamasıyla çalışır: \"Uygulamayı indir\" ile kurun. Kuruluysa uygulamada Araçlar → Tarayıcı kurulumu'nu açın ve tarayıcıyı yeniden başlatın.",
     nativeNotRunning: "SSDownload çalışmıyor. Araç çubuğu penceresindeki \"Uygulamayı aç\" ile başlatın.",
     nativeAccessDenied: "SSDownload yerel bağlantısına erişim reddedildi. Uygulamayı ve tarayıcıyı aynı Windows kullanıcısıyla çalıştırın.",
@@ -606,6 +608,7 @@
     tileHideSiteHint: "يمكنك إعادة تشغيله من أيقونة SSDownload في شريط أدوات المتصفح.",
     extensionConnectionFailed: "تعذّر الاتصال بالإضافة",
     pageUiUpdateFailed: "تعذّر على SSDownload تحديث واجهة الصفحة",
+    pageReloadNeeded: "تم تحديث إضافة SSDownload أو إيقافها. أعد تحميل هذه الصفحة لاستخدام زرّها.",
     videoTitleFallback: "فيديو",
 
     // ---- context menus
@@ -874,6 +877,7 @@
     tileHideSiteHint: "Se puede volver a activar desde el icono de SSDownload en la barra de herramientas del navegador.",
     extensionConnectionFailed: "No se ha podido conectar con la extensión",
     pageUiUpdateFailed: "SSDownload no ha podido actualizar la interfaz de la página",
+    pageReloadNeeded: "La extensión SSDownload se ha actualizado o desactivado. Recargue esta página para usar su botón.",
     videoTitleFallback: "Vídeo",
 
     // ---- context menus
@@ -1142,6 +1146,7 @@
     tileHideSiteHint: "Você pode reativá-lo pelo ícone do SSDownload na barra de ferramentas do navegador.",
     extensionConnectionFailed: "Não foi possível conectar à extensão",
     pageUiUpdateFailed: "O SSDownload não conseguiu atualizar a interface da página",
+    pageReloadNeeded: "A extensão SSDownload foi atualizada ou desativada. Recarregue esta página para usar o botão dela.",
     videoTitleFallback: "Vídeo",
 
     // ---- context menus
@@ -1410,6 +1415,7 @@
     tileHideSiteHint: "Réactivez-le depuis l'icône SSDownload de la barre d'outils du navigateur.",
     extensionConnectionFailed: "Impossible de se connecter à l'extension",
     pageUiUpdateFailed: "SSDownload n'a pas pu mettre à jour l'interface de la page",
+    pageReloadNeeded: "L'extension SSDownload a été mise à jour ou désactivée. Rechargez cette page pour utiliser son bouton.",
     videoTitleFallback: "Vidéo",
 
     // ---- context menus
@@ -1678,6 +1684,7 @@
     tileHideSiteHint: "Schalten Sie sie über das SSDownload-Symbol in der Browser-Symbolleiste wieder ein.",
     extensionConnectionFailed: "Verbindung zur Erweiterung nicht möglich",
     pageUiUpdateFailed: "SSDownload konnte seine Seitenoberfläche nicht aktualisieren",
+    pageReloadNeeded: "Die SSDownload-Erweiterung wurde aktualisiert oder deaktiviert. Laden Sie diese Seite neu, um ihre Schaltfläche zu verwenden.",
     videoTitleFallback: "Video",
 
     // ---- context menus
@@ -1928,7 +1935,7 @@
     setupText: "Ekstensi ini bekerja bersama aplikasi SSDownload gratis untuk Windows 10 dan 11. Tanpa aplikasi, ekstensi tidak dapat mengunduh apa pun.",
     setupStepInstall: "Unduh aplikasi lalu jalankan penginstal.",
     setupStepReload: "Jalankan SSDownload dan muat ulang halaman berisi video.",
-    setupInstalled: "Sudah terpasang? Buka Alat → Penyiapan Browser di aplikasi lalu mulai ulang browser.",
+    setupInstalled: "Sudah terpasang? Buka Alat → Penyiapan browser di aplikasi lalu mulai ulang browser.",
     welcomeTitle: "Terima kasih telah memasang SSDownload",
     welcomeText: "Satu langkah lagi: ekstensi ini bekerja bersama aplikasi SSDownload gratis untuk Windows 10 dan 11. Pasang aplikasinya, dan tombol unduh akan muncul pada video yang Anda putar.",
     welcomeDownload: "Unduh aplikasi untuk Windows - gratis",
@@ -1946,6 +1953,7 @@
     tileHideSiteHint: "Aktifkan kembali melalui ikon SSDownload di bilah alat browser.",
     extensionConnectionFailed: "Tidak dapat terhubung ke ekstensi",
     pageUiUpdateFailed: "SSDownload tidak dapat memperbarui antarmuka halamannya",
+    pageReloadNeeded: "Ekstensi SSDownload telah diperbarui atau dinonaktifkan. Muat ulang halaman ini untuk menggunakan tombolnya.",
     videoTitleFallback: "Video",
 
     // ---- context menus
@@ -2019,8 +2027,8 @@
     noteEmbed: "Alamat pemutar tersemat akan diselesaikan di aplikasi lalu diunduh.",
 
     // ---- native connection
-    nativeForbidden: "Koneksi native SSDownload tidak mengizinkan ekstensi ini (ID ekstensi tidak diizinkan). Pasang versi ekstensi yang disediakan SSDownload (Penyiapan Browser), lalu mulai ulang browser.",
-    nativeAppMissing: "Aplikasi SSDownload tidak ditemukan di komputer ini. Ekstensi bekerja dengan aplikasi SSDownload gratis untuk Windows: pasang melalui \"Unduh aplikasi\". Jika sudah terpasang, buka Alat → Penyiapan Browser di aplikasi lalu mulai ulang browser.",
+    nativeForbidden: "Koneksi native SSDownload tidak mengizinkan ekstensi ini (ID ekstensi tidak diizinkan). Pasang versi ekstensi yang disediakan SSDownload (Penyiapan browser), lalu mulai ulang browser.",
+    nativeAppMissing: "Aplikasi SSDownload tidak ditemukan di komputer ini. Ekstensi bekerja dengan aplikasi SSDownload gratis untuk Windows: pasang melalui \"Unduh aplikasi\". Jika sudah terpasang, buka Alat → Penyiapan browser di aplikasi lalu mulai ulang browser.",
     nativeNotRunning: "SSDownload tidak berjalan. Jalankan dengan \"Buka aplikasi\" di popup bilah alat.",
     nativeAccessDenied: "Akses ke koneksi native SSDownload ditolak. Jalankan aplikasi dan browser sebagai pengguna Windows yang sama.",
     nativeConnectionError: "Kesalahan koneksi SSDownload: {0}",
@@ -2171,7 +2179,7 @@
     actionTitleOn: "SSDownload: pornit - clic pentru setări",
     actionTitleOff: "SSDownload: oprit - clic pentru setări",
     actionTitleOneCompleted: "SSDownload: 1 descărcare finalizată",
-    actionTitleCompleted: "SSDownload: {0} descărcări finalizate",
+    actionTitleCompleted: "SSDownload: descărcări finalizate: {0}",
     popupDetection: "Detectare",
     popupHideOnThisSite: "Ascunde butonul pe acest site",
     popupHideOnHost: "Ascunde butonul pe {0}",
@@ -2196,7 +2204,7 @@
     setupText: "Această extensie funcționează împreună cu aplicația gratuită SSDownload pentru Windows 10 și 11. Fără aplicație nu poate descărca nimic.",
     setupStepInstall: "Descărcați aplicația și rulați programul de instalare.",
     setupStepReload: "Porniți SSDownload și reîncărcați pagina cu videoclipul.",
-    setupInstalled: "Deja instalat? Deschideți Instrumente → Configurare browser în aplicație și reporniți browserul.",
+    setupInstalled: "Deja instalat? Deschideți Unelte → Configurare browser în aplicație și reporniți browserul.",
     welcomeTitle: "Vă mulțumim pentru instalarea SSDownload",
     welcomeText: "Încă un pas: extensia funcționează împreună cu aplicația gratuită SSDownload pentru Windows 10 și 11. Instalați aplicația și butonul de descărcare apare pe videoclipurile pe care le redați.",
     welcomeDownload: "Descărcați aplicația pentru Windows - gratuit",
@@ -2214,6 +2222,7 @@
     tileHideSiteHint: "Reactivați-l din pictograma SSDownload din bara de instrumente a browserului.",
     extensionConnectionFailed: "Conectarea la extensie nu a reușit",
     pageUiUpdateFailed: "SSDownload nu a putut actualiza interfața paginii",
+    pageReloadNeeded: "Extensia SSDownload a fost actualizată sau dezactivată. Reîncărcați această pagină pentru a-i folosi butonul.",
     videoTitleFallback: "Videoclip",
 
     // ---- context menus
@@ -2288,7 +2297,7 @@
 
     // ---- native connection
     nativeForbidden: "Conexiunea nativă SSDownload nu permite această extensie (ID-ul extensiei nu este permis). Instalați versiunea extensiei oferită de SSDownload (Configurare browser), apoi reporniți browserul.",
-    nativeAppMissing: "Aplicația SSDownload nu a fost găsită pe acest computer. Extensia funcționează cu aplicația gratuită SSDownload pentru Windows: instalați-o cu \"Descarcă aplicația\". Dacă este instalată, deschideți Instrumente → Configurare browser în aplicație și reporniți browserul.",
+    nativeAppMissing: "Aplicația SSDownload nu a fost găsită pe acest computer. Extensia funcționează cu aplicația gratuită SSDownload pentru Windows: instalați-o cu \"Descarcă aplicația\". Dacă este instalată, deschideți Unelte → Configurare browser în aplicație și reporniți browserul.",
     nativeNotRunning: "SSDownload nu rulează. Porniți-l cu \"Deschide aplicația\" din fereastra popup a barei de instrumente.",
     nativeAccessDenied: "Accesul la conexiunea nativă SSDownload a fost refuzat. Rulați aplicația și browserul ca același utilizator Windows.",
     nativeConnectionError: "Eroare de conectare SSDownload: {0}",
@@ -2482,6 +2491,7 @@
     tileHideSiteHint: "可通过浏览器工具栏中的 SSDownload 图标重新开启。",
     extensionConnectionFailed: "无法连接到扩展程序",
     pageUiUpdateFailed: "SSDownload 无法更新其页面界面",
+    pageReloadNeeded: "SSDownload 扩展程序已更新或已停用。请重新加载此页面以使用其按钮。",
     videoTitleFallback: "视频",
 
     // ---- context menus

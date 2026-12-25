@@ -33,9 +33,14 @@
     return parsed.href;
   };
   const digestText = text => Sha256.digestHex(new TextEncoder().encode(text));
-  const hashBytes = bytes => Sha256.digestHex(bytes);
+  // The browser hashes a chunk beside the page's own work; a page that is no secure context has no such digest.
+  async function hashBytes(bytes) {
+    try { return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), byte => byte.toString(16).padStart(2, "0")).join(""); }
+    catch (_) { return Sha256.digestHex(bytes); }
+  }
 
   function encodeBase64(bytes) {
+    if (typeof bytes.toBase64 === "function") return bytes.toBase64();
     let binary = "";
     for (let offset = 0; offset < bytes.length; offset += 0x8000) binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
     return btoa(binary);
@@ -78,6 +83,21 @@
     throw new Error(t("relayConcurrencyLimit"));
   }
 
+  // The browser refuses an answer meant for any origin (`Access-Control-Allow-Origin: *`) to a request with
+  // credentials, and reports it like a lost connection. Another origin's address that fails so is asked once more
+  // without them, and once that works its origin stays without them for the rest of the run.
+  async function fetchFromPage(run, url, options) {
+    const target = new URL(url).origin, bare = {...options, credentials:"same-origin"};
+    if (run.bareOrigins.has(target)) return fetch(url, bare);
+    try { return await fetch(url, options); }
+    catch (error) {
+      if (error?.name !== "TypeError" || target === globalThis.origin) throw error;
+      const response = await fetch(url, bare);
+      run.bareOrigins.add(target);
+      return response;
+    }
+  }
+
   async function pageFetch(run, url, {offset = 0, etag = null, access = null} = {}) {
     const requestId = newRequestId();
     await acquireFetchPermit(run, requestId);
@@ -97,7 +117,7 @@
       }
       const options = {method:"GET",credentials:"include",mode:"cors",redirect:access?"error":"follow",cache:"no-store",headers,signal:run.controller.signal};
       if(access)options.referrer=access.referer||"";
-      response = await fetch(url, options);
+      response = await fetchFromPage(run, url, options);
       if (!response.ok) throw new Error(t("relayFetchHttpStatus", response.status, new URL(url).origin));
       if (offset) {
         const range = /^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/i.exec(response.headers.get("content-range") || "");
@@ -503,8 +523,9 @@
     ensureCurrent(run);
     hash.update(bytes);
     cp.sha=hash.exportState();
+    const sha256=await hashBytes(bytes);
     const response=await control(run,"chunk",{streamId:state.stream_id,sequence:state.next_sequence,offset:state.offset,
-      data:encodeBase64(bytes),sha256:hashBytes(bytes),clientCheckpoint:cp});
+      data:encodeBase64(bytes),sha256,clientCheckpoint:cp});
     const acknowledged=response.streams.find(item=>item.stream_id===state.stream_id);
     if(!acknowledged||acknowledged.offset!==state.offset+bytes.length||acknowledged.next_sequence!==state.next_sequence+1)throw new Error(t("relayAckMismatch"));
     state=acknowledged;
@@ -559,7 +580,24 @@
     return reads;
   }
 
-  async function directTransfer(run, fetchResult, existing, lookForPage) {
+  // The size of the file a fresh answer brings, null when the answer does not tell. `Content-Length` counts the bytes
+  // on the wire, which are not the file's when the server compressed them. Another origin's answer hides whether it
+  // did: its length counts only for video and audio, which servers send as they are.
+  function fileSize(response, type) {
+    const length=response.headers.get("content-length");
+    if(length===null||response.headers.get("content-encoding"))return null;
+    if(response.type==="cors"&&!/^\s*(?:video|audio)\//.test(type))return null;
+    return integer(Number(length))?Number(length):null;
+  }
+
+  // The hash of the stored part of a file, which the desktop keeps with it.
+  function storedHash(state) {
+    const hash=new Sha256(state.client_checkpoint?.sha);
+    if(hash.bytes!==state.offset||state.client_checkpoint?.offset!==state.offset)throw new Error(t("relayFileCursorMismatch"));
+    return hash;
+  }
+
+  async function directTransfer(run, fetchResult, existing, type, lookForPage) {
     const response=fetchResult.response;
     let reader=null, complete=false, alreadySealed=false, digest=null, head=[];
     try {
@@ -574,15 +612,14 @@
         if(opensLikeAPage(start.subarray(0,used)))throw new Error(t("relayPageNotFile"));
       }
       const etag=strongEtag(response.headers.get("etag"));
+      // The desktop continues a part only under the size it was opened with.
       const range=/^bytes\s+(\d+)-(\d+)\/(\d+)$/i.exec(response.headers.get("content-range")||"");
-      const length=Number(response.headers.get("content-length"));
-      const total=range?Number(range[3]):Number.isSafeInteger(length)&&length>=0?length:null;
+      const total=!existing?.offset?fileSize(response,type):integer(existing.total)&&range?Number(range[3]):existing.total??null;
       const open=await control(run,"open",{streamId:1,role:"file",formatId:null,language:null,total,etag});
       let state=open.streams.find(item=>item.stream_id===1); if(!state)throw new Error(t("relayFileStreamNotOpened"));
       if(state.sealed) alreadySealed=true;
       else {
-        let hash=state.offset?new Sha256(state.client_checkpoint?.sha):new Sha256();
-        if(hash.bytes!==state.offset||(state.offset&&state.client_checkpoint?.offset!==state.offset))throw new Error(t("relayFileCursorMismatch"));
+        const hash=state.offset?storedHash(state):new Sha256();
         reader=reader||response.body.getReader();let pending=null,consumed=state.offset;
         for await (const part of transferChunks(reader,head)) {
           if(pending)state=await sendPart(run,state,pending.bytes,{v:1,kind:"direct",sha:hash.exportState(),offset:pending.end},hash);
@@ -697,6 +734,11 @@
       const existing=(run.streams||[]).find(item=>item.stream_id===1);
       const directResume=existing?.client_checkpoint?.kind==="direct"&&existing.offset>0;
       if(directResume&&existing.sealed){await control(run,"finish");return;}
+      // Every byte is stored: the server has none left to send, so asking it for the rest would fail.
+      if(directResume&&existing.total===existing.offset) {
+        await control(run,"seal",{streamId:1,sha256:storedHash(existing).digestHex()});
+        await control(run,"finish");return;
+      }
       if(directResume&&!strongEtag(existing.etag))throw new Error(t("relayDirectNoEtag"));
       const rootFetch=await pageFetch(run, run.request.url, {offset:directResume?existing.offset:0,etag:directResume?existing.etag:null});
       const rootResponse=rootFetch.response;
@@ -712,7 +754,7 @@
           try { await rootResponse.body.cancel(); } finally { await rootFetch.release(); }
           throw new Error(t("relayPageNotFile"));
         }
-        run.kind="direct";await directTransfer(run,rootFetch,existing,page==="look"&&!directResume);return;
+        run.kind="direct";await directTransfer(run,rootFetch,existing,type,page==="look"&&!directResume);return;
       }
       if(directResume) {
         try { await rootResponse.body.cancel(); } finally { await rootFetch.release(); }
@@ -747,8 +789,8 @@
         throw new Error(t("relayStartInvalid"));
       }
       const previous=active.get(message.jobId);
-      if(previous){previous.controller.abort(t("relayNewAuthorization"));await previous.done;}
-      const run={jobId:message.jobId,token:message.token,runToken:message.runToken,documentId:message.documentId,request:message.request,streams:message.streams,controller:new AbortController(),kind:"unknown",done:null};
+      if(previous){previous.controller.abort(t("relayNewAuthorization"));await previous.done.catch(()=>{});}
+      const run={jobId:message.jobId,token:message.token,runToken:message.runToken,documentId:message.documentId,request:message.request,streams:message.streams,controller:new AbortController(),bareOrigins:new Set(),kind:"unknown",done:null};
       active.set(run.jobId,run);
       run.done=runTransfer(run);
       run.done.catch(()=>{});

@@ -298,7 +298,7 @@ async function openBrowser({ firefox = false, running = true, language = "en", f
     const elements = new Map();
     const element = id => { if (!elements.has(id)) elements.set(id, node()); return elements.get(id); };
     const context = vm.createContext({
-      document: { documentElement: {}, getElementById: element, createElement: node, querySelectorAll: () => [] }, window: { close() {} },
+      document: { documentElement: {}, getElementById: element, createElement: node, querySelectorAll: () => [] }, window: { close() {} }, setTimeout: () => 0,
       browser: { i18n: i18nApi(language), storage: { local: area("local"), onChanged: event() }, tabs: { async create() {} },
         runtime: { lastError: null, getURL, sendMessage(message, callback) {
           const reply = dispatch(plain(message), { id: EXTENSION_ID, url: getURL("popup.html") }).then(plain);
