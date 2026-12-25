@@ -3530,12 +3530,6 @@ pub(super) unsafe fn apply_main_metrics(ui: &mut MainUi) {
     ui.caption_font = caption;
     ui.menu_font = menu;
     ui.icon_font = icons;
-    // The bar measures its items with the menu font, so the items have to be
-    // re-measured with the new font before the strip paints with it.
-    let bar = GetMenu(ui.hwnd);
-    if !bar.is_null() {
-        SendMessageW(bar as HWND, WM_SETFONT, ui.menu_font as usize, 1);
-    }
     // A row is as tall as the small image list, so an empty list 32 epx high
     // sets the row height; the list destroys the one it holds when it goes.
     let spacer = ImageList_Create(1, scale(32, ui.dpi), ILC_COLOR32, 0, 0);

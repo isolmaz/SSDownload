@@ -3231,12 +3231,7 @@ unsafe fn create_classic_controls(ui: &mut MainUi) {
     );
     apply_font(ui.status, ui.font);
     subclass(ui.status, status_proc);
-    // A menu bar measures its items with the menu font, so the bar has to carry
-    // the same font the strip paints with; otherwise every caption outgrows its
-    // item rect and the last letter is clipped.
-    let menu = create_main_menu(ui.ui_mode, ui.debug_mode);
-    SendMessageW(menu as HWND, WM_SETFONT, ui.font as usize, 1);
-    SetMenu(ui.hwnd, menu);
+    SetMenu(ui.hwnd, create_main_menu(ui.ui_mode, ui.debug_mode));
 }
 
 /// The Modern main window: owner-drawn command buttons with icons, the search
@@ -3703,7 +3698,6 @@ unsafe fn apply_menu_mode(ui: &mut MainUi, snapshot: &AppSnapshot) {
         ui.job_log.borrow_mut().take();
     }
     let menu = create_main_menu(mode, debug);
-    SendMessageW(menu as HWND, WM_SETFONT, menu_font(ui) as usize, 1);
     let previous = GetMenu(ui.hwnd);
     SetMenu(ui.hwnd, menu);
     if !previous.is_null() {
@@ -3910,12 +3904,6 @@ unsafe fn refresh_classic_fonts(ui: &mut MainUi) {
     DeleteObject(ui.details_font);
     ui.font = new_font;
     ui.details_font = new_details;
-    // The bar measures its items with the menu font, so the items have to be
-    // re-measured with the new font before the strip paints with it.
-    let menu = GetMenu(ui.hwnd);
-    if !menu.is_null() {
-        SendMessageW(menu as HWND, WM_SETFONT, ui.font as usize, 1);
-    }
 }
 
 unsafe fn layout_main(ui: &MainUi) {

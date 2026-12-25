@@ -1641,8 +1641,8 @@ pub(super) unsafe fn fill_menu_bar(dc: HDC, strip: &MenuStrip, hwnd: HWND) {
     FillRect(dc, &edge, palette_brush(DARK_BORDER));
 }
 
-/// The font the bar's captions are drawn with: the font the menu carries, so
-/// the captions and the item boxes the shell measured agree.
+/// The font the bar's captions are drawn with. It is as large as the system's
+/// menu font, which the shell measures the item boxes with.
 pub(super) unsafe fn menu_font(ui: &MainUi) -> HFONT {
     let font = if modern() { ui.menu_font } else { ui.font };
     if font.is_null() {
