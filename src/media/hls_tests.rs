@@ -2613,3 +2613,68 @@ fn ffmpeg_reports_its_output_time_while_it_converts() {
     assert!(last.1 >= Duration::from_secs(14), "{reports:?}");
     assert!(last.0 - first.0 >= Duration::from_secs(1), "{reports:?}");
 }
+
+/// The work folder of the fixture's one job.
+fn work_folder(fixture: &Fixture) -> PathBuf {
+    fs::read_dir(fixture.folder.join(".ssdownload-work"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path()
+}
+
+/// Pauses `control` once `segments` segments have been requested.
+fn pause_after(fixture: &Fixture, control: &TransferControl, segments: usize) {
+    let (server, control) = (Arc::clone(&fixture.server), control.clone());
+    thread::spawn(move || {
+        let requested = || {
+            let requests = server.requests.lock().unwrap();
+            requests.iter().filter(|name| name.ends_with(".ts")).count()
+        };
+        while requested() < segments {
+            thread::sleep(Duration::from_millis(5));
+        }
+        control.pause();
+    });
+}
+
+/// yt-dlp downloads a playlist that holds video and audio, four segments at a time. A stop in the
+/// middle can leave its count of segments ahead of the file it writes; every picture has to be in
+/// the finished file all the same.
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn a_muxed_playlist_paused_in_the_middle_has_every_picture_after_it_resumes() {
+    for paused_after in [8, 14, 22] {
+        let fixture = Fixture::new(Source {
+            video_seconds: 60,
+            muxed: true,
+            segment_delay: Duration::from_millis(250),
+            ..Source::default()
+        });
+        let control = TransferControl::default();
+        pause_after(&fixture, &control, paused_after);
+        let paused = fixture.download(&control, 4).unwrap_err();
+        assert!(format!("{paused:#}").contains("SSD-TRF-009"), "{paused:#}");
+        // The race between the tool's threads leaves such an index once in some fifteen stops.
+        let state = work_folder(&fixture).join("media.mp4.ytdl");
+        let index = fs::read(&state)
+            .ok()
+            .and_then(|state| serde_json::from_slice::<Value>(&state).ok())
+            .and_then(|state| state["downloader"]["current_fragment"]["index"].as_u64())
+            .unwrap_or(paused_after as u64);
+        let ahead = serde_json::json!({"downloader": {"current_fragment": {"index": index + 2}}});
+        fs::write(&state, ahead.to_string()).unwrap();
+
+        let output = fixture
+            .download(&TransferControl::default(), 4)
+            .unwrap_or_else(|error| panic!("paused after {paused_after}: {error:#}"));
+
+        assert_eq!(fixture.video_packets(&output), 60 * 25, "{paused_after}");
+        let requests = fixture.requests("m");
+        assert!(
+            requests.iter().filter(|count| **count == 1).count() >= paused_after / 2,
+            "the segments of the first run were thrown away: {requests:?}"
+        );
+    }
+}

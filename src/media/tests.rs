@@ -5510,3 +5510,129 @@ fn a_download_runs_the_tool_on_the_page_it_analysed_instead_of_the_frame_it_coul
         "the download is given the frame the tool supports"
     );
 }
+
+/// Tools that analyse a finished HLS playlist of `segments` two-second segments with video and
+/// audio in one stream, which a server offers, and then answer the runs that download it with
+/// `runs`. A run finds the folder `left` beside its script and the job's work folder as `%%w`.
+struct ScriptedStream {
+    scripted: ScriptedTools,
+    _server: crate::test_http::Server,
+    request: AddRequest,
+}
+
+impl ScriptedStream {
+    fn new(segments: usize, tags: &str, runs: &[&str]) -> Self {
+        let mut playlist = format!("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:2\n{tags}");
+        for index in 0..segments {
+            playlist.push_str(&format!("#EXTINF:2.0,\ns{index}.ts\n"));
+        }
+        playlist.push_str("#EXT-X-ENDLIST\n");
+        let server = crate::test_http::Server::start(crate::test_http::Config {
+            documents: vec![crate::test_http::Document {
+                path: "/film.m3u8".into(),
+                status: 200,
+                headers: vec!["Content-Type: application/vnd.apple.mpegurl".into()],
+                body: playlist.into_bytes(),
+                unframed: false,
+            }],
+            ..crate::test_http::Config::default()
+        });
+        let url = server.url("/film.m3u8");
+        let answers = std::iter::once(analysis_answer())
+            .chain(runs.iter().map(|run| {
+                format!(
+                    "for /d %%w in (\"%~dp0.ssdownload-work\\*\") do (\r\n{run}\r\n)\r\n\
+                     >&2 echo ERROR: the tool was ended\r\nexit /b 1\r\n"
+                )
+            }))
+            .collect::<Vec<_>>();
+        let scripted = ScriptedTools::new(&answers);
+        for folder in ["left", "seen"] {
+            fs::create_dir(scripted.root.join(folder)).unwrap();
+        }
+        fs::write(
+            scripted.root.join("analysis.json"),
+            json!({
+                "id": "film", "title": "Film", "webpage_url": url, "extractor_key": "Generic",
+                "duration": segments as f64 * 2.0,
+                "formats": [{
+                    "format_id": "hls", "ext": "mp4", "protocol": "m3u8_native", "url": url,
+                    "vcodec": "avc1.64001e", "acodec": "mp4a.40.2", "width": 640, "height": 360,
+                }],
+            })
+            .to_string(),
+        )
+        .unwrap();
+        Self {
+            scripted,
+            _server: server,
+            request: AddRequest {
+                url,
+                kind: DownloadKind::Video,
+                container: Some("mp4".into()),
+                ..AddRequest::default()
+            },
+        }
+    }
+
+    fn file(&self, folder: &str, name: &str) -> PathBuf {
+        self.scripted.root.join(folder).join(name)
+    }
+
+    fn run(&self) -> anyhow::Error {
+        download_with(
+            |_| Ok(self.scripted.tools.clone()),
+            &self.request,
+            &self.scripted.root.join("film"),
+            &TransferControl::default(),
+            &NetworkGovernor::new(4),
+            &mut |_| {},
+            "job-1",
+        )
+        .expect_err("every scripted run ends with an error")
+    }
+}
+
+/// A run that ends leaves what is in `left` in the work folder; the next one copies the work
+/// folder to `seen` before it does anything.
+const LEAVE_FILES: &str = "copy /b /y \"%~dp0left\\*\" \"%%w\\\" > nul";
+const SHOW_FILES: &str = "copy /b /y \"%%w\\*\" \"%~dp0seen\\\" > nul";
+
+/// The tool counts the fragments it has downloaded, which run ahead of the ones it has written
+/// into the file, so an index it left behind by a kill can name fragments the file lacks.
+#[test]
+fn a_download_never_continues_behind_fragments_its_file_does_not_hold() {
+    const FRAGMENT: usize = 188 * 40;
+    // The fragment files a run was told to keep say which fragments the file holds; a run of an
+    // earlier version left none.
+    for (kept, continued) in [(3, 3), (0, 0)] {
+        let stream = ScriptedStream::new(8, "", &[LEAVE_FILES, SHOW_FILES]);
+        let fragment = |number: usize| vec![number as u8; FRAGMENT];
+        let part = (1..=3).flat_map(fragment).collect::<Vec<_>>();
+        fs::write(stream.file("left", "media.mp4.part"), &part).unwrap();
+        fs::write(
+            stream.file("left", "media.mp4.ytdl"),
+            r#"{"downloader": {"current_fragment": {"index": 5}}}"#,
+        )
+        .unwrap();
+        for number in (1..=kept).chain([6]) {
+            let name = format!("media.mp4.part-Frag{number}");
+            fs::write(stream.file("left", &name), fragment(number)).unwrap();
+        }
+
+        stream.run();
+        stream.run();
+
+        assert_eq!(stream.scripted.calls().len(), 3);
+        let index = fs::read(stream.file("seen", "media.mp4.ytdl")).map_or(0, |state| {
+            let state: Value = serde_json::from_slice(&state).unwrap();
+            state["downloader"]["current_fragment"]["index"]
+                .as_u64()
+                .unwrap() as usize
+        });
+        let held = fs::read(stream.file("seen", "media.mp4.part")).unwrap_or_default();
+        assert_eq!(held.len(), index * FRAGMENT, "{kept} kept fragment files");
+        assert_eq!(held, part[..held.len()], "{kept} kept fragment files");
+        assert_eq!(index, continued, "{kept} kept fragment files");
+    }
+}
