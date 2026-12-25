@@ -803,10 +803,15 @@ fn a_dialog_over_another_one_leaves_the_window_as_it_found_it() {
 #[test]
 fn a_status_message_is_not_replaced_by_the_counters_at_once() {
     in_each_theme(|window| unsafe {
+        let id = window.add("https://files.example/a.bin".into(), false);
         window.app.message("Saved to a new folder.".into(), false);
         refresh(&mut *window.raw, true);
         assert_eq!(window.status_text(), "Saved to a new folder.");
-        window.add("https://files.example/a.bin".into(), false);
+        // One download fewer waits, which the counters would show.
+        window
+            .app
+            .dispatch_result(Action::PauseJobs { ids: vec![id] })
+            .unwrap();
         refresh(&mut *window.raw, false);
         assert_eq!(window.status_text(), "Saved to a new folder.");
     });

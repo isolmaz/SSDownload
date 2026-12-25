@@ -706,7 +706,7 @@ pub(crate) fn prepare_source_refresh(
     let pinned = capture.pinned.context(
         crate::i18n::ui("Yenilenen kaynak indiriciye sabitlenebilen HLS/DASH parça bilgisi sunmuyor; eserler korundu. Açık yeniden başlatma gerekir", "The refreshed source does not offer HLS/DASH segment information that can be pinned for the downloader; work files were kept. An explicit restart is required"),
     )?;
-    if current.evidence != next_evidence {
+    if !current.evidence.same_segments(&next_evidence) {
         bail!(crate::i18n::ui("Yenilenen HLS/DASH kaynağı seçilen akışların parça kimlik veya zaman çizelgesini değiştirdi; eserler korundu. Açık yeniden başlatma gerekir", "The refreshed HLS/DASH source changed the segment identity or timeline of the selected streams; work files were kept. An explicit restart is required"));
     }
     if control.stop_requested() {

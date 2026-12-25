@@ -284,13 +284,14 @@ fn start_now_runs_a_job_whose_last_run_is_still_being_paused() {
 fn start_now_gives_a_failed_job_its_retries_and_its_queue_the_completion_action_again() {
     let server = Server::start(Config {
         size: 4096,
-        // Two attempts end the first run; the third one, of Start now, fails as well.
+        // Each attempt asks with a HEAD and then a GET. Two attempts end the first run; the third
+        // one, of Start now, fails as well.
         scripted: vec![
             Scripted {
                 status: 500,
                 retry_after: None,
             };
-            3
+            2 * 3
         ],
         ..Config::default()
     });

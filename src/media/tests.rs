@@ -190,6 +190,54 @@ fn only_a_merge_that_asks_for_the_repair_gets_the_filters_and_only_for_mpeg_ts_v
     fs::remove_dir_all(root).unwrap();
 }
 
+#[test]
+fn a_copy_stops_at_a_corrupt_packet_except_where_joined_segments_only_look_like_one() {
+    let root = crate::test_http::TempDir::new("copy-strictness");
+    let mut packets = vec![0u8; 188 * 3];
+    for packet in packets.chunks_mut(188) {
+        packet[0] = 0x47;
+    }
+    let (transport, other) = (root.0.join("segments.part"), root.0.join("other.part"));
+    fs::write(&transport, &packets).unwrap();
+    fs::write(&other, vec![0x1a; 188 * 3]).unwrap();
+    let request = AddRequest {
+        kind: DownloadKind::Video,
+        container: Some("mkv".into()),
+        ..AddRequest::default()
+    };
+    let merge_stops = |video: &Path, audio: &Path| {
+        let streams = [(video, "video"), (audio, "audio")].map(|(path, role)| {
+            crate::browser_transfer::StreamFile {
+                path: path.to_path_buf(),
+                role: role.into(),
+                format_id: None,
+                language: None,
+            }
+        });
+        browser_mux_args(&request, &streams, Path::new("out.tmp"), false)
+            .contains(&"-xerror".to_owned())
+    };
+    assert!(merge_stops(&other, &other));
+    assert!(!merge_stops(&transport, &other));
+    assert!(!merge_stops(&other, &transport));
+    let tagging_stops = |input: &Path| {
+        selected_output_args(input, &[], Path::new("out.mkv"), &request, 0)
+            .contains(&"-xerror".to_owned())
+    };
+    assert!(tagging_stops(&other));
+    assert!(!tagging_stops(&transport));
+}
+
+#[test]
+fn a_copy_gets_the_time_a_slow_disk_needs_for_the_size_of_the_file() {
+    let hours = |bytes: u64| copy_timeout(bytes).as_secs_f64() / 3600.0;
+    assert_eq!(copy_timeout(0), Duration::from_secs(600));
+    // 30 GB take thirteen minutes on a disk that copies 40 MB a second, and more than an hour on
+    // one that copies 8 MB.
+    assert!(hours(30_000_000_000) > 1.5);
+    assert!(hours(100_000_000_000) > 5.0);
+}
+
 /// What `ffprobe -show_entries packet=pts,dts,size,flags -of csv=p=0` listed for the video of
 /// MPEG-TS segments that end with a parameter set, and a keyframe whose pictures follow it in
 /// decoding order and are shown before it (an open group of pictures): the fifteen packets the two
@@ -3365,6 +3413,7 @@ fn a_separate_audio_track_is_refused_for_a_video_format_that_already_has_audio()
 #[test]
 fn a_rounded_extractor_frame_rate_matches_the_exact_ntsc_rate_but_not_another_rate() {
     let info = media_info_from_json(&json!({"formats": [
+        {"format_id": "v30", "height": 720, "vcodec": "avc1.64001f", "acodec": "none", "fps": 30},
         {"format_id": "v60", "height": 720, "vcodec": "avc1.64001f", "acodec": "none", "fps": 60},
         {"format_id": "audio", "vcodec": "none", "acodec": "mp4a.40.2"}
     ]}))
@@ -3380,10 +3429,16 @@ fn a_rounded_extractor_frame_rate_matches_the_exact_ntsc_rate_but_not_another_ra
             {"codec_type": "audio", "codec_name": "aac"}
         ], "format": {"duration": "2"}})
     };
-    validate_probe(&probe("60000/1001"), &request, &info).unwrap();
-    validate_probe(&probe("60/1"), &request, &info).unwrap();
-    assert!(validate_probe(&probe("30000/1001"), &request, &info).is_err());
-    assert!(validate_probe(&probe("50/1"), &request, &info).is_err());
+    let findings = |rate: &str| validate_probe(&probe(rate), &request, &info);
+    assert!(findings("60000/1001").unwrap().is_empty());
+    assert!(findings("60/1").unwrap().is_empty());
+    assert!(findings("30000/1001").is_err());
+    // No offered quality has this rate, so it is the chosen one, with a remark.
+    let remarks = findings("50/1").unwrap().join("\n");
+    assert!(
+        remarks.contains("50.00") && remarks.contains("60.00"),
+        "{remarks}"
+    );
 }
 
 /// The extractor lists formats from worst to best in its own preference order; an alternate
@@ -4981,11 +5036,11 @@ fn every_stream_is_decoded_up_to_half_a_second_before_its_own_end() {
     let unconfirmed = [stream(0, None), stream(1, None)];
     assert_eq!(
         args(&unconfirmed, 8.0, Some(2.0)),
-        "-t 2.000 -map 0:v? -map 0:a? -f null -"
+        "-t 2.000 -map 0:V? -map 0:a? -f null -"
     );
     assert_eq!(
         args(&unconfirmed, 0.0, None),
-        "-map 0:v? -map 0:a? -f null -"
+        "-map 0:V? -map 0:a? -f null -"
     );
 
     // Both are confirmed: the video stops at 9.5 s and the audio at 8.8 s.
