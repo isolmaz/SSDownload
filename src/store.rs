@@ -23,8 +23,10 @@ const TABLES: [(&str, &str); 3] = [
     ("quarantine", "id, payload, reason, quarantined_at"),
 ];
 
-/// What follows the name of the database in the names of the new one while it replaces a damaged
-/// one, of a damaged one that is kept, and of the files SQLite keeps beside a database.
+/// What follows the name of the database in the names of the new one that replaces a damaged one,
+/// while it is written and once it is complete, of a damaged one that is kept, and of the files
+/// SQLite keeps beside a database.
+const BUILDING: &str = ".building";
 const REBUILD: &str = ".rebuild";
 const CORRUPT: &str = ".corrupt-";
 const SIDES: [&str; 2] = ["-wal", "-shm"];
@@ -51,9 +53,10 @@ impl Store {
     /// other failure (busy, disk full, a newer schema) is returned and the file stays. A
     /// replacement that did not get to its end is ended first.
     pub(crate) fn open(path: &Path) -> Result<Self> {
+        let rebuilt = with_suffix(path, REBUILD);
         let mut replaced = None;
         // The new database is complete before the damaged one leaves its place.
-        if !path.try_exists()? && with_suffix(path, REBUILD).try_exists()? {
+        if !path.try_exists()? && rebuilt.try_exists()? {
             let moved = last_moved_aside(path).unwrap_or_else(|| aside(path));
             put_rebuilt_in_place(path, &moved)?;
             replaced = Some(moved);
@@ -65,6 +68,14 @@ impl Store {
         };
         if let Some(moved) = replaced {
             store.warn_of_damage(&moved)?;
+        } else if rebuilt.try_exists()? {
+            // Version 1.12.1 opens an empty database in a place that the damaged one has left.
+            store
+                .warnings
+                .push(match move_aside(&rebuilt, &aside(path)) {
+                    Ok(kept) => empty_queue_text(&kept),
+                    Err(error) => format!("{error:#}"),
+                });
         }
         Ok(store)
     }
@@ -131,11 +142,12 @@ impl Store {
     /// the profile as it is or for the next `open` to go on with.
     fn replace_damaged(path: &Path) -> Result<Self> {
         let rows = Self::readable_rows(path)?;
-        let fresh = with_suffix(path, REBUILD);
-        for suffix in ["", "-wal", "-shm"] {
-            let _ = std::fs::remove_file(with_suffix(&fresh, suffix));
+        // `open` takes what is called `REBUILD` for complete.
+        let building = with_suffix(path, BUILDING);
+        for suffix in ["", "-wal", "-shm", "-journal"] {
+            let _ = std::fs::remove_file(with_suffix(&building, suffix));
         }
-        let mut store = Self::initialize(&fresh)?;
+        let mut store = Self::initialize(&building)?;
         let tx = store.connection.transaction()?;
         for ((table, columns), rows) in TABLES.iter().zip(rows) {
             let values = vec!["?"; columns.split(',').count()].join(", ");
@@ -152,6 +164,12 @@ impl Store {
             .connection
             .pragma_update(None, "journal_mode", "DELETE")?;
         drop(store);
+        let rebuilt = with_suffix(path, REBUILD);
+        if rebuilt.try_exists()? {
+            // It need not hold what this database held.
+            move_aside(&rebuilt, &aside(path))?;
+        }
+        crate::recovery::rename_patiently(&building, &rebuilt)?;
 
         let moved = move_aside(path, &aside(path))?;
         put_rebuilt_in_place(path, &moved)?;
@@ -171,7 +189,7 @@ impl Store {
         self.warnings.push(if rescued {
             crate::i18n::ui_format!("İndirme veritabanı hasarlıydı; okunabilen kayıtlar korundu ve hasarlı dosya {0} olarak saklandı. Listeyi ve ayarları denetleyin.", "The download database was damaged; the records that could be read were kept and the damaged file was saved as {0}. Check the list and the settings.", moved.display())
         } else {
-            crate::i18n::ui_format!("İndirme veritabanı okunamadı; bozuk dosya {0} olarak saklandı ve boş bir kuyruk açıldı.", "The download database could not be read; the damaged file was kept as {0} and an empty queue was opened.", moved.display())
+            empty_queue_text(moved)
         });
         Ok(())
     }
@@ -566,9 +584,15 @@ fn last_moved_aside(path: &Path) -> Option<PathBuf> {
         .flatten()
         .filter_map(|entry| entry.file_name().into_string().ok())
         .filter(|name| name.starts_with(&prefix))
-        .filter(|name| !SIDES.iter().any(|side| name.ends_with(side)))
+        // `move_aside` puts the number of a taken name behind the ending.
+        .filter(|name| !SIDES.iter().any(|side| name[prefix.len()..].contains(side)))
         .max()
         .map(|name| path.with_file_name(name))
+}
+
+/// The warning that a new database is empty and the records of the earlier one are in `kept`.
+fn empty_queue_text(kept: &Path) -> String {
+    crate::i18n::ui_format!("İndirme veritabanı okunamadı; bozuk dosya {0} olarak saklandı ve boş bir kuyruk açıldı.", "The download database could not be read; the damaged file was kept as {0} and an empty queue was opened.", kept.display())
 }
 
 /// Moves `from` to `to`, or to a numbered name when `to` is taken, and returns the name.
@@ -890,6 +914,7 @@ mod tests {
         for (suffix, bytes) in [
             (".corrupt-20260101-000000", b"an earlier one"),
             (".corrupt-20261224-101112", b"the damaged db"),
+            (".corrupt-20261224-101112-wal (1)", b"an earlier log"),
             ("-wal", b"log of damaged"),
         ] {
             fs::write(named(suffix), bytes).unwrap();
@@ -909,6 +934,7 @@ mod tests {
         for (suffix, bytes) in [
             (".corrupt-20260101-000000", b"an earlier one"),
             (".corrupt-20261224-101112", b"the damaged db"),
+            (".corrupt-20261224-101112-wal (1)", b"an earlier log"),
             (".corrupt-20261224-101112-wal", b"log of damaged"),
         ] {
             assert_eq!(fs::read(named(suffix)).unwrap(), bytes, "{suffix}");
@@ -918,6 +944,75 @@ mod tests {
         assert_eq!(store.load_jobs().unwrap().len(), jobs.len());
         assert!(store.warnings.is_empty());
         drop(store);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_new_database_that_was_not_complete_does_not_replace_a_deleted_one() {
+        let root = scratch();
+        let path = root.join("queue.sqlite3");
+        sixty_jobs(&path);
+        // The settings cannot be taken over, which ends the replacement in the middle as the end
+        // of the app does.
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch(
+                "DROP TABLE settings;
+                 CREATE TABLE settings (singleton, payload);
+                 INSERT INTO settings VALUES('no number', '{}');
+                 PRAGMA writable_schema=ON;
+                 UPDATE sqlite_schema SET sql='CREATE TABLE (' WHERE name='quarantine';",
+            )
+            .unwrap();
+        assert!(Store::open(&path).is_err());
+        assert!(path.exists() && fs::read_dir(&root).unwrap().count() > 1);
+
+        fs::remove_file(&path).unwrap();
+        let store = Store::open(&path).unwrap();
+        assert!(store.warnings.is_empty(), "{:?}", store.warnings);
+        drop(store);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn rescued_records_beside_a_database_that_opens_are_kept_and_do_not_come_back() {
+        let root = scratch();
+        let path = root.join("queue.sqlite3");
+        let own = job(Uuid::new_v4().to_string(), JobState::Queued);
+        Store::open(&path).unwrap().save_job(&own).unwrap();
+        let rescued = sixty_jobs(&with_suffix(&path, REBUILD));
+
+        let mut store = Store::open(&path).unwrap();
+        assert_eq!(store.load_jobs().unwrap().len(), 1);
+        let kept = last_moved_aside(&path).unwrap();
+        assert_eq!(store.warnings.len(), 1, "{:?}", store.warnings);
+        assert!(store.warnings[0].contains(&kept.display().to_string()));
+        drop(store);
+        let records = Store::open(&kept).unwrap().load_jobs().unwrap();
+        assert_eq!(records.len(), rescued.len());
+
+        assert!(Store::open(&path).unwrap().warnings.is_empty());
+        fs::remove_file(&path).unwrap();
+        let mut store = Store::open(&path).unwrap();
+        assert!(store.load_jobs().unwrap().is_empty());
+        assert!(store.warnings.is_empty(), "{:?}", store.warnings);
+        drop(store);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn rescued_records_beside_a_damaged_database_are_kept() {
+        let root = scratch();
+        let path = root.join("queue.sqlite3");
+        fs::write(&path, [0x5a; 4096]).unwrap();
+        fs::write(with_suffix(&path, REBUILD), b"rescued before").unwrap();
+        drop(Store::open(&path).unwrap());
+        let kept = fs::read_dir(&root)
+            .unwrap()
+            .map(|entry| fs::read(entry.unwrap().path()).unwrap())
+            .collect::<Vec<_>>();
+        assert!(kept.contains(&b"rescued before".to_vec()));
+        assert!(kept.contains(&vec![0x5a; 4096]));
         fs::remove_dir_all(root).unwrap();
     }
 
