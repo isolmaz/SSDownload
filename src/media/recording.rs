@@ -362,7 +362,7 @@ impl Run {
 
     /// The name the files share: `media.f137.mp4.part` and `media.f140.m4a.part` are of `media`.
     fn stem(&self) -> &str {
-        let name = self.files.first().map_or("media", |(name, _)| name);
+        let name = self.files.first().map_or("media", |(name, _)| name.as_str());
         if let Some(stem) = name
             .strip_suffix(CUT_SHORT)
             .or_else(|| name.strip_suffix(WHOLE))
@@ -385,34 +385,40 @@ fn recorded_runs(
     request: &AddRequest,
     last: &LiveRun,
 ) -> Result<BTreeMap<String, Vec<Run>>> {
-    let mut entries = BTreeMap::<String, BTreeMap<u32, Run>>::new();
-    let mut add = |number, from_start, original: &str, name: &str| {
-        let runs = entries.entry(entry_of(original).to_owned()).or_default();
-        let run = runs.entry(number).or_insert_with(|| Run {
-            number,
-            from_start,
-            files: Vec::new(),
-        });
-        run.files.push((original.to_owned(), workspace.join(name)));
-    };
+    let mut files = Vec::new();
     for name in file_names(workspace)? {
         if let Some((number, from_start, original)) = set_aside_name(&name) {
-            add(number, from_start, original, &name);
+            files.push((number, from_start, original.to_owned(), workspace.join(&name)));
         }
     }
     let number = next_number(workspace)?;
     for name in recorded_files(workspace, request.playlist)? {
-        // The tool leaves the sound of a live job as it came, so every file of an audio job is
-        // still to be converted.
-        let unconverted = request.kind == DownloadKind::Audio && !is_part(&name);
-        if last.entries.contains(entry_of(&name)) || unconverted {
-            add(number, last.from_start, &name, &name);
+        let entry = entry_of(&name);
+        if !last.entries.contains(entry) {
+            // The tool leaves the sound of a live job as it came, so every file of an audio job is
+            // still to be converted, one that is not live among them. It is complete by itself.
+            if request.kind != DownloadKind::Audio || is_part(&name) {
+                continue;
+            }
+            files.retain(|(_, _, original, _)| entry_of(original) != entry);
+        }
+        let path = workspace.join(&name);
+        files.push((number, last.from_start, name, path));
+    }
+    let mut entries = BTreeMap::<String, Vec<Run>>::new();
+    files.sort();
+    for (number, from_start, original, path) in files {
+        let runs = entries.entry(entry_of(&original).to_owned()).or_default();
+        match runs.last_mut().filter(|run| run.number == number) {
+            Some(run) => run.files.push((original, path)),
+            None => runs.push(Run {
+                number,
+                from_start,
+                files: vec![(original, path)],
+            }),
         }
     }
-    Ok(entries
-        .into_iter()
-        .map(|(entry, runs)| (entry, runs.into_values().collect()))
-        .collect())
+    Ok(entries)
 }
 
 /// Runs that started at the beginning of the stream hold the same from there on: only the longest
@@ -581,49 +587,63 @@ fn copy_run(
     joined: &Path,
     run: &Run,
 ) -> Result<Option<Piece>> {
-    let (path, streams) = match run.files.iter().find(|(name, _)| is_copy(name)) {
+    let mut files = run.files.clone();
+    for (name, path) in &mut files {
+        // Beside a copy that outlives a crash, a file without the number of its run would count as
+        // a run of its own.
+        if !is_set_aside(path) {
+            let aside = workspace.join(name_set_aside(run.number, run.from_start, name));
+            fs::rename(&*path, &aside)?;
+            *path = aside;
+        }
+    }
+    let (copy, streams) = match files.iter().find(|(name, _)| is_copy(name)) {
         Some((_, copy)) => (copy.clone(), recorded_streams(job, copy)?),
         None => {
-            let mut files = Vec::new();
+            let mut readable = Vec::new();
             let mut expected = 0;
-            for (_, path) in &run.files {
+            for (_, path) in &files {
                 let streams = recorded_streams(job, path)?.len();
                 if streams > 0 || path_bytes(path)? >= EMPTY_RUN_BYTES {
-                    files.push(path.clone());
+                    readable.push(path.clone());
                 }
                 expected += streams;
             }
-            if files.is_empty() {
+            if readable.is_empty() {
                 return Ok(None);
             }
+            let bytes = readable
+                .iter()
+                .map(|path| path_bytes(path))
+                .sum::<Result<u64>>()?;
             let staged = joined.join("run.mkv");
             write_recording(
                 job,
-                &live_recording_remux_args(&files, &staged, "mkv", None),
+                &live_recording_remux_args(&readable, &staged, "mkv", None),
                 &staged,
-                copy_timeout(run.bytes()),
+                copy_timeout(bytes),
             )?;
             let streams = recorded_streams(job, &staged)?;
             if streams.len() < expected {
                 return Err(unwritten_recording("FFmpeg"));
             }
             OpenOptions::new().write(true).open(&staged)?.sync_all()?;
-            let cut = run.files.iter().any(|(name, _)| is_part(name));
+            let cut = files.iter().any(|(name, _)| is_part(name));
             let end = if cut { CUT_SHORT } else { WHOLE };
             let name = format!("{}{end}", run.stem());
-            let path = workspace.join(name_set_aside(run.number, run.from_start, &name));
-            fs::rename(&staged, &path)?;
-            (path, streams)
+            let copy = workspace.join(name_set_aside(run.number, run.from_start, &name));
+            fs::rename(&staged, &copy)?;
+            (copy, streams)
         }
     };
-    for (_, source) in run.files.iter().filter(|(_, source)| *source != path) {
+    for (_, source) in files.iter().filter(|(_, source)| *source != copy) {
         fs::remove_file(source)?;
     }
     let seconds = common_seconds(&streams).unwrap_or(0.0);
     // A run of up to two seconds is kept whole.
-    let cut = path.to_string_lossy().ends_with(CUT_SHORT) && seconds > 2.0;
+    let cut = copy.to_string_lossy().ends_with(CUT_SHORT) && seconds > 2.0;
     Ok(Some(Piece {
-        path,
+        path: copy,
         seconds: if cut { seconds - 1.0 } else { seconds },
         cut,
     }))
@@ -902,6 +922,37 @@ mod tests {
         write(&folder, &[("media.mp4.part", "longer than the longest run")]);
         assert!(outgrew_earlier_runs(&folder.0, &request, &last));
         assert_eq!(numbers(&last), [3, 4]);
+    }
+
+    #[test]
+    fn an_item_that_is_not_live_counts_once_in_an_audio_playlist() {
+        let folder = TempDir::new("recording");
+        write(
+            &folder,
+            &[
+                // An earlier attempt copied the finished item before it failed.
+                ("recording-001-now-001 - Song.whole.mkv", "song"),
+                ("001 - Song.m4a", "song"),
+                ("recording-001-now-002 - Radio.m4a.part", "first run"),
+                ("002 - Radio.m4a.part", "second run"),
+                ("003 - Next.m4a.part", "unfinished"),
+            ],
+        );
+        let inspection = json!({"entries": [{}, {"is_live": true}, {}]});
+        let last = LiveRun::new(&MediaInfo::default(), false, &inspection, true);
+        let request = AddRequest {
+            kind: DownloadKind::Audio,
+            playlist: true,
+            ..AddRequest::default()
+        };
+
+        let entries = recorded_runs(&folder.0, &request, &last).unwrap();
+
+        let runs = entries
+            .iter()
+            .map(|(entry, runs)| (entry.as_str(), runs.len()));
+        assert_eq!(runs.collect::<Vec<_>>(), [("001", 1), ("002", 2)]);
+        assert!(entries["001"][0].finished_file().is_some());
     }
 
     #[test]
