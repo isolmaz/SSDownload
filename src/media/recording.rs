@@ -48,6 +48,10 @@ pub(super) struct LiveRun {
     /// The playlist entries recorded live, by the number the names of their files start with; the
     /// empty text stands for the one stream of any other job.
     pub(super) entries: BTreeSet<String>,
+    /// What the source says for the finished file, sealed because it names addresses. Empty where
+    /// nothing is to be written into it.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    tags: String,
 }
 
 impl LiveRun {
@@ -74,7 +78,23 @@ impl LiveRun {
             },
             from_start,
             entries,
+            tags: String::new(),
         }
+    }
+
+    /// Records `tags` for a recording that ends when the source is no longer there to be asked.
+    pub(super) fn keep_tags(&mut self, tags: &Tags) -> Result<()> {
+        if !tags.is_empty() {
+            self.tags = crate::secure::seal(serde_json::to_string(tags)?)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn kept_tags(&self) -> Result<Tags> {
+        if self.tags.is_empty() {
+            return Ok(Tags::new());
+        }
+        Ok(serde_json::from_str(&crate::secure::unseal(&self.tags)?)?)
     }
 
     fn read(workspace: &Path) -> Option<Self> {
@@ -852,6 +872,27 @@ mod tests {
             ])
         );
         assert_eq!(recorded_bytes(&folder.0, false), 7 + 5 + 10 + 9);
+    }
+
+    #[test]
+    fn a_run_leaves_the_tags_of_the_finished_file_to_a_later_start_without_readable_addresses() {
+        let folder = TempDir::new("recording");
+        let request = AddRequest {
+            embed_tags: Some(true),
+            ..AddRequest::default()
+        };
+        let page = "https://site.example/channel?key=SECRET";
+        let tags = tags_of(&request, &json!({"title": "Channel", "webpage_url": page}));
+        let mut run = single(false);
+        run.keep_tags(&tags).unwrap();
+        run.start(&folder.0, false).unwrap();
+
+        let record = fs::read_to_string(folder.0.join(LIVE_RUN_FILE)).unwrap();
+        assert!(!record.contains("site.example"), "{record}");
+        let later = LiveRun::read(&folder.0).unwrap();
+        assert_eq!(later.kept_tags().unwrap(), tags);
+        assert!(!tags.is_empty());
+        assert!(single(false).kept_tags().unwrap().is_empty());
     }
 
     #[test]

@@ -1712,6 +1712,7 @@ fn captions_with_empty_and_simultaneous_cues_mux_into_mp4() {
             &root.join(output),
             request,
             1,
+            None,
         );
         std::process::Command::new(&tools.ffmpeg)
             .args(args)
@@ -3026,4 +3027,323 @@ fn a_playlist_is_published_without_the_item_its_source_refuses() {
     let warning = result.warning.expect("a warning that names the item");
     assert!(warning.contains(": 2 ("), "{warning}");
     assert!(warning.contains("404"), "{warning}");
+}
+
+/// A title that would be an option, a comment or a second value if it were not taken as text.
+const TITLE: &str = "-y A film = #1; \\ ü";
+const CHAPTERS: [(f64, &str); 2] = [(0.0, "Intro"), (3.0, "The = rest")];
+
+/// Adds a page that describes the fixture's video as sites do, with an author, a day, a cover and
+/// two chapters. Returns its address.
+fn page_about(fixture: &Fixture) -> String {
+    let tools = tools::verified_toolchain(&fixture.paths, &TransferControl::default()).unwrap();
+    let site = &fixture.server.site;
+    let drawn = run_ffmpeg(
+        &tools,
+        site,
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=640x360",
+            "-frames:v",
+            "1",
+            "cover.png",
+        ],
+    );
+    assert!(drawn.status.success());
+    let address = |name: &str| fixture.master.replace("master.m3u8", name);
+    let video = serde_json::json!({
+        "@context": "https://schema.org",
+        "@type": "VideoObject",
+        "name": TITLE,
+        "author": {"@type": "Person", "name": "An author"},
+        "uploadDate": "2024-05-06T07:08:09Z",
+        "thumbnailUrl": address("cover.png"),
+        "contentUrl": address("master.m3u8"),
+        "hasPart": [
+            {"@type": "Clip", "name": CHAPTERS[0].1, "startOffset": 0, "endOffset": 3},
+            {"@type": "Clip", "name": CHAPTERS[1].1, "startOffset": 3, "endOffset": 10},
+        ],
+    });
+    let page = format!(
+        "<html><head><script type=\"application/ld+json\">{video}</script></head></html>"
+    );
+    fs::write(site.join("watch.html"), page).unwrap();
+    address("watch.html")
+}
+
+/// What ffprobe reads back of a finished file.
+struct Described {
+    tags: serde_json::Map<String, Value>,
+    /// The start and the title of each.
+    chapters: Vec<(f64, String)>,
+    /// The width of each picture that is a cover.
+    covers: Vec<u64>,
+    /// The streams that are none.
+    streams: Vec<String>,
+}
+
+impl Described {
+    fn read(file: &Path) -> Self {
+        let tools = tools::verified_toolchain(&shared_profile(), &TransferControl::default())
+            .expect("the installed media tools");
+        let probe = std::process::Command::new(&tools.ffprobe)
+            .args(["-v", "error", "-show_streams", "-show_format"])
+            .args(["-show_chapters", "-of", "json"])
+            .arg(file)
+            .output()
+            .unwrap();
+        let probe: Value = serde_json::from_slice(&probe.stdout).unwrap();
+        let streams = probe["streams"].as_array().unwrap();
+        // An Ogg file keeps its tags with the sound.
+        let tags = probe["format"]["tags"]
+            .as_object()
+            .or_else(|| streams[0]["tags"].as_object());
+        let tags = tags.unwrap().iter();
+        let chapters = probe["chapters"].as_array().unwrap().iter();
+        let (covers, streams): (Vec<_>, Vec<_>) = streams.iter().partition(|s| is_cover(s));
+        Self {
+            tags: tags
+                .map(|(name, text)| (name.to_lowercase(), text.clone()))
+                .collect(),
+            chapters: chapters
+                .map(|chapter| {
+                    let title = chapter["tags"]["title"].as_str().unwrap();
+                    let start = numeric_seconds(&chapter["start_time"]).unwrap();
+                    (start, title.to_owned())
+                })
+                .collect(),
+            covers: covers
+                .iter()
+                .map(|cover| cover["width"].as_u64().unwrap())
+                .collect(),
+            streams: streams
+                .iter()
+                .filter_map(|stream| stream["codec_type"].as_str())
+                .filter(|kind| matches!(*kind, "video" | "audio"))
+                .map(str::to_owned)
+                .collect(),
+        }
+    }
+
+    /// Fails unless the file holds what `page_about` says of the video.
+    fn assert_complete(&self, page: &str, covers: &[u64], label: &str) {
+        for (name, text) in [
+            ("title", TITLE),
+            ("artist", "An author"),
+            ("date", "2024-05-06"),
+            ("comment", page),
+        ] {
+            assert_eq!(self.tags[name], text, "{label}: {name}");
+        }
+        let chapters = CHAPTERS.map(|(start, title)| (start, title.to_owned()));
+        assert_eq!(self.chapters, chapters, "{label}");
+        assert_eq!(self.covers, covers, "{label}");
+    }
+}
+
+/// Every container the app writes keeps the tags, the chapters and, but for WebM, the cover, and
+/// passes the full check with them. A file that has them already, as after a stop just before it
+/// was published, stays the same.
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn every_container_holds_the_tags_the_cover_and_the_chapters_of_its_source() {
+    let fixture = Fixture::new(Source {
+        video_seconds: 2,
+        muxed: true,
+        ..Source::default()
+    });
+    let page = page_about(&fixture);
+    let tools = tools::verified_toolchain(&fixture.paths, &TransferControl::default()).unwrap();
+    let document = serde_json::json!({
+        "title": TITLE,
+        "uploader": "An author",
+        "upload_date": "20240506",
+        "webpage_url": page,
+        "thumbnail": fixture.master.replace("master.m3u8", "cover.png"),
+        "chapters": [
+            {"title": CHAPTERS[0].1, "start_time": 0, "end_time": 3},
+            // Longer than the file, which must not become longer.
+            {"title": CHAPTERS[1].1, "start_time": 3, "end_time": 60},
+        ],
+    });
+    let info = MediaInfo {
+        duration: Some(10.0),
+        ..MediaInfo::default()
+    };
+    let picture = "testsrc=size=320x180:rate=25:duration=10";
+    let files: [(&str, &[&str]); 8] = [
+        ("song.mp3", &["-vn"]),
+        ("song.m4a", &["-vn"]),
+        ("song.opus", &["-vn"]),
+        ("song.ogg", &["-vn", "-c:a", "libvorbis"]),
+        ("song.flac", &["-vn"]),
+        ("film.mp4", &["-c:v", "libopenh264", "-c:a", "aac"]),
+        ("film.mkv", &["-c:v", "libopenh264", "-c:a", "aac"]),
+        ("film.webm", &["-c:v", "libvpx", "-c:a", "libopus"]),
+    ];
+    for (name, codecs) in files {
+        let mut args = vec!["-f", "lavfi", "-i", picture];
+        args.extend(["-f", "lavfi", "-i", "sine=duration=10"]);
+        args.extend(codecs);
+        args.push(name);
+        let made = run_ffmpeg(&tools, &fixture.folder, &args);
+        assert!(made.status.success(), "{name}");
+        let file = fixture.folder.join(name);
+        let is_video = name.starts_with("film");
+        let request = AddRequest {
+            kind: if is_video {
+                DownloadKind::Video
+            } else {
+                DownloadKind::Audio
+            },
+            embed_tags: Some(true),
+            full_verification: true,
+            ..AddRequest::default()
+        };
+        let job = MediaJob {
+            request: &request,
+            output: &file,
+            toolchain: &tools,
+            control: &TransferControl::default(),
+            network: &NetworkGovernor::new(2),
+            id: "containers",
+        };
+        let tags = tags_of(&request, &document);
+        for run in 1..=2 {
+            let label = format!("{name}, run {run}");
+            let checked = check_file(&job, &request, &info, tags.get(""), &file, None);
+            let Check::Passed(warnings) = checked.unwrap() else {
+                panic!("{label}: rejected");
+            };
+            assert!(warnings.is_empty(), "{label}: {warnings:?}");
+            let described = Described::read(&file);
+            let covers: &[u64] = if name == "film.webm" { &[] } else { &[640] };
+            described.assert_complete(&page, covers, &label);
+            let streams: &[&str] = if is_video {
+                &["video", "audio"]
+            } else {
+                &["audio"]
+            };
+            assert_eq!(described.streams, streams, "{label}");
+        }
+    }
+}
+
+/// The app's own download, the tool's and a conversion describe the file alike, also after a
+/// pause.
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn a_resumed_download_is_described_like_its_page_whichever_way_it_takes() {
+    for muxed in [false, true] {
+        let fixture = Fixture::new(Source {
+            video_seconds: 30,
+            audio_seconds: 30,
+            muxed,
+            segment_delay: Duration::from_millis(250),
+            ..Source::default()
+        });
+        let page = page_about(&fixture);
+        for kind in [DownloadKind::Video, DownloadKind::Audio] {
+            let label = format!("muxed: {muxed}, {kind:?}");
+            let request = AddRequest {
+                url: page.clone(),
+                kind,
+                container: (kind == DownloadKind::Video).then(|| "mp4".into()),
+                audio_format: (kind == DownloadKind::Audio).then(|| "mp3".into()),
+                connections: Some(2),
+                embed_tags: Some(true),
+                ..AddRequest::default()
+            };
+            let run = |control: &TransferControl| {
+                download(
+                    &fixture.paths,
+                    &request,
+                    &fixture.folder.join(format!("{kind:?}")),
+                    control,
+                    &NetworkGovernor::new(16),
+                    &mut |_| {},
+                    "described",
+                )
+            };
+            fixture.server.requests.lock().unwrap().clear();
+            let control = TransferControl::default();
+            pause_after(&fixture, &control, 4);
+            let paused = run(&control).unwrap_err();
+            assert!(format!("{paused:#}").contains("SSD-TRF-009"), "{paused:#}");
+
+            let result = run(&TransferControl::default())
+                .unwrap_or_else(|error| panic!("{label}: {error:#}"));
+
+            assert_eq!(result.warning, None, "{label}");
+            Described::read(&result.path).assert_complete(&page, &[640], &label);
+        }
+    }
+}
+
+/// Each item has its own title and cover. The cover that is gone costs its item nothing else.
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn each_item_of_a_playlist_is_described_by_what_its_source_says_of_it() {
+    let fixture = Fixture::new(Source {
+        video_seconds: 6,
+        muxed: true,
+        ..Source::default()
+    });
+    page_about(&fixture);
+    let site = &fixture.server.site;
+    let mut items = String::new();
+    for (index, cover) in [(1, "cover.png"), (2, "gone.png")] {
+        fs::copy(
+            site.join("muxed.m3u8"),
+            site.join(format!("item{index}.m3u8")),
+        )
+        .unwrap();
+        let address = |name: &str| fixture.master.replace("master.m3u8", name);
+        items.push_str(&format!(
+            "<item><title>Item {index}</title><link>{}</link><itunes:image href=\"{}\"/></item>",
+            address(&format!("item{index}.m3u8")),
+            address(cover)
+        ));
+    }
+    let feed = format!(
+        "<?xml version=\"1.0\"?><rss version=\"2.0\" \
+         xmlns:itunes=\"http://www.itunes.com/dtds/podcast-1.0.dtd\">\
+         <channel><title>Feed</title>{items}</channel></rss>"
+    );
+    fs::write(site.join("feed.rss"), feed).unwrap();
+    let request = AddRequest {
+        url: fixture.master.replace("master.m3u8", "feed.rss"),
+        page_url: Some("https://site.example/feed".into()),
+        kind: DownloadKind::Video,
+        container: Some("mp4".into()),
+        playlist: true,
+        embed_tags: Some(true),
+        ..AddRequest::default()
+    };
+
+    let result = download(
+        &fixture.paths,
+        &request,
+        &fixture.folder.join("feed"),
+        &TransferControl::default(),
+        &NetworkGovernor::new(16),
+        &mut |_| {},
+        "described-playlist",
+    )
+    .unwrap_or_else(|error| panic!("{error:#}"));
+
+    let uncovered = crate::i18n::ui(
+        "Kapak resmi dosyaya eklenemedi",
+        "The cover image could not be added to the file",
+    );
+    assert_eq!(result.warning.as_deref(), Some(uncovered));
+    for (index, covers) in [(1, vec![640]), (2, Vec::new())] {
+        let name = format!("00{index} - Item {index}.mp4");
+        let described = Described::read(&result.path.join(&name));
+        assert_eq!(described.tags["title"], format!("Item {index}"));
+        assert_eq!(described.tags["comment"], "https://site.example/feed");
+        assert_eq!(described.covers, covers, "{name}");
+    }
 }
