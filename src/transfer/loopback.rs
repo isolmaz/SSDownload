@@ -7670,11 +7670,11 @@ fn a_long_retry_after_on_one_range_lets_the_others_end_and_then_ends_the_attempt
     assert_eq!(retained_bytes(&output), Some(16 * MIB));
 }
 
-/// A server that answers more than four requests at once with 403.
-fn at_most_four_at_once() -> Option<RequestLimit> {
+/// A server that answers more than four requests at once with `status`.
+fn at_most_four_at_once(status: u16) -> Option<RequestLimit> {
     Some(RequestLimit {
         kind: Limit::InFlight { requests: 4 },
-        status: 403,
+        status,
         retry_after: false,
     })
 }
@@ -7682,17 +7682,158 @@ fn at_most_four_at_once() -> Option<RequestLimit> {
 #[test]
 fn connections_that_a_server_refuses_beyond_its_limit_are_given_up() {
     let size = 64 * MIB;
+    for status in [403, 409] {
+        let server = Server::start(Config {
+            size,
+            throttle: Some(8 * MIB),
+            limit: at_most_four_at_once(status),
+            ..Config::default()
+        });
+        let (result, directory) = fetch_payload(&server, 8);
+        assert_published(result, &directory, 1, size);
+        let log = server.log();
+        assert_eq!(heads(&server), 1, "the attempt ended: {log:?}");
+        assert!(log.iter().any(|entry| entry.status == status), "{log:?}");
+    }
+}
+
+#[test]
+fn a_server_that_refuses_the_ranges_of_a_file_sends_it_over_one_connection() {
+    let size = 9 * MIB + 5;
+    for status in [302, 400, 403, 405, 409, 412, 420] {
+        let server = Server::start(Config {
+            size,
+            ranges_refused: Some((1, status)),
+            ..Config::default()
+        });
+        let (result, directory) = fetch_payload(&server, 4);
+        let result = result.unwrap_or_else(|error| panic!("{status}: {error:#}"));
+        assert_eq!(file_sha256(&result.path), pattern_sha256(1, size));
+        assert_eq!(left_in(&directory), ["payload.bin"], "{status}");
+        assert_eq!(heads(&server), 1, "{status}: the attempt ended");
+    }
+}
+
+#[test]
+fn ranges_that_are_refused_leave_what_an_earlier_attempt_kept() {
+    let size = 12 * MIB + 123;
+    for status in [400, 412] {
+        let server = Server::start(Config {
+            size,
+            throttle: Some(8 * MIB),
+            ranges_refused: Some((2, status)),
+            ..Config::default()
+        });
+        let directory = TempDir::new("refused-ranges");
+        let output = directory.0.join("payload.bin");
+        let first = TransferControl::default();
+        fetch(&request_for(&server), &output, &first, 2, 2, &mut |progress| {
+            if progress.downloaded > 0 {
+                first.cancel();
+            }
+        })
+        .unwrap_err();
+        let kept = retained_bytes(&output);
+        assert!(kept.is_some_and(|kept| kept > 0), "{status}: {kept:?}");
+
+        let second = TransferControl::default();
+        let error = fetch(&request_for(&server), &output, &second, 2, 2, &mut |_| {}).unwrap_err();
+        assert_eq!(http_status(&error), Some(u32::from(status)), "{error:#}");
+        assert_eq!(retained_bytes(&output), kept, "{status}");
+        assert!(!second.restarted(), "{status}: the download started over");
+    }
+}
+
+#[test]
+fn a_second_download_over_several_connections_that_is_refused_leaves_the_first_file() {
+    let size = 9 * MIB + 5;
+    // The digest is stale, so the file is downloaded once more. The source still answers the HEAD
+    // and the one-byte range, and refuses everything that carries data.
     let server = Server::start(Config {
         size,
-        throttle: Some(8 * MIB),
-        limit: at_most_four_at_once(),
+        extra_headers: vec![repr_digest_header(2, size)],
+        bodies_refused: Some((2, 403)),
         ..Config::default()
     });
-    let (result, directory) = fetch_payload(&server, 8);
-    assert_published(result, &directory, 1, size);
+    let (result, directory) = fetch_payload(&server, 4);
+    let result = result.unwrap_or_else(|error| panic!("{error:#}"));
+    assert_eq!(file_sha256(&result.path), pattern_sha256(1, size));
+    assert_eq!(left_in(&directory), ["payload.bin"]);
+    let warning = result.warning.expect("the job gets a note");
+    assert!(warning.contains("SHA-256"), "{warning}");
+    assert_eq!(heads(&server), 2);
+}
+
+#[test]
+fn a_server_that_goes_away_ends_the_attempt_soon() {
+    // The HEAD, the range probe and two ranges are answered, and nothing after them. What is left
+    // of the file is far more than the ranges an attempt may try before it gives up.
+    let server = Server::start(Config {
+        size: 512 * MIB,
+        gone_from: Some(4),
+        ..Config::default()
+    });
+    let directory = TempDir::new("server-gone");
+    let output = directory.0.join("payload.bin");
+    let error = fetch(
+        &request_for(&server),
+        &output,
+        &TransferControl::default(),
+        2,
+        2,
+        &mut |_| {},
+    )
+    .unwrap_err();
+    assert_eq!(http_status(&error), None, "{error:#}");
+    assert!(crate::engine::retryable_error(&error), "{error:#}");
+    assert!(retained_bytes(&output).is_some_and(|kept| kept >= 16 * MIB));
+    // Two connections fail at first and one from then on. libcurl sends a request again by itself
+    // when a connection that has served one ends without an answer.
     let log = server.log();
-    assert_eq!(heads(&server), 1, "the attempt ended: {log:?}");
-    assert!(log.iter().any(|entry| entry.status == 403), "{log:?}");
+    let unanswered = log.iter().filter(|entry| entry.status == 0).count();
+    assert!((3..10).contains(&unanswered), "{unanswered}: {log:?}");
+}
+
+#[test]
+fn a_resumed_answer_that_breaks_off_is_not_taken_for_the_whole_file() {
+    // The first answer named no size, so the record has none. The answer to the resume says it only
+    // in its Content-Range, and the closing connection is the end of its body.
+    let size = 3 * MIB;
+    let server = Server::start(Config {
+        size,
+        partial_unframed: true,
+        cut_body: Some(CutBody {
+            after_bytes: MIB,
+            responses: 1,
+        }),
+        ..Config::default()
+    });
+    let request = request_for(&server);
+    let directory = TempDir::new("cut-resume");
+    let output = directory.0.join("payload.bin");
+    fs::write(part_path(&output), &pattern(1, size)[..MIB as usize]).unwrap();
+    let state = ResumeState {
+        version: STATE_VERSION,
+        url: source_url_digest(&Url::parse(&request.url).unwrap()),
+        etag: Some("\"v1\"".into()),
+        synced: Some(MIB),
+        ..ResumeState::default()
+    };
+    write_state(&state_path(&output), &state).unwrap();
+    let attempt = || {
+        let control = TransferControl::default();
+        fetch(&request, &output, &control, 1, 1, &mut |_| {})
+    };
+    let error = attempt().unwrap_err();
+    assert!(crate::engine::retryable_error(&error), "{error:#}");
+    assert!(!output.exists());
+    assert_eq!(retained_bytes(&output), Some(2 * MIB));
+
+    assert_published(attempt(), &directory, 1, size);
+    assert_eq!(
+        ranged_gets(&server.log(), size),
+        [(MIB, size), (2 * MIB, size)]
+    );
 }
 
 #[test]
@@ -7703,7 +7844,7 @@ fn a_signed_address_is_renewed_after_its_server_refused_connections_beyond_its_l
     let server = Server::start(Config {
         size,
         throttle: Some(16 * MIB),
-        limit: at_most_four_at_once(),
+        limit: at_most_four_at_once(403),
         signing: Some(Signing {
             from: "/file".into(),
             origin: String::new(),

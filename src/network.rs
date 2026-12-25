@@ -2491,7 +2491,10 @@ fn capability_matches(shared: &ProxyShared, value: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{ExternalProxy, NetworkGovernor, GLOBAL_CONNECTION_BUDGET, REFUSAL_WAITS_FOR};
-    use crate::model::TransferControl;
+    use crate::{
+        model::TransferControl,
+        test_http::{Config, Server},
+    };
     use base64::{engine::general_purpose::STANDARD, Engine as _};
     use std::{
         io::{ErrorKind, Read, Write},
@@ -2563,29 +2566,34 @@ mod tests {
         );
     }
 
-    /// Asks the proxy for a CONNECT tunnel to `target`.
-    fn request_tunnel(proxy: &ExternalProxy, target: &str) -> TcpStream {
+    /// A connection to the proxy and the `Proxy-Authorization` header its requests need.
+    fn connect_to(proxy: &ExternalProxy) -> (TcpStream, String) {
         let (credentials, address) = proxy
             .proxy_url()
             .strip_prefix("http://")
             .and_then(|rest| rest.rsplit_once('@'))
             .expect("proxy url");
-        let mut stream = TcpStream::connect(address).unwrap();
+        let stream = TcpStream::connect(address).unwrap();
         stream
             .set_read_timeout(Some(Duration::from_secs(15)))
             .unwrap();
+        let credentials = STANDARD.encode(credentials);
+        (stream, format!("Proxy-Authorization: Basic {credentials}"))
+    }
+
+    /// Asks the proxy for a CONNECT tunnel to `target`.
+    fn request_tunnel(proxy: &ExternalProxy, target: &str) -> TcpStream {
+        let (mut stream, authorization) = connect_to(proxy);
         write!(
             stream,
-            "CONNECT {target} HTTP/1.1\r\nHost: {target}\r\nProxy-Authorization: Basic {}\r\n\r\n",
-            STANDARD.encode(credentials)
+            "CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n{authorization}\r\n\r\n"
         )
         .unwrap();
         stream
     }
 
-    /// Opens a CONNECT tunnel through the proxy and returns the stream with the status line.
-    fn open_tunnel(proxy: &ExternalProxy, target: &str) -> (TcpStream, String) {
-        let mut stream = request_tunnel(proxy, target);
+    /// Reads up to the end of the next message head.
+    fn read_head(stream: &mut TcpStream) -> String {
         let mut head = Vec::new();
         let mut byte = [0u8; 1];
         while !head.ends_with(b"\r\n\r\n") {
@@ -2594,11 +2602,134 @@ mod tests {
             }
             head.push(byte[0]);
         }
-        let status = String::from_utf8_lossy(&head)
+        String::from_utf8_lossy(&head).into_owned()
+    }
+
+    /// Asks for `url` with a plain request through the proxy, on a connection that may have
+    /// carried others, and returns the length of the body it is answered with.
+    fn get_through(stream: &mut TcpStream, authorization: &str, url: &str, cookie: &str) -> usize {
+        write!(
+            stream,
+            "GET {url} HTTP/1.1\r\nHost: any\r\nCookie: {cookie}\r\n{authorization}\r\n\r\n"
+        )
+        .unwrap();
+        let head = read_head(stream);
+        assert!(head.starts_with("HTTP/1.1 200 "), "{url}: {head:?}");
+        let length = head
             .lines()
-            .next()
-            .unwrap_or_default()
-            .to_owned();
+            .find_map(|line| line.strip_prefix("Content-Length: "))
+            .and_then(|length| length.parse().ok())
+            .expect("a length");
+        stream.read_exact(&mut vec![0; length]).unwrap();
+        length
+    }
+
+    /// A server that keeps its connections open although it is asked to close them.
+    fn keeping_server(size: u64) -> Server {
+        Server::start(Config {
+            size,
+            ignores_close: true,
+            logged_headers: vec!["cookie".into(), "proxy-authorization".into()],
+            ..Config::default()
+        })
+    }
+
+    #[test]
+    fn each_plain_request_on_a_kept_connection_goes_to_its_own_server() {
+        let first = keeping_server(10);
+        let second = keeping_server(20);
+        let other_host = second.url("/second").replace("127.0.0.1", "localhost");
+        let proxy =
+            ExternalProxy::spawn(NetworkGovernor::new(2), TransferControl::default()).unwrap();
+        let (mut stream, authorization) = connect_to(&proxy);
+        let mut get = |url: &str, cookie| get_through(&mut stream, &authorization, url, cookie);
+        assert_eq!(get(&first.url("/first"), "session=first"), 10);
+        assert_eq!(get(&other_host, "session=second"), 20);
+        assert_eq!(get(&first.url("/again"), "session=first"), 10);
+
+        let asked = |server: &Server| {
+            server
+                .log()
+                .iter()
+                .map(|entry| {
+                    assert_eq!(entry.header("proxy-authorization"), None);
+                    let cookie = entry.header("cookie").unwrap_or_default().to_owned();
+                    (entry.path.clone(), cookie)
+                })
+                .collect::<Vec<_>>()
+        };
+        let entry = |path: &str, cookie: &str| (path.to_owned(), cookie.to_owned());
+        assert_eq!(
+            asked(&first),
+            [
+                entry("/first", "session=first"),
+                entry("/again", "session=first")
+            ]
+        );
+        assert_eq!(asked(&second), [entry("/second", "session=second")]);
+    }
+
+    #[test]
+    fn a_plain_request_with_a_body_reaches_its_server_whole_and_nothing_follows_it() {
+        // The server asks for the body, answers, and then listens for more until it is closed.
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let target = format!("http://{}/upload", listener.local_addr().unwrap());
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let head = read_head(&mut stream);
+            stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n").unwrap();
+            let mut body = [0u8; 5];
+            stream.read_exact(&mut body).unwrap();
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+                .unwrap();
+            let mut rest = Vec::new();
+            let _ = stream.read_to_end(&mut rest);
+            (head, body, rest)
+        });
+        let next = keeping_server(20);
+        let proxy =
+            ExternalProxy::spawn(NetworkGovernor::new(2), TransferControl::default()).unwrap();
+        let (mut stream, authorization) = connect_to(&proxy);
+        write!(
+            stream,
+            "POST {target} HTTP/1.1\r\nHost: any\r\n{authorization}\r\nContent-Length: 5\r\nExpect: 100-continue\r\n\r\n"
+        )
+        .unwrap();
+        assert!(read_head(&mut stream).starts_with("HTTP/1.1 100 "));
+        stream.write_all(b"hello").unwrap();
+        assert!(read_head(&mut stream).starts_with("HTTP/1.1 200 "));
+
+        let length = get_through(&mut stream, &authorization, &next.url("/next"), "a=b");
+        assert_eq!(length, 20);
+        let (head, body, rest) = server.join().unwrap();
+        assert!(head.starts_with("POST /upload HTTP/1.1\r\n"), "{head}");
+        assert_eq!(&body, b"hello");
+        assert_eq!(String::from_utf8_lossy(&rest), "");
+    }
+
+    #[test]
+    fn a_plain_request_whose_body_has_no_stated_length_is_refused() {
+        let server = keeping_server(10);
+        let proxy =
+            ExternalProxy::spawn(NetworkGovernor::new(2), TransferControl::default()).unwrap();
+        let (mut stream, authorization) = connect_to(&proxy);
+        write!(
+            stream,
+            "POST {} HTTP/1.1\r\nHost: any\r\n{authorization}\r\nTransfer-Encoding: chunked\r\n\r\n",
+            server.url("/upload")
+        )
+        .unwrap();
+        let head = read_head(&mut stream);
+        assert!(head.starts_with("HTTP/1.1 400 "), "{head:?}");
+        assert!(server.log().is_empty(), "{:?}", server.log());
+    }
+
+    /// Opens a CONNECT tunnel through the proxy and returns the stream with the status line.
+    fn open_tunnel(proxy: &ExternalProxy, target: &str) -> (TcpStream, String) {
+        let mut stream = request_tunnel(proxy, target);
+        let head = read_head(&mut stream);
+        let status = head.lines().next().unwrap_or_default().to_owned();
         (stream, status)
     }
 

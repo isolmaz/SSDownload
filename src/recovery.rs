@@ -1011,6 +1011,21 @@ mod tests {
     }
 
     #[test]
+    fn a_name_that_another_job_has_reserved_since_is_left_to_it() {
+        let (paths, root) = fixture();
+        let job = job(&root, uuid::Uuid::new_v4().to_string(), "get.php");
+        prepare_work(&job).unwrap();
+        claim(&job.path, "another job").unwrap();
+
+        acknowledge(&paths, &job).unwrap();
+        assert!(!job.work_dir.as_ref().unwrap().exists());
+        remove(&paths, &job, true).unwrap();
+        let owner = fs::read_to_string(claim_path(&job.path)).unwrap();
+        assert_eq!(owner, "another job");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn publication_receipt_recovers_final_file_then_acknowledges_ownership() {
         let (paths, root) = fixture();
         let id = uuid::Uuid::new_v4().to_string();
