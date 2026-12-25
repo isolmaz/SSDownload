@@ -90,7 +90,7 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
             let cw = w - 2 * m;
             let field = |index: usize, y: i32, show: bool| {
                 if let Some(label) = labels.get(index) {
-                    ShowWindow(*label, if show { SW_SHOW } else { SW_HIDE });
+                    show_control(*label, show);
                     MoveWindow(*label, m, y, cw, scale(18, dlg.dpi), 1);
                 }
             };
@@ -134,7 +134,7 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
             {
                 let y = m + scale(222, dlg.dpi) + step * index as i32;
                 if let Some(label) = labels.get(*label_index) {
-                    ShowWindow(*label, if f.advanced { SW_SHOW } else { SW_HIDE });
+                    show_control(*label, f.advanced);
                     MoveWindow(
                         *label,
                         m,
@@ -144,7 +144,7 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
                         1,
                     );
                 }
-                ShowWindow(*control, if f.advanced { SW_SHOW } else { SW_HIDE });
+                show_control(*control, f.advanced);
                 MoveWindow(*control, m + label_w + gap, y, cw - label_w - gap, line, 1);
             }
             move_id(dlg.hwnd, D_ADVANCED, m, by, scale(185, dlg.dpi), row);
@@ -174,7 +174,7 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
             let cw = w - 2 * x;
             let label = |index: usize, lx: i32, ly: i32, lw: i32, show: bool| {
                 if let Some(label) = labels.get(index) {
-                    ShowWindow(*label, if show { SW_SHOW } else { SW_HIDE });
+                    show_control(*label, show);
                     MoveWindow(*label, lx, ly, lw, s(ADD_LABEL), 1);
                 }
             };
@@ -240,7 +240,7 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
 
             for (label_index, control) in [(4, f.connections), (5, f.checksum), (6, f.schedule)] {
                 label(label_index, x, y, cw, f.advanced);
-                ShowWindow(control, if f.advanced { SW_SHOW } else { SW_HIDE });
+                show_control(control, f.advanced);
                 place_in_frame(control, frame(x, field_top(y), cw, s(ADD_FIELD)), dlg.dpi);
                 if f.advanced {
                     y = field_top(y) + s(ADD_FIELD + ADD_GROUP_GAP);
@@ -1674,9 +1674,8 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
                 summary_h,
                 1,
             );
-            let shown = |open: bool| if open { SW_SHOW } else { SW_HIDE };
             for &label in media_labels(dlg, f).iter().skip(3) {
-                ShowWindow(label, shown(f.advanced));
+                show_control(label, f.advanced);
             }
             for control in [
                 f.audio,
@@ -1697,17 +1696,17 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
                 GetDlgItem(dlg.hwnd, ID_MEDIA_EXTERNAL_REMOVE),
                 GetDlgItem(dlg.hwnd, M_RENEW),
             ] {
-                ShowWindow(control, shown(f.advanced));
+                show_control(control, f.advanced);
             }
-            ShowWindow(f.from_start, shown(f.from_start_offered));
+            show_control(f.from_start, f.from_start_offered);
             let rows = media_rows(dlg, f);
             let rows: Vec<&[Cell]> = rows.iter().map(Vec::as_slice).collect();
             // Keep the focus ring around the command bar clear of the last advanced
             // row when a wrapped CJK label lands the row on the footer boundary.
             form_rows_from(dlg, h, media_rows_top(dlg.dpi), &rows, s(FOCUS_MARGIN));
-            EnableWindow(f.format, (!audio_only) as BOOL);
-            EnableWindow(f.audio, audio_only as BOOL);
-            EnableWindow(f.audio_tracks, 1);
+            enable_control(f.format, !audio_only);
+            enable_control(f.audio, audio_only);
+            enable_control(f.audio_tracks, true);
             for control in [
                 f.subtitles,
                 f.external_url,
@@ -1719,13 +1718,13 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
                 GetDlgItem(dlg.hwnd, ID_MEDIA_EXTERNAL_ADD),
                 GetDlgItem(dlg.hwnd, ID_MEDIA_EXTERNAL_REMOVE),
             ] {
-                EnableWindow(control, (!audio_only) as BOOL);
+                enable_control(control, !audio_only);
             }
             // "Download as MP3" queues and closes like Download, so it follows
             // it in the commit group; a failed analysis has nothing to
             // download and shows its report action after Advanced options.
-            ShowWindow(GetDlgItem(dlg.hwnd, M_REPORT), shown(f.report_shown));
-            ShowWindow(GetDlgItem(dlg.hwnd, M_MP3), shown(!f.report_shown));
+            show_control(GetDlgItem(dlg.hwnd, M_REPORT), f.report_shown);
+            show_control(GetDlgItem(dlg.hwnd, M_MP3), !f.report_shown);
             bar_start(
                 dlg,
                 h,
@@ -1759,14 +1758,7 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
             let advanced_top = m + scale(300, dlg.dpi);
             let field = |index: usize, x: i32, y: i32, width: i32| {
                 if let Some(label) = labels.get(index) {
-                    ShowWindow(
-                        *label,
-                        if index < 3 || f.advanced {
-                            SW_SHOW
-                        } else {
-                            SW_HIDE
-                        },
-                    );
+                    show_control(*label, index < 3 || f.advanced);
                     MoveWindow(*label, x, y, width.min(w - m - x), scale(18, dlg.dpi), 1);
                 }
             };
@@ -1806,14 +1798,7 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
             // stream's beginning switch under that.
             MoveWindow(f.remember, m, format_bottom + gap, cw, line, 1);
             MoveWindow(f.from_start, m, format_bottom + 2 * gap + line, cw, line, 1);
-            ShowWindow(
-                f.from_start,
-                if f.from_start_offered {
-                    SW_SHOW
-                } else {
-                    SW_HIDE
-                },
-            );
+            show_control(f.from_start, f.from_start_offered);
             MoveWindow(
                 f.format,
                 m,
@@ -1822,7 +1807,7 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
                 (format_bottom - format_top).max(scale(120, dlg.dpi)),
                 1,
             );
-            EnableWindow(f.format, (!audio_only) as BOOL);
+            enable_control(f.format, !audio_only);
             // The selected streams' total size, right under the quality list.
             MoveWindow(
                 f.size,
@@ -1835,7 +1820,7 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
             // Advanced: track lists share one row and the external fields are
             // laid out for a 640 px window.
             field(3, m, advanced_top, cw);
-            ShowWindow(f.audio, if f.advanced { SW_SHOW } else { SW_HIDE });
+            show_control(f.audio, f.advanced);
             MoveWindow(f.audio, m, advanced_top + line, cw, line, 1);
             let lists_y = advanced_top + scale(50, dlg.dpi);
             field(4, m, lists_y, half);
@@ -1873,7 +1858,7 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
                 GetDlgItem(dlg.hwnd, ID_MEDIA_EXTERNAL_ADD),
                 GetDlgItem(dlg.hwnd, ID_MEDIA_EXTERNAL_REMOVE),
             ] {
-                ShowWindow(control, if f.advanced { SW_SHOW } else { SW_HIDE });
+                show_control(control, f.advanced);
             }
             MoveWindow(
                 f.external_url,
@@ -1976,8 +1961,8 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
                 line,
             );
             let renew_y = list_y + scale(52, dlg.dpi) + gap + line;
-            ShowWindow(f.renew_job, if f.advanced { SW_SHOW } else { SW_HIDE });
-            ShowWindow(f.renew_restart, if f.advanced { SW_SHOW } else { SW_HIDE });
+            show_control(f.renew_job, f.advanced);
+            show_control(f.renew_restart, f.advanced);
             MoveWindow(f.renew_job, m, renew_y, scale(214, dlg.dpi), line, 1);
             MoveWindow(
                 f.renew_restart,
@@ -1995,12 +1980,9 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
                 scale(180, dlg.dpi),
                 line,
             );
-            ShowWindow(
-                GetDlgItem(dlg.hwnd, M_RENEW),
-                if f.advanced { SW_SHOW } else { SW_HIDE },
-            );
-            EnableWindow(f.audio, audio_only as BOOL);
-            EnableWindow(f.audio_tracks, 1);
+            show_control(GetDlgItem(dlg.hwnd, M_RENEW), f.advanced);
+            enable_control(f.audio, audio_only);
+            enable_control(f.audio_tracks, true);
             for control in [
                 f.subtitles,
                 f.external_url,
@@ -2012,7 +1994,7 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
                 GetDlgItem(dlg.hwnd, ID_MEDIA_EXTERNAL_ADD),
                 GetDlgItem(dlg.hwnd, ID_MEDIA_EXTERNAL_REMOVE),
             ] {
-                EnableWindow(control, (!audio_only) as BOOL);
+                enable_control(control, !audio_only);
             }
             // "MP3 olarak indir" queues the selection and closes the picker like
             // "İndir", so the commit row reads Download, Download as MP3, Cancel.
@@ -2396,17 +2378,9 @@ pub(super) unsafe fn tab_in_reading_order(window: HWND) {
         return;
     }
     let ordered: Vec<HWND> = order.iter().map(|&i| stops[i]).collect();
-    // Null, when the first tab stop is the first child, is HWND_TOP.
-    SetWindowPos(
-        ordered[0],
-        GetWindow(stops[0], GW_HWNDPREV),
-        0,
-        0,
-        0,
-        0,
-        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
-    );
-    tab_order(ordered[0], &ordered[1..]);
+    let label = label_of(stops[0]);
+    let first = if label.is_null() { stops[0] } else { label };
+    tab_order(GetWindow(first, GW_HWNDPREV), &ordered);
 }
 
 /// Modern's one-field dialogs: the label above the field (`label_lines` lines
@@ -2699,7 +2673,7 @@ unsafe fn layout_media_preparing(dlg: &DialogUi, f: &MediaFields, h: i32) {
     MoveWindow(f.prep_bar, x, y, room, s(JOB_BAR), 1);
     let report = GetDlgItem(dlg.hwnd, M_REPORT);
     if modern() {
-        ShowWindow(report, if f.report_shown { SW_SHOW } else { SW_HIDE });
+        show_control(report, f.report_shown);
         move_id(
             dlg.hwnd,
             D_ERROR,
@@ -3273,7 +3247,7 @@ pub(super) unsafe fn job_view_rows(dlg: &DialogUi, f: &ProgressFields, h: i32, p
     y += s(r.gap);
 
     let multi = f.ids.len() > 1;
-    ShowWindow(f.list, multi as BOOL);
+    show_control(f.list, multi);
     if multi {
         put(f.list, x, y, room, s(r.list));
         y += s(r.list) + s(r.gap);

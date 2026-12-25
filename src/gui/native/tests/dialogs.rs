@@ -3,13 +3,15 @@
 
 use super::super::*;
 use super::main_window::{
-    announced, in_each_theme, on_main_window, other_window, row_colours, when_shown, MainWindow,
+    announced, in_each_theme, on_main_window, other_window, row_colours, run_until, small_files,
+    thread_windows, when_shown, MainWindow,
 };
 use super::{
     add_kind, command, crawler_kind, events_kind, job_log_kind, job_windows, logins_kind,
     media_kind, mp4_and_ogg_analysis, on_private_desktop, progress_kind, pump_messages,
     queues_kind, rename_kind, rules_kind, sample_job, settings_kind, speed_kind, sync_kind, tick,
-    tools_kind, with_dialog, with_seeded_dialog, with_themed_dialog, wizard_kind, HiddenDialog,
+    tools_kind, with_common_controls_6, with_dialog, with_seeded_dialog, with_themed_dialog,
+    wizard_kind, HiddenDialog,
 };
 use crate::model::CompletionCountdown;
 use std::cell::RefCell;
@@ -745,4 +747,423 @@ fn a_live_change_to_chinese_gives_the_classic_window_a_chinese_face() {
             });
         },
     );
+}
+
+/// The client area of a shown window as it stands on the screen now, as COLORREFs row by row.
+unsafe fn picture(window: HWND) -> Vec<u32> {
+    let mut client: RECT = zeroed();
+    GetClientRect(window, &mut client);
+    let (width, height) = (client.right, client.bottom);
+    let source = GetDCEx(window, null_mut(), DCX_CACHE);
+    let dc = CreateCompatibleDC(source);
+    let bitmap = CreateCompatibleBitmap(source, width, height);
+    let previous = SelectObject(dc, bitmap as HGDIOBJ);
+    BitBlt(dc, 0, 0, width, height, source, 0, 0, SRCCOPY);
+    SelectObject(dc, previous);
+    let mut info: BITMAPINFO = zeroed();
+    info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
+    info.bmiHeader.biWidth = width;
+    info.bmiHeader.biHeight = -height;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    let mut pixels = vec![0u32; (width * height) as usize];
+    GetDIBits(
+        dc,
+        bitmap,
+        0,
+        height as u32,
+        pixels.as_mut_ptr().cast(),
+        &mut info,
+        DIB_RGB_COLORS,
+    );
+    DeleteDC(dc);
+    DeleteObject(bitmap as HGDIOBJ);
+    ReleaseDC(window, source);
+    // A bitmap has blue in the lowest byte, a COLORREF red.
+    for pixel in &mut pixels {
+        *pixel = (*pixel & 0xff00) | ((*pixel & 0xff) << 16) | ((*pixel >> 16) & 0xff);
+    }
+    pixels
+}
+
+/// Checks the picture a window has right after something changed it, before it handles another
+/// message: that is what the screen can show next. It has to be the finished one, in the colours
+/// of the scheme.
+unsafe fn assert_finished(window: HWND, dark: bool, what: &str) {
+    let shown = picture(window);
+    pump_messages();
+    let finished = picture(window);
+    let percent = |count: usize| count as f64 * 100.0 / finished.len() as f64;
+    let open = shown.iter().zip(&finished).filter(|(a, b)| a != b).count();
+    assert!(
+        percent(open) < 0.5,
+        "{what}: {:.1} % of the window was still to be drawn",
+        percent(open)
+    );
+    // Text and marks take little room; a surface of the other scheme takes much.
+    let foreign = shown.iter().filter(|pixel| {
+        let mut parts = pixel.to_le_bytes().into_iter().take(3);
+        if dark {
+            parts.all(|part| part > 0xb0)
+        } else {
+            parts.all(|part| part < 0x50)
+        }
+    });
+    let foreign = percent(foreign.count());
+    assert!(
+        foreign < 15.0,
+        "{what}: {foreign:.1} % has the colours of the other scheme"
+    );
+}
+
+#[test]
+fn settings_never_shows_an_unfinished_or_wrongly_coloured_picture() {
+    for in_modern in [false, true] {
+        for dark in [false, true] {
+            on_private_desktop(|| {
+                with_common_controls_6(|| unsafe {
+                    set_modern(in_modern);
+                    let use_scheme = |app: &App, dark: bool| {
+                        let mut settings = app.snapshot().settings;
+                        settings.ui_mode = UiMode::Advanced.as_str().into();
+                        settings.set_color_mode(if dark {
+                            ColorMode::Dark
+                        } else {
+                            ColorMode::Light
+                        });
+                        app.update_settings_quiet(settings).unwrap();
+                    };
+                    let kind = |app: &App| {
+                        let settings = app.snapshot().settings;
+                        DialogKind::Settings(Box::new(settings_fields(settings)))
+                    };
+                    let height = settings_logical_height(in_modern, false) + SETTINGS_FRAME;
+                    let dialog =
+                        HiddenDialog::seeded_by(kind, settings_width(), height, |app| {
+                            use_scheme(app, dark)
+                        });
+                    let theme = format!("modern {in_modern}, dark {dark}");
+                    show_painted(dialog.hwnd);
+                    assert_finished(dialog.hwnd, dark, &format!("{theme}, opening"));
+                    let tabs = GetDlgItem(dialog.hwnd, S_TABS);
+                    for page in [1usize, 2, 3, 0] {
+                        SendMessageW(tabs, TCM_SETCURSEL, page, 0);
+                        let header = NMHDR {
+                            hwndFrom: tabs,
+                            idFrom: S_TABS as usize,
+                            code: TCN_SELCHANGE,
+                        };
+                        SendMessageW(
+                            dialog.hwnd,
+                            WM_NOTIFY,
+                            S_TABS as usize,
+                            &header as *const NMHDR as LPARAM,
+                        );
+                        assert_finished(dialog.hwnd, dark, &format!("{theme}, page {page}"));
+                    }
+                    for now_dark in [!dark, dark] {
+                        use_scheme(dialog.app(), now_dark);
+                        tick(&dialog);
+                        assert_finished(
+                            dialog.hwnd,
+                            now_dark,
+                            &format!("{theme}, changed to dark {now_dark}"),
+                        );
+                    }
+                })
+            });
+        }
+    }
+}
+
+#[test]
+fn a_download_window_opens_with_its_picture_finished() {
+    for in_modern in [false, true] {
+        let kind = move || {
+            set_modern(in_modern);
+            add_kind()
+        };
+        with_seeded_dialog(one_download, kind, 620, 340, |dialog| unsafe {
+            let app = dialog.app().clone();
+            let id = app.snapshot().jobs[0].id.clone();
+            let dark = settings_dark(&app.snapshot().settings);
+            open_job_view(null_mut(), app, vec![id.clone()]);
+            let windows = job_windows(&id);
+            assert_eq!(windows.len(), 1);
+            assert_finished(windows[0], dark, &format!("modern {in_modern}"));
+            DestroyWindow(windows[0]);
+        });
+    }
+}
+
+thread_local! {
+    /// The procedure of the window `count_blinks` stands before, and the changes of its title bar.
+    static WATCHED: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+    static BLINKS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+unsafe extern "system" fn count_blinks(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    if msg == WM_NCACTIVATE {
+        BLINKS.set(BLINKS.get() + 1);
+    }
+    let watched = std::mem::transmute::<isize, WNDPROC>(WATCHED.get());
+    CallWindowProcW(watched, hwnd, msg, wparam, lparam)
+}
+
+#[test]
+fn a_download_window_blinks_once_all_its_downloads_are_done() {
+    let kind = || DialogKind::Progress(ProgressFields::new(vec!["a".into(), "b".into()]));
+    in_both_themes(kind, 640, 420, |dialog, in_modern| unsafe {
+        let running = |id| job(id, JobState::Downloading, 10);
+        ShowWindow(dialog.hwnd, SW_SHOW);
+        refresh_with(dialog, vec![running("a"), running("b")]);
+        let other = other_window();
+        SetActiveWindow(other);
+        WATCHED.set(SetWindowLongPtrW(
+            dialog.hwnd,
+            GWLP_WNDPROC,
+            count_blinks as *const () as isize,
+        ));
+        BLINKS.set(0);
+        let done = job("a", JobState::Completed, 1000);
+        refresh_with(dialog, vec![done.clone(), running("b")]);
+        assert_eq!(BLINKS.get(), 0, "modern {in_modern}: one is still running");
+        refresh_with(dialog, vec![done, job("b", JobState::Failed, 10)]);
+        assert_ne!(BLINKS.get(), 0, "modern {in_modern}: nothing is left to wait for");
+        SetWindowLongPtrW(dialog.hwnd, GWLP_WNDPROC, WATCHED.get());
+        DestroyWindow(other);
+    });
+}
+
+#[test]
+fn a_long_addition_says_how_far_it_is_and_leaves_cancel_to_the_keyboard() {
+    in_both_themes(add_kind, 620, 340, |dialog, in_modern| unsafe {
+        show(dialog);
+        let DialogKind::Add(f) = dialog.kind() else {
+            unreachable!()
+        };
+        let links: Vec<String> = (0..300)
+            .map(|index| format!("https://files.example/{index}.bin"))
+            .collect();
+        set_text(f.urls, &links.join("\r\n"));
+        set_text(f.schedule, &later());
+        SetFocus(f.urls);
+        command(dialog, D_ADD_OK);
+        tick(dialog);
+        let line = text(dialog.error_line());
+        assert!(
+            line.starts_with("Adding ") && line.contains("300"),
+            "modern {in_modern}: {line:?}"
+        );
+        assert_eq!(IsWindowEnabled(GetDlgItem(dialog.hwnd, D_ADD_OK)), 0);
+        assert!(keyboard_works(dialog), "modern {in_modern}");
+        assert_eq!(GetDlgCtrlID(GetFocus()), D_CANCEL, "modern {in_modern}");
+        command(dialog, D_CANCEL);
+    });
+}
+
+#[test]
+fn a_refused_addition_gives_the_form_back_with_what_is_left() {
+    in_both_themes(add_kind, 620, 340, |dialog, in_modern| unsafe {
+        show(dialog);
+        let DialogKind::Add(f) = dialog.kind() else {
+            unreachable!()
+        };
+        let links = "https://files.example/a.bin\r\nhttps://files.example/b.bin";
+        set_text(f.urls, links);
+        set_text(f.schedule, &later());
+        // A folder has to be a full path.
+        set_text(f.dir, "folder");
+        command(dialog, D_ADD_OK);
+        tick(dialog);
+        run_until("the answer is there", || (*dialog.raw).adding.is_none());
+        assert!(dialog.is_open(), "modern {in_modern}");
+        assert!(!text(dialog.error_line()).is_empty(), "modern {in_modern}");
+        assert_eq!(text(f.urls), links, "modern {in_modern}");
+        assert_ne!(IsWindowEnabled(GetDlgItem(dialog.hwnd, D_ADD_OK)), 0);
+    });
+}
+
+#[test]
+fn a_log_follows_its_end_only_for_a_reader_who_is_there() {
+    in_both_themes(events_kind, 640, 425, |dialog, in_modern| unsafe {
+        KillTimer(dialog.hwnd, TIMER_DIALOG);
+        ShowWindow(dialog.hwnd, SW_SHOWNOACTIVATE);
+        let list = GetDlgItem(dialog.hwnd, E_LIST);
+        let lines = |range: std::ops::Range<usize>| -> Vec<String> {
+            range.map(|index| format!("line {index}")).collect()
+        };
+        let shown = |row: isize| {
+            let mut line = [0u16; 32];
+            SendMessageW(list, LB_GETTEXT, row as usize, line.as_mut_ptr() as LPARAM);
+            let length = line.iter().position(|&unit| unit == 0).unwrap_or(0);
+            String::from_utf16_lossy(&line[..length])
+        };
+        let top = || shown(SendMessageW(list, LB_GETTOPINDEX, 0, 0));
+        let mut rendered = Vec::new();
+        SendMessageW(list, LB_RESETCONTENT, 0, 0);
+        follow_log(list, &mut rendered, lines(0..100));
+        let end = top();
+        assert_ne!(end, "line 0", "a log opens on its newest lines");
+        follow_log(list, &mut rendered, lines(0..101));
+        assert_ne!(top(), end, "modern {in_modern}: a new line comes into view");
+        // A reader in the middle keeps the lines, also when the oldest drop out.
+        SendMessageW(list, LB_SETCURSEL, 42, 0);
+        SendMessageW(list, LB_SETTOPINDEX, 40, 0);
+        assert_eq!(top(), "line 40");
+        follow_log(list, &mut rendered, lines(10..130));
+        assert_eq!(top(), "line 40", "modern {in_modern}");
+        let selected = shown(SendMessageW(list, LB_GETCURSEL, 0, 0));
+        assert_eq!(selected, "line 42", "modern {in_modern}");
+    });
+}
+
+#[test]
+fn every_selected_download_moves_to_the_queue() {
+    in_both_themes(queues_kind, 760, 560, |dialog, in_modern| unsafe {
+        let app = dialog.app().clone();
+        for _ in 0..2 {
+            one_download(&app);
+        }
+        app.dispatch(Action::CreateQueue {
+            name: "Second".into(),
+        })
+        .unwrap();
+        let snapshot = app.snapshot();
+        let DialogKind::Queues(f) = &mut (*dialog.raw).kind else {
+            unreachable!()
+        };
+        f.job_ids = snapshot.jobs.iter().map(|job| job.id.clone()).collect();
+        refresh_queue_controls(dialog.hwnd, f, &snapshot).unwrap();
+        let queues = &snapshot.settings.queues;
+        let second = queues.iter().position(|queue| queue.name == "Second");
+        let second = second.expect("the new queue is listed");
+        SendMessageW(f.list, LB_SETCURSEL, second, 0);
+        command(dialog, Q_MOVE_JOB);
+        let moved = app.snapshot();
+        assert_eq!(moved.jobs.len(), 2);
+        for job in moved.jobs.iter() {
+            assert_eq!(
+                job.request.queue_id.as_ref(),
+                Some(&queues[second].id),
+                "modern {in_modern}"
+            );
+        }
+    });
+}
+
+#[test]
+fn a_completion_card_leaves_a_full_screen_program_alone_and_is_read_out_otherwise() {
+    use windows_sys::Win32::UI::Accessibility::ROLE_SYSTEM_ALERT;
+    for (state, expected) in [
+        (QUNS_RUNNING_D3D_FULL_SCREEN, 0),
+        (QUNS_BUSY, 0),
+        (QUNS_PRESENTATION_MODE, 0),
+        (QUNS_QUIET_TIME, 0),
+        (QUNS_ACCEPTS_NOTIFICATIONS, 1),
+    ] {
+        on_main_window(
+            false,
+            |app| {
+                let mut settings = app.snapshot().settings;
+                settings.completion_card = true;
+                app.update_settings_quiet(settings).unwrap();
+            },
+            |window| unsafe {
+                NOTIFICATION_STATE.set(state);
+                let server = small_files();
+                let id = window.finish_a_download(&server);
+                refresh(&mut *window.raw, true);
+                let cards = thread_windows(CLASS_CARD);
+                assert_eq!(cards.len(), expected, "state {state}");
+                let ui = &*window.raw;
+                assert!(ui.visible_ids.contains(&id), "the main window lists it");
+                for card in cards {
+                    let (name, role) = announced(card);
+                    assert_eq!(role, ROLE_SYSTEM_ALERT);
+                    assert!(!name.is_empty(), "there is something to read out");
+                    DestroyWindow(card);
+                }
+            },
+        );
+    }
+}
+
+#[test]
+fn high_contrast_reaches_the_classic_error_line_and_the_setup_cards() {
+    let kind = || {
+        HIGH_CONTRAST.set(true);
+        wizard_kind(true)
+    };
+    with_dialog(kind, 640, 480, |dialog| unsafe {
+        ShowWindow(dialog.hwnd, SW_SHOWNOACTIVATE);
+        let dc = GetDC(dialog.hwnd);
+        SendMessageW(
+            dialog.hwnd,
+            WM_CTLCOLORSTATIC,
+            dc as usize,
+            dialog.error_line() as LPARAM,
+        );
+        assert_eq!(GetTextColor(dc), GetSysColor(COLOR_WINDOWTEXT));
+        ReleaseDC(dialog.hwnd, dc);
+        let DialogKind::Wizard(f) = dialog.kind() else {
+            unreachable!()
+        };
+        for (card, surface) in [
+            (f.simple_card, COLOR_HIGHLIGHT),
+            (f.advanced_card, COLOR_WINDOW),
+        ] {
+            let mut client: RECT = zeroed();
+            GetClientRect(card, &mut client);
+            // Near the lower right corner nothing is written.
+            let at = (client.bottom - 6) * client.right + client.right - 12;
+            assert_eq!(printed(card)[at as usize], GetSysColor(surface));
+        }
+    });
+}
+
+#[test]
+fn edges_and_bars_of_the_classic_theme_stand_out_from_what_is_around_them() {
+    assert!(contrast(DARK_FIELD_BORDER, DARK_BACKGROUND) >= 3.0);
+    assert!(contrast(DARK_ACCENT, DARK_SURFACE) >= 3.0);
+    for state in [
+        JobState::Downloading,
+        JobState::Completed,
+        JobState::Paused,
+        JobState::Failed,
+    ] {
+        for around in [DARK_BACKGROUND, 0xffffff] {
+            let ratio = contrast(progress_colour(state), around);
+            assert!(ratio >= 3.0, "{state:?} on {around:06x}: {ratio:.2}:1");
+        }
+    }
+    for dark in [false, true] {
+        let kind = || wizard_kind(true);
+        with_themed_dialog(dark, kind, 640, 480, |dialog| unsafe {
+            let DialogKind::Wizard(f) = dialog.kind() else {
+                unreachable!()
+            };
+            let mut client: RECT = zeroed();
+            GetClientRect(f.advanced_card, &mut client);
+            let edge = printed(f.advanced_card)[(client.bottom / 2 * client.right + 1) as usize];
+            let around = if dark { DARK_BACKGROUND } else { 0xffffff };
+            let ratio = contrast(edge, around);
+            assert!(ratio >= 3.0, "dark {dark}: {ratio:.2}:1");
+        });
+    }
+}
+
+#[test]
+fn an_alert_gets_the_frame_of_its_own_scale() {
+    unsafe {
+        let ex_style = WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT;
+        let frame = |dpi| alert_window_size(400, 200, ex_style, dpi).1 - 200;
+        // Two lines of body text are lost when a frame is measured at half its scale.
+        assert!(frame(192) > frame(96) + 20);
+    }
 }

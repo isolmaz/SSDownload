@@ -2836,7 +2836,7 @@ fn modern_s_queue_manager_tabs_through_its_rows() {
                     program: null_mut(),
                     arguments: null_mut(),
                     delay: null_mut(),
-                    job_id: None,
+                    job_ids: Vec::new(),
                 }),
                 width,
                 height,
@@ -4072,6 +4072,7 @@ fn tools_kind() -> super::DialogKind {
         install: null_mut(),
         update: null_mut(),
         last_render: String::new(),
+        installing: false,
     })
 }
 
@@ -4818,7 +4819,11 @@ fn add_from_new_download(
         set_text(f.schedule, schedule);
         SendMessageW(dialog.hwnd, WM_COMMAND, D_ADD_OK as usize, 0);
     }
-    assert!(!dialog.is_open(), "OK added the downloads");
+    // The downloads are added on a worker, which tells the dialog when it is done.
+    wait_until("OK added the downloads", || {
+        pump_messages();
+        !dialog.is_open()
+    });
     let app = dialog.app().clone();
     let ids = app
         .snapshot()
@@ -4926,7 +4931,7 @@ fn queues_kind() -> super::DialogKind {
         program: null_mut(),
         arguments: null_mut(),
         delay: null_mut(),
-        job_id: None,
+        job_ids: Vec::new(),
     })
 }
 
@@ -5387,6 +5392,7 @@ fn job_log_kind() -> super::DialogKind {
         job: "job".into(),
         list: std::ptr::null_mut(),
         rendered: Vec::new(),
+        stamp: None,
     })
 }
 
@@ -5982,7 +5988,7 @@ fn queues_follow_the_selected_row() {
             program: null_mut(),
             arguments: null_mut(),
             delay: null_mut(),
-            job_id: None,
+            job_ids: Vec::new(),
         })
     };
     with_seeded_dialog(seed, kind, 700, 470, |dialog| {
@@ -6266,7 +6272,7 @@ fn the_error_line_of_every_dialog_has_its_own_space() {
                     program: null_mut(),
                     arguments: null_mut(),
                     delay: null_mut(),
-                    job_id: None,
+                    job_ids: Vec::new(),
                 })
             }),
             700,
@@ -6290,6 +6296,7 @@ fn the_error_line_of_every_dialog_has_its_own_space() {
                     job: "job".into(),
                     list: null_mut(),
                     rendered: Vec::new(),
+                    stamp: None,
                 })
             }),
             700,
@@ -6361,6 +6368,7 @@ fn the_error_line_of_every_dialog_has_its_own_space() {
                     install: null_mut(),
                     update: null_mut(),
                     last_render: String::new(),
+                    installing: false,
                 })
             }),
             700,
