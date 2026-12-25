@@ -50,6 +50,16 @@ test("a click in a frame lists the frame's links under the frame's address", asy
   assert.deepEqual(requests(h), [{ page_url: frameUrl, links: [{ url: "https://list.example/c.zip", label: "C" }], truncated: false }]);
 });
 
+// The desktop takes only an http or https page address.
+test("a tab that shows a blob: page lists its links under the address of its site", async () => {
+  const h = await openPage(LINKS, { tabs: [{ id: 7, url: "blob:https://site.example/2f1c7a52-0b1e-4c0e-9a43-6d2b8f3e5a10", title: "Files" }] });
+  await h.click(h.entry(ENTRY));
+  const popup = await h.openPopup();
+  assert.equal(popup.offersPageLinks(), true);
+  await popup.pageLinks();
+  assert.deepEqual(requests(h), Array(2).fill({ page_url: "https://site.example/", links: LINKS, truncated: false }));
+});
+
 test("each http, https and ftp address is handed over once, without its fragment", async () => {
   const h = await openPage([
     { url: "https://files.example/a.zip#top", label: "A" }, { url: "https://files.example/a.zip", label: "A again" },

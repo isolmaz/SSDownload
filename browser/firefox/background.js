@@ -1947,7 +1947,7 @@ api.contextMenus.onClicked.addListener((info, tab) => {
   }
   if (menuId === "ssdownload-page-links") {
     // The document that was clicked: a frame's own links are the frame's.
-    const documentUrl = safeUrl(frameId ? info.frameUrl : "")?.href || pageUrl;
+    const documentUrl = safeUrl(frameId ? info.frameUrl : "")?.href || pageAddress(pageUrl);
     runGuarded(tabId, "file", () => openPageLinks(tabId, frameId, documentUrl), urlHost(documentUrl), frameId).catch(() => {});
     return;
   }
@@ -2286,7 +2286,7 @@ async function popupState() {
   const drmCue = tab ? drmCues.get(tab.id) : null;
   const drmNotice = drmCue === "license" ? t("drmCueLicense") : drmCue === "eme" ? t("drmCueEme") : null;
   return { detectionEnabled, host, siteHidden: await siteHidden(tab), media,
-    pageLinks: detectionEnabled && !!host && pageLinksOffered(),
+    pageLinks: detectionEnabled && !!pageAddress(tab?.url) && pageLinksOffered(),
     notice: sessionError || drmNotice,
     capabilityError: capabilityState.status === "ready" ? null : String(capabilityState.error || ""),
     appMissing: capabilityState.status !== "ready" && capabilityState.appMissing === true };
@@ -2308,7 +2308,7 @@ async function handlePopupMessage(message) {
     case "page-links": {
       const tab = await activeTab();
       if (!tab) throw new Error(t("popupNoActiveTab"));
-      await runGuarded(tab.id, "file", () => openPageLinks(tab.id, 0, tab.url), urlHost(tab.url));
+      await runGuarded(tab.id, "file", () => openPageLinks(tab.id, 0, pageAddress(tab.url)), urlHost(tab.url));
       return { ok: true };
     }
     case "open-app": {
