@@ -215,7 +215,8 @@ test("the persistent native port is released once the last relay job is gone",as
 
 // A browser with one authorized relay job for the document "document" in tab 7. `frames` is what the tab
 // shows now, and only a document in it answers; `answers` says which native messages the host replies to at once
-// (`answerHeld` replies to the others) and `refuses` which ones the desktop refuses.
+// (`answerHeld` replies to the others) and `refuses` which ones the desktop refuses. While `full` is set
+// the session storage takes nothing.
 function relayBrowser({answers=()=>true,refuses=()=>false}={}) {
   const jobId="12345678-1234-4234-8234-123456789abc",token="a".repeat(64),started=[],operations=[],timers=new Map();
   const request={url:"https://media.example/file.bin",source_identity:{frame_id:0,document_id:"document",page_url:"https://site.example/watch"}};
@@ -242,7 +243,10 @@ function relayBrowser({answers=()=>true,refuses=()=>false}={}) {
         else held.push(()=>onMessage(reply(action)));
       }};
     }},
-    storage:{session:{async get(){return {browserRelayJobs:JSON.parse(saved)};},async set(value){saved=JSON.stringify(value.browserRelayJobs);}}},
+    storage:{session:{async get(){return {browserRelayJobs:JSON.parse(saved)};},async set(value){
+      if(relay.full)throw new Error("Session storage quota bytes exceeded. Values were not stored.");
+      saved=JSON.stringify(value.browserRelayJobs);
+    }}},
     tabs:{async get(){return {id:7,url:frames[0].url};},onRemoved:listen("removed"),onUpdated:listen("updated"),async sendMessage(_tabId,message,options){
       if(!frames.some(frame=>frame.frameId===options.frameId&&frame.documentId===options.documentId))throw new Error("Could not establish connection. Receiving end does not exist.");
       if(message.command==="start")started.push(message);
@@ -300,6 +304,29 @@ test("a relay that waits to resume by itself still does after a hash link",async
   assert.equal(status.state,"paused");assert.equal(status.automaticResume,true);
   await relay.expire();
   assert.equal((await relay.control("status")).state,"running");
+});
+
+for(const [moment,meet] of [
+  ["resumes by itself",async relay=>{await relay.stoppedByPolicy();relay.full=true;await relay.expire();}],
+  ["asks for its next request",async relay=>{
+    relay.full=true;
+    const {error}=await relay.content("begin_request",{requestId:"relay-12345678-1234-4234-8234-123456789abc"});
+    assert.match(error,/quota/);
+    // The page's worker reports every failure once its requests have ended.
+    await relay.content("failed",{error});
+  }],
+  ["is found by a new worker",async relay=>{relay.full=true;await relay.restartWorker();}]
+]) test(`a relay whose session cannot be saved when it ${moment} is paused and can start again`,async()=>{
+  const relay=relayBrowser();
+  await relay.control("start");
+  await meet(relay);
+  const status=await relay.control("status");
+  assert.equal(status.state,"paused");assert.ok(status.reason);
+  assert.equal(relay.operations.at(-1),"pause","the desktop hears of it");
+  assert.equal(relay.started.length,1,"the page sends nothing");
+  relay.full=false;
+  assert.equal((await relay.control("start")).state,"running");
+  assert.equal(relay.started.length,2);
 });
 
 test("a relay the user paused holds no native host",async()=>{

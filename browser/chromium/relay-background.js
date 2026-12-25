@@ -190,7 +190,7 @@
         jobs.set(value.jobId, value);
       }
       if (interrupted) {
-        await saveJobs();
+        await saveJobs().catch(() => {});
         queueMicrotask(() => reconcileInterruptedRelays().catch(() => {}));
       }
       scheduleAutomaticResume();
@@ -310,8 +310,8 @@
     state.autoResume = false;
     state.reason = "";
     state.startedAt = Date.now();
-    await saveJobs();
     try {
+      await saveJobs();
       const accepted = await sendFrame(state, { channel: INTERNAL_CHANNEL, command: "start", jobId: state.jobId,
         token: state.token, runToken: state.runToken, documentId: state.documentId, request: state.request, streams: transfer.streams });
       if (!accepted?.ok) throw new Error(String(accepted?.error || t("relaySourceRejected")));
@@ -354,7 +354,8 @@
       await transferCommand({ operation: "end_request", id: state.jobId, token: state.token,
         generation: state.generation, request_id: requestId });
       state.requestIds = state.requestIds.filter(value => value !== requestId);
-      await saveJobs();
+      // The desktop takes the end of an ended request again, so an older saved record is safe.
+      await saveJobs().catch(() => {});
     }
   }
 
