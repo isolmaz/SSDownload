@@ -61,7 +61,8 @@ function relayContentHarness({ request, answer, resume = null, crypto = webcrypt
     cancelled: () => answered?.wasCancelled() === true,
     async run() {
       start("run-1");
-      for (let round = 0; round < 2000 && !commands.some(command => command.command === "finish" || command.command === "failed"); round += 1) {
+      const deadline = Date.now() + 10_000; // hashing runs on another thread, so turns of this one do not bound it
+      while (!commands.some(command => command.command === "finish" || command.command === "failed") && Date.now() < deadline) {
         await new Promise(resolve => setImmediate(resolve));
       }
     }
