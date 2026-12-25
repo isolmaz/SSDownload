@@ -1765,7 +1765,6 @@
   "{count} downloads added to the queue.": "{count} unduhan ditambahkan ke antrean.",
   "{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?": "{duplicates} alamat sudah ada di daftar unduhan.\n\nGunakan tugas yang ada, atau unduh salinan baru?",
   "{id}: not in the queue\r\n": "{id}: tidak ada di antrean\r\n",
-  "{kind} downloads are disabled for your usage purpose. Enable them in Settings > Usage purpose.": "Unduhan {kind} dinonaktifkan untuk tujuan penggunaan Anda. Aktifkan di Pengaturan > Tujuan penggunaan.",
   "{label} HTTPS download failed": "Unduhan HTTPS {label} gagal",
   "{label} SHA-256 verification failed (expected {expected}, received {actual})": "Verifikasi SHA-256 {label} gagal (diharapkan {expected}, diterima {actual})",
   "{label} could not be downloaded": "{label} tidak dapat diunduh",
@@ -1864,5 +1863,6 @@
   "Write title, cover and chapters into media files": "Tulis judul, sampul, dan bab ke file media",
   "The title, cover and chapters could not be added to the file: {0}": "Judul, sampul, dan bab tidak dapat ditambahkan ke file: {0}",
   "The cover image could not be added to the file": "Gambar sampul tidak dapat ditambahkan ke file",
-  "this file type cannot hold them": "jenis file ini tidak dapat menyimpannya"
+  "this file type cannot hold them": "jenis file ini tidak dapat menyimpannya",
+  "{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.": "Unduhan {kind} dinonaktifkan untuk mode penggunaan Anda. Aktifkan di Pengaturan > Mode penggunaan."
 }

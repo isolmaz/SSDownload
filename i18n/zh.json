@@ -1765,7 +1765,6 @@
   "{count} downloads added to the queue.": "已将 {count} 个下载添加到队列。",
   "{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?": "{duplicates} 个地址已在下载列表中。\n\n使用现有任务，还是下载新副本？",
   "{id}: not in the queue\r\n": "{id}：不在队列中\r\n",
-  "{kind} downloads are disabled for your usage purpose. Enable them in Settings > Usage purpose.": "{kind} 下载已针对你的用途禁用。请在“设置 > 用途”中启用。",
   "{label} HTTPS download failed": "{label} HTTPS 下载失败",
   "{label} SHA-256 verification failed (expected {expected}, received {actual})": "{label} SHA-256 验证失败（预期 {expected}，收到 {actual}）",
   "{label} could not be downloaded": "{label} 无法下载",
@@ -1864,5 +1863,6 @@
   "Write title, cover and chapters into media files": "将标题、封面和章节写入媒体文件",
   "The title, cover and chapters could not be added to the file: {0}": "无法将标题、封面和章节添加到文件：{0}",
   "The cover image could not be added to the file": "无法将封面图片添加到文件",
-  "this file type cannot hold them": "此文件类型无法保存这些内容"
+  "this file type cannot hold them": "此文件类型无法保存这些内容",
+  "{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.": "{kind} 下载已针对你的使用模式禁用。请在“设置 > 使用模式”中启用。"
 }
