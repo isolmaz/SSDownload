@@ -62,22 +62,10 @@ fn main() {
     // a profile without settings follows the Windows language.
     i18n::apply_profile_language(profile_dir(&args).ok().flatten().as_deref());
     let native = bridge::is_native_invocation(&args);
-    let adds = !addresses(&args).is_empty();
-    let cli = native
-        || adds
-        || args.iter().any(|arg| {
-            arg.starts_with("--") && !matches!(arg.as_str(), "--background" | "--data-dir")
-        });
-    if cli && !native {
+    let command_line = native || is_command_line(&args);
+    if !native && (command_line || has(&args, "--debug")) {
         attach_console();
     }
-    // `--debug` alone still opens the desktop, so a startup failure belongs in the dialog.
-    let command_line = native
-        || adds
-        || args.iter().any(|arg| {
-            arg.starts_with("--")
-                && !matches!(arg.as_str(), "--background" | "--data-dir" | "--debug")
-        });
     if let Err(error) = run(&args) {
         if command_line {
             if native {
@@ -119,7 +107,7 @@ fn run(args: &[String]) -> Result<()> {
     if has(args, "--debug") {
         std::env::set_var("SSDOWNLOAD_DEBUG", "1");
     }
-    if has(args, "--help") {
+    if has(args, "--help") || words(args).any(|word| word == "-h") {
         write_stdout(ui(HELP_TR, HELP_EN))?;
         return Ok(());
     }
@@ -1185,6 +1173,24 @@ const COMMANDS: &[&str] = &[
 /// The options that open the desktop when no command is given.
 const START_OPTIONS: &[&str] = &["--background", "--data-dir", "--debug"];
 
+/// The words of a call that are no option's value.
+fn words(args: &[String]) -> impl Iterator<Item = &str> {
+    let mut words = args.iter().map(String::as_str);
+    std::iter::from_fn(move || {
+        let word = words.next()?;
+        if VALUED.contains(&word) {
+            words.next();
+        }
+        Some(word)
+    })
+}
+/// Whether a call is answered on the console, a wrong one included: a script waits for the answer,
+/// and nobody may be there to close a window. The others only open the desktop, whose failure
+/// belongs in a window.
+fn is_command_line(args: &[String]) -> bool {
+    words(args).any(|word| !START_OPTIONS.contains(&word)) || value(args, "--data-dir").is_err()
+}
+
 fn validate_arguments(args: &[String]) -> Result<()> {
     let mut position = 0;
     let mut command_count = 0;
@@ -1704,6 +1710,33 @@ mod tests {
         assert!(validate_arguments(&argv(&["https://files.example/a", "--wait"])).is_ok());
         assert!(validate_arguments(&argv(&["--pause-all", "--wait"])).is_err());
         assert!(validate_arguments(&argv(&["--wait"])).is_err());
+    }
+
+    #[test]
+    fn only_a_call_that_opens_the_desktop_reports_its_failure_in_a_window() {
+        for call in [
+            &["-h"][..],
+            &["status"][..],
+            &["/?"][..],
+            &["--status"][..],
+            &["--stauts"][..],
+            &["https://files.example/a.zip"][..],
+            &["--background", "status"][..],
+            &["--data-dir", r"D:\SSD", "status"][..],
+            &["--data-dir"][..],
+            &["--data-dir", "--background"][..],
+        ] {
+            assert!(is_command_line(&argv(call)), "{call:?}");
+        }
+        for start in [
+            &[][..],
+            &["--background"][..],
+            &["--debug"][..],
+            &["--data-dir", "X"][..],
+            &["--background", "--data-dir", r"D:\My profile"][..],
+        ] {
+            assert!(!is_command_line(&argv(start)), "{start:?}");
+        }
     }
 
     #[test]
