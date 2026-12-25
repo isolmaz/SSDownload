@@ -6524,14 +6524,20 @@ fn a_file_the_tools_could_not_check_is_not_called_bad() {
     assert!(checked("media.mp4", 0xc000_012d).is_err());
     assert!(checked("media.mp4: Permission denied", 1).is_err());
     let damaged = "media.mp4: Invalid data found when processing input";
-    assert!(matches!(checked(damaged, 1), Ok(Check::Rejected(_))));
-    // A tool that is refused a part of the file calls the file damaged.
+    // A damaged file can crash a tool, every time it is checked.
+    let of_the_file = [(damaged, 1), ("media.mp4", 0xc000_0005)];
+    for (said, code) in of_the_file {
+        assert!(matches!(checked(said, code), Ok(Check::Rejected(_))));
+    }
+    // A tool that is refused a part of the file calls the file damaged, or goes wrong itself.
     let held = fs::OpenOptions::new()
         .read(true)
         .share_mode(0)
         .open(&file)
         .unwrap();
-    assert!(checked(damaged, 1).is_err());
+    for (said, code) in of_the_file {
+        assert!(checked(said, code).is_err());
+    }
     drop(held);
 }
 
