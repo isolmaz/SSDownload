@@ -2830,6 +2830,12 @@ fn a_live_recording_holds_every_run_after_a_pause_and_a_break_of_its_source() {
         "{seconds} s of {segments} requested segments"
     );
     assert!(segments >= 24.0, "{segments} requested segments");
+    let sound = fixture.stream_seconds(&result.path, "audio");
+    let apart = (sound - seconds).abs();
+    assert!(
+        apart <= 0.5,
+        "{sound} s of sound for {seconds} s of picture"
+    );
 }
 
 #[test]
@@ -3162,6 +3168,54 @@ fn a_recording_an_earlier_version_left_is_published() {
     let mut missed_end = Reconnects::default();
     missed_end.ended_unseen = true;
     assert_eq!(result.warning, Some(missed_end.warnings().concat()));
+}
+
+/// The tool names each entry as the analysis does, and a page with several videos, which is a list
+/// itself, does not make it look as if the list had changed: the list is read once for the analysis
+/// and once for the download.
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn a_list_that_stays_the_same_is_downloaded_by_the_first_run() {
+    let fixture = muxed_fixture();
+    let site = fixture.server.site.clone();
+    let videos = ["first.m3u8", "second.m3u8"].map(|name| {
+        fs::copy(site.join("master.m3u8"), site.join(name)).unwrap();
+        format!("<video><source src=\"{name}\" type=\"application/x-mpegURL\"></video>")
+    });
+    let page = videos.concat();
+    let page = format!("<html><head><title>Page</title></head><body>{page}</body></html>");
+    fs::write(site.join("page.html"), page).unwrap();
+    let items = ["page.html", "master.m3u8"].map(|name| {
+        let address = fixture.master.replace("master.m3u8", name);
+        format!("<item><title>Item</title><link>{address}</link></item>")
+    });
+    let feed = format!(
+        "<?xml version=\"1.0\"?><rss version=\"2.0\"><channel><title>Feed</title>{}</channel></rss>",
+        items.concat()
+    );
+    fs::write(site.join("feed.rss"), feed).unwrap();
+    let request = AddRequest {
+        url: fixture.master.replace("master.m3u8", "feed.rss"),
+        kind: DownloadKind::Video,
+        container: Some("mp4".into()),
+        playlist: true,
+        ..AddRequest::default()
+    };
+
+    download(
+        &fixture.paths,
+        &request,
+        &fixture.folder.join("feed"),
+        &TransferControl::default(),
+        &NetworkGovernor::new(16),
+        &mut |_| {},
+        "list",
+    )
+    .unwrap_or_else(|error| panic!("{error:#}"));
+
+    let requests = fixture.server.requests.lock().unwrap();
+    let read = requests.iter().filter(|name| *name == "feed.rss").count();
+    assert_eq!(read, 2);
 }
 
 /// The first item is a video and the second one a channel that is off the air when the paused job
