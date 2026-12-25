@@ -4,7 +4,7 @@
 // commands and serves the one fetch a direct run makes, so a test sees exactly which commands
 // reach the desktop side: a refused page must send none that opens, writes or seals a stream.
 const assert = require("node:assert/strict");
-const { webcrypto } = require("node:crypto");
+const { createHash, webcrypto } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
@@ -14,7 +14,8 @@ const { i18nApi, loadI18n } = require("./i18n-harness");
 const chromium = name => fs.readFileSync(path.join(__dirname, "..", "chromium", name), "utf8");
 const PAGE = "<html><body>Sign in</body></html>";
 
-function served({ status = 200, type, disposition, redirected = false, body = PAGE, headers = {}, url = "https://files.example/final" }) {
+// `otherOrigin`: the answer of another origin's server, whose `Content-Encoding` the browser hides.
+function served({ status = 200, type, disposition, redirected = false, body = PAGE, headers = {}, url = "https://files.example/final", otherOrigin = false }) {
   let cancelled = false;
   const stream = new ReadableStream({
     start(controller) { controller.enqueue(new TextEncoder().encode(body)); controller.close(); },
@@ -23,6 +24,7 @@ function served({ status = 200, type, disposition, redirected = false, body = PA
   const response = new Response(stream, { status, headers: { "content-type": type, ...(disposition ? { "content-disposition": disposition } : {}), ...headers } });
   Object.defineProperty(response, "redirected", { value: redirected });
   Object.defineProperty(response, "url", { value: url });
+  if (otherOrigin) Object.defineProperty(response, "type", { value: "cors" });
   return { response, wasCancelled: () => cancelled };
 }
 
@@ -46,18 +48,19 @@ function relayContentHarness({ request, answer, resume = null }) {
     runtime: { onMessage: { addListener(value) { listener = value; } }, async sendMessage(message) { commands.push(message); return reply(message); } }
   };
   const context = vm.createContext({ browser, URL, Headers, AbortController, setTimeout, clearTimeout, TextEncoder, TextDecoder, atob, btoa,
-    crypto: webcrypto, fetch: async (url, options) => { fetched.push({ url, range: options.headers.get("range") }); answered = answer(url); return answered.response; } });
+    origin: "https://site.example",
+    crypto: webcrypto, fetch: async (url, options) => { fetched.push({ url, range: options.headers.get("range"), credentials: options.credentials }); answered = await answer(url, options); return answered.response; } });
   loadI18n(context);
   vm.runInContext(chromium("relay-sha256.js"), context, { filename: "relay-sha256.js" });
   vm.runInContext(chromium("relay-content.js"), context, { filename: "relay-content.js" });
+  const start = runToken => new Promise(resolve => listener({ channel: "ssdownload-relay-internal", command: "start", jobId: "job-1", token: "t".repeat(64), runToken,
+    documentId: "doc", request: { url: "https://files.example/get", ...request }, streams: resume ? [resume] : [] }, {}, resolve));
   return {
-    commands, fetched,
+    commands, fetched, start,
     names: () => commands.map(command => command.command),
     cancelled: () => answered?.wasCancelled() === true,
     async run() {
-      const streams = resume ? [resume] : [];
-      listener({ channel: "ssdownload-relay-internal", command: "start", jobId: "job-1", token: "t".repeat(64), runToken: "run-1",
-        documentId: "doc", request: { url: "https://files.example/get", ...request }, streams }, {}, () => {});
+      start("run-1");
       for (let round = 0; round < 2000 && !commands.some(command => command.command === "finish" || command.command === "failed"); round += 1) {
         await new Promise(resolve => setImmediate(resolve));
       }
@@ -543,4 +546,78 @@ test("a video HLS request transfers the chosen variant with its audio rendition,
   const combined = await hlsRun({ kind: "video", max_height: 360 }, withCombinedAudio);
   assert.deepEqual(opened(combined), [["file", `${HOST}v360.m3u8`]]);
   assert.deepEqual(requested(combined), ["master.m3u8", "v360.m3u8", "v360-0.bin"]);
+});
+
+// What the browser reports for an answer it does not let the page read, and for a lost connection alike.
+const unreadable = () => { throw new TypeError("Failed to fetch"); };
+
+test("a stream on a server that answers any origin is read without credentials", async () => {
+  const cdn = "https://cdn.example/";
+  const playlist = "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6,\na.ts\n#EXTINF:6,\nb.ts\n#EXT-X-ENDLIST\n";
+  const h = relayContentHarness({ request: { kind: "video", url: `${cdn}film.m3u8` }, answer: (url, { credentials }) => credentials === "include" ? unreadable()
+    : served({ url, otherOrigin: true, type: url.endsWith(".m3u8") ? "application/vnd.apple.mpegurl" : "video/mp2t", body: url.endsWith(".m3u8") ? playlist : url }) });
+  await h.run();
+  assert.equal(h.names().at(-1), "finish", h.commands.at(-1).error);
+  assert.deepEqual(h.fetched.map(({ url, credentials }) => [url.slice(cdn.length), credentials]), [["film.m3u8", "include"],
+    ["film.m3u8", "same-origin"], ["a.ts", "same-origin"], ["b.ts", "same-origin"]], "the origin is asked with credentials once");
+});
+
+test("a request that fails is not repeated without credentials where that changes nothing", async () => {
+  const own = relayContentHarness({ request: { kind: "file", url: "https://site.example/data.zip" }, answer: unreadable });
+  await own.run();
+  assert.deepEqual(own.fetched.map(({ credentials }) => credentials), ["include"], "the page's own origin");
+  assert.deepEqual(own.names(), ["begin_request", "end_request", "failed"]);
+  const refused = relayContentHarness({ request: { kind: "file" }, answer: () => served({ status: 403, type: "text/plain", otherOrigin: true }) });
+  await refused.run();
+  assert.deepEqual(refused.fetched.map(({ credentials }) => credentials), ["include"], "a server that answered");
+  assert.match(refused.commands.at(-1).error, /403/);
+});
+
+test("a file the server compresses is transferred without a size that is not the file's", async () => {
+  const body = "a,b\n".repeat(1250);
+  const total = async answer => {
+    const h = relayContentHarness({ request: { kind: "file", filename: "data.csv" }, answer: () => served({ type: "text/csv", body, ...answer }) });
+    await h.run();
+    assert.deepEqual(h.names(), ["begin_request", "open", "chunk", "end_request", "seal", "finish"]);
+    assert.equal(Buffer.from(h.commands.find(command => command.command === "chunk").data, "base64").length, 5000);
+    return h.commands.find(command => command.command === "open").total;
+  };
+  assert.equal(await total({ headers: { "content-length": "5000" } }), 5000);
+  assert.equal(await total({ headers: { "content-length": "40", "content-encoding": "gzip" } }), null);
+  // Another origin's answer does not say whether it was compressed; servers send video as it is.
+  assert.equal(await total({ headers: { "content-length": "40" }, otherOrigin: true }), null);
+  assert.equal(await total({ headers: { "content-length": "5000" }, otherOrigin: true, type: "video/mp4" }), 5000);
+});
+
+test("a part opened without a size is continued without one, because the app compares the two", async () => {
+  const h = relayContentHarness({ request: { kind: "file" },
+    resume: { stream_id: 1, offset: 100, next_sequence: 3, sealed: false, total: null, etag: "\"v1\"", client_checkpoint: { v: 1, kind: "direct", sha: hash100, offset: 100 } },
+    answer: () => served({ status: 206, type: "text/csv", body: "tail", headers: { "content-range": "bytes 100-103/104", etag: "\"v1\"" } }) });
+  await h.run();
+  assert.equal(h.commands.find(command => command.command === "open").total, null);
+  assert.equal(h.names().at(-1), "finish");
+});
+
+test("a file that is stored completely but not sealed is finished without asking the server for more", async () => {
+  const h = relayContentHarness({ request: { kind: "file" },
+    resume: { stream_id: 1, offset: 100, next_sequence: 3, sealed: false, total: 100, etag: "\"v1\"", client_checkpoint: { v: 1, kind: "direct", sha: hash100, offset: 100 } },
+    answer: () => served({ status: 416, type: "text/plain", headers: { "content-range": "bytes */100" } }) });
+  await h.run();
+  assert.deepEqual(h.names(), ["seal", "finish"]);
+  assert.equal(h.commands[0].sha256, createHash("sha256").update(Buffer.alloc(100)).digest("hex"));
+});
+
+test("a job that starts again while its previous run is still active takes over", async () => {
+  let first = true;
+  const h = relayContentHarness({ request: { kind: "file", filename: "data.bin" }, answer: (url, { signal }) => {
+    if (!first) return served({ type: "application/octet-stream", body: "data" });
+    first = false;
+    return new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
+  } });
+  assert.deepEqual({ ...await h.start("run-1") }, { ok: true });
+  while (!h.fetched.length) await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual({ ...await h.start("run-2") }, { ok: true });
+  while (!["finish", "failed"].includes(h.names().at(-1))) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.names().at(-1), "finish");
+  assert.equal(h.commands.at(-1).runToken, "run-2");
 });

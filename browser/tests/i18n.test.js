@@ -85,6 +85,22 @@ test("every language has the same keys and placeholders as English, none empty",
   assert.deepEqual(identical.sort(), ["kindVideo", "playerTitleFallback", "popupKindVideo", "videoTitleFallback"]);
 });
 
+test("a menu of the app that a text names is called what the app calls it", () => {
+  const { MESSAGES } = catalog();
+  // The label as the menu shows it, without its access letter and the dots of an entry that opens a window.
+  const shown = label => label.replace(/\s*\(&.\)/, "").replace("&", "").replace(/\.\.\.$/, "");
+  const wrong = [];
+  for (const language of Object.keys(MESSAGES)) {
+    // The app writes Turkish and English in its source and every other language in its catalogs.
+    if (language === "tr" || language === "en") continue;
+    const app = JSON.parse(fs.readFileSync(path.join(extensionDir, "..", "..", "i18n", `${language}.json`), "utf8"));
+    for (const label of ["&Tools", "&Browser setup..."]) for (const key of ["setupInstalled", "nativeAppMissing"]) {
+      if (!MESSAGES[language][key].includes(shown(app[label]))) wrong.push(`${language}/${key} does not name "${shown(app[label])}"`);
+    }
+  }
+  assert.deepEqual(wrong, []);
+});
+
 // The em dash (U+2014) is left out of every text the user reads, and so are the names of the programs
 // the app downloads for media support; the pages say "media components" instead.
 const forbiddenIn = (where, text) => [
