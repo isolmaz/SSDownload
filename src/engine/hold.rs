@@ -4,7 +4,7 @@
 
 use super::*;
 #[cfg(test)]
-use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicU64, AtomicUsize};
 use windows_sys::Win32::{
     NetworkManagement::IpHelper::GetNetworkConnectivityHint,
     Networking::WinSock::{
@@ -12,7 +12,10 @@ use windows_sys::Win32::{
         NetworkConnectivityLevelHintLocalAccess, NetworkConnectivityLevelHintNone,
         NL_NETWORK_CONNECTIVITY_HINT,
     },
-    System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS},
+    System::Power::{
+        GetSystemPowerStatus, SetThreadExecutionState, ES_CONTINUOUS, ES_SYSTEM_REQUIRED,
+        SYSTEM_POWER_STATUS,
+    },
 };
 
 /// How often the sensors are read again while the guards stay as they are.
@@ -29,16 +32,25 @@ const AWAKE_OUT_OF_REACH: Duration = Duration::from_secs(15 * 60);
 /// How far the connection of the computer goes, and how far a source needs it to go.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Reach {
+    /// Lets a test take a server on this computer for one out of reach.
+    #[cfg(test)]
+    Nothing,
     ThisComputer,
     LocalNetwork,
     Internet,
 }
 
-/// What the machine reports. The engine asks Windows; tests answer for it.
+/// What the machine reports, and the request to it to stay awake. The engine asks Windows; tests
+/// answer for it.
 pub(super) trait Sensors: Send {
     fn connection_is_metered(&mut self) -> bool;
     fn battery_saver_is_on(&mut self) -> bool;
     fn reach(&mut self) -> Reach;
+    /// The request belongs to the thread that makes it; the display may still sleep.
+    fn keep_awake(&mut self, wanted: bool);
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
 }
 
 pub(super) struct WindowsSensors;
@@ -58,6 +70,16 @@ impl Sensors for WindowsSensors {
 
     fn reach(&mut self) -> Reach {
         connectivity_hint().map_or(Reach::Internet, |hint| hint_reach(&hint))
+    }
+
+    fn keep_awake(&mut self, wanted: bool) {
+        unsafe {
+            SetThreadExecutionState(if wanted {
+                ES_CONTINUOUS | ES_SYSTEM_REQUIRED
+            } else {
+                ES_CONTINUOUS
+            });
+        }
     }
 }
 
@@ -141,7 +163,7 @@ pub(super) fn hold_for(settings: &Settings, sensors: &mut dyn Sensors) -> Hold {
 struct OutOfReach {
     /// The connection it needs.
     needed: Reach,
-    /// When a download first failed to reach it.
+    /// When the first of the downloads that wait for it failed to reach it.
     since: Instant,
     /// When it is tried again all the same.
     retry_at: Instant,
@@ -160,7 +182,8 @@ pub(super) struct HoldMonitor {
     /// Which guards were on at the last reading, and when it was taken.
     read: Option<((bool, bool), Instant)>,
     hold: Hold,
-    /// By host, until the connection is back or the server sends something.
+    /// By host, until the connection is back, the server sends something or no download waits for
+    /// it any longer.
     unreachable: HashMap<String, OutOfReach>,
 }
 
@@ -182,7 +205,7 @@ impl HoldMonitor {
         if needed <= self.sensors.reach() {
             return false;
         }
-        let now = Instant::now();
+        let now = self.sensors.now();
         let server = self.unreachable.entry(job_host(url)).or_insert(OutOfReach {
             needed,
             since: now,
@@ -195,7 +218,7 @@ impl HoldMonitor {
     /// Whether a download from `url` waits for the connection to its server.
     pub(super) fn waits(&self, url: &str) -> bool {
         self.server(url)
-            .is_some_and(|server| server.retry_at > Instant::now())
+            .is_some_and(|server| server.retry_at > self.sensors.now())
     }
 
     fn server(&self, url: &str) -> Option<&OutOfReach> {
@@ -213,18 +236,33 @@ impl HoldMonitor {
         }
     }
 
+    /// Forgets the servers that none of the downloads from `urls`, which run or wait, needs: a
+    /// failure to reach one of them later begins another outage.
+    pub(super) fn keep_waited_for<'a>(&mut self, urls: impl Iterator<Item = &'a str>) {
+        if !self.unreachable.is_empty() {
+            let hosts = urls.map(job_host).collect::<BTreeSet<_>>();
+            self.unreachable.retain(|host, _| hosts.contains(host));
+        }
+    }
+
     /// Whether the computer stays awake for a download from `url` that runs. An attempt at a
     /// server that has long been out of reach would keep it awake once a minute, for ever.
-    pub(super) fn keeps_awake_for(&self, url: &str, now: Instant) -> bool {
+    pub(super) fn keeps_awake_for(&self, url: &str) -> bool {
         self.server(url)
-            .is_none_or(|server| server.keeps_awake(now))
+            .is_none_or(|server| server.keeps_awake(self.sensors.now()))
     }
 
     /// Whether the computer stays awake for a server that is waited for.
-    pub(super) fn keeps_awake(&self, now: Instant) -> bool {
+    pub(super) fn keeps_awake(&self) -> bool {
+        let now = self.sensors.now();
         self.unreachable
             .values()
             .any(|server| server.retry_at > now && server.keeps_awake(now))
+    }
+
+    /// Asks the computer to stay awake, or lets it sleep again.
+    pub(super) fn keep_awake(&mut self, wanted: bool) {
+        self.sensors.keep_awake(wanted);
     }
 
     /// The hold now. The sensors are read at the first call, when `interval` has passed since the
@@ -232,18 +270,17 @@ impl HoldMonitor {
     /// a server is out of reach.
     pub(super) fn current(&mut self, settings: &Settings) -> Hold {
         let guards = (settings.pause_on_metered, settings.pause_on_battery_saver);
-        if self
-            .read
-            .is_none_or(|(read_for, at)| read_for != guards || at.elapsed() >= self.interval)
-        {
+        let now = self.sensors.now();
+        if self.read.is_none_or(|(read_for, at)| {
+            read_for != guards || now.saturating_duration_since(at) >= self.interval
+        }) {
             self.hold = hold_for(settings, self.sensors.as_mut());
-            self.read = Some((guards, Instant::now()));
+            self.read = Some((guards, now));
             if !self.unreachable.is_empty() {
                 let reach = self.sensors.reach();
                 self.unreachable.retain(|_, server| server.needed > reach);
             }
         }
-        let now = Instant::now();
         self.hold.offline = self
             .unreachable
             .values()
@@ -260,8 +297,21 @@ pub(super) struct FakeSensors {
     pub(super) battery_saver: Arc<AtomicBool>,
     /// The connection is gone; without it the internet is within reach.
     pub(super) disconnected: Arc<AtomicBool>,
+    /// Not even a server on this computer is within reach.
+    pub(super) cut_off: Arc<AtomicBool>,
+    /// The engine asks the computer to stay awake.
+    pub(super) awake: Arc<AtomicBool>,
+    /// How many seconds more have passed than the clock says.
+    pub(super) passed: Arc<AtomicU64>,
     pub(super) metered_reads: Arc<AtomicUsize>,
     pub(super) battery_saver_reads: Arc<AtomicUsize>,
+}
+
+#[cfg(test)]
+impl FakeSensors {
+    pub(super) fn pass(&self, time: Duration) {
+        self.passed.fetch_add(time.as_secs(), Ordering::AcqRel);
+    }
 }
 
 #[cfg(test)]
@@ -277,11 +327,21 @@ impl Sensors for FakeSensors {
     }
 
     fn reach(&mut self) -> Reach {
-        if self.disconnected.load(Ordering::Acquire) {
+        if self.cut_off.load(Ordering::Acquire) {
+            Reach::Nothing
+        } else if self.disconnected.load(Ordering::Acquire) {
             Reach::ThisComputer
         } else {
             Reach::Internet
         }
+    }
+
+    fn keep_awake(&mut self, wanted: bool) {
+        self.awake.store(wanted, Ordering::Release);
+    }
+
+    fn now(&self) -> Instant {
+        Instant::now() + Duration::from_secs(self.passed.load(Ordering::Acquire))
     }
 }
 
@@ -476,37 +536,34 @@ mod tests {
         let mut monitor = HoldMonitor::new(Box::new(fake.clone()), Duration::ZERO);
         let settings = guards(false, false);
         let far = "http://files.example.com/a.bin";
-        let minutes = |count: u64| Instant::now() + Duration::from_secs(count * 60);
         // Kept awake for the wait, for an attempt under way and for one at another server.
-        let awake = |monitor: &HoldMonitor, now| {
+        let awake = |monitor: &HoldMonitor| {
             (
-                monitor.keeps_awake(now),
-                monitor.keeps_awake_for(far, now),
-                monitor.keeps_awake_for("http://example.org/a.bin", now),
+                monitor.keeps_awake(),
+                monitor.keeps_awake_for(far),
+                monitor.keeps_awake_for("http://example.org/a.bin"),
             )
         };
         assert!(monitor.out_of_reach(far));
-        assert_eq!(awake(&monitor, minutes(0)), (true, true, true));
+        assert_eq!(awake(&monitor), (true, true, true));
         // The attempts that fail meanwhile are no new beginning.
-        let fails_again = |monitor: &mut HoldMonitor, now: Instant| {
-            assert!(monitor.out_of_reach(far));
-            monitor.unreachable.values_mut().for_each(|server| {
-                server.retry_at = now + UNREACHABLE_RETRY;
-            });
-        };
-        fails_again(&mut monitor, minutes(14));
-        assert_eq!(awake(&monitor, minutes(14)), (true, true, true));
-        fails_again(&mut monitor, minutes(16));
-        assert_eq!(awake(&monitor, minutes(16)), (false, false, true));
+        fake.pass(Duration::from_secs(14 * 60));
+        assert!(monitor.out_of_reach(far));
+        assert_eq!(awake(&monitor), (true, true, true));
+        fake.pass(Duration::from_secs(2 * 60));
+        assert!(monitor.out_of_reach(far));
+        assert_eq!(awake(&monitor), (false, false, true));
         assert!(monitor.current(&settings).offline, "it is still waited for");
 
         // With the server sending, or the connection back, a download keeps the computer awake.
         monitor.try_again(far);
-        assert!(monitor.keeps_awake_for(far, minutes(16)));
+        assert!(monitor.keeps_awake_for(far));
         assert!(monitor.out_of_reach(far));
+        fake.pass(Duration::from_secs(16 * 60));
+        assert!(!monitor.keeps_awake_for(far));
         fake.disconnected.store(false, Ordering::Release);
         assert!(!monitor.current(&settings).offline);
-        assert!(monitor.keeps_awake_for(far, minutes(16)));
+        assert!(monitor.keeps_awake_for(far));
     }
 
     #[test]

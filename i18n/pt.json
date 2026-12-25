@@ -1874,5 +1874,6 @@
   "These playlist items did not pass the check and were saved as they are: {0}": "Estes itens da playlist não passaram na verificação e foram salvos como estão: {0}",
   "What was recorded is kept: “Finish live recording and keep it” saves it without asking the source.": "O que foi gravado está preservado: “Concluir a gravação ao vivo e mantê-la” salva tudo sem consultar a fonte.",
   "The user name has changed; enter its password too.": "O nome de usuário mudou; informe também a senha dele.",
-  "The proxy address or user name has changed; enter its password too.": "O endereço do proxy ou o nome de usuário mudou; informe também a senha."
+  "The proxy address or user name has changed; enter its password too.": "O endereço do proxy ou o nome de usuário mudou; informe também a senha.",
+  "The app cannot prove that this is the file it downloaded, so it was not deleted; you can delete it yourself": "O aplicativo não consegue comprovar que este é o arquivo que ele baixou, por isso não foi excluído; você mesmo pode excluí-lo"
 }

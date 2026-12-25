@@ -1874,5 +1874,6 @@
   "These playlist items did not pass the check and were saved as they are: {0}": "Item playlist ini tidak lolos pemeriksaan dan disimpan apa adanya: {0}",
   "What was recorded is kept: “Finish live recording and keep it” saves it without asking the source.": "Hasil rekaman tetap ada: “Selesaikan rekaman langsung dan simpan” menyimpannya tanpa menghubungi sumber.",
   "The user name has changed; enter its password too.": "Nama pengguna berubah; masukkan juga kata sandinya.",
-  "The proxy address or user name has changed; enter its password too.": "Alamat proxy atau nama pengguna berubah; masukkan juga kata sandinya."
+  "The proxy address or user name has changed; enter its password too.": "Alamat proxy atau nama pengguna berubah; masukkan juga kata sandinya.",
+  "The app cannot prove that this is the file it downloaded, so it was not deleted; you can delete it yourself": "Aplikasi tidak dapat membuktikan bahwa ini adalah file yang diunduhnya, sehingga file tidak dihapus; Anda dapat menghapusnya sendiri"
 }

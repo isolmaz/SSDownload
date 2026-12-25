@@ -7116,6 +7116,7 @@ mod retry_budget {
 
 mod holds {
     use super::*;
+    use std::sync::atomic::AtomicUsize;
 
     const POLL: Duration = Duration::from_millis(20);
     /// Several scheduler passes (one every 150 ms).
@@ -7259,6 +7260,133 @@ mod holds {
             job_state(&engine, &far) == JobState::Failed
         });
         assert!(!engine.snapshot().hold.offline);
+        engine.shutdown();
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    fn is_awake(sensors: &FakeSensors) -> bool {
+        sensors.awake.load(Ordering::Acquire)
+    }
+
+    #[test]
+    fn a_new_outage_keeps_the_computer_awake_however_long_ago_the_last_one_began() {
+        let root = std::env::temp_dir().join(format!("ssdownload-hold-{}", Uuid::new_v4()));
+        let sensors = FakeSensors::default();
+        sensors.disconnected.store(true, Ordering::Release);
+        let engine = open(&root, &sensors);
+        // Windows refuses a connection to the unspecified address, without asking a network.
+        let fail = |name: &str| {
+            let far = file_request(format!("http://0.0.0.0:9/{name}"), &root.join("out"));
+            let id = engine.add(far).unwrap().remove(0);
+            wait_until("the download to wait for the connection", || {
+                engine.snapshot().hold.offline
+            });
+            wait_until("the computer to be kept awake", || is_awake(&sensors));
+            id
+        };
+        let first = fail("first.bin");
+        engine.pause(&first).unwrap();
+        wait_until("nothing to be waited for", || {
+            sensors.pass(Duration::from_secs(3600));
+            !engine.snapshot().hold.offline && !is_awake(&sensors)
+        });
+        fail("second.bin");
+        engine.shutdown();
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// What the server below does with a request: it closes the connection without an answer, says
+    /// nothing, or sends a file.
+    const CLOSES: usize = 0;
+    const HANGS: usize = 1;
+    const SENDS: usize = 2;
+
+    fn answer_as_told(mut stream: std::net::TcpStream, answer: &AtomicUsize) {
+        let mut head = Vec::new();
+        let mut byte = [0];
+        while !head.ends_with(b"\r\n\r\n") {
+            match stream.read(&mut byte) {
+                Ok(1) => head.push(byte[0]),
+                _ => return,
+            }
+        }
+        while answer.load(Ordering::Acquire) == HANGS {
+            thread::sleep(Duration::from_millis(5));
+        }
+        if answer.load(Ordering::Acquire) == CLOSES {
+            return;
+        }
+        let header = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n\
+                      Content-Length: 67108864\r\nConnection: close\r\n\r\n";
+        let mut sent = stream.write_all(header.as_bytes());
+        while sent.is_ok() && !head.starts_with(b"HEAD ") && answer.load(Ordering::Acquire) == SENDS
+        {
+            sent = stream.write_all(&[7; 16 * 1024]);
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn the_computer_may_sleep_during_a_long_outage_until_a_server_sends_something() {
+        let root = std::env::temp_dir().join(format!("ssdownload-hold-{}", Uuid::new_v4()));
+        let sensors = FakeSensors::default();
+        // Windows sees no connection to the server, which can be wrong.
+        sensors.cut_off.store(true, Ordering::Release);
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let far = format!("http://{}/far.bin", listener.local_addr().unwrap());
+        let (answer, asked) = (
+            Arc::new(AtomicUsize::new(CLOSES)),
+            Arc::new(AtomicUsize::new(0)),
+        );
+        {
+            let (answer, asked) = (answer.clone(), asked.clone());
+            thread::spawn(move || {
+                for stream in listener.incoming().map_while(std::io::Result::ok) {
+                    asked.fetch_add(1, Ordering::AcqRel);
+                    let answer = answer.clone();
+                    thread::spawn(move || answer_as_told(stream, &answer));
+                }
+            });
+        }
+        let engine = open(&root, &sensors);
+        let far = file_request(far, &root.join("out"));
+        let id = engine.add(far).unwrap().remove(0);
+        let wait_for_a_failure = || {
+            wait_until("the download to wait for the connection", || {
+                engine.snapshot().hold.offline
+            });
+        };
+        let may_sleep = || {
+            wait_until("the computer to be let sleep", || !is_awake(&sensors));
+            thread::sleep(SETTLE);
+            assert!(!is_awake(&sensors));
+        };
+        wait_for_a_failure();
+        wait_until("the computer to be kept awake", || is_awake(&sensors));
+
+        // Neither the attempt under way nor the wait after it keeps the computer awake, and an
+        // attempt that takes longer than the time between two is no new beginning.
+        let before = asked.load(Ordering::Acquire);
+        answer.store(HANGS, Ordering::Release);
+        sensors.pass(Duration::from_secs(16 * 60));
+        wait_until("the next attempt", || {
+            asked.load(Ordering::Acquire) > before
+        });
+        may_sleep();
+        assert!(job_state(&engine, &id).is_active());
+        sensors.pass(Duration::from_secs(5 * 60));
+        answer.store(CLOSES, Ordering::Release);
+        wait_for_a_failure();
+        may_sleep();
+
+        answer.store(SENDS, Ordering::Release);
+        sensors.pass(Duration::from_secs(2 * 60));
+        wait_until(
+            "a download that receives something to keep it awake",
+            || is_awake(&sensors),
+        );
+        assert!(job_state(&engine, &id).is_active());
+        answer.store(CLOSES, Ordering::Release);
         engine.shutdown();
         fs::remove_dir_all(root).unwrap();
     }
