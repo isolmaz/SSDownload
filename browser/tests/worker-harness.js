@@ -147,7 +147,7 @@ async function openBrowser({ firefox = false, running = true, language = "en", f
   const nativeCalls = [], tabMessages = [], fetches = [], cookies = [];
   // What a test makes the browser refuse: the write that remembers a taken-over copy.
   const failures = { takeoverStore: false };
-  let focusedWindow = 1, documents = 0, requests = 0, cookiesGranted = false, events = null;
+  let focusedWindow = 1, documents = 0, requests = 0, cookiesGranted = false, clicking = false, events = null;
   // The desktop's answers; a test replaces one to make it refuse, fail or finish a job.
   // `capabilities` is what it reports beside the fields every app since 1.6.1 has.
   const desktop = { running, capabilities: {}, refreshJobs: [], add: () => ({ ok: true, message: "OK" }), media: () => ({ ok: true, message: "OK" }),
@@ -248,7 +248,13 @@ async function openBrowser({ firefox = false, running = true, language = "en", f
         async getAllFrames({ tabId }) { return tabList.has(tabId) ? plain([...tabList.get(tabId).frames.values()]) : null; } },
       windows: { onFocusChanged: events.focus },
       downloads: { ...downloads.api, onCreated: events.download },
-      permissions: { async contains() { return cookiesGranted; }, async request() { cookiesGranted = true; return true; },
+      permissions: { async contains() { return cookiesGranted; },
+        // Firefox takes the question only from the click's own handler, not after a wait in it.
+        async request() {
+          if (firefox && !clicking) throw new Error("permissions.request may only be called from a user input handler");
+          cookiesGranted = true;
+          return true;
+        },
         // Tells what was allowed when it was asked, however late the answer arrives.
         async getAll() {
           const granted = { permissions: [], origins: [], ...(firefox ? { data_collection: technicalData ? ["technicalAndInteraction"] : [] } : {}) };
@@ -441,7 +447,9 @@ async function openBrowser({ firefox = false, running = true, language = "en", f
     async click(entry, { tab = 7, ...info } = {}) {
       assert.ok(entry, "the context menu has the entry");
       const state = tabInfo(tabList.get(tab));
+      clicking = true;
       events.menu.fire({ menuItemId: entry.id, pageUrl: state.url, frameId: 0, ...info }, state);
+      clicking = false;
       await settle();
     }
   };
