@@ -373,7 +373,7 @@ test("Firefox popup reads the worker reply through the promise API", async () =>
     Object,
     Array,
     String,
-    setTimeout,
+    setTimeout: () => 0,
     clearTimeout
   });
   vm.runInContext(
