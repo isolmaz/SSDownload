@@ -644,7 +644,7 @@ pub(super) fn validate_probe(
 }
 
 /// Start and end of the output: the container's, else those of its audio and video streams.
-fn output_time_span(probe: &Value) -> Option<(f64, f64)> {
+pub(super) fn output_time_span(probe: &Value) -> Option<(f64, f64)> {
     format_time_span(&probe["format"]).or_else(|| {
         probe["streams"]
             .as_array()?

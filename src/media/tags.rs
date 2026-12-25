@@ -336,7 +336,7 @@ impl Additions {
         } else {
             tags.chapters.clone()
         };
-        let length = format_time_span(&probe["format"]).map_or(0.0, |(start, end)| end - start);
+        let length = output_time_span(&probe).map_or(0.0, |(start, end)| end - start);
         let metadata = metadata(
             &tags.texts,
             &fitted(chapters, length),
@@ -487,11 +487,8 @@ fn record(job: &MediaJob, error: &anyhow::Error) {
 /// Downloads the picture at `address` without the job's cookies and headers, which belong to
 /// another resource.
 fn download_cover(job: &MediaJob, address: &str) -> Result<Vec<u8>> {
-    let mut address = address.to_owned();
-    for _ in 0..=COVER_REDIRECTS {
-        validate_web_url(&address)?;
-        let target = Url::parse(&address)?;
-        let mut easy = job.network.easy_for_url(&target, job.control)?;
+    follow_cover(address, |target| {
+        let mut easy = job.network.easy_for_url(target, job.control)?;
         easy.url(target.as_str())?;
         easy.useragent(tools::USER_AGENT)?;
         easy.follow_location(false)?;
@@ -511,11 +508,26 @@ fn download_cover(job: &MediaJob, address: &str) -> Result<Vec<u8>> {
             })?;
             transfer.perform()?;
         }
-        match easy.response_code()? {
+        let next = easy.redirect_url()?.map(str::to_owned);
+        Ok((easy.response_code()?, next, picture))
+    })
+}
+
+/// The picture at `address` or where that leads. `request` gives the status, the redirect target
+/// and the body of one address.
+fn follow_cover(
+    address: &str,
+    mut request: impl FnMut(&Url) -> Result<(u32, Option<String>, Vec<u8>)>,
+) -> Result<Vec<u8>> {
+    let mut address = address.to_owned();
+    for _ in 0..=COVER_REDIRECTS {
+        validate_web_url(&address)?;
+        let target = Url::parse(&address)?;
+        let (status, next, picture) = request(&target)?;
+        match status {
             200..=299 => return Ok(picture),
             300..=399 => {
-                let next = easy.redirect_url()?;
-                address = next.context("a redirect without an address")?.to_owned();
+                address = crate::transfer::redirected_url(&target, next.as_deref())?.into();
             }
             status => bail!("HTTP {status}"),
         }
@@ -922,6 +934,56 @@ mod tests {
         }
         assert!(download_cover(&job, "file:///C:/Windows/win.ini").is_err());
         assert!(download_cover(&job, "C:\\Windows\\win.ini").is_err());
+    }
+
+    #[test]
+    fn a_cover_on_https_is_never_fetched_over_plain_http() {
+        let mut asked = Vec::new();
+        let picture = follow_cover("https://images.example/cover", |target| {
+            asked.push(target.to_string());
+            Ok(match target.scheme() {
+                "https" => (302, Some("http://images.example/cover".into()), Vec::new()),
+                _ => (200, None, b"picture".to_vec()),
+            })
+        });
+        assert!(picture.is_err());
+        assert_eq!(asked, ["https://images.example/cover"]);
+    }
+
+    /// A Matroska file that was written without knowing its end has a length only in its streams.
+    #[test]
+    fn chapters_stay_where_only_the_streams_give_the_length() {
+        let folder = TempDir::new("tags-length");
+        let ffprobe = folder.0.join("ffprobe.cmd");
+        let probe = json!({
+            "streams": [{"codec_type": "video", "start_time": "0.0", "duration": "60.0"}],
+            "format": {"format_name": "matroska,webm"},
+        });
+        fs::write(folder.0.join("probe.json"), probe.to_string()).unwrap();
+        fs::write(&ffprobe, "@type \"%~dp0probe.json\"\r\n").unwrap();
+        let toolchain =
+            tools::VerifiedTools::staged("yt-dlp".into(), "deno".into(), "none".into(), ffprobe);
+        let file = folder.0.join("film.mkv");
+        fs::write(&file, b"downloaded").unwrap();
+        let request = asking(AddRequest::default());
+        let job = MediaJob {
+            request: &request,
+            output: &folder.0.join("film"),
+            toolchain: &toolchain,
+            control: &TransferControl::default(),
+            network: &NetworkGovernor::new(1),
+            id: "job-1",
+        };
+        let chapters = json!([
+            {"start_time": 0.0, "end_time": 30.0, "title": "One"},
+            {"start_time": 30.0, "end_time": 60.0, "title": "Two"},
+        ]);
+        let tags = only(&request, &json!({"title": "Film", "chapters": chapters}));
+
+        let additions = Additions::prepare(&job, &file, &tags).unwrap().unwrap();
+
+        let metadata = fs::read_to_string(additions.metadata_file()).unwrap();
+        assert_eq!(metadata.matches("[CHAPTER]").count(), 2, "{metadata}");
     }
 
     /// Tools that describe every file as a whole MP4 and copy nothing once they are given tags.
