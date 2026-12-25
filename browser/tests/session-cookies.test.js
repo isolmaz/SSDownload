@@ -124,6 +124,39 @@ for (const firefox of [false, true]) {
   });
 }
 
+const EVIL = "https://evil.example/";
+// The user allowed bank.example in its own tab. The page of evil.example has a frame of its own that names the bank as its base.
+async function openBorrower(firefox, frame) {
+  const h = await openBrowser({ firefox, tabs: [{ id: 7, url: EVIL, title: "Films", frames: [{ frameId: 3, ...frame }] }, { id: 8, url: "https://bank.example/account", title: "Bank" }] });
+  const cookie = { name: "sid", value: "v", domain: "bank.example", path: "/", secure: true, httpOnly: true, hostOnly: true, sameSite: "no_restriction", storeId: firefox ? "firefox-default" : "0" };
+  h.cookies.push(cookie, { ...cookie, name: "chips", partitionKey: { topLevelSite: "https://evil.example", hasCrossSiteAncestor: firefox } });
+  await h.click(h.entry("Allow session cookies for this site"), { tab: 8 });
+  return h;
+}
+for (const firefox of [false, true]) for (const [label, frame, claims] of [
+  ["a srcdoc frame that names another site as its base", { url: "about:srcdoc" }, true],
+  ["a sandboxed frame that reports nothing", { url: "about:srcdoc", sandboxed: true }, false]
+]) test(`${label} does not get that site's cookies (${firefox ? "Firefox" : "Chrome"})`, async () => {
+  const h = await openBorrower(firefox, frame);
+  const url = "https://bank.example/film.m3u8", contentType = "application/vnd.apple.mpegurl";
+  await h.network({ frame: 3, url, mime: contentType });
+  if (claims) await h.send({ channel: "ssdownload-content", event: "resource", sources: [{ url, contentType, kind: "url", pageUrl: "https://bank.example/account" }] }, 7, 3);
+  await (await h.openPopup()).click(0);
+  const [request] = h.handoffs();
+  assert.equal(request.url, url);
+  assert.equal(request.session_cookies, undefined);
+  assert.notEqual(request.page_url && new URL(request.page_url).origin, "https://bank.example");
+});
+
+test("a film the user opened by its own address keeps its site's cookies", async () => {
+  const url = "https://site.example/film.mp4";
+  const h = await openAllowed(false, { page: url });
+  await h.network({ type: "main_frame", url, mime: "video/mp4", typed: true });
+  await (await h.openPopup()).click(0);
+  const [request] = h.handoffs();
+  assert.deepEqual([request.page_url, named(request)], [null, ["chips", ...ALL].sort()]);
+});
+
 test("in Firefox a frame below one of no known site gets no partitioned cookie", async () => {
   const h = await openEmbedded(true, [{ frameId: 3, url: "data:text/html,player" }, { frameId: 4, parentFrameId: 3, url: EMBED }], { cross_site_partitions: true });
   await h.scan({ frame: 4, players: [{ id: "1", title: "Film", urls: ["https://player.example/film.mp4"], active: true }] });

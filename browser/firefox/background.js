@@ -1357,8 +1357,13 @@ async function recordedConsent(site, tabId) {
   return scopes.some(scope => scope?.site === site) ? scopes : null;
 }
 // The site whose consent decides over a source's cookies: its page's, which in an embedded player
-// is not the tab's.
-function consentSite(item) { return siteOf(item.pageUrl) || siteOf(item.url); }
+// is not the tab's. A source without a page is its own page when the user opened it by its address;
+// otherwise a document without a site asked for it, and no consent covers it.
+async function consentSite(tabId, item) {
+  if (safeUrl(item.pageUrl)) return siteOf(item.pageUrl);
+  const shown = await invoke(api.webNavigation, "getFrame", { tabId, frameId: item.frameId || 0 }).catch(() => null);
+  return shown && String(shown.url).split("#", 1)[0] === item.url ? siteOf(item.url) : null;
+}
 function cookieKey(cookie) { return JSON.stringify([cookie.name, cookie.domain, cookie.path, cookie.partition_key]); }
 function scopedCookie(cookie, storeId, partitionKey) {
   return { name: cookie.name, value: cookie.value, domain: cookie.domain, path: cookie.path || "/", secure: Boolean(cookie.secure),
@@ -1381,7 +1386,7 @@ async function sessionMetadata(tabId, item) {
   // Only the observed Referer travels; a request that was not observed, or too long ago for its
   // headers to be kept (see `publicSource`), is never given one.
   const referer = observed.referer || null;
-  const site = consentSite(item);
+  const site = await consentSite(tabId, item);
   const scopes = site ? await recordedConsent(site, tabId) : null;
   if (!scopes) return { headers, referer };
   const storeId = await currentCookieStore(tabId);
@@ -1658,7 +1663,7 @@ async function createMenus() {
   const candidates = listed.map(item => ({ id: sourceId(item), label: menuCandidateLabel(item) }));
   // The user allows the site of an embedded player by its name, beside the tab's own.
   const ownSite = siteOf(active?.url);
-  const embeddedSites = [...new Set(listed.map(consentSite))].filter(site => site && site !== ownSite);
+  const embeddedSites = [...new Set(await Promise.all(listed.map(item => consentSite(active.id, item))))].filter(site => site && site !== ownSite);
   const relays = capabilityState.status==="ready" ? (capabilityState.sourceRefreshJobs||[]) : [];
   const signature=JSON.stringify([SSDownloadI18n.language(),capabilityState.status,capabilityState.appMissing===true,capabilityState.usageModes,capabilityState.siteEntries===true,pageLinksOffered(),detectionEnabled,active?.id,
     candidates,embeddedSites.length?[ownSite,...embeddedSites]:[],relays.map(job=>[job.id,job.title,job.pageUrl])]);
@@ -1888,6 +1893,21 @@ api.contextMenus.onClicked.addListener((info, tab) => {
   if (!safeUrl(target)) return;
 });
 
+// The address of the document a message comes from.
+// Chrome keeps MessageSender.url at the content script's initial document URL
+// across history navigation. The script reports the current location; accept
+// its same-origin changes without letting a page claim another sender origin.
+// An about:blank/srcdoc frame has no http(s) sender.url: its identity is the
+// origin the browser reports for it, or, when that origin is opaque (a sandboxed
+// frame), the address of its nearest http(s) ancestor frame. A document.baseURI
+// from the page is kept only when it matches that origin.
+async function documentAddress(tabId, sender, claimed) {
+  const senderUrl = safeUrl(sender.url), pageUrl = safeUrl(claimed);
+  const senderOrigin = senderUrl?.origin || safeUrl(sender.origin)?.origin || null;
+  return (senderOrigin
+    ? (pageUrl?.origin === senderOrigin ? pageUrl : senderUrl || new URL(`${senderOrigin}/`))
+    : await ancestorUrl(tabId, sender.frameId || 0))?.href;
+}
 // Whether a host is this computer or in its own network: by its address, or by a name that no
 // public server has.
 function privateHost(name) {
@@ -1928,18 +1948,7 @@ async function handleContentMessage(message, sender) {
   if (Array.isArray(message.players)) {
     const frameId = sender.frameId || 0;
     const key = `${tabId}\n${frameId}`;
-    // Chrome keeps MessageSender.url at the content script's initial document URL
-    // across history navigation. The script reports the current location; accept
-    // its same-origin changes without letting a page claim another sender origin.
-    // An about:blank/srcdoc frame has no http(s) sender.url: its identity is the
-    // origin the browser reports for it, or, when that origin is opaque (a sandboxed
-    // frame), the address of its nearest http(s) ancestor frame. A document.baseURI
-    // from the page is kept only when it matches that origin.
-    const senderUrl = safeUrl(sender.url), pageUrl = safeUrl(message.pageUrl);
-    const senderOrigin = senderUrl?.origin || safeUrl(sender.origin)?.origin || null;
-    const frameUrl = (senderOrigin
-      ? (pageUrl?.origin === senderOrigin ? pageUrl : senderUrl || new URL(`${senderOrigin}/`))
-      : await ancestorUrl(tabId, frameId))?.href;
+    const frameUrl = await documentAddress(tabId, sender, message.pageUrl);
     if (!frameUrl) return;
     const previous = frames.get(key);
     const documentId = String(sender.documentId || message.documentId || "").slice(0,100);
@@ -2030,7 +2039,7 @@ async function handleContentMessage(message, sender) {
       // Content-script messages originate in a page process.  Keep their storage
       // footprint subject to the same URL bound used for network observations.
       if (!sourceUrl || sourceUrl.length > 16384) continue;
-      const pageUrl = safeUrl(source.pageUrl)?.href || null;
+      const pageUrl = await documentAddress(tabId, sender, source.pageUrl) || null;
       const frame=frames.get(`${tabId}\n${sender.frameId||0}`);
       const claimedPlayer=frame?.players.find(player=>player.id===String(source.playerId||""));
       const matchingPlayers=frame?.players.filter(player=>player.urls.includes(sourceUrl))||[];

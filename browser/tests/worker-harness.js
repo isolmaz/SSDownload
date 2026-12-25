@@ -368,10 +368,10 @@ async function openBrowser({ firefox = false, running = true, language = "en", f
       return plain(reply);
     },
     // One request and its answer. A navigation names no document: it has none yet.
-    async network({ tab = 7, frame = 0, url, type = "xmlhttprequest", method = "GET", status = 200, mime = "", headers = {}, disposition }) {
+    async network({ tab = 7, frame = 0, url, type = "xmlhttprequest", method = "GET", status = 200, mime = "", headers = {}, disposition, typed = false }) {
       const { documentId, url: documentUrl } = frameOf(tab, frame);
       requests += 1;
-      const details = { tabId: tab, frameId: frame, requestId: String(requests), url, type, method, initiator: originOf(documentUrl),
+      const details = { tabId: tab, frameId: frame, requestId: String(requests), url, type, method, ...(typed ? {} : { initiator: frameOrigin(tab, frameOf(tab, frame)) }),
         ...(type === "main_frame" || type === "sub_frame" ? {} : { documentId, ...(firefox ? { documentUrl } : {}) }) };
       events.beforeSendHeaders.fire({ ...details, requestHeaders: Object.entries(headers).map(([name, value]) => ({ name, value })) });
       events.headersReceived.fire({ ...details, statusCode: status, responseHeaders: [{ name: "Content-Type", value: mime },
