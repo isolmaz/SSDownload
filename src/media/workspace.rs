@@ -591,10 +591,11 @@ pub(super) fn verify_workspace(path: &Path, owner: &str) -> Result<()> {
 /// Deletes the unfinished files this attempt produced inside the workspace, keeping everything
 /// that was finished before it started and every stream the attempt itself finished. A lost
 /// fragment invalidates only the stream it belongs to, so complete streams are not downloaded
-/// again.
+/// again, and what is there of the playlist entries `in_one_piece` stays.
 pub(super) fn discard_attempt_outputs(
     plan: &OutputPlan,
     keep: &HashSet<PathBuf>,
+    in_one_piece: &BTreeSet<String>,
 ) -> Result<(usize, u64)> {
     use std::os::windows::fs::MetadataExt;
     verify_workspace(&plan.workspace, &plan.owner)?;
@@ -637,6 +638,7 @@ pub(super) fn discard_attempt_outputs(
         if name.starts_with('.')
             || !name.starts_with(&stem)
             || finished_file(name)
+            || name.ends_with(".part") && in_one_piece.contains(entry_of(name))
             || crate::winpath::resolved(&path).is_ok_and(|resolved| keep.contains(&resolved))
         {
             continue;

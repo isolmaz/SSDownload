@@ -35,6 +35,10 @@ pub(super) struct FragmentRecord {
     streams: BTreeMap<String, Appended>,
     /// Whether the tool may leave out a fragment the source no longer has.
     skips_allowed: bool,
+    /// Whether the fragments can be encrypted with AES-128.
+    pub(super) encrypted: bool,
+    /// The playlist entries none of whose streams comes in fragments.
+    pub(super) in_one_piece: BTreeSet<String>,
     /// The fragments the tool left out of the streams it finished.
     skipped: BTreeSet<u64>,
     checked_at: Instant,
@@ -66,6 +70,7 @@ fn appended_until(
     files: &BTreeMap<u64, u64>,
     length: u64,
     skips_allowed: bool,
+    encrypted: bool,
 ) -> Option<Appended> {
     let mut reached = None;
     let mut next = start.clone();
@@ -81,7 +86,7 @@ fn appended_until(
         }
         next.index = number;
         most += size;
-        if size % 16 == 0 {
+        if encrypted && size % 16 == 0 {
             padding += 16;
         }
         if most.saturating_sub(padding) > length {
@@ -149,6 +154,8 @@ impl FragmentRecord {
             workspace: workspace.to_path_buf(),
             streams,
             skips_allowed,
+            encrypted: true,
+            in_one_piece: BTreeSet::new(),
             skipped: BTreeSet::new(),
             checked_at: Instant::now(),
         }
@@ -225,7 +232,7 @@ impl FragmentRecord {
             let reached = if stream.ends_with(".vtt") {
                 None
             } else {
-                appended_until(&start, &files, length, self.skips_allowed)
+                appended_until(&start, &files, length, self.skips_allowed, self.encrypted)
             };
             if let Some(reached) = reached {
                 OpenOptions::new().write(true).open(&part)?.sync_data()?;
@@ -267,7 +274,10 @@ impl FragmentRecord {
                 fragments.push(entry.path());
             } else if let Some(stream) = name.strip_suffix(".ytdl") {
                 unfinished.insert(stream.to_owned());
-            } else if let Some(stream) = name.strip_suffix(".part").filter(|_| fragmented) {
+            } else if let Some(stream) = name
+                .strip_suffix(".part")
+                .filter(|stream| fragmented && !self.in_one_piece.contains(entry_of(stream)))
+            {
                 unfinished.insert(stream.to_owned());
             }
         }
@@ -376,7 +386,7 @@ mod tests {
     fn the_sizes_of_the_fragment_files_say_which_fragment_was_appended_last() {
         let start = point(2, 5_000);
         let files = sizes(&[(2, 900), (3, 1_001), (4, 2_003), (5, 777)]);
-        let until = |length| appended_until(&start, &files, length, false);
+        let until = |length| appended_until(&start, &files, length, false, true);
 
         assert_eq!(until(6_001), Some(point(3, 6_001)));
         assert_eq!(until(8_004), Some(point(4, 8_004)));
@@ -387,13 +397,14 @@ mod tests {
         }
         // The third fragment is still being downloaded: the fourth cannot have been appended.
         let without_third = sizes(&[(4, 2_003), (5, 777)]);
-        assert_eq!(appended_until(&start, &without_third, 7_003, false), None);
+        let reached = appended_until(&start, &without_third, 7_003, false, true);
+        assert_eq!(reached, None);
     }
 
     #[test]
     fn the_padding_of_encrypted_fragments_is_not_in_the_file() {
         let files = sizes(&[(1, 1_600), (2, 3_200), (3, 160)]);
-        let until = |length| appended_until(&Appended::default(), &files, length, false);
+        let until = |length| appended_until(&Appended::default(), &files, length, false, true);
 
         assert_eq!(until(1_599), Some(point(1, 1_599)));
         assert_eq!(until(4_800 - 17), Some(point(2, 4_783)));
@@ -401,14 +412,25 @@ mod tests {
         assert_eq!(until(3_000), None);
         // Fragments as small as the padding do not tell where the file ends.
         let tiny = sizes(&[(1, 16), (2, 16)]);
-        assert_eq!(appended_until(&Appended::default(), &tiny, 16, false), None);
+        let reached = appended_until(&Appended::default(), &tiny, 16, false, true);
+        assert_eq!(reached, None);
+    }
+
+    /// The end of the second fragment did not reach the disk.
+    #[test]
+    fn a_part_that_ends_shortly_before_a_fragment_that_is_not_encrypted_does_not_hold_it() {
+        let files = sizes(&[(1, 1_600), (2, 3_200)]);
+        let until = |length| appended_until(&Appended::default(), &files, length, false, false);
+
+        assert_eq!(until(4_790), None);
+        assert_eq!(until(4_800), Some(point(2, 4_800)));
     }
 
     #[test]
     fn a_fragment_the_source_lost_is_remembered_where_the_tool_may_leave_it_out() {
         let files = sizes(&[(1, 1_001), (3, 2_003), (4, 777)]);
 
-        let reached = appended_until(&Appended::default(), &files, 3_781, true).unwrap();
+        let reached = appended_until(&Appended::default(), &files, 3_781, true, true).unwrap();
 
         assert_eq!((reached.index, reached.bytes), (4, 3_781));
         assert_eq!(reached.skipped, [2]);
@@ -509,6 +531,27 @@ mod tests {
 
         assert_eq!(discarded.unwrap().0, 1);
         assert_eq!(names(&folder), Vec::<String>::new());
+    }
+
+    /// The first entry of a playlist comes in fragments, and the second in one piece.
+    #[test]
+    fn an_entry_in_one_piece_goes_on_beside_one_in_fragments_that_starts_over() {
+        let folder = TempDir::new("fragments");
+        for name in [
+            "001 - Stream.f1.mp4.part",
+            "001 - Stream.f1.mp4.ytdl",
+            "001 - Stream.f2.m4a.part",
+            "002 - Clip.mp4.part",
+        ] {
+            fs::write(folder.0.join(name), FIRST).unwrap();
+        }
+        let mut record = FragmentRecord::open(&folder.0, false);
+        record.in_one_piece = BTreeSet::from(["002".to_owned()]);
+
+        let discarded = record.settle(false, true);
+
+        assert_eq!(discarded.unwrap().0, 3);
+        assert_eq!(names(&folder), ["002 - Clip.mp4.part"]);
     }
 
     #[test]

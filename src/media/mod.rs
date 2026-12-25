@@ -1088,6 +1088,14 @@ fn attempt(
             reconnects.recorded = true;
         }
         let mut fragments = FragmentRecord::open(&output_plan.workspace, live);
+        if let Some(pinned) = &source_capture.pinned {
+            let mut manifests = pinned.manifests.iter();
+            fragments.encrypted =
+                manifests.any(|manifest| manifest.body.contains("METHOD=AES-128"));
+        }
+        fragments
+            .in_one_piece
+            .clone_from(&failure_stages.in_one_piece);
         let discarded =
             fragments.settle(source_capture.pinned.is_some(), failure_stages.fragmented)?;
         if discarded.0 > 0 {
@@ -1220,7 +1228,11 @@ fn attempt(
                     let discarded = if cut_back {
                         (0, 0)
                     } else {
-                        discard_attempt_outputs(&output_plan, &known_good)?
+                        discard_attempt_outputs(
+                            &output_plan,
+                            &known_good,
+                            &failure_stages.in_one_piece,
+                        )?
                     };
                     if cut_back || discarded.0 > 0 {
                         fragment_restarts = fragment_restarts.saturating_add(1);
@@ -3069,6 +3081,8 @@ struct DownloadFailureStages {
     urls: Vec<(String, &'static str)>,
     /// A selected stream is delivered as HLS/DASH fragments, whatever the page address looks like.
     fragmented: bool,
+    /// The playlist entries none of whose selected streams is.
+    in_one_piece: BTreeSet<String>,
 }
 
 /// Whether any stream the selector picks is fragmented (HLS/DASH), judged from the extractor's
@@ -3081,33 +3095,33 @@ fn selection_is_fragmented(inspection: &Value, request: &AddRequest, selector: &
         Some(entries) => entries.iter().filter(|entry| !entry.is_null()).collect(),
         None => vec![inspection],
     };
-    roots.into_iter().any(|root| {
-        let Some(ids) = media_info_from_json(root)
-            .ok()
-            .and_then(|info| selected_format_ids(selector, &info).ok())
-        else {
-            return false;
-        };
-        // A result without a format list is its own format, as in `parse_formats`.
-        let formats = match root.get("formats").and_then(Value::as_array) {
-            Some(formats) => formats.iter().collect(),
-            None => vec![root],
-        };
-        formats.into_iter().any(|format| {
-            format
-                .get("format_id")
+    let mut roots = roots.into_iter();
+    roots.any(|root| item_is_fragmented(root, selector) == Some(true))
+}
+
+/// The same of one item; `None` where it is not known which streams the selector picks of it.
+fn item_is_fragmented(root: &Value, selector: &str) -> Option<bool> {
+    let info = media_info_from_json(root).ok()?;
+    let ids = selected_format_ids(selector, &info).ok()?;
+    // A result without a format list is its own format, as in `parse_formats`.
+    let formats = match root.get("formats").and_then(Value::as_array) {
+        Some(formats) => formats.iter().collect(),
+        None => vec![root],
+    };
+    Some(formats.into_iter().any(|format| {
+        format
+            .get("format_id")
+            .and_then(Value::as_str)
+            .is_some_and(|id| ids.iter().any(|selected| selected == id))
+            && (format
+                .get("protocol")
                 .and_then(Value::as_str)
-                .is_some_and(|id| ids.iter().any(|selected| selected == id))
-                && (format
-                    .get("protocol")
-                    .and_then(Value::as_str)
-                    .is_some_and(|protocol| protocol.contains("m3u8") || protocol.contains("dash"))
-                    || format
-                        .get("fragments")
-                        .and_then(Value::as_array)
-                        .is_some_and(|fragments| !fragments.is_empty()))
-        })
-    })
+                .is_some_and(|protocol| protocol.contains("m3u8") || protocol.contains("dash"))
+                || format
+                    .get("fragments")
+                    .and_then(Value::as_array)
+                    .is_some_and(|fragments| !fragments.is_empty()))
+    }))
 }
 
 impl DownloadFailureStages {
@@ -3116,6 +3130,11 @@ impl DownloadFailureStages {
             fragmented: selection_is_fragmented(inspection, request, selector),
             ..Self::default()
         };
+        if request.playlist {
+            let entries = playlist_entries(inspection)
+                .filter(|(_, entry)| item_is_fragmented(entry, selector) == Some(false));
+            stages.in_one_piece = entries.map(|(number, _)| number).collect();
+        }
         if media_manifest_url(&request.url) {
             if let Ok(url) = Url::parse(&request.url) {
                 stages.add(url, "manifest_root");

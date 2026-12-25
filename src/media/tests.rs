@@ -2187,15 +2187,18 @@ fn discarding_a_failed_playlist_attempt_keeps_workspace_state_and_finished_items
     let plan = OutputPlan::new(&output, &request, None).unwrap();
     let finished = plan.workspace.join("001 - First.mp4");
     let partial = plan.workspace.join("002 - Second.mp4.part");
+    let in_one_piece = plan.workspace.join("003 - Third.mp4.part");
     fs::write(&finished, b"done").unwrap();
     fs::write(&partial, b"partial").unwrap();
+    fs::write(&in_one_piece, b"goes on").unwrap();
     // The tool reports the extended-length form of the workspace path.
     let keep = HashSet::from([finished.canonicalize().unwrap()]);
 
-    let (removed, bytes) = discard_attempt_outputs(&plan, &keep).unwrap();
+    let entries = BTreeSet::from(["003".to_owned()]);
+    let (removed, bytes) = discard_attempt_outputs(&plan, &keep, &entries).unwrap();
 
     assert_eq!((removed, bytes), (1, 7));
-    assert!(finished.exists());
+    assert!(finished.exists() && in_one_piece.exists());
     assert!(!partial.exists());
     verify_workspace(&plan.workspace, &plan.owner).unwrap();
     assert!(plan.workspace.join(".request").exists());
@@ -2228,7 +2231,7 @@ fn a_lost_fragment_discards_only_the_unfinished_stream() {
         fs::write(path, b"x").unwrap();
     }
 
-    let (removed, _) = discard_attempt_outputs(&plan, &HashSet::new()).unwrap();
+    let (removed, _) = discard_attempt_outputs(&plan, &HashSet::new(), &BTreeSet::new()).unwrap();
 
     assert_eq!(removed, unfinished.len());
     assert!(video.exists());
