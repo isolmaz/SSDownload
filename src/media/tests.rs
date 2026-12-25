@@ -6362,6 +6362,46 @@ fn a_recording_is_deleted_only_for_a_copy_that_holds_all_of_it() {
     }
 }
 
+/// The run breaks off, and the stream is over when the source is asked again. A run from the
+/// beginning that has everything ends by itself, so this one lacks the end.
+#[test]
+fn a_recording_from_the_beginning_that_broke_off_says_that_the_end_is_missing() {
+    for from_start in [true, false] {
+        let run = "for /d %%w in (\"%~dp0.ssdownload-work\\*\") do \
+             copy /b /y \"%~dp0recorded\" \"%%w\\media.mp4.part\" > nul\r\n\
+             >&2 echo ERROR: unable to download video data: timed out\r\nexit /b 1\r\n";
+        let over =
+            ">&2 echo ERROR: [site] film: The channel is not currently live\r\nexit /b 1\r\n";
+        // A source that is wanted from its beginning is asked a second time without that.
+        let scripted =
+            ScriptedTools::new(&[analysis_answer(), run.into(), over.into(), over.into()]);
+        fs::write(scripted.root.join("recorded"), unreadable_recording()).unwrap();
+        let film = json!({
+            "id": "film", "title": "Film", "webpage_url": FRAME, "extractor_key": "Site",
+            "is_live": true,
+            "formats": [{
+                "format_id": "18", "ext": "mp4", "protocol": "https",
+                "url": "https://media.example/live", "vcodec": "avc1", "acodec": "mp4a",
+                "is_from_start": from_start,
+            }],
+        });
+        fs::write(scripted.root.join("analysis.json"), film.to_string()).unwrap();
+        let request = AddRequest {
+            url: FRAME.into(),
+            kind: DownloadKind::Video,
+            live_from_start: from_start,
+            ..AddRequest::default()
+        };
+        let output = scripted.root.join("film");
+
+        let result = start_scripted(&(scripted, request, output)).unwrap();
+
+        let warning = result.warning.unwrap();
+        let told = warning.contains("kayıt yapılmadığı sırada bitti");
+        assert_eq!(told, from_start, "{warning}");
+    }
+}
+
 /// The joined file is whole, and this computer does not let ffprobe look at it.
 #[test]
 fn a_recording_that_could_not_be_checked_stays_for_another_try() {

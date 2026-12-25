@@ -474,8 +474,8 @@ impl Reconnects {
         if self.ended_unseen {
             warnings.push(
                 crate::i18n::ui(
-                    "Yayın, bu indirme durmuşken bitti; dosya o ana kadar kaydedileni içeriyor",
-                    "The stream ended while this download was stopped; the file holds what was recorded until then",
+                    "Yayın, kayıt yapılmadığı sırada bitti; dosya o ana kadar kaydedileni içeriyor",
+                    "The stream ended while nothing was being recorded; the file holds what was recorded until then",
                 )
                 .into(),
             );

@@ -662,7 +662,8 @@ fn attempt(
                     Err(error) => stream_is_over(error),
                 };
                 if over {
-                    reconnects.ended_unseen = !reconnects.recorded;
+                    // A run from the beginning that reached the end ends by itself.
+                    reconnects.ended_unseen = !reconnects.recorded || run.from_start;
                     return publish_recording(job, run, reconnects, progress).map(Some);
                 }
                 // What a playlist still offers is downloaded once its page can be reached again.
