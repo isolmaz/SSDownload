@@ -3521,4 +3521,130 @@ mod tests {
             });
         });
     }
+
+    #[test]
+    fn the_mini_panel_command_brings_a_covered_panel_forward() {
+        with_card(
+            |_| CardKind::Panel,
+            |card| unsafe {
+                let other = control(null_mut(), "STATIC", "other", WS_POPUP | WS_VISIBLE, 0, 0);
+                let covers = |upper: HWND, lower: HWND| {
+                    let mut window = GetWindow(upper, GW_HWNDNEXT);
+                    while !window.is_null() && window != lower {
+                        window = GetWindow(window, GW_HWNDNEXT);
+                    }
+                    window == lower
+                };
+                SetWindowPos(
+                    other,
+                    HWND_TOP,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                );
+                assert!(covers(other, card.hwnd), "another window covers the panel");
+                open_card(null_mut(), card.app.clone(), CardKind::Panel);
+                assert!(covers(card.hwnd, other), "the panel is on top again");
+                DestroyWindow(other);
+            },
+        );
+    }
+
+    #[test]
+    fn the_mini_panel_lists_running_downloads_before_waiting_and_paused_ones() {
+        let mut jobs: Vec<Job> = (0..PANEL_ROWS)
+            .map(|index| job(&format!("paused {index}"), JobState::Paused, 1, Some(10)))
+            .collect();
+        jobs.push(job("queued", JobState::Queued, 0, Some(10)));
+        jobs.push(running("running"));
+        let snapshot = snapshot_of(jobs);
+        let names: Vec<_> = card_jobs(&CardKind::Panel, &snapshot)
+            .iter()
+            .map(|job| job.name.as_str())
+            .collect();
+        assert_eq!(names.len(), PANEL_ROWS);
+        assert_eq!(names[..3], ["running", "queued", "paused 0"]);
+    }
+
+    #[test]
+    fn a_classic_card_shows_the_whole_label_of_its_buttons_in_every_language() {
+        let kinds: [fn(&str) -> CardKind; 3] = [jobs, done, |_| CardKind::Panel];
+        for info in crate::i18n::LANGUAGES {
+            for kind in kinds {
+                with_card_in(info.code, kind, 96, false, |card| unsafe {
+                    let state = &*card.card();
+                    if state.colours.is_none_or(|colours| colours.modern.is_some()) {
+                        return;
+                    }
+                    let mut client: RECT = zeroed();
+                    GetClientRect(card.hwnd, &mut client);
+                    let dc = GetDC(card.hwnd);
+                    let previous = SelectObject(dc, state.font as HGDIOBJ);
+                    for shown in &state.controls {
+                        let Look::Label(label) = &shown.control.look else {
+                            continue;
+                        };
+                        let rect = shown.control.rect;
+                        let (width, needed) = (rect.right - rect.left, label_width(dc, label));
+                        assert!(
+                            width >= needed && rect.right <= client.right,
+                            "{} {label}: {width} px of {needed}, up to {} of {}",
+                            info.code,
+                            rect.right,
+                            client.right
+                        );
+                    }
+                    SelectObject(dc, previous);
+                    ReleaseDC(card.hwnd, dc);
+                });
+            }
+        }
+    }
+
+    #[test]
+    fn the_cards_go_back_to_the_corner_when_the_work_area_changes() {
+        for (message, wparam) in [
+            (WM_SETTINGCHANGE, SPI_SETWORKAREA as usize),
+            (WM_DISPLAYCHANGE, 32),
+        ] {
+            with_card(done, |card| unsafe {
+                let place = || {
+                    let mut rect: RECT = zeroed();
+                    GetWindowRect(card.hwnd, &mut rect);
+                    (rect.left, rect.top)
+                };
+                let corner = place();
+                SetWindowPos(
+                    card.hwnd,
+                    null_mut(),
+                    5,
+                    5,
+                    0,
+                    0,
+                    SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+                SendMessageW(card.hwnd, message, wparam, 0);
+                assert_eq!(place(), corner, "message {message:#x}");
+            });
+        }
+    }
+
+    #[test]
+    fn a_classic_card_s_bar_stands_out_from_its_track_in_every_state() {
+        for dark in [false, true] {
+            let colours = unsafe { colours(dark, false) };
+            for state in [
+                JobState::Downloading,
+                JobState::Completed,
+                JobState::Paused,
+                JobState::Failed,
+            ] {
+                let bar = state_colour(&job("a.bin", state, 1, Some(2)), &colours);
+                let ratio = contrast(bar, colours.track);
+                assert!(ratio >= 3.0, "dark {dark}, {state:?}: {ratio:.2}:1");
+            }
+        }
+    }
 }

@@ -2116,6 +2116,7 @@ fn the_texts_that_state_a_count_are_worded_for_one_and_for_several_in_every_lang
     });
 }
 
+mod dialogs;
 mod main_window;
 
 mod window_placement {
