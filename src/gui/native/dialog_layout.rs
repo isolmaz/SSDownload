@@ -549,8 +549,8 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
                 line,
             );
 
-            // Gelişmiş: the remaining transfer limits, the browser transfer
-            // switch and logging. Eşzamanlı indirme and Bağlantı sayısı are laid
+            // Gelişmiş: the remaining transfer limits, the tags switch, the
+            // browser transfer switch and logging. Eşzamanlı indirme and Bağlantı sayısı are laid
             // out by the page that shows them - here in advanced mode, on Genel
             // in simple mode - so this page owns their rows only when it is the
             // one that has them.
@@ -609,7 +609,9 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
                 );
                 put(*control, advanced, field_x, y, small, line);
             }
-            let browser_y = cy + step * 6;
+            let tags_y = cy + step * 6;
+            put(f.embed_tags, advanced, cx, tags_y, cw, line);
+            let browser_y = tags_y + check_step;
             put(f.browser_transfer, advanced, cx, browser_y, cw, browser_h);
             let log_y = browser_y + browser_h + s(if look { 12 } else { 8 });
             place_static(
@@ -1689,6 +1691,7 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
                 f.external_default,
                 f.external_list,
                 f.full_verification,
+                f.embed_tags,
                 f.playlist,
                 f.playlist_items,
                 f.renew_job,
@@ -1836,7 +1839,15 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
             // laid out for a 640 px window.
             field(3, m, advanced_top, cw);
             ShowWindow(f.audio, if f.advanced { SW_SHOW } else { SW_HIDE });
-            MoveWindow(f.audio, m, advanced_top + line, cw, line, 1);
+            MoveWindow(f.audio, m, advanced_top + line, half, line, 1);
+            MoveWindow(
+                f.embed_tags,
+                m + half + gap,
+                advanced_top + line,
+                half,
+                line,
+                1,
+            );
             let lists_y = advanced_top + scale(50, dlg.dpi);
             field(4, m, lists_y, half);
             field(5, m + half + gap, lists_y, half);
@@ -1869,6 +1880,7 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
                 f.external_default,
                 f.external_list,
                 f.full_verification,
+                f.embed_tags,
                 f.playlist,
                 GetDlgItem(dlg.hwnd, ID_MEDIA_EXTERNAL_ADD),
                 GetDlgItem(dlg.hwnd, ID_MEDIA_EXTERNAL_REMOVE),
@@ -2761,6 +2773,7 @@ unsafe fn media_rows(dlg: &DialogUi, f: &MediaFields) -> Vec<Vec<Cell>> {
                 ),
             ],
             vec![check_cell(dlg, f.full_verification)],
+            vec![check_cell(dlg, f.embed_tags)],
             vec![
                 field(label(4), f.audio_tracks, Width::Flex, dlg.dpi).tall(lists),
                 field(label(5), f.subtitles, Width::Flex, dlg.dpi).tall(lists),

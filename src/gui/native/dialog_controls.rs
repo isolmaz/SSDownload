@@ -637,6 +637,16 @@ pub(super) unsafe fn create_kind_controls(dlg: &mut DialogUi) {
             );
             f.retry = dialog_edit(dlg.hwnd, dlg.font, S_RETRY, false, true);
             set_text(f.retry, &f.value.retry_limit.to_string());
+            f.embed_tags = dialog_check(
+                dlg.hwnd,
+                dlg.font,
+                crate::i18n::ui(
+                    "Başlık, kapak ve bölümleri medya dosyasına yaz",
+                    "Write title, cover and chapters into media files",
+                ),
+                S_EMBED_TAGS,
+            );
+            set_check(f.embed_tags, f.value.embed_tags);
             f.browser_transfer = dialog_check_wrapped(
                 dlg.hwnd,
                 dlg.font,
@@ -1784,6 +1794,16 @@ pub(super) unsafe fn create_kind_controls(dlg: &mut DialogUi) {
                 combo_add(f.audio, a);
             }
             combo_select(f.audio, 0);
+            f.embed_tags = dialog_check(
+                dlg.hwnd,
+                dlg.font,
+                crate::i18n::ui(
+                    "Başlık, kapak ve bölümleri medya dosyasına yaz",
+                    "Write title, cover and chapters into media files",
+                ),
+                M_EMBED_TAGS,
+            );
+            set_check(f.embed_tags, f.base.embed_tags == Some(true));
             dialog_label(
                 dlg.hwnd,
                 dlg.font,
