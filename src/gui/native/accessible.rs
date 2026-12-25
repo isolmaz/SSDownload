@@ -4,7 +4,10 @@
 use super::*;
 use windows_sys::core::GUID;
 use windows_sys::Win32::System::{
-    Com::{CoCreateInstance, CLSCTX_INPROC_SERVER},
+    Com::{
+        CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER,
+        COINIT_APARTMENTTHREADED,
+    },
     Variant::{VARIANT, VT_I4},
 };
 use windows_sys::Win32::UI::Accessibility::ROLE_SYSTEM_ALERT;
@@ -14,10 +17,17 @@ const IID_IACC_PROP_SERVICES: GUID = GUID::from_u128(0x6e26e776_04f0_495d_80e4_3
 const PROPID_ACC_NAME: GUID = GUID::from_u128(0x608d3df8_8128_4aa7_a428_f55e49267291);
 const PROPID_ACC_ROLE: GUID = GUID::from_u128(0xcb905ff2_7bd1_4c05_b3c8_e6c241364d70);
 
-struct PropServices(*mut c_void);
+/// The service, with COM held open on this thread for as long as it is used: without that it lives
+/// only while some other thread keeps COM open.
+struct PropServices {
+    services: *mut c_void,
+    com: bool,
+}
 
 impl PropServices {
     unsafe fn create() -> Option<Self> {
+        // Fails on a thread that runs COM in the other mode, which serves as well.
+        let com = CoInitializeEx(null(), COINIT_APARTMENTTHREADED as u32) >= 0;
         let mut services: *mut c_void = null_mut();
         let created = CoCreateInstance(
             &CLSID_ACC_PROP_SERVICES,
@@ -26,11 +36,17 @@ impl PropServices {
             &IID_IACC_PROP_SERVICES,
             &mut services,
         ) >= 0;
-        (created && !services.is_null()).then_some(Self(services))
+        if created && !services.is_null() {
+            return Some(Self { services, com });
+        }
+        if com {
+            CoUninitialize();
+        }
+        None
     }
 
     unsafe fn method(&self, index: usize) -> *const c_void {
-        let vtable = *(self.0 as *const *const *const c_void);
+        let vtable = *(self.services as *const *const *const c_void);
         *vtable.add(index)
     }
 }
@@ -40,7 +56,10 @@ impl Drop for PropServices {
         unsafe {
             let release: unsafe extern "system" fn(*mut c_void) -> u32 =
                 std::mem::transmute(self.method(2));
-            release(self.0);
+            release(self.services);
+            if self.com {
+                CoUninitialize();
+            }
         }
     }
 }
@@ -55,7 +74,7 @@ pub(super) unsafe fn set_accessible_names(names: &[(HWND, &str)]) {
     let set: SetHwndPropStr = std::mem::transmute(services.method(7));
     for (window, name) in names {
         set(
-            services.0,
+            services.services,
             *window,
             OBJID_CLIENT as u32,
             CHILDID_SELF,
@@ -76,7 +95,7 @@ pub(super) unsafe fn set_alert_role(window: HWND) {
     role.Anonymous.Anonymous.vt = VT_I4;
     role.Anonymous.Anonymous.Anonymous.lVal = ROLE_SYSTEM_ALERT as i32;
     set(
-        services.0,
+        services.services,
         window,
         OBJID_CLIENT as u32,
         CHILDID_SELF,
