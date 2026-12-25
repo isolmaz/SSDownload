@@ -795,7 +795,7 @@ fn a_retry_after_an_attempt_that_never_reached_its_source_starts_fresh() {
         }
     }
     left.sort();
-    assert_eq!(left, [".owner", ".request"], "{first:#}");
+    assert_eq!(left, [".fragments", ".owner", ".request"], "{first:#}");
 
     let output = fixture
         .download(&TransferControl::default(), 4)
