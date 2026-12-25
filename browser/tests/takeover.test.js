@@ -210,7 +210,8 @@ for (const [label, end] of [
   assert.deepEqual(h.storage.local.takeovers, []);
 });
 
-test("a download the user confirmed in the app waits for its job like any other", async () => {
+// The user has answered in the app, a job waits there, and the app is closed for a while.
+async function answeredThenClosed() {
   const h = await askedAbout();
   await h.advance(5000);
   h.desktop.status = queued;
@@ -218,10 +219,27 @@ test("a download the user confirmed in the app waits for its job like any other"
   h.desktop.running = false;
   await h.advance(120000);
   assert.deepEqual(states(h), [[FILM.url, "in_progress", true]], "a closed app keeps its jobs");
-  Object.assign(h.desktop, { running: true, status: unknown });
+  h.desktop.running = true;
+  return h;
+}
+
+test("a download the user confirmed in the app arrives once, also when the app is restarted before its first byte", async () => {
+  const h = await answeredThenClosed();
   await h.advance(60000);
-  assert.deepEqual(states(h), [[FILM.url, "in_progress", true]], "the user removed the job, perhaps on purpose");
+  assert.deepEqual(states(h), [[FILM.url, "in_progress", true]]);
+  h.desktop.status = received;
+  await h.advance(60000);
+  assert.deepEqual(states(h), []);
   assert.deepEqual(h.notices(), []);
+});
+
+test("a download of the list the user chose instead is forgotten when the app restarts, so the browser continues", async () => {
+  const h = await answeredThenClosed();
+  h.desktop.status = unknown;
+  await h.advance(60000);
+  assert.deepEqual(states(h), [[FILM.url, "in_progress", false]]);
+  assert.deepEqual(h.notices(), RETURNED);
+  assert.deepEqual(h.storage.local.takeovers, []);
 });
 
 test("a job that the app named at once and that is gone leaves the copy as it is", async () => {

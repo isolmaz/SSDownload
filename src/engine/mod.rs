@@ -428,6 +428,8 @@ struct Actor {
     active: HashMap<String, ActiveJob>,
     retry_at: HashMap<String, Instant>,
     retry_connection_caps: HashMap<String, u8>,
+    /// The jobs whose next run only finishes what they recorded of a live stream.
+    finishing: BTreeSet<String>,
     /// The most bytes each job has retained so far in this session. An attempt is progress
     /// only above it, so work that is discarded and fetched again cannot renew the budget.
     retained_high: HashMap<String, u64>,
@@ -670,6 +672,7 @@ impl Engine {
                     active: HashMap::new(),
                     retry_at: HashMap::new(),
                     retry_connection_caps: HashMap::new(),
+                    finishing: BTreeSet::new(),
                     retained_high: HashMap::new(),
                     source_refresh: HashMap::new(),
                     source_refresh_workers: HashMap::new(),
@@ -1504,7 +1507,7 @@ impl Actor {
     }
 
     fn start_now(&mut self, id: &str) -> Result<()> {
-        let mut job = self
+        let job = self
             .jobs
             .get(id)
             .cloned()
@@ -1531,6 +1534,11 @@ impl Actor {
         if job.state == JobState::AwaitingSource {
             return Err(source_refresh_required());
         }
+        self.start_first(job)
+    }
+
+    /// Starts `job` outside every window, quota and concurrency limit.
+    fn start_first(&mut self, mut job: Job) -> Result<()> {
         job.force_start = true;
         job.state = JobState::Queued;
         job.request.start_at = None;
@@ -1540,30 +1548,45 @@ impl Actor {
         self.store.save_job(&job)?;
         self.rearm(&job);
         // A run that is still ending makes way for the new one.
-        if let Some(active) = self.active.get_mut(id) {
+        if let Some(active) = self.active.get_mut(&job.id) {
             active.desired = DesiredStop::Resume;
         }
-        self.jobs.insert(id.into(), job);
+        self.jobs.insert(job.id.clone(), job);
         self.publish();
         Ok(())
     }
 
-    /// Ends a running live recording now; the download keeps what it recorded.
+    /// Ends a live recording now and keeps what it holds. A job that does not run is started for
+    /// that, and asks its source for nothing.
     fn finish_recording(&mut self, id: &str) -> Result<()> {
-        let recording = self
+        let running = self
             .active
             .get(id)
-            .filter(|active| keepable_recording(active));
-        let Some(active) = recording else {
-            bail!(
-                "{}",
-                crate::i18n::ui(
-                    "Bu iş şu an canlı yayın kaydetmiyor",
-                    "This job is not recording a live stream right now"
-                )
-            );
-        };
-        active.control.finish_recording();
+            .filter(|active| matches!(active.desired, DesiredStop::None));
+        if let Some(active) = running.filter(|active| keepable_recording(active)) {
+            active.control.finish_recording_for_user();
+        } else {
+            let recording = self.jobs.get(id).filter(|job| {
+                running.is_none()
+                    && job.live
+                    && job.remove_requested.is_none()
+                    && (job.state == JobState::Failed || !job.state.is_terminal())
+            });
+            let Some(job) = recording.cloned() else {
+                bail!(
+                    "{}",
+                    crate::i18n::ui(
+                        "Bu iş şu an canlı yayın kaydetmiyor",
+                        "This job is not recording a live stream right now"
+                    )
+                );
+            };
+            self.start_first(job)?;
+            self.finishing.insert(id.into());
+            // A new address is not needed any more.
+            self.cancel_source_refresh_workers(id);
+            self.source_refresh.remove(id);
+        }
         crate::logging::record_job(id, crate::logging::Event::info("job.live_finish"));
         Ok(())
     }
@@ -2201,8 +2224,11 @@ impl Actor {
         preserve_refresh_contract(&grant.request, &mut request);
 
         let output = refresh_output_path(&job)?;
-        let use_media = uses_media_refresh(&request);
+        let use_media = job.live || uses_media_refresh(&request);
         let control = TransferControl::default();
+        if job.live {
+            control.mark_live();
+        }
         let thread_control = control.clone();
         let paths = self.paths.clone();
         let network = self.network.clone();
@@ -2323,7 +2349,10 @@ impl Actor {
         }
         let output = refresh_output_path(&job)?;
         let state_path = append_path_suffix(&output, ".ssdownload.state");
-        let state_backup = (!active.restart && state_path.exists())
+        // What no download brings back stays, and so the job starts nothing over.
+        let restart = active.restart
+            && !matches!(&prepared, PreparedSourceRefresh::Media(prepared) if prepared.keeps_the_work());
+        let state_backup = (!restart && state_path.exists())
             .then(|| {
                 fs::read(&state_path).context(crate::i18n::ui(
                     "Kaynak kimliği kaydı yedeklenemedi",
@@ -2336,12 +2365,12 @@ impl Actor {
             PreparedSourceRefresh::Media(prepared) => {
                 (media::stage_source_refresh(prepared)?, false)
             }
-            PreparedSourceRefresh::Direct(prepared) if !active.restart => {
+            PreparedSourceRefresh::Direct(prepared) if !restart => {
                 (false, transfer::stage_source_refresh(prepared)?)
             }
             PreparedSourceRefresh::Direct(_) => (false, false),
         };
-        let archive = if active.restart {
+        let archive = if restart {
             archive_refresh_artifacts(&job, &output)?
         } else {
             None
@@ -2365,20 +2394,16 @@ impl Actor {
         updated.state = job_scheduling_state_at(&self.settings, &updated.request, &local);
         updated.error = None;
         updated.attempts = 0;
-        updated.downloaded = if active.restart {
-            0
-        } else {
-            updated.downloaded
-        };
-        updated.total = if active.restart { None } else { updated.total };
-        if active.restart {
+        updated.downloaded = if restart { 0 } else { updated.downloaded };
+        updated.total = if restart { None } else { updated.total };
+        if restart {
             updated.ranges = None;
         }
         // The new source's range support and identity are unknown until it is fetched.
         updated.resumable = None;
         updated.phase = if updated.state == JobState::Scheduled {
             updated.state.label().into()
-        } else if active.restart {
+        } else if restart {
             crate::i18n::ui(
                 "Kaynak yenilendi; önceki parçalar arşivlendi, baştan başlayacak",
                 "The source was refreshed; the previous parts were archived and the download will start over",
@@ -2453,7 +2478,7 @@ impl Actor {
 
         // A refresh that starts the download over starts its count again; any other goes on from
         // the most the job has counted, which its last report can be below.
-        let counted = if active.restart {
+        let counted = if restart {
             0
         } else {
             self.quota_accounted
@@ -3781,6 +3806,11 @@ impl Actor {
                         let uncapped = self.allocation_with_cap(&job.request, None);
                         uncapped.direct.max(uncapped.media_fragments).max(1)
                     });
+                if result.is_err() {
+                    if let Some(job) = self.jobs.get_mut(&id) {
+                        job.live = active.control.is_live();
+                    }
+                }
                 let progressed = attempt_progressed(&mut self.retained_high, &id, &active.control);
                 let kept_nothing = matches!(active.control.retained(), Some((_, 0)));
                 if result.is_ok() || matches!(active.desired, DesiredStop::Remove { .. }) {
@@ -3937,6 +3967,7 @@ impl Actor {
     }
 
     fn forget_retry_state(&mut self, id: &str) {
+        self.finishing.remove(id);
         self.retry_connection_caps.remove(id);
         self.retained_high.remove(id);
     }
@@ -4526,9 +4557,13 @@ impl Actor {
         if job.live {
             control.mark_live();
         }
+        if self.finishing.contains(id) {
+            control.finish_recording_for_user();
+        }
         #[cfg(test)]
         if tests::pretends_live(id) {
             control.mark_live();
+            tests::note_start(id, control.finish_requested_by_user());
         }
         job.state = JobState::Connecting;
         job.phase = crate::i18n::ui("Bağlanıyor", "Connecting").into();
@@ -5149,6 +5184,8 @@ fn run_job(
     let (use_media, prepared) = match request.kind {
         DownloadKind::Video | DownloadKind::Audio => (true, None),
         DownloadKind::File => (transfer::request_requires_media_pipeline(&request), None),
+        // Only the media tools record, and the address need not answer any more.
+        DownloadKind::Auto if control.finish_requested() => (true, None),
         DownloadKind::Auto if transfer::holds_whole_file(&request, output) => (false, None),
         DownloadKind::Auto => transfer::prepare_auto(&request, control, network)?,
     };
@@ -5874,7 +5911,18 @@ fn attempt_failure(
     error: anyhow::Error,
     control: &TransferControl,
 ) -> TransferFailure {
-    let failure = transfer_failure(request, error);
+    let mut failure = transfer_failure(request, error);
+    // A job that recorded a live stream and still holds something.
+    if control.is_live() && matches!(control.retained(), Some((_, kept)) if kept > 0) {
+        failure.message = format!(
+            "{} {}",
+            failure.message,
+            crate::i18n::ui(
+                "Kaydedilenler duruyor: “Canlı kaydı bitir ve kaydet” onları kaynağa sormadan kaydeder.",
+                "What was recorded is kept: “Finish live recording and keep it” saves it without asking the source.",
+            )
+        );
+    }
     TransferFailure {
         throttled: failure.throttled || control.throttled(),
         ..failure

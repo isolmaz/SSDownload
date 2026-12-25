@@ -15,6 +15,8 @@ pub(super) const INFO_LEASE_PREFIX: &str = "ssdownload-source-info-";
 pub(super) const PINNED_LEASE_PREFIX: &str = "ssdownload-pinned-source-";
 /// The folder of a workspace that holds the files of a job with several until it is published.
 pub(super) const READY_DIR: &str = "ready";
+/// The fingerprint of the request that a source refresh gives the job.
+const REQUEST_PENDING_FILE: &str = ".request.pending";
 
 pub(super) fn without_media_extension(output: &Path) -> PathBuf {
     let known = output
@@ -150,28 +152,18 @@ impl OutputPlan {
             }
             let ready = self.workspace.join(READY_DIR);
             fs::create_dir_all(&ready)?;
-            for path in completed {
-                let given = names.get(path);
-                let path = self.checked_output(path)?;
-                let name = path.file_name().context(crate::i18n::ui(
-                    "Dosya adı eksik",
-                    "The file name is missing",
-                ))?;
-                let name = given
-                    .cloned()
-                    .unwrap_or_else(|| name.to_string_lossy().into());
-                let mut target = ready.join(crate::engine::safe_filename(&name, "item"));
-                if given.is_some() && target.exists() {
-                    // The parts were counted anew after a publication that was cut off, so the file
-                    // that is there can be another one.
-                    let mut free = (1..).map(|index| crate::output::numbered(&target, index));
-                    target = free.find(|free| !free.exists()).unwrap_or(target);
+            let mut moved = Vec::new();
+            let published = self
+                .fill_ready(&ready, completed, names, &mut moved)
+                .and_then(|()| crate::output::publish(&ready, &without_media_extension(output)));
+            if published.is_err() {
+                // The next attempt starts from the files as they were.
+                for (path, target) in &moved {
+                    let _ = fs::rename(target, path);
                 }
-                if !target.exists() {
-                    fs::rename(&path, &target)?;
-                }
+                let _ = fs::remove_dir(&ready);
             }
-            crate::output::publish(&ready, &without_media_extension(output))?
+            published?
         } else {
             let last = last.context(crate::i18n::ui(
                 "Tamamlanan medya dosyası bulunamadı",
@@ -192,6 +184,40 @@ impl OutputPlan {
         // A cleanup failure must not turn an already published video into a duplicate retry.
         let _ = remove_workspace(&self.workspace, &self.owner);
         Ok(final_path)
+    }
+
+    /// Moves the `completed` files into the folder that is published, and records in `moved` where
+    /// each of them came from.
+    fn fill_ready(
+        &self,
+        ready: &Path,
+        completed: &HashSet<PathBuf>,
+        names: &BTreeMap<PathBuf, String>,
+        moved: &mut Vec<(PathBuf, PathBuf)>,
+    ) -> Result<()> {
+        for path in completed {
+            let given = names.get(path);
+            let path = self.checked_output(path)?;
+            let name = path.file_name().context(crate::i18n::ui(
+                "Dosya adı eksik",
+                "The file name is missing",
+            ))?;
+            let name = given
+                .cloned()
+                .unwrap_or_else(|| name.to_string_lossy().into());
+            let mut target = ready.join(crate::engine::safe_filename(&name, "item"));
+            if given.is_some() && target.exists() {
+                // What a publication that was cut off has left here can be a shorter recording or
+                // another part of it.
+                let mut free = (1..).map(|index| crate::output::numbered(&target, index));
+                target = free.find(|free| !free.exists()).unwrap_or(target);
+            }
+            if !target.exists() {
+                fs::rename(&path, &target)?;
+                moved.push((path, target));
+            }
+        }
+        Ok(())
     }
 
     /// Whether a publication that was cut off, or `keep_unexplained_parts`, has left finished files.
@@ -462,7 +488,12 @@ fn ensure_same_request(workspace: &Path, fingerprint: &str) -> Result<()> {
         anyhow!("{}", unreadable_record(&error))
     })?;
     if recorded != fingerprint {
-        bail!(crate::i18n::ui("Bu hedefin geçici dosyaları başka bir indirmeye ait. Yeni bir dosya adı seçin.", "The temporary files for this target belong to another download. Choose a new file name."));
+        let renewed = workspace.join(REQUEST_PENDING_FILE);
+        if fs::read_to_string(&renewed).ok().as_deref() != Some(fingerprint) {
+            bail!(crate::i18n::ui("Bu hedefin geçici dosyaları başka bir indirmeye ait. Yeni bir dosya adı seçin.", "The temporary files for this target belong to another download. Choose a new file name."));
+        }
+        crate::recovery::atomic_write(&workspace.join(".request"), fingerprint.as_bytes())?;
+        fs::remove_file(renewed)?;
     }
     Ok(())
 }
@@ -663,9 +694,22 @@ pub(crate) struct PreparedSourceRefresh {
     action: PreparedSourceRefreshAction,
 }
 
+impl PreparedSourceRefresh {
+    /// Whether the job goes on beside what it has, even where the user wants to start over.
+    pub(crate) fn keeps_the_work(&self) -> bool {
+        matches!(self.action, PreparedSourceRefreshAction::Keep { .. })
+    }
+}
+
 #[derive(Debug)]
 pub(super) enum PreparedSourceRefreshAction {
     Noop,
+    /// The work folder holds what may not be there to be downloaded again.
+    Keep {
+        workspace: PathBuf,
+        owner: String,
+        request: String,
+    },
     Reuse {
         workspace: PathBuf,
         owner: String,
@@ -674,6 +718,35 @@ pub(super) enum PreparedSourceRefreshAction {
     },
 }
 
+/// The work folder of `output` and its owner, if it holds a live recording or finished items of a
+/// playlist. `was_live` says that the job recorded a live stream when it last ran, whose files
+/// version 1.12.1 left without a record.
+fn irreplaceable_work(
+    request: &AddRequest,
+    output: &Path,
+    was_live: bool,
+) -> Result<Option<(PathBuf, String)>> {
+    if !output.parent().is_some_and(Path::exists) {
+        return Ok(None);
+    }
+    let owner = crate::output::identity(output)?;
+    let workspace = workspace_path(output, &owner);
+    if !workspace.exists() {
+        return Ok(None);
+    }
+    verify_workspace(&workspace, &owner)?;
+    let unrecorded = was_live && !workspace.join(MEDIA_SOURCE_FILE).exists();
+    let finished = request.playlist
+        && (!finished_entries(&workspace, &BTreeSet::new())?.is_empty()
+            || !file_names(&workspace.join(READY_DIR))
+                .unwrap_or_default()
+                .is_empty());
+    let kept =
+        unrecorded || finished || LiveRun::earlier(output, request.playlist, false)?.is_some();
+    Ok(kept.then_some((workspace, owner)))
+}
+
+/// `control` is live for a job that recorded a live stream when it last ran.
 pub(crate) fn prepare_source_refresh(
     paths: &AppPaths,
     previous: &AddRequest,
@@ -694,6 +767,16 @@ pub(crate) fn prepare_source_refresh(
             "Kaynak yenilemesi seçilen görüntü/ses/altyazı kimliğini değiştiremez",
             "A source refresh cannot change the selected video/audio/subtitle identity"
         ));
+    }
+    // An archive is deleted with the job's work once the new download is complete.
+    if let Some((workspace, owner)) = irreplaceable_work(previous, output, control.is_live())? {
+        return Ok(PreparedSourceRefresh {
+            action: PreparedSourceRefreshAction::Keep {
+                workspace,
+                owner,
+                request: request_fingerprint(next)?,
+            },
+        });
     }
     // The engine's job-level archive owns explicit restart and its rollback.
     // Media preparation stays pure and does not move retained work.
@@ -795,14 +878,27 @@ pub(crate) fn prepare_source_refresh(
 }
 
 pub(crate) fn stage_source_refresh(prepared: &PreparedSourceRefresh) -> Result<bool> {
-    let PreparedSourceRefreshAction::Reuse {
-        workspace,
-        owner,
-        pending_state,
-        pending_pinned,
-    } = &prepared.action
-    else {
-        return Ok(false);
+    let (workspace, owner, pending_state, pending_pinned) = match &prepared.action {
+        PreparedSourceRefreshAction::Noop => return Ok(false),
+        PreparedSourceRefreshAction::Keep {
+            workspace,
+            owner,
+            request,
+        } => {
+            verify_workspace(workspace, owner)?;
+            // The next run takes it over once the job is saved with the new address.
+            crate::recovery::atomic_write(
+                &workspace.join(REQUEST_PENDING_FILE),
+                request.as_bytes(),
+            )?;
+            return Ok(true);
+        }
+        PreparedSourceRefreshAction::Reuse {
+            workspace,
+            owner,
+            pending_state,
+            pending_pinned,
+        } => (workspace, owner, pending_state, pending_pinned),
     };
     verify_workspace(workspace, owner)?;
     crate::recovery::atomic_write(&workspace.join(MEDIA_PINNED_PENDING_FILE), pending_pinned)?;
@@ -849,7 +945,11 @@ pub(crate) fn cancel_source_refresh(output: &Path) -> Result<()> {
     let workspace = workspace_path(output, &owner);
     if workspace.exists() {
         verify_workspace(&workspace, &owner)?;
-        for name in [MEDIA_SOURCE_PENDING_FILE, MEDIA_PINNED_PENDING_FILE] {
+        for name in [
+            MEDIA_SOURCE_PENDING_FILE,
+            MEDIA_PINNED_PENDING_FILE,
+            REQUEST_PENDING_FILE,
+        ] {
             let pending = workspace.join(name);
             if pending.exists() {
                 fs::remove_file(pending)?;

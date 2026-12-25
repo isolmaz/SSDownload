@@ -108,7 +108,7 @@ impl MainWindow {
     }
 
     /// Selects the row of the download `id` and no other.
-    unsafe fn select_only(&self, id: &str) {
+    pub(super) unsafe fn select_only(&self, id: &str) {
         let row = (*self.raw).visible_ids.iter().position(|row| row == id);
         let mut item: LVITEMW = zeroed();
         item.stateMask = LVIS_SELECTED;

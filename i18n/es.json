@@ -1863,12 +1863,14 @@
   "{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.": "Las descargas de {kind} están desactivadas para el modo de uso actual. Se pueden activar en Configuración > Modo de uso.",
   "The folder of the download cannot be reached now; its files stay where they are": "Ahora no se puede acceder a la carpeta de la descarga; sus archivos siguen en su sitio",
   "The file could not be checked because of a problem on this computer: {0}": "No se pudo comprobar el archivo por un problema en este equipo: {0}",
-  "The stream ended while this download was stopped; the file holds what was recorded until then": "La emisión terminó mientras esta descarga estaba detenida; el archivo contiene lo grabado hasta entonces",
   "These unfinished files can be live recordings of an earlier version and were saved as they are: {0}": "Estos archivos sin terminar pueden ser grabaciones en directo de una versión anterior y se guardaron tal como están: {0}",
   "The recording could not be joined into one file; it was saved in {0} files": "La grabación no se pudo unir en un solo archivo; se guardó en {0} archivos",
   "Short pieces of the recording that could not be read were left out: {0}": "Se omitieron fragmentos cortos de la grabación que no se pudieron leer: {0}",
   "The recording did not pass the check; parts of it can be damaged or missing: {0}": "La grabación no superó la comprobación; puede haber partes dañadas o ausentes: {0}",
   "Parts of the recording that could not be processed were saved as they were recorded, without a check: {0}": "Las partes de la grabación que no se pudieron procesar se guardaron tal como se grabaron, sin comprobación: {0}",
   "Unfinished downloads and recordings are deleted in either case. To keep a recording, finish it first.": "Las descargas y grabaciones sin terminar se eliminan en ambos casos. Para conservar una grabación, termínela primero.",
-  "Cancel the download \"{name}\"?\n\nUnfinished files are deleted, recordings included; finished output is kept.": "¿Cancelar la descarga «{name}»?\n\nSe eliminan los archivos sin terminar, incluidas las grabaciones; el resultado terminado se conserva."
+  "Cancel the download \"{name}\"?\n\nUnfinished files are deleted, recordings included; finished output is kept.": "¿Cancelar la descarga «{name}»?\n\nSe eliminan los archivos sin terminar, incluidas las grabaciones; el resultado terminado se conserva.",
+  "The stream ended while nothing was being recorded; the file holds what was recorded until then": "La emisión terminó mientras no se estaba grabando nada; el archivo contiene lo grabado hasta entonces",
+  "These playlist items did not pass the check and were saved as they are: {0}": "Estos elementos de la lista no superaron la comprobación y se guardaron tal como están: {0}",
+  "What was recorded is kept: “Finish live recording and keep it” saves it without asking the source.": "Lo grabado se conserva: «Terminar la grabación en directo y conservarla» lo guarda sin consultar la fuente."
 }

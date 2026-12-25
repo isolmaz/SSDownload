@@ -16,6 +16,19 @@ pub(super) fn pretends_live(id: &str) -> bool {
     LIVE_JOBS.lock().unwrap().contains(id)
 }
 
+/// Whether each start of a job that pretends to be live was to finish its recording.
+static LIVE_STARTS: Mutex<Vec<(String, bool)>> = Mutex::new(Vec::new());
+
+pub(super) fn note_start(id: &str, finishing: bool) {
+    LIVE_STARTS.lock().unwrap().push((id.to_owned(), finishing));
+}
+
+fn live_starts(id: &str) -> Vec<bool> {
+    let starts = LIVE_STARTS.lock().unwrap();
+    let of_job = starts.iter().filter(|(job, _)| job == id);
+    of_job.map(|(_, finishing)| *finishing).collect()
+}
+
 const NEVER_MATCHING_CHECKSUM: &str =
     "0000000000000000000000000000000000000000000000000000000000000000";
 
@@ -4865,6 +4878,160 @@ fn every_run_of_a_live_recording_counts_in_full() {
     });
 
     assert_eq!(consumed_quota_bytes(&engine, &queue), 800_000);
+    engine.shutdown();
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// The recording is a file of a server here, which does not know of a finish.
+#[test]
+fn a_recording_is_finished_from_every_state_that_leaves_it_unfinished() {
+    let root = std::env::temp_dir().join(format!("ssdownload-engine-finish-{}", Uuid::new_v4()));
+    let server = FileServer::start(vec![("/live.bin".into(), vec![4; 4096], true)]);
+    let engine = Engine::open(AppPaths::new(root.clone()).unwrap()).unwrap();
+    let add = |path: &str| {
+        let request = AddRequest {
+            page_url: Some("https://example.test/watch/live".into()),
+            start_at: Some(Utc::now().timestamp() + 3600),
+            ..file_request(server.url(path), &root.join("out"))
+        };
+        let id = engine.add(request).unwrap().remove(0);
+        assert!(engine.finish_recording(&id).is_err(), "it recorded nothing");
+        mark_as_live_recording(&id);
+        engine.start_now(&id).unwrap();
+        id
+    };
+    let runs = |path: &str| {
+        let hits = server.hits.lock().unwrap();
+        hits.iter().filter(|hit| *hit == path).count()
+    };
+    let wait_for = |id: &str, state: JobState, starts: &[bool]| {
+        wait_until("the job to end its run", || {
+            live_starts(id) == starts && job_state(&engine, id) == state
+        });
+    };
+
+    let failed = add("/missing.bin");
+    wait_for(&failed, JobState::Failed, &[false]);
+    engine.finish_recording(&failed).unwrap();
+    wait_for(&failed, JobState::Failed, &[false, true]);
+    // A refresh was begun and not completed.
+    engine.begin_source_refresh(&failed).unwrap();
+    engine.finish_recording(&failed).unwrap();
+    wait_for(&failed, JobState::Failed, &[false, true, true]);
+    engine.resume(&failed).unwrap();
+    wait_for(&failed, JobState::Failed, &[false, true, true, false]);
+
+    let paused = add("/live.bin");
+    wait_until("the recording to run", || runs("/live.bin") > 0);
+    report_downloaded(&engine, &paused, &[1000]);
+    engine.pause(&paused).unwrap();
+    wait_for(&paused, JobState::Paused, &[false]);
+    engine.finish_recording(&paused).unwrap();
+    server.release();
+    wait_for(&paused, JobState::Completed, &[false, true]);
+    assert!(engine.finish_recording(&paused).is_err(), "it is complete");
+
+    engine.shutdown();
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// The kind of this job was left to the app, which asks the address for it.
+#[test]
+fn a_recording_is_finished_without_asking_its_address_what_it_is() {
+    let root = std::env::temp_dir().join(format!("ssdownload-engine-auto-{}", Uuid::new_v4()));
+    let server = FileServer::start(vec![("/channel".into(), vec![4; 4096], true)]);
+    let engine = Engine::open(AppPaths::new(root.clone()).unwrap()).unwrap();
+    let id = engine
+        .add(AddRequest {
+            kind: DownloadKind::Auto,
+            start_at: Some(Utc::now().timestamp() + 3600),
+            ..file_request(server.url("/channel"), &root.join("out"))
+        })
+        .unwrap()
+        .remove(0);
+    mark_as_live_recording(&id);
+    let asked = || server.hits.lock().unwrap().len();
+    engine.start_now(&id).unwrap();
+    wait_until("the recording to run", || asked() > 0);
+    report_downloaded(&engine, &id, &[1000]);
+    engine.pause(&id).unwrap();
+    let before = asked();
+
+    engine.finish_recording(&id).unwrap();
+    server.release();
+    // There are no media tools here.
+    wait_until("the job to end its run", || {
+        live_starts(&id) == [false, true] && job_state(&engine, &id) == JobState::Failed
+    });
+
+    assert_eq!(asked(), before);
+    engine.shutdown();
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn the_error_of_a_job_that_holds_a_recording_names_the_way_to_it() {
+    let message = |live: bool, kept: u64| {
+        let control = TransferControl::default();
+        if live {
+            control.mark_live();
+        }
+        control.set_retained(0, kept);
+        let request = AddRequest {
+            url: "https://example.test/live".into(),
+            ..AddRequest::default()
+        };
+        attempt_failure(&request, anyhow!("the page is gone"), &control).message
+    };
+    let way = "Canlı kaydı bitir ve kaydet";
+    assert!(message(true, 5).contains(way) && message(true, 5).contains("the page is gone"));
+    assert!(!message(true, 0).contains(way));
+    assert!(!message(false, 5).contains(way));
+}
+
+#[test]
+fn a_restart_with_a_refreshed_source_leaves_a_recording_in_the_work_folder() {
+    let root = std::env::temp_dir().join(format!("ssdownload-engine-kept-{}", Uuid::new_v4()));
+    let engine = Engine::open(AppPaths::new(root.clone()).unwrap()).unwrap();
+    let page = "https://example.test/watch/live";
+    let id = engine
+        .add(AddRequest {
+            kind: DownloadKind::Video,
+            page_url: Some(page.into()),
+            start_at: Some(Utc::now().timestamp() + 3600),
+            ..file_request("https://example.test/live.m3u8".into(), &root.join("out"))
+        })
+        .unwrap()
+        .remove(0);
+    let job = job_of(&engine, &id);
+    let folder = job.work_dir.clone().unwrap();
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join(".job"), &id).unwrap();
+    let output = folder.join(job.path.file_name().unwrap());
+    let owner = crate::output::identity(&output).unwrap();
+    let work = folder.join(".ssdownload-work").join(&owner);
+    fs::create_dir_all(&work).unwrap();
+    for (name, content) in [
+        (".owner", owner.as_str()),
+        (".request", "the request before"),
+        (".live", "{\"entries\":[\"\"]}"),
+        ("media.mp4.part", "recorded"),
+    ] {
+        fs::write(work.join(name), content).unwrap();
+    }
+
+    let ticket = engine.begin_source_refresh(&id).unwrap();
+    let mut request = (*ticket.request).clone();
+    request.url = "https://example.test/renewed.m3u8".into();
+    engine
+        .complete_source_refresh(&id, &ticket.token, request, true)
+        .unwrap();
+
+    let job = job_of(&engine, &id);
+    assert_eq!(job.state, JobState::Scheduled, "{:?}", job.error);
+    assert_eq!(job.request.url, "https://example.test/renewed.m3u8");
+    let recording = fs::read_to_string(work.join("media.mp4.part")).unwrap();
+    assert_eq!(recording, "recorded");
     engine.shutdown();
     fs::remove_dir_all(root).unwrap();
 }

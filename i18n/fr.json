@@ -1863,12 +1863,14 @@
   "{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.": "Les téléchargements de type {kind} sont désactivés pour votre mode d'utilisation. Activez-les dans Paramètres > Mode d'utilisation.",
   "The folder of the download cannot be reached now; its files stay where they are": "Le dossier du téléchargement est inaccessible pour le moment ; ses fichiers restent en place",
   "The file could not be checked because of a problem on this computer: {0}": "Le fichier n'a pas pu être vérifié à cause d'un problème sur cet ordinateur : {0}",
-  "The stream ended while this download was stopped; the file holds what was recorded until then": "La diffusion s'est terminée pendant que ce téléchargement était arrêté ; le fichier contient ce qui a été enregistré jusque-là",
   "These unfinished files can be live recordings of an earlier version and were saved as they are: {0}": "Ces fichiers inachevés peuvent être des enregistrements en direct d'une version antérieure et ont été enregistrés tels quels : {0}",
   "The recording could not be joined into one file; it was saved in {0} files": "L'enregistrement n'a pas pu être réuni en un seul fichier ; il a été enregistré dans {0} fichiers",
   "Short pieces of the recording that could not be read were left out: {0}": "De courts passages de l'enregistrement qui n'ont pas pu être lus ont été omis : {0}",
   "The recording did not pass the check; parts of it can be damaged or missing: {0}": "L'enregistrement n'a pas réussi la vérification ; des parties peuvent être endommagées ou manquantes : {0}",
   "Parts of the recording that could not be processed were saved as they were recorded, without a check: {0}": "Les parties de l'enregistrement qui n'ont pas pu être traitées ont été conservées telles qu'enregistrées, sans vérification : {0}",
   "Unfinished downloads and recordings are deleted in either case. To keep a recording, finish it first.": "Les téléchargements et enregistrements inachevés sont supprimés dans les deux cas. Pour conserver un enregistrement, terminez-le d'abord.",
-  "Cancel the download \"{name}\"?\n\nUnfinished files are deleted, recordings included; finished output is kept.": "Annuler le téléchargement « {name} » ?\n\nLes fichiers inachevés sont supprimés, enregistrements compris ; la sortie terminée est conservée."
+  "Cancel the download \"{name}\"?\n\nUnfinished files are deleted, recordings included; finished output is kept.": "Annuler le téléchargement « {name} » ?\n\nLes fichiers inachevés sont supprimés, enregistrements compris ; la sortie terminée est conservée.",
+  "The stream ended while nothing was being recorded; the file holds what was recorded until then": "La diffusion s'est terminée alors que rien n'était enregistré ; le fichier contient ce qui a été enregistré jusque-là",
+  "These playlist items did not pass the check and were saved as they are: {0}": "Ces éléments de la playlist n'ont pas réussi la vérification et ont été enregistrés tels quels : {0}",
+  "What was recorded is kept: “Finish live recording and keep it” saves it without asking the source.": "Ce qui a été enregistré est conservé : « Terminer l'enregistrement en direct et le conserver » le sauvegarde sans interroger la source."
 }

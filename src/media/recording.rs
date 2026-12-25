@@ -136,6 +136,11 @@ impl LiveRun {
         Some(run)
     }
 
+    /// Whether this version has recorded in the work folder.
+    pub(super) fn is_recorded(workspace: &Path) -> bool {
+        workspace.join(LIVE_RUN_FILE).exists()
+    }
+
     /// The entries the last live run recorded.
     pub(super) fn recorded_entries(workspace: &Path) -> BTreeSet<String> {
         Self::read(workspace).map_or_else(BTreeSet::new, |run| run.entries)
@@ -265,12 +270,12 @@ pub(super) fn entry_of(name: &str) -> &str {
     name.split_once(" - ").map_or("", |(number, _)| number)
 }
 
-fn is_part(name: &str) -> bool {
+pub(super) fn is_part(name: &str) -> bool {
     name.ends_with(".part")
 }
 
 /// Whether the file is the copy `copy_run` makes of a run.
-fn is_copy(name: &str) -> bool {
+pub(super) fn is_copy(name: &str) -> bool {
     name.ends_with(CUT_SHORT) || name.ends_with(WHOLE)
 }
 
@@ -474,8 +479,8 @@ impl Reconnects {
         if self.ended_unseen {
             warnings.push(
                 crate::i18n::ui(
-                    "Yayın, bu indirme durmuşken bitti; dosya o ana kadar kaydedileni içeriyor",
-                    "The stream ended while this download was stopped; the file holds what was recorded until then",
+                    "Yayın, kayıt yapılmadığı sırada bitti; dosya o ana kadar kaydedileni içeriyor",
+                    "The stream ended while nothing was being recorded; the file holds what was recorded until then",
                 )
                 .into(),
             );
@@ -743,8 +748,7 @@ pub(super) fn finished_entries(
 /// The files that `join_recording` made of the runs.
 #[derive(Debug, Default)]
 pub(super) struct Recording {
-    /// The names to publish files under whose own name is not the one: a file that is saved as it
-    /// was recorded, and every file of a stream that did not become one file.
+    /// The name every file of a recording is published under.
     pub(super) names: BTreeMap<PathBuf, String>,
     /// What the user has to know of the files.
     pub(super) warnings: Vec<String>,
@@ -767,26 +771,27 @@ pub(super) fn join_recording(
     let _ = fs::remove_dir_all(&joined);
     let mut entries = recorded_runs(&workspace, job.request, run)?;
     let mut to_join = 0;
+    let mut recording = Recording::default();
     for runs in entries.values_mut() {
         keep_longest_from_start(runs);
         match runs.as_slice() {
             [run] if job.request.kind != DownloadKind::Audio && run.finished_file().is_some() => {
-                *last = run.finished_file().cloned();
-                let reported = |path: &PathBuf| {
-                    last.as_ref().and_then(|last| last.file_name()) == path.file_name()
-                };
-                if !completed.iter().any(reported) {
-                    completed.extend(last.clone());
-                }
+                let (name, path) = run.files[0].clone();
+                let reported = completed
+                    .iter()
+                    .find(|reported| reported.file_name() == path.file_name());
+                let path = reported.cloned().unwrap_or(path);
+                completed.insert(path.clone());
+                recording.names.insert(path.clone(), name);
+                *last = Some(path);
                 runs.clear();
             }
             _ => to_join += runs.iter().map(Run::bytes).sum::<u64>(),
         }
     }
-    let mut recording = Recording::default();
     if to_join > 0 {
         fs::create_dir_all(&joined)?;
-        crate::output::require_space(&joined, to_join)?;
+        require_space(&joined, to_join)?;
         for runs in entries.into_values().filter(|runs| !runs.is_empty()) {
             let stem = runs[0].stem().to_owned();
             let parts = join_runs(job, &workspace, &joined, runs, run, &mut recording.warnings)?;
@@ -800,12 +805,11 @@ pub(super) fn join_recording(
             }
             for (number, files) in (1..).zip(parts) {
                 for (path, end) in files {
-                    if several {
-                        let name = format!("{stem} - part {number}{end}");
-                        recording.names.insert(path.clone(), name);
-                    } else if is_set_aside(&path) {
-                        recording.names.insert(path.clone(), format!("{stem}{end}"));
-                    }
+                    let name = match several {
+                        true => format!("{stem} - part {number}{end}"),
+                        false => format!("{stem}{end}"),
+                    };
+                    recording.names.insert(path.clone(), name);
                     completed.insert(path.clone());
                     *last = Some(path);
                 }
@@ -906,10 +910,10 @@ fn join_runs(
                 }
                 _ => sections.push(Section::Joined(vec![piece])),
             },
-            Err(error) if job.control.stop_requested() => return Err(error),
+            Err(error) if left_to_the_next_attempt(job, &error) => return Err(error),
             Err(error) => {
                 log_unjoined(job, &error);
-                if run.bytes() < EMPTY_RUN_BYTES {
+                if run.bytes() < EMPTY_RUN_BYTES && judges_the_content(&error) {
                     unreadable.push(run);
                 } else {
                     sections.push(Section::AsRecorded(run));
@@ -954,7 +958,7 @@ fn join_runs(
                 let end = format!(".{end}");
                 parts.push(vec![(file, end)]);
             }
-            Err(error) if job.control.stop_requested() => return Err(error),
+            Err(error) if left_to_the_next_attempt(job, &error) => return Err(error),
             Err(error) => {
                 log_unjoined(job, &error);
                 let copies = pieces.into_iter().map(|piece| piece.path);
@@ -963,6 +967,15 @@ fn join_runs(
         }
     }
     Ok(parts)
+}
+
+/// Whether `error` leaves a recording as it is to the next attempt: the job was stopped, the disk is
+/// full, or this computer kept a tool from its work. That last one can last for ever, so a recording
+/// that the user finishes is saved in spite of it.
+pub(super) fn left_to_the_next_attempt(job: &MediaJob, error: &anyhow::Error) -> bool {
+    job.control.stop_requested()
+        || disk_is_full(error)
+        || !(judges_the_content(error) || job.control.finish_requested_by_user())
 }
 
 /// Leaves the reason why a recording is not one file in the log; the user sees that it is not.
@@ -1104,6 +1117,8 @@ fn copy_run(job: &MediaJob, workspace: &Path, joined: &Path, run: &Run) -> Resul
     let forced = run.files.iter().any(|(name, _)| is_part(name));
     if let Some(shorter) = shorter_stream(ends).filter(|_| forced) {
         let trimmed = joined.join("trimmed.mkv");
+        // For the time of this step the run is on the disk three times.
+        require_space(&trimmed, path_bytes(&staged)?)?;
         let kind = ["v", "a"][shorter];
         let keep = (ends[shorter] - 1.0).max(0.0);
         let trim = [
@@ -1246,8 +1261,8 @@ fn recorded_streams(job: &MediaJob, file: &Path) -> Result<Vec<Value>> {
     // Finding the length of a long fragmented file takes thousands of seeks.
     let timeout = copy_timeout(path_bytes(file)?);
     let result = run_capture(&job.toolchain.ffprobe, &args, b"", timeout, job.control)?;
-    if let Some(reason) = machine_failure(&result) {
-        return Err(unwritten_recording(&reason));
+    if let Some(error) = kept_from_work(&result) {
+        return Err(error);
     }
     let probe: Value = serde_json::from_slice(&result.stdout).unwrap_or_default();
     let mut streams = probe["streams"].as_array().cloned().unwrap_or_default();
@@ -1269,9 +1284,12 @@ fn packets(job: &MediaJob, file: &Path) -> Result<[u64; 2]> {
     let bytes = path_bytes(file)?;
     let timeout = copy_timeout(bytes);
     let result = run_capture(&job.toolchain.ffprobe, &args, b"", timeout, job.control)?;
+    if let Some(error) = kept_from_work(&result) {
+        return Err(error);
+    }
     if !result.status.success() {
         read_through(file)?;
-        if bytes <= HEADER_BYTES && machine_failure(&result).is_none() {
+        if bytes <= HEADER_BYTES {
             return Ok([0, 0]);
         }
         return Err(unwritten_recording(&bounded_tail(
@@ -1306,6 +1324,12 @@ fn stream_ends(streams: &[Value]) -> [f64; 2] {
     })
 }
 
+/// The error of a tool that this computer kept from its work, which says nothing of the recording.
+fn kept_from_work(result: &Captured) -> Option<anyhow::Error> {
+    let reason = machine_failure(result)?;
+    Some(machine_error(&reason, unwritten_recording(&reason)))
+}
+
 fn unwritten_recording(reason: &str) -> anyhow::Error {
     anyhow!(crate::i18n::ui_format!(
         "Canlı kaydın kaydedilen kısmı dosyaya yazılamadı: {0}",
@@ -1322,8 +1346,10 @@ fn write_recording(
     output: &Path,
     timeout: Duration,
 ) -> Result<()> {
-    let written = match run_capture(&job.toolchain.ffmpeg, args, b"", timeout, job.control) {
-        Ok(result) if result.status.success() && path_bytes(output).unwrap_or(0) > 0 => {
+    let written = run_capture(&job.toolchain.ffmpeg, args, b"", timeout, job.control);
+    let written = match written.map(|result| (kept_from_work(&result), result)) {
+        Ok((Some(error), _)) => Err(error),
+        Ok((None, result)) if result.status.success() && path_bytes(output).unwrap_or(0) > 0 => {
             let unread = |line: &&str| {
                 line.contains("Error during demuxing") || line.contains("Impossible to open")
             };
@@ -1332,7 +1358,7 @@ fn write_recording(
                 None => Ok(()),
             }
         }
-        Ok(result) => Err(unwritten_recording(&bounded_tail(
+        Ok((None, result)) => Err(unwritten_recording(&bounded_tail(
             result.stderr.trim(),
             4096,
         ))),

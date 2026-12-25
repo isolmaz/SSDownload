@@ -1250,6 +1250,8 @@ pub struct TransferControl {
     /// End a live recording now and keep what was recorded. Kept apart from the stop state,
     /// which would also stop the verification that runs on the kept file.
     finish: Arc<AtomicBool>,
+    /// The user asked for that end, and not the app that closes.
+    finish_by_user: Arc<AtomicBool>,
     /// The transfer discarded the bytes it had retained and started over.
     restarted: Arc<AtomicBool>,
     /// The bytes the attempt retained when it began and when it ended, when both are known.
@@ -1301,6 +1303,13 @@ impl TransferControl {
     }
     pub fn finish_requested(&self) -> bool {
         self.finish.load(Ordering::Acquire)
+    }
+    pub fn finish_recording_for_user(&self) {
+        self.finish_by_user.store(true, Ordering::Release);
+        self.finish_recording();
+    }
+    pub fn finish_requested_by_user(&self) -> bool {
+        self.finish_by_user.load(Ordering::Acquire)
     }
     pub fn mark_restarted(&self) {
         self.restarted.store(true, Ordering::Release);

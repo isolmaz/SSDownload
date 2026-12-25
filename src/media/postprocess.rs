@@ -144,7 +144,7 @@ pub(super) fn postprocess_selected_streams(
     }
     let bytes = fs::metadata(path)?.len();
     if !selected {
-        crate::output::require_space(&staged, bytes)?;
+        require_space(&staged, bytes)?;
     }
     let args = selected_output_args(path, &subtitles, &staged, request, audio_count, additions);
     let timeout = copy_timeout(bytes);
@@ -154,6 +154,9 @@ pub(super) fn postprocess_selected_streams(
     })?;
     if !muxed.status.success() || !muxed.stderr.trim().is_empty() {
         let _ = fs::remove_file(&staged);
+        if let Some(reason) = machine_failure(&muxed) {
+            return Err(unchecked(&reason));
+        }
         if !selected {
             bail!("{}", bounded_tail(&muxed.stderr, 4096));
         }
