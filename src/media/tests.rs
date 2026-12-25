@@ -4136,7 +4136,14 @@ fn the_tool_is_told_which_formats_its_own_ffmpeg_may_read() {
     let job = (scripted, request, output);
     assert!(start_scripted(&job).is_err(), "the scripted download fails");
     let args = fs::read_to_string(job.0.root.join("args.txt")).unwrap();
-    for reader in ["Merger", "VideoRemuxer"] {
+    for reader in [
+        "Merger",
+        "VideoRemuxer",
+        "FixupM4a",
+        "FixupStretched",
+        "FixupDuplicateMoov",
+        "EmbedSubtitle",
+    ] {
         let option = format!("{reader}+ffmpeg_i:-format_whitelist {MEDIA_FORMATS}");
         assert!(args.contains(&option), "{args}");
     }

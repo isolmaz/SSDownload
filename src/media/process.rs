@@ -102,14 +102,22 @@ pub(super) const MEDIA_FORMATS: &str =
     "mov,matroska,mpegts,mp3,aac,ogg,flac,wav,w64,flv,avi,asf,mpeg,\
     mpegvideo,m4v,h261,h263,h264,hevc,vvc,av1,obu,ivf,vc1,mjpeg,dv,mxf,gxf,nut,rm,wtv,pva,dhav,\
     ac3,ac4,eac3,truehd,mlp,dts,dtshd,spdif,aiff,caf,au,amr,amrnb,amrwb,ape,tta,tak,wv,mpc,mpc8,\
-    shn,dsf,iff,loas,oma,voc,qcp,xwma,sbc,webvtt,srt,ass,sami,microdvd,subviewer,lrc,image2,\
+    shn,dsf,iff,loas,oma,voc,qcp,xwma,sbc,webvtt,srt,ass,sami,microdvd,subviewer,lrc,scc,image2,\
     jpeg_pipe,png_pipe,webp_pipe,webp_anim,gif,gif_pipe,apng,bmp_pipe,tiff_pipe,jpegxl_pipe,\
     jpegxl_anim";
 
-/// The options that hold yt-dlp's own FFmpeg to `MEDIA_FORMATS` where it reads a downloaded file
-/// first.
+/// The options that hold yt-dlp's own FFmpeg to `MEDIA_FORMATS` in each step where it is the first
+/// to read a downloaded file, a subtitle file too. In the other steps yt-dlp's ffprobe is, which
+/// takes no options.
 pub(super) fn tool_format_options() -> impl Iterator<Item = String> {
-    let readers = ["Merger", "VideoRemuxer", "FixupM4a"];
+    let readers = [
+        "Merger",
+        "VideoRemuxer",
+        "FixupM4a",
+        "FixupStretched",
+        "FixupDuplicateMoov",
+        "EmbedSubtitle",
+    ];
     let option = |reader| format!("{reader}+ffmpeg_i:-format_whitelist {MEDIA_FORMATS}");
     let options = readers.into_iter().map(option);
     options.flat_map(|option| ["--postprocessor-args".into(), option])
