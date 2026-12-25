@@ -198,7 +198,7 @@ pub struct AddRequest {
     /// browser transfer, the ticket of a source refresh) and neither the log nor the
     /// events dialog shows it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub page_html: Option<String>,
+    pub page_html: Option<Arc<str>>,
     pub source_identity: Option<SourceIdentity>,
     pub format_id: Option<String>,
     pub video_format_id: Option<String>,
@@ -223,6 +223,10 @@ pub struct AddRequest {
     /// yt-dlp `--playlist-items` selection (`1-10,15`), for playlist requests.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub playlist_items: Option<String>,
+    /// The name the user gave the download while its source was refreshed. The work files keep
+    /// the job's name; the finished file gets this one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub publish_as: Option<String>,
     /// Per-job speed limit in KiB/s; `None` or `0` follows the global limit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speed_limit_kib: Option<u64>,
@@ -267,8 +271,9 @@ impl AddRequest {
     pub(crate) fn idempotency_view(&self) -> Self {
         let mut view = self.clone();
         view.forget_session();
-        // A per-job speed limit is adjusted after submission and is not an option.
+        // A per-job speed limit and a new name are given after submission and are no options.
         view.speed_limit_kib = None;
+        view.publish_as = None;
         view
     }
 }
@@ -309,6 +314,7 @@ impl Default for AddRequest {
             start_at: None,
             speed_limit_kib: None,
             playlist_items: None,
+            publish_as: None,
             full_verification: false,
             live_from_start: false,
         }
@@ -434,7 +440,7 @@ pub struct Job {
     pub updated_at: i64,
     /// Attempts in a row since the last progress, that attempt included: 1 after a retryable
     /// failure that kept new bytes, one more for each such failure that kept nothing. A manual
-    /// resume and a source refresh start the count again at 0.
+    /// resume, "Start now" and a source refresh start the count again at 0.
     pub attempts: u32,
     #[serde(default)]
     pub work_dir: Option<PathBuf>,
@@ -449,7 +455,7 @@ pub struct Job {
     /// Queue order: a higher value starts first; equal values keep creation order.
     #[serde(default)]
     pub priority: i64,
-    /// Started at the next scheduling pass regardless of the concurrency limits.
+    /// Started at the next scheduling pass regardless of windows, quotas and concurrency limits.
     #[serde(default)]
     pub force_start: bool,
     /// The desktop opens the file once this job completes.
@@ -882,16 +888,21 @@ impl Settings {
     }
 }
 
-/// The guards that hold the queue right now: a guard counts only while its setting is on and
-/// Windows reports its condition. While any holds, no download starts and running ones wait,
-/// except a live recording, which cannot continue once it is stopped.
+/// What holds the queue right now: a guard counts only while its setting is on and Windows reports
+/// its condition. While a guard holds, no download starts and running ones wait, except a live
+/// recording, which cannot continue once it is stopped.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hold {
     pub metered: bool,
     pub battery_saver: bool,
+    /// Windows reports no connection to the servers of some downloads. Only those wait, and none
+    /// of their retries is used up.
+    #[serde(default)]
+    pub offline: bool,
 }
 
 impl Hold {
+    /// Whether a guard holds the whole queue.
     pub fn is_active(self) -> bool {
         self.metered || self.battery_saver
     }
@@ -899,7 +910,12 @@ impl Hold {
     /// Why downloads are waiting, for the status line and the phase of a held job.
     pub fn notice(self) -> Option<&'static str> {
         match (self.metered, self.battery_saver) {
-            (false, false) => None,
+            (false, false) => self.offline.then(|| {
+                crate::i18n::ui(
+                    "Bağlantı yok: indirmeler bağlantının geri gelmesini bekliyor",
+                    "No connection: downloads are waiting for it to come back",
+                )
+            }),
             (true, false) => Some(crate::i18n::ui(
                 "Ölçülü bağlantı: indirmeler bekletiliyor",
                 "Metered connection: downloads are on hold",
@@ -926,6 +942,9 @@ pub struct EngineSnapshot {
     pub completion_countdown: Option<CompletionCountdown>,
     #[serde(default)]
     pub completion_events: Vec<CompletionEvent>,
+    /// "Shut down when done" is on (`Action::SetShutdownWhenDone`).
+    #[serde(default)]
+    pub shutdown_when_done: bool,
     #[serde(default)]
     pub hold: Hold,
 }
@@ -977,13 +996,21 @@ pub struct SourceRefreshSummary {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CompletionCountdown {
+    /// The queue whose completion action this is; empty for "Shut down when done". It names the
+    /// countdown in `Action::CancelCompletionAction` either way.
     pub queue_id: String,
+    /// When the action starts by the clock of the computer; `remaining_seconds` is what counts.
     pub deadline: i64,
+    #[serde(default)]
+    pub remaining_seconds: u32,
     pub action: CompletionAction,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CompletionEvent {
+    /// Goes up by one with each event of a session, starting at 1.
+    #[serde(default)]
+    pub id: u64,
     pub queue_id: String,
     pub occurred_at: i64,
     pub message: String,
@@ -1216,15 +1243,21 @@ mod tests {
 
     #[test]
     fn each_hold_has_its_own_reason_and_none_without_a_hold() {
-        let notice = |metered, battery_saver| {
+        let notice = |metered, battery_saver, offline| {
             super::Hold {
                 metered,
                 battery_saver,
+                offline,
             }
             .notice()
         };
-        assert_eq!(notice(false, false), None);
-        let reasons = [notice(true, false), notice(false, true), notice(true, true)];
+        assert_eq!(notice(false, false, false), None);
+        let reasons = [
+            notice(true, false, false),
+            notice(false, true, false),
+            notice(true, true, false),
+            notice(false, false, true),
+        ];
         for (index, reason) in reasons.iter().enumerate() {
             assert!(reason.is_some_and(|text| !text.is_empty()));
             assert!(
@@ -1654,6 +1687,9 @@ pub struct AppSnapshot {
     pub completion_countdown: Option<CompletionCountdown>,
     #[serde(default)]
     pub completion_events: Vec<CompletionEvent>,
+    /// "Shut down when done" is on (`Action::SetShutdownWhenDone`).
+    #[serde(default)]
+    pub shutdown_when_done: bool,
     #[serde(default)]
     pub hold: Hold,
     pub media: Option<MediaInfo>,
@@ -1730,6 +1766,19 @@ pub enum Action {
         id: String,
         delete_file: bool,
     },
+    /// Pauses the listed jobs with one save, leaving out those that cannot be paused.
+    PauseJobs {
+        ids: Vec<String>,
+    },
+    /// Resumes the listed jobs with one save, leaving out those that cannot be resumed.
+    ResumeJobs {
+        ids: Vec<String>,
+    },
+    /// Removes the listed jobs with one save, and with `delete_file` their files.
+    RemoveJobs {
+        ids: Vec<String>,
+        delete_file: bool,
+    },
     PauseAll,
     ResumeAll,
     /// Moves the listed jobs to the top (`top`) or the bottom of the queue order.
@@ -1798,8 +1847,13 @@ pub enum Action {
     UpdateQueuePolicy {
         queue: QueuePolicy,
     },
+    /// Cancels the countdown of `CompletionCountdown::queue_id` and what waits behind it.
     CancelCompletionAction {
         queue_id: String,
+    },
+    /// Shuts the computer down once, after every download in the list has completed.
+    SetShutdownWhenDone {
+        enabled: bool,
     },
     RunSynchronization {
         id: String,

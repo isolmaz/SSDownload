@@ -45,7 +45,7 @@ body:
     id: attachments
     attributes:
       label: Screenshots or a Report problem ZIP
-      description: "Addresses in a **Report problem** or **Diagnostics** ZIP are redacted, but the page markup (`sayfa.html`) is not; it is stored as inert escaped text, not executable HTML, so look through it before you attach it."
+      description: "A **Report problem** or **Diagnostics** ZIP names the sites and files you downloaded: only sign-in details, the query and the fragment are removed from addresses. The page markup (`sayfa.html`) is not redacted at all; it is stored as inert escaped text, not executable HTML. Look through the ZIP before you attach it."
   - type: checkboxes
     id: checks
     attributes:

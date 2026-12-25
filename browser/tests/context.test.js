@@ -43,21 +43,21 @@ function backgroundHarness({session={},local={},native=async request=>request.ac
     queueMicrotask,setTimeout(callback){queueMicrotask(callback);return 1;},clearTimeout(){}});
   loadI18n(context);
   vm.runInContext(source("background.js"),context,{filename:"background.js"});
-  // `publicState` was removed from the worker as dead code; the harness evaluates
-  // the same discovery view against the worker's own globals, so every existing
-  // assertion keeps reading exactly what it read before.
+  // `publicState` looks at the worker's discovery records, also at those it only explains to the user.
+  // What can be downloaded has to be offered by the lists of the popup and the menu.
   vm.runInContext(`function publicState(tabId) {
   const values = mediaByTab.get(tabId);
   const items=values?Array.from(values.values()).reverse().filter(item=>!relatedRole(tabId,item.frameId,item.url)).map(item=>publicSource(tabId,item)):[];
   const allVideos=videoRecords(tabId).map(item=>publicSource(tabId,item));
+  const unlisted=allVideos.filter(item=>item.downloadable && item.selectable!==true);
+  if(unlisted.length) throw new Error("downloadable but offered nowhere: "+unlisted.map(item=>item.videoId));
   return {
     detectionEnabled,
     items,
     videos:allVideos.filter(item=>!item.suspectedAd && !item.ambiguous && !item.preview),
     candidates:allVideos.filter(item=>item.suspectedAd || item.ambiguous || item.preview),
     observationCapabilities:[...frames.values()].filter(frame=>frame.tabId===tabId && frame.observationCapabilities).map(frame=>({frameId:frame.frameId,documentId:frame.documentId,...frame.observationCapabilities})),
-    capabilities:capabilityState,
-    status: sessionError ? { ...(tabStatus.get(tabId) || {}), message: sessionError, error: true } : tabStatus.get(tabId) || null
+    capabilities:capabilityState
   };
 }`, context, { filename: "harness.js" });
   async function send(message,sender={id:"fixture",url:"moz-extension://fixture/popup.html"}) {
@@ -370,7 +370,7 @@ test("expired worker-session headers are restored only as stale unavailable prov
     networkStatus:200,pageUrl:"https://site.example/watch",frameId:0,documentId:"doc",requestHeaders:{referer:"https://site.example/watch"},
     requestContext:{version:1,requestId:"old",url:"https://cdn.example/old.m3u8",frameId:0,documentId:"doc",documentUrl:"https://site.example/watch",
       observedAt:old,role:"root",redirects:[],headerObservation:"observed"},downloadable:true,firstSeen:old,lastSeen:old,generation:"g"};
-  const discovery={media:[[7,[["legacy",item]]]],status:[],plays:[],frames:[],links:[],contexts:[]};
+  const discovery={media:[[7,[["legacy",item]]]],frames:[],links:[],contexts:[]};
   const h=backgroundHarness({session:{discovery}});
   const restored=(await h.state(7)).items[0];
   assert.equal(restored.contextExpired,true);
