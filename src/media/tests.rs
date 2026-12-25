@@ -6746,7 +6746,7 @@ fn a_recording_whose_publication_was_cut_off_loses_no_part() {
     let folder = crate::test_http::TempDir::new("recording-parts");
     let output = folder.0.join("channel");
     let plan = OutputPlan::new(&output, &hls_request(), None).unwrap();
-    let run = LiveRun::new(&MediaInfo::default(), false, &Value::Null, false);
+    let mut run = LiveRun::new(&MediaInfo::default(), false, &Value::Null, false);
     run.start(&plan.workspace, false).unwrap();
     let ready = plan.workspace.join(READY_DIR);
     fs::create_dir(&ready).unwrap();

@@ -1078,7 +1078,7 @@ fn attempt(
         // streams the tool finished survive a lost fragment.
         let known_good = completed_files.clone();
         verify_workspace(&output_plan.workspace, &output_plan.owner)?;
-        if let Some(run) = &live_run {
+        if let Some(run) = &mut live_run {
             run.start(&output_plan.workspace, request.playlist)?;
             reconnects.recorded = true;
         }
