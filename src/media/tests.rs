@@ -5666,11 +5666,15 @@ impl ScriptedStream {
     }
 
     fn run(&self) -> anyhow::Error {
+        self.run_with(&TransferControl::default())
+    }
+
+    fn run_with(&self, control: &TransferControl) -> anyhow::Error {
         download_with(
             |_| Ok(self.scripted.tools.clone()),
             &self.request,
             &self.scripted.root.join("film"),
-            &TransferControl::default(),
+            control,
             &NetworkGovernor::new(4),
             &mut |_| {},
             "job-1",
@@ -6038,4 +6042,207 @@ fn only_a_verdict_on_the_file_counts_against_it() {
     assert!(!judges_the_content(
         &anyhow::Error::new(missing_tool).context("ffprobe could not be started")
     ));
+}
+
+/// The one work folder of a scripted job.
+fn scripted_work_folder(scripted: &ScriptedTools) -> PathBuf {
+    let mut folders = fs::read_dir(scripted.root.join(".ssdownload-work")).unwrap();
+    folders.next().unwrap().unwrap().path()
+}
+
+/// Downloads a playlist whose entries are `lists[n]` when the job starts for the n-th time. The run
+/// of each start does `actions[n]` in the work folder `%%w`, and then the connection fails.
+fn start_playlist(lists: &[Value], actions: &[&str]) -> ScriptedTools {
+    let answers = actions
+        .iter()
+        .flat_map(|action| {
+            let run = format!(
+                ">\"%~dp0arguments%n%.txt\" echo %*\r\n\
+                 for /d %%w in (\"%~dp0.ssdownload-work\\*\") do (\r\n{action}\r\n)\r\n\
+                 >&2 echo ERROR: unable to download video data: timed out\r\nexit /b 1\r\n"
+            );
+            [analysis_answer(), run]
+        })
+        .collect::<Vec<_>>();
+    let scripted = ScriptedTools::new(&answers);
+    let request = AddRequest {
+        url: EMBEDDING_PAGE.into(),
+        kind: DownloadKind::Video,
+        playlist: true,
+        ..AddRequest::default()
+    };
+    for entries in lists {
+        let list = json!({"_type": "playlist", "title": "List", "entries": entries});
+        fs::write(scripted.root.join("analysis.json"), list.to_string()).unwrap();
+        let outcome = download_with(
+            |_| Ok(scripted.tools.clone()),
+            &request,
+            &scripted.root.join("list"),
+            &TransferControl::default(),
+            &NetworkGovernor::new(2),
+            &mut |_| {},
+            "job-1",
+        );
+        assert!(outcome.is_err(), "the connection failed");
+    }
+    scripted
+}
+
+fn playlist_item(id: &str, live: bool) -> Value {
+    json!({"id": id, "title": "Video", "extractor_key": "Site", "is_live": live,
+        "formats": [{"format_id": "18", "ext": "mp4", "url": "https://media.example/a.mp4",
+            "vcodec": "avc1", "acodec": "mp4a.40.2"}]})
+}
+
+/// The stream of the second item ends while the job is stopped, and the site no longer has it.
+#[test]
+fn a_recording_in_a_playlist_outlives_its_stream() {
+    let clip = playlist_item("a", false);
+    let scripted = start_playlist(
+        &[
+            json!([clip, playlist_item("b", true)]),
+            json!([clip, null]),
+        ],
+        &[">\"%%w\\002 - Video.mp4.part\" echo recorded", "rem"],
+    );
+
+    let workspace = scripted_work_folder(&scripted);
+    let recorded = fs::read_to_string(workspace.join("recording-001-now-002 - Video.mp4.part"));
+    assert_eq!(recorded.unwrap().trim(), "recorded");
+    // A download of the item would go on behind the recording.
+    let arguments = fs::read_to_string(scripted.root.join("arguments4.txt")).unwrap();
+    assert!(arguments.contains("--playlist-items 1 "), "{arguments}");
+}
+
+/// A new item at the top of the list gives every other one the next number, and all of them have
+/// one title.
+#[test]
+fn the_files_of_an_item_follow_it_to_its_new_number() {
+    let [new, first, second] = ["new", "a", "b"].map(|id| playlist_item(id, false));
+    let scripted = start_playlist(
+        &[json!([first, second]), json!([new, first, second])],
+        &[
+            ">\"%%w\\001 - Video.mp4.part\" echo first\r\n\
+             >\"%%w\\002 - Video.mp4.part\" echo second",
+            "rem",
+        ],
+    );
+
+    let workspace = scripted_work_folder(&scripted);
+    let content = |name: &str| fs::read_to_string(workspace.join(name)).ok();
+    assert_eq!(content("001 - Video.mp4.part"), None);
+    assert_eq!(
+        content("002 - Video.mp4.part").as_deref(),
+        Some("first\r\n")
+    );
+    assert_eq!(
+        content("003 - Video.mp4.part").as_deref(),
+        Some("second\r\n")
+    );
+}
+
+/// Version 1.12.1 left what it had recorded without a record of it. By now the address gives a
+/// finished playlist.
+#[test]
+fn an_unfinished_file_of_an_earlier_version_is_not_deleted_for_a_new_download() {
+    for was_live in [true, false] {
+        let stream = ScriptedStream::new(8, "", &["rem"]);
+        let output = stream.scripted.root.join("film");
+        let plan = OutputPlan::new(&output, &stream.request, None).unwrap();
+        fs::write(plan.workspace.join("media.mp4.part"), "recorded").unwrap();
+        let control = TransferControl::default();
+        if was_live {
+            control.mark_live();
+        }
+
+        stream.run_with(&control);
+
+        assert_eq!(stream.scripted.calls().len(), 1, "live: {was_live}");
+        let kept = fs::read_dir(&plan.workspace)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .find(|path| path.to_string_lossy().ends_with("media.mp4.part"))
+            .unwrap_or_else(|| panic!("live: {was_live}: the file is gone"));
+        assert_eq!(fs::read_to_string(kept).unwrap(), "recorded");
+    }
+}
+
+/// The addresses of a recorded source expire in the middle of the download.
+#[test]
+fn a_download_with_expired_addresses_keeps_its_segments_and_names_the_refusal() {
+    const FRAGMENT: usize = 188 * 40;
+    let refused = format!(
+        "{LEAVE_FILES}\r\n\
+         >&2 echo [download] Got error: HTTP Error 403: Forbidden. Retrying fragment 4 ^(20/20^)...\r\n\
+         >&2 echo ERROR: fragment 4 not found, unable to continue\r\nexit /b 1"
+    );
+    let stream = ScriptedStream::new(8, "", &[&refused, &refused, &refused, &refused]);
+    let fragment = |number: usize| vec![number as u8; FRAGMENT];
+    let part = (1..=3).flat_map(fragment).collect::<Vec<_>>();
+    fs::write(stream.file("left", "media.mp4.part"), &part).unwrap();
+    fs::write(
+        stream.file("left", "media.mp4.ytdl"),
+        r#"{"downloader": {"current_fragment": {"index": 3}}}"#,
+    )
+    .unwrap();
+    for number in 1..=3 {
+        let name = format!("media.mp4.part-Frag{number}");
+        fs::write(stream.file("left", &name), fragment(number)).unwrap();
+    }
+
+    let error = format!("{:#}", stream.run());
+
+    assert!(error.contains("HTTP Error 403"), "{error}");
+    let workspace = scripted_work_folder(&stream.scripted);
+    let kept = fs::read(workspace.join("media.mp4.part")).expect("the downloaded segments");
+    assert_eq!(kept, part);
+}
+
+#[test]
+fn a_file_the_tools_could_not_check_is_not_called_bad() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let scripted = ScriptedTools::new(&[]);
+    let file = scripted.root.join("media.mp4");
+    fs::write(&file, b"a download").unwrap();
+    let request = AddRequest {
+        kind: DownloadKind::Video,
+        ..AddRequest::default()
+    };
+    // An ffprobe that prints `said` and ends with `code`.
+    let checked = |said: &str, code: u32| {
+        let ffprobe = scripted.root.join("ffprobe.cmd");
+        let script = format!(
+            "@echo off\r\n>&2 echo {said}\r\nexit /b {}\r\n",
+            code as i32
+        );
+        fs::write(&ffprobe, script).unwrap();
+        let tools = tools::VerifiedTools::staged(
+            "yt-dlp".into(),
+            "deno".into(),
+            "ffmpeg".into(),
+            ffprobe,
+        );
+        let job = MediaJob {
+            request: &request,
+            output: &file,
+            toolchain: &tools,
+            control: &TransferControl::default(),
+            network: &NetworkGovernor::new(2),
+            id: "job-1",
+        };
+        check_file(&job, &request, &MediaInfo::default(), None, &file, None)
+    };
+    // Windows ends a program it has no memory for with this status.
+    assert!(checked("media.mp4", 0xc000_012d).is_err());
+    assert!(checked("media.mp4: Permission denied", 1).is_err());
+    let damaged = "media.mp4: Invalid data found when processing input";
+    assert!(matches!(checked(damaged, 1), Ok(Check::Rejected(_))));
+    // A tool that is refused a part of the file calls the file damaged.
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(&file)
+        .unwrap();
+    assert!(checked(damaged, 1).is_err());
+    drop(held);
 }

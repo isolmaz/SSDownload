@@ -976,6 +976,65 @@ mod tests {
     }
 
     #[test]
+    fn a_recording_from_the_beginning_comes_before_what_was_recorded_later() {
+        let folder = TempDir::new("recording");
+        write(
+            &folder,
+            &[
+                ("recording-001-start-media.mp4.part", "short"),
+                ("recording-002-now-media.mp4.part", "a later moment"),
+                (
+                    "recording-003-start-media.mp4.part",
+                    "the longest one from the beginning",
+                ),
+            ],
+        );
+        let request = AddRequest::default();
+        let numbers = |last: &LiveRun| {
+            let mut runs = recorded_runs(&folder.0, &request, last).unwrap();
+            let runs = runs.get_mut("").unwrap();
+            keep_longest_from_start(runs);
+            runs.iter().map(|run| run.number).collect::<Vec<_>>()
+        };
+        assert_eq!(numbers(&single(true)), [3, 2]);
+
+        // The tool ended this one by itself, so it holds the stream from its beginning to its end.
+        write(&folder, &[("media.mp4", "the whole stream, all of its parts")]);
+        assert_eq!(numbers(&single(true)), [4]);
+    }
+
+    #[test]
+    fn the_files_of_a_run_get_one_number_when_setting_them_aside_is_cut_off() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let folder = TempDir::new("recording");
+        single(false).start(&folder.0, false).unwrap();
+        write(
+            &folder,
+            &[
+                ("media.f1.mp4.part", "picture"),
+                ("media.f2.m4a.part", "sound"),
+            ],
+        );
+        let held = OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(folder.0.join("media.f2.m4a.part"))
+            .unwrap();
+        assert!(single(false).start(&folder.0, false).is_err());
+        drop(held);
+
+        single(false).start(&folder.0, false).unwrap();
+
+        assert_eq!(
+            contents(&folder),
+            pairs(&[
+                ("recording-001-now-media.f1.mp4.part", "picture"),
+                ("recording-001-now-media.f2.m4a.part", "sound"),
+            ])
+        );
+    }
+
+    #[test]
     fn an_item_that_is_not_live_counts_once_in_an_audio_playlist() {
         let folder = TempDir::new("recording");
         write(
@@ -1031,13 +1090,18 @@ mod tests {
     #[test]
     fn a_stream_the_site_calls_over_is_told_from_a_source_out_of_reach() {
         let over = |line: &str| stream_is_over(&inspection_failure(&format!("ERROR: {line}"), &[]));
-        assert!(over(
-            "[site:stream] name: The channel is not currently live"
-        ));
+        for line in [
+            "[site:stream] name: The channel is not currently live",
+            "[site] name: This live event has ended.",
+            "[site] name: The channel is offline",
+        ] {
+            assert!(over(line), "{line}");
+        }
         for line in [
             "[generic] Unable to download webpage: HTTP Error 404: Not Found",
             "[site] name: Unable to download JSON metadata: ('Connection aborted.', timeout)",
             "[generic] live: Tunnel connection failed: 502 Bad Gateway",
+            "[site] name: Unable to extract the player response; please report this issue",
         ] {
             assert!(!over(line), "{line}");
         }

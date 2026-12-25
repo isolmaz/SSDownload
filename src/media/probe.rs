@@ -1822,6 +1822,40 @@ mod tests {
             .collect()
     }
 
+    /// A stream of `count` segments of `frames` frames each, after the fourth of which nothing
+    /// follows for `gap` frames.
+    fn with_a_gap(count: usize, frames: usize, gap: usize) -> [Option<Packets>; 2] {
+        [true, false].map(|video| {
+            let step = if video { 0.04 } else { 0.02 };
+            let scale = if video { 1 } else { 2 };
+            let times = (0..count * frames * scale).map(|index| {
+                let behind = if index < 4 * frames * scale { 0 } else { gap * scale };
+                let key = !video || index % frames == 0;
+                ((index + behind) as f64 * step, key)
+            });
+            Some(times.collect())
+        })
+    }
+
+    #[test]
+    fn a_gap_of_the_source_that_its_list_does_not_show_does_not_refuse_the_file() {
+        let listed = |count, whole_seconds| {
+            [true, false].map(|video| SegmentTimeline {
+                segments: vec![2.0; count],
+                whole_seconds,
+                ..segments(video, !video)
+            })
+        };
+        // The streams last as long as all listed segments and the gap together.
+        let remark = judged(with_a_gap(150, 50, 50), &listed(150, false)).unwrap();
+        assert!(remark.expect("a remark").contains("0:00:08"));
+        // Whole seconds leave open how long the segments are.
+        let remark = judged(with_a_gap(150, 49, 49), &listed(150, true)).unwrap();
+        assert!(remark.expect("a remark").contains("0:00:08"));
+        // Here one of the listed segments is what is missing.
+        assert!(judged(with_a_gap(149, 50, 50), &listed(150, false)).is_err());
+    }
+
     /// Thirty segments of two seconds.
     fn segments(video: bool, audio: bool) -> SegmentTimeline {
         SegmentTimeline {
