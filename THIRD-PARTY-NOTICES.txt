@@ -146,10 +146,11 @@ installer or the portable ZIP.
     Selected asset: yt-dlp.exe from the newest stable release (an install the application
     starts by itself takes the newest one published at least three days earlier)
     License: The Unlicense
-    SSDownload hands yt-dlp one extractor plugin of its own
-    (src/media/yt_dlp_plugin/instagram_story_fallback.py), part of SSDownload's source
-    under the MIT License; it is written into a folder for each run and is not a part of
-    yt-dlp.
+    SSDownload hands yt-dlp plugins of its own
+    (src/media/yt_dlp_plugin/instagram_story_fallback.py,
+    src/media/yt_dlp_plugin/media_formats.py),
+    part of SSDownload's source under the MIT License; they are written into a folder for
+    each run and are not a part of yt-dlp.
 
   Deno
     Project/source: https://github.com/denoland/deno

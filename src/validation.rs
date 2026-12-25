@@ -70,7 +70,7 @@ pub(crate) fn validate_new_job(settings: &Settings, request: &AddRequest) -> Res
         let kind = match request.kind {
             DownloadKind::Auto => crate::i18n::ui("otomatik dosya/video", "automatic file/video"),
             DownloadKind::File => crate::i18n::ui("dosya", "file"),
-            DownloadKind::Video => "video",
+            DownloadKind::Video => crate::i18n::ui("video", "video"),
             DownloadKind::Audio => crate::i18n::ui("ses", "audio"),
         };
         bail!("{}", crate::i18n::ui_format!("{kind} indirmeleri kullanım amacınızda kapalı. Ayarlar > Kullanım amacı bölümünden etkinleştirin.", "{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.", kind = kind));
@@ -118,6 +118,10 @@ pub(crate) fn validate_new_job(settings: &Settings, request: &AddRequest) -> Res
     Ok(())
 }
 
+fn blank_or_control(character: char) -> bool {
+    character.is_whitespace() || character.is_control()
+}
+
 /// Bounds every field of a relayed extension event so the log cannot be used as a channel for
 /// URLs, credentials or unbounded text.
 pub fn validate_relay_events(events: &[crate::model::RelayEvent]) -> Result<()> {
@@ -143,10 +147,10 @@ pub fn validate_relay_events(events: &[crate::model::RelayEvent]) -> Result<()> 
             }
         }
         if let Some(host) = &event.host {
-            let host = host.trim();
             if host.is_empty()
                 || host.len() > 190
-                || host.contains(['/', '\\', ':', '@', '?', '#', ' '])
+                || host.contains(['/', '\\', ':', '@', '?', '#'])
+                || host.contains(blank_or_control)
                 || host.contains("..")
             {
                 bail!(
@@ -159,7 +163,7 @@ pub fn validate_relay_events(events: &[crate::model::RelayEvent]) -> Result<()> 
             }
         }
         if let Some(job) = &event.job {
-            if job.len() > 64 || job.contains(['\r', '\n']) {
+            if job.len() > 64 || job.contains(blank_or_control) {
                 bail!(
                     "{}",
                     crate::i18n::ui("Geçersiz iş kimliği", "Invalid job ID")
@@ -1089,14 +1093,54 @@ mod tests {
 
     #[test]
     fn relay_event_host_must_be_a_bare_host_name() {
-        for host in ["https://site.example/x", "site.example:443"] {
+        let padded = format!("{}a.example", " ".repeat(300));
+        for host in [
+            "https://site.example/x",
+            "site.example:443",
+            "a.example\nx",
+            "a.example\t",
+            "a\0b",
+            padded.as_str(),
+        ] {
             let mut event = relay("relay.capture.observed");
             event.host = Some(host.into());
-            assert!(validate_relay_events(&[event]).is_err(), "{host}");
+            assert!(validate_relay_events(&[event]).is_err(), "{host:?}");
         }
         let mut bare = relay("relay.capture.observed");
         bare.host = Some("site.example".into());
         assert!(validate_relay_events(&[bare]).is_ok());
+    }
+
+    #[test]
+    fn relay_event_job_is_one_printable_word() {
+        for job in ["job\n1", "job\t1", "job\u{0}1", "1 | failed"] {
+            let mut event = relay("relay.capture.observed");
+            event.job = Some(job.into());
+            assert!(validate_relay_events(&[event]).is_err(), "{job:?}");
+        }
+    }
+
+    #[test]
+    fn a_disabled_kind_is_named_in_the_language_of_the_message() {
+        let mut settings = Settings::default();
+        settings.usage_modes.video = false;
+        let request = AddRequest {
+            kind: DownloadKind::Video,
+            ..AddRequest::default()
+        };
+        for (language, kind) in [
+            ("de", "Video"),
+            ("pl", "wideo"),
+            ("zh", "视频"),
+            ("en", "video"),
+        ] {
+            let error = crate::i18n::with_language(language, || {
+                validate_new_job(&settings, &request)
+                    .unwrap_err()
+                    .to_string()
+            });
+            assert!(error.contains(kind), "{language}: {error}");
+        }
     }
 
     #[test]

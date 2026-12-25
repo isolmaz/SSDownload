@@ -48,6 +48,18 @@ function Assert-Pushed {
     if (-not $branches) { throw "Commit $Commit is not on $Remote; push it first" }
 }
 
+# Stops unless both extension folders, which the Setup and the portable ZIP ship, have the version
+# of the release.
+function Assert-ExtensionVersion {
+    param([string]$Root, [string]$Version)
+    foreach ($browser in 'chromium', 'firefox') {
+        $manifest = Get-Content -LiteralPath (Join-Path $Root "browser\$browser\manifest.json") -Raw | ConvertFrom-Json
+        if ($manifest.version -ne $Version) {
+            throw "browser/$browser/manifest.json reports version $($manifest.version) instead of $Version; update it and repackage."
+        }
+    }
+}
+
 # Downloads $Url without credentials, as an installed copy does, and tells how it differs from the
 # file $Path. Returns nothing when both are the same.
 function Get-PublishedDifference {

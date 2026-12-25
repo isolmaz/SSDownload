@@ -230,7 +230,8 @@ pub fn package(
 pub struct ReportContext {
     /// Stable registry code the failure was classified with, when it has one.
     pub code: Option<String>,
-    /// The user-facing failure text exactly as the window showed it.
+    /// The user-facing failure text as the window showed it. Stored without the credentials and
+    /// the query of the addresses in it.
     pub message: String,
     pub job_id: Option<String>,
     pub job_name: Option<String>,
@@ -455,7 +456,7 @@ pub fn report(
             "version": env!("CARGO_PKG_VERSION"),
             "reported_at": chrono::Local::now().to_rfc3339(),
             "code": context.code,
-            "message": context.message,
+            "message": crate::logging::sanitize(&context.message),
             "job_id": context.job_id,
             "job_name": context.job_name,
             "site_url": context.site_url,
@@ -571,25 +572,111 @@ fn collect_entries(
 }
 
 /// `text` with `folder`, the user's own in Windows, written as `%USERPROFILE%`, because its name
-/// is that of the account. It is found as JSON escapes it, as it is and with forward slashes.
+/// is that of the account.
 fn without_user_folder(text: &str, folder: &str) -> String {
-    let mut text = text.to_owned();
-    for spelling in [
-        folder.replace('\\', r"\\"),
-        folder.to_owned(),
-        folder.replace('\\', "/"),
-    ] {
-        let mut hidden = String::with_capacity(text.len());
-        let mut from = 0;
-        while let Some(at) = find_ignore_ascii_case(&text, &spelling, from) {
+    let mut hidden = String::with_capacity(text.len());
+    let mut from = 0;
+    for (at, _) in text.char_indices() {
+        if at < from {
+            continue;
+        }
+        if let Some(rest) = after_folder(&text[at..], folder) {
             hidden.push_str(&text[from..at]);
             hidden.push_str("%USERPROFILE%");
-            from = at + spelling.len();
+            from = text.len() - rest.len();
         }
-        hidden.push_str(&text[from..]);
-        text = hidden;
     }
-    text
+    hidden.push_str(&text[from..]);
+    hidden
+}
+
+/// The dot that full case mapping leaves behind the `i` of an `İ`.
+const COMBINING_DOT: char = '\u{307}';
+
+/// What follows `folder` in a `text` that starts with it, in any case and however often it is
+/// escaped: each round doubles the backslashes, so any number of slashes parts two names.
+fn after_folder<'a>(text: &'a str, folder: &str) -> Option<&'a str> {
+    let mut rest = text;
+    for wanted in folder.chars().filter(|letter| *letter != COMBINING_DOT) {
+        if wanted != '\\' {
+            rest = after_letter(rest, wanted)?;
+            continue;
+        }
+        let slash = |text: &'a str| after_letter(text, '\\').or_else(|| after_letter(text, '/'));
+        rest = slash(rest)?;
+        while let Some(next) = slash(rest) {
+            rest = next;
+        }
+    }
+    Some(rest)
+}
+
+/// What follows `wanted` in a `text` that starts with it: as it is, percent-encoded or as an
+/// escape of Python or JSON.
+fn after_letter(text: &str, wanted: char) -> Option<&str> {
+    let text = text.trim_start_matches(COMBINING_DOT);
+    let first = text.chars().next()?;
+    if same_letter(first, wanted) {
+        return Some(&text[first.len_utf8()..]);
+    }
+    let (letter, rest) = match first {
+        '%' => percent_encoded(text)?,
+        '\\' | 'x' | 'u' | 'U' => escaped(text)?,
+        _ => return None,
+    };
+    same_letter(letter, wanted).then_some(rest)
+}
+
+fn same_letter(left: char, right: char) -> bool {
+    if left.is_ascii() && right.is_ascii() {
+        return left.eq_ignore_ascii_case(&right);
+    }
+    // `ı` meets `I` only in upper case.
+    let folded = |letter: char| {
+        letter
+            .to_lowercase()
+            .flat_map(char::to_uppercase)
+            .filter(|part| *part != COMBINING_DOT)
+    };
+    folded(left).eq(folded(right))
+}
+
+/// The letter whose UTF-8 bytes `text` starts with as `%C4%B1`, and what follows it.
+fn percent_encoded(text: &str) -> Option<(char, &str)> {
+    let mut bytes = [0u8; 4];
+    let mut rest = text;
+    for length in 1..=bytes.len() {
+        let mut code;
+        (code, rest) = hex_number(rest.strip_prefix('%')?, 2)?;
+        // `%25` is the percent sign of the round of encoding before.
+        while let Some((inner, next)) = hex_number(rest, 2).filter(|_| code == 0x25) {
+            (code, rest) = (inner, next);
+        }
+        bytes[length - 1] = code as u8;
+        if let Ok(letter) = std::str::from_utf8(&bytes[..length]) {
+            return Some((letter.chars().next()?, rest));
+        }
+    }
+    None
+}
+
+/// The letter `text` starts with as `\xfc`, `\u0131` or `\U00000131`, and what follows it. The
+/// slashes before a name can have taken the backslash.
+fn escaped(text: &str) -> Option<(char, &str)> {
+    let code = text.trim_start_matches('\\');
+    let digits = match code.chars().next()? {
+        'x' => 2,
+        'u' => 4,
+        'U' => 8,
+        _ => return None,
+    };
+    let (code, rest) = hex_number(&code[1..], digits)?;
+    Some((char::from_u32(code)?, rest))
+}
+
+fn hex_number(text: &str, digits: usize) -> Option<(u32, &str)> {
+    let (number, rest) = text.split_at_checked(digits)?;
+    Some((u32::from_str_radix(number, 16).ok()?, rest))
 }
 
 /// Writes one folder plus the same contents as a ZIP under a shared stem. The files can be handed
@@ -1138,23 +1225,39 @@ mod tests {
         let logs = base.join("logs");
         std::fs::create_dir_all(logs.join("jobs")).unwrap();
         let path = format!(r"{}\Downloads\film.mp4", user.to_ascii_uppercase());
+        // yt-dlp names a file it cannot write to as Python shows the path.
+        let shown_by_python = format!("'{}'", path.replace('\\', r"\\"));
         let event = serde_json::json!({"event": "shell.open", "detail": format!("path={path}")});
+        let failure = serde_json::json!({"event": "job.fail", "detail": shown_by_python});
+        let events = format!("{event}\n{failure}\n");
         for (name, text) in [
-            ("events-20261226.jsonl", event.to_string()),
+            ("events-20261226.jsonl", events.clone()),
             (
                 "ssdownload-20261226.log",
-                format!("line | shell.open | path={path}"),
+                format!("line | shell.open | path={path}\nline | job.fail | {shown_by_python}\n"),
             ),
-            ("jobs/job-a.jsonl", event.to_string()),
+            ("jobs/job-a.jsonl", events),
         ] {
             std::fs::write(logs.join(name), text).unwrap();
         }
         let paths = AppPaths::new(base.clone()).unwrap();
         let context = ReportContext {
-            message: format!("file:///{}/film.mp4 {path}", user.replace('\\', "/")),
+            message: format!(
+                "file:///{}/film.mp4 {path} {shown_by_python}",
+                user.replace('\\', "/")
+            ),
             ..Default::default()
         };
         let written = report(&paths, &[], &BTreeSet::new(), 24, &context).unwrap();
+        let archive = std::fs::File::open(&written.zip).unwrap();
+        let mut archive = zip::ZipArchive::new(archive).unwrap();
+        let bare = |text: &str| text.replace(['\\', '/'], "").to_lowercase();
+        for index in 0..archive.len() {
+            let mut file = archive.by_index(index).unwrap();
+            let mut text = String::new();
+            std::io::Read::read_to_string(&mut file, &mut text).unwrap();
+            assert!(!bare(&text).contains(&bare(&user)), "{text}");
+        }
         for (name, shown) in [
             (
                 "logs/events-20261226.jsonl",
@@ -1173,6 +1276,74 @@ mod tests {
             let text = std::fs::read_to_string(written.folder.join(name)).unwrap();
             assert!(text.contains(shown), "{name}: {text}");
         }
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn the_users_folder_is_found_in_every_spelling() {
+        let hidden = |text: &str| without_user_folder(text, r"C:\Users\Işık");
+        assert_eq!(hidden(r"path=c:\users\IŞIK\x"), r"path=%USERPROFILE%\x");
+        for backslashes in 1..=9 {
+            let slash = "\\".repeat(backslashes);
+            assert_eq!(
+                hidden(&format!(
+                    "İ '{0}'",
+                    ["C:", "Users", "Işık", "x"].join(&slash)
+                )),
+                format!("İ '%USERPROFILE%{slash}x'")
+            );
+        }
+        for folder in [
+            "C:/Users/Işık",
+            "c:/users/işik",
+            "C:/Users/I%C5%9F%C4%B1k",
+            "c%3a%5cusers%5ci%c5%9e%49k",
+            "C%253A%255CUsers%255CI%25C5%259F%25C4%25B1k",
+            r"C:\\Users\\I\u015f\u0131k",
+            r"C:\\\\Users\\\\I\\U0000015F\\u0131k",
+        ] {
+            assert_eq!(hidden(&format!("a {folder}/b")), "a %USERPROFILE%/b");
+        }
+        for other in [
+            r"C:\Users\Isik",
+            r"C:\Users",
+            "C:UsersIşık",
+            "%",
+            "%C5",
+            r"C:\Users\I\u01",
+        ] {
+            assert_eq!(hidden(other), other);
+        }
+
+        // The small and the capital letter take a different number of bytes.
+        let hidden = |text: &str| without_user_folder(text, r"C:\Users\İsmail");
+        for name in ["İsmail", "ismail", "i\u{307}smail", "İSMAİL", "%C4%B0smail"] {
+            assert_eq!(
+                hidden(&format!(r"İİ C:\Users\{name}\İ")),
+                r"İİ %USERPROFILE%\İ"
+            );
+        }
+        assert_eq!(
+            without_user_folder(
+                r"\\Users\\\xfcnal\\x D:\\Users\\\xfcnal\\x",
+                r"D:\Users\Ünal"
+            ),
+            r"\\Users\\\xfcnal\\x %USERPROFILE%\\x"
+        );
+    }
+
+    #[test]
+    fn a_failure_report_names_no_login_and_no_token_of_an_address() {
+        let base = std::env::temp_dir().join(format!("ssdownload-login-{}", uuid::Uuid::new_v4()));
+        let paths = AppPaths::new(base.clone()).unwrap();
+        let context = ReportContext {
+            message: "ERROR: url=https://u:pw@cdn.example/a?sig=SECRET refused".into(),
+            ..Default::default()
+        };
+        let written = report(&paths, &[], &BTreeSet::new(), 24, &context).unwrap();
+        let text = std::fs::read_to_string(written.folder.join("hata.json")).unwrap();
+        assert!(text.contains("cdn.example/a"), "{text}");
+        assert!(!text.contains("pw@") && !text.contains("SECRET"), "{text}");
         std::fs::remove_dir_all(&base).ok();
     }
 
