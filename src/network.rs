@@ -9,7 +9,7 @@ use std::{
     mem::size_of,
     net::{IpAddr, Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream},
     os::{
-        raw::{c_char, c_int},
+        raw::{c_char, c_int, c_long},
         windows::io::{AsRawSocket, FromRawSocket},
     },
     process::Command,
@@ -1089,17 +1089,39 @@ impl CurlSocketState {
     /// looked up again, which Windows answers from its cache; no answer by `deadline` counts as
     /// none left. The name of a host behind a proxy is the proxy's to look up.
     fn another_address_left(&self, current: IpAddr, deadline: Instant) -> bool {
-        let Some(host) = self.requested_host() else {
+        let proxy = crate::proxy::current();
+        let requested;
+        let peer = if self.through_proxy() {
+            proxy.server()
+        } else {
+            requested = self.requested_host();
+            requested.as_deref()
+        };
+        let Some(peer) = peer else {
             return false;
         };
         let stop = || self.control.stop_requested() || Instant::now() >= deadline;
-        let proxy = crate::proxy::current();
-        let found = crate::proxy::lookup(proxy.peer_for(&host), 0, &stop).unwrap_or_default();
+        let found = crate::proxy::lookup(peer, 0, &stop).unwrap_or_default();
         let round = self.lock_round();
         found.iter().any(|address| address.ip() == current)
             && found
                 .iter()
                 .any(|address| !round.tried.contains(&address.ip()))
+    }
+
+    /// Whether libcurl makes the connection it opens now to the proxy. It decides that itself for
+    /// each redirect it follows, by a list that is not exactly the one of `bypasses`.
+    fn through_proxy(&self) -> bool {
+        const CURLINFO_USED_PROXY: curl_sys::CURLINFO = curl_sys::CURLINFO_LONG + 66;
+        let mut used: c_long = 0;
+        let code = unsafe {
+            curl_sys::curl_easy_getinfo(
+                self.handle.load(Ordering::Acquire),
+                CURLINFO_USED_PROXY,
+                std::ptr::addr_of_mut!(used),
+            )
+        };
+        code != curl_sys::CURLE_OK || used != 0
     }
 
     /// The host of the address libcurl fetches now, after the redirects it followed on its own.
@@ -3033,6 +3055,54 @@ mod tests {
         assert!(easy.perform().is_err());
         assert_eq!(LOOKED_UP.take(), ["192.0.2.1"]);
         SYSTEM_ENTRY.take();
+    }
+
+    /// Fetches with a handle that follows redirects from a host behind a proxy to `target`, where
+    /// nothing answers, neither at the proxy nor at `target` itself, and returns the names that
+    /// were looked up meanwhile. `exceptions` are the hosts Windows reaches without the proxy.
+    fn looked_up_after_a_redirect(target: &str, exceptions: &str) -> Vec<String> {
+        use crate::proxy::tests::{LOOKED_UP, SYSTEM_ENTRY};
+        let proxy = silent_listener(SocketAddr::from(([127, 0, 0, 1], 0)));
+        let server = silent_listener(SocketAddr::from(([127, 0, 0, 1], 0)));
+        let port = server.local_addr().unwrap().port();
+        let entry = (proxy.local_addr().unwrap().to_string(), exceptions.into());
+        SYSTEM_ENTRY.set(Some(entry));
+        crate::proxy::configure(&Default::default()).unwrap();
+        let answer = format!(
+            "HTTP/1.1 302 Found\r\nLocation: http://{target}:{port}/b\r\n\
+             Content-Length: 0\r\nConnection: close\r\n\r\n"
+        );
+        let redirect = thread::spawn(move || {
+            let (mut stream, _) = proxy.accept().unwrap();
+            let mut request = [0u8; 4096];
+            assert!(stream.read(&mut request).unwrap() > 0);
+            stream.write_all(answer.as_bytes()).unwrap();
+            proxy
+        });
+        let mut easy = NetworkGovernor::new(4)
+            .wildcard_easy("http://files.example/a", &TransferControl::default())
+            .unwrap();
+        easy.url("http://files.example/a").unwrap();
+        easy.follow_location(true).unwrap();
+        let mut hosts = curl::easy::List::new();
+        hosts.append(&format!("{target}:{port}:127.0.0.1")).unwrap();
+        easy.resolve(hosts).unwrap();
+        easy.connect_timeout(Duration::from_millis(800)).unwrap();
+        LOOKED_UP.take();
+        assert!(easy.perform().is_err());
+        redirect.join().unwrap();
+        SYSTEM_ENTRY.take();
+        LOOKED_UP.take()
+    }
+
+    #[test]
+    fn after_a_redirect_the_name_of_the_host_libcurl_connects_to_is_looked_up() {
+        // libcurl takes an exception for the hosts below it too, and reaches them directly.
+        let direct = looked_up_after_a_redirect("sub.site.example", "site.example");
+        assert_eq!(direct, ["sub.site.example"]);
+        // `<local>` is no exception it knows: the name is the proxy's to look up.
+        let through_proxy = looked_up_after_a_redirect("nas", "<local>");
+        assert_eq!(through_proxy, ["127.0.0.1"]);
     }
 
     #[test]
