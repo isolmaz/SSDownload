@@ -41,6 +41,7 @@ mod recording;
 mod selection;
 mod selftest;
 mod session;
+mod tags;
 mod workspace;
 use evidence::*;
 use fragments::*;
@@ -61,6 +62,7 @@ pub(crate) use selftest::self_test;
 pub(crate) use selftest::stubs;
 use session::*;
 pub(crate) use session::{scoped_cookie_applies, sweep_stale_cookie_jars};
+use tags::*;
 use workspace::*;
 pub(crate) use workspace::{
     cancel_source_refresh, finish_source_refresh, has_partial_output, prepare_source_refresh,
@@ -504,6 +506,8 @@ struct Finished<'a> {
     entries: Entries,
     /// Why the tool left entries out.
     errors: Vec<String>,
+    /// What the source says of each file, to be written into it.
+    tags: Tags,
 }
 
 fn download_with(
@@ -586,13 +590,14 @@ fn attempt(
         .as_deref()
         .filter(|_| request.playlist);
     let mut entries = Entries::new();
-    let (mut info, source_capture, selector, failure_stages, from_start, live_run) =
+    let (mut info, source_capture, selector, failure_stages, from_start, live_run, tags) =
         if let Some((pinned, evidence)) = load_pinned_source_for_request(output, request)? {
             let info = media_info_from_json(&pinned.inspection)?;
             let from_start = from_start_formats(&pinned.inspection);
             let selector = format_selector(request, &info)?;
             let failure_stages =
                 DownloadFailureStages::from_inspection(&pinned.inspection, request, &selector);
+            let tags = tags_of(request, &pinned.inspection);
             (
                 info,
                 MediaSourceCapture {
@@ -604,6 +609,7 @@ fn attempt(
                 failure_stages,
                 from_start,
                 None,
+                tags,
             )
         } else {
             let mut inspect_request = InspectRequest {
@@ -673,9 +679,13 @@ fn attempt(
             if request.playlist {
                 entries = entry_infos(&inspection);
             }
-            let live_run = info
+            let tags = tags_of(request, &inspection);
+            let mut live_run = info
                 .is_live
                 .then(|| LiveRun::new(&info, from_start, &inspection, request.playlist));
+            if let Some(run) = &mut live_run {
+                run.keep_tags(&tags)?;
+            }
             (
                 info,
                 capture,
@@ -683,6 +693,7 @@ fn attempt(
                 failure_stages,
                 from_start,
                 live_run,
+                tags,
             )
         };
     if info.duration_tolerance.is_none() && !request.playlist {
@@ -1232,6 +1243,7 @@ fn attempt(
         fragments,
         entries,
         errors,
+        tags,
     };
     publish_files(job, &output_plan, &info, finished).map(Some)
 }
@@ -1264,10 +1276,15 @@ fn publish_recording(
     let mut last = None;
     let mut warnings = join_recording(job, &plan, run, &mut files, &mut last)?;
     warnings.extend(reconnects.warnings());
+    let tags = run.kept_tags().unwrap_or_else(|error| {
+        warnings.push(tags_left_out(job, &error));
+        Tags::new()
+    });
     let finished = Finished {
         files,
         last,
         warnings,
+        tags,
         ..Finished::default()
     };
     publish_files(job, &plan, &run.info, finished)
@@ -1294,15 +1311,16 @@ fn publish_files(
         let name = file.file_name().unwrap_or_default().to_string_lossy();
         let number = entry_of(&name).to_owned();
         let entry = missing.remove(&number).flatten();
+        let tags = finished.tags.get(&number);
         let checked = match &entry {
             Some(entry) => {
                 let (asked, complete) = entry_request(request, entry);
                 if !complete {
                     unsubtitled.push(number.clone());
                 }
-                check_file(job, &asked, entry, &file, finished.fragments)?
+                check_file(job, &asked, entry, tags, &file, finished.fragments)?
             }
-            None => check_file(job, request, info, &file, finished.fragments)?,
+            None => check_file(job, request, info, tags, &file, finished.fragments)?,
         };
         match checked {
             Check::Passed(found) => {
@@ -1371,11 +1389,13 @@ enum Check {
 }
 
 /// Adds what the request asks for beside the download to `file` and checks it. An error means that
-/// the check could not be made and says nothing of the file.
+/// the check could not be made and says nothing of the file. A file that does not pass with `tags`
+/// is checked as it was downloaded, and published without them if it passes.
 fn check_file(
     job: &MediaJob,
     request: &AddRequest,
     info: &MediaInfo,
+    tags: Option<&SourceTags>,
     file: &Path,
     fragments: Option<Option<&PinnedMediaSource>>,
 ) -> Result<Check> {
@@ -1388,33 +1408,57 @@ fn check_file(
     let is = |error: &anyhow::Error, code| crate::error_codes::code_of(error) == Some(code);
     let verify =
         |request: &AddRequest| verify_media_output(file, request, info, toolchain, control);
-    let postprocessed =
-        postprocess_selected_streams(file, request, info, toolchain, control, network);
-    let found = match postprocessed {
-        Ok(Some(found)) => Ok(found),
-        Ok(None) => verify(request),
-        Err(error)
-            if is(&error, crate::error_codes::TRF_012)
-                || is(&error, crate::error_codes::MED_016) =>
-        {
-            Err(error)
-        }
-        Err(error) => return Err(error),
+    let postprocess = |request: &AddRequest, additions: Option<&Additions>| {
+        postprocess_selected_streams(file, request, info, additions, toolchain, control, network)
     };
-    let found = match found {
-        // Only the label of the chosen audio is missing: the file is of use without it.
-        Err(error) if is(&error, crate::error_codes::MED_016) => {
-            let mut unlabelled = request.clone();
-            unlabelled.audio_language = None;
-            for track in &mut unlabelled.audio_tracks {
-                track.language = None;
+    let check = |additions: Option<&Additions>| -> Result<Result<Vec<String>>> {
+        let found = match postprocess(request, additions) {
+            Ok(Some(found)) => Ok(found),
+            Ok(None) => verify(request),
+            Err(error)
+                if is(&error, crate::error_codes::TRF_012)
+                    || is(&error, crate::error_codes::MED_016) =>
+            {
+                Err(error)
             }
-            verify(&unlabelled).map(|mut found| {
-                found.push(error.to_string());
-                found
-            })
-        }
-        found => found,
+            Err(error) => return Err(error),
+        };
+        Ok(match found {
+            // Only the label of the chosen audio is missing: the file is of use without it.
+            Err(error) if is(&error, crate::error_codes::MED_016) => {
+                let mut unlabelled = request.clone();
+                unlabelled.audio_language = None;
+                for track in &mut unlabelled.audio_tracks {
+                    track.language = None;
+                }
+                let found = match additions {
+                    Some(_) => postprocess(&unlabelled, additions).map(Option::unwrap_or_default),
+                    None => verify(&unlabelled),
+                };
+                found.map(|mut found| {
+                    found.push(error.to_string());
+                    found
+                })
+            }
+            found => found,
+        })
+    };
+    let check_tagged = |tags: &SourceTags| -> Result<Option<Vec<String>>> {
+        let Some(additions) = Additions::prepare(job, file, tags)? else {
+            return Ok(None);
+        };
+        let mut found = check(Some(&additions))??;
+        found.extend(additions.warning.clone());
+        Ok(Some(found))
+    };
+    let found = match tags.and_then(|tags| check_tagged(tags).transpose()) {
+        None => check(None)?,
+        Some(Ok(found)) => Ok(found),
+        Some(Err(error)) if control.stop_requested() => return Err(error),
+        Some(Err(error)) => check(None)?.map(|mut found| {
+            found.push(tags_left_out(job, &error));
+            found
+        }),
     };
     let found = found.and_then(|mut found| {
         if let Some(pinned) = fragments {

@@ -11,7 +11,7 @@ use super::*;
 const STREAM_END_GAP: f64 = 1.5;
 
 /// Whether a stream is an embedded cover, which FFmpeg lists as a video stream of one picture.
-fn is_cover(stream: &Value) -> bool {
+pub(super) fn is_cover(stream: &Value) -> bool {
     stream["disposition"]["attached_pic"].as_i64() == Some(1)
 }
 

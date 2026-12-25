@@ -7983,6 +7983,7 @@ const S_PER_HOST: i32 = 2105;
 const S_SPEED: i32 = 2106;
 const S_RETRY: i32 = 2107;
 const S_MEDIA_FRAGMENTS: i32 = 2108;
+const S_EMBED_TAGS: i32 = 2109;
 const S_CLIPBOARD: i32 = 2110;
 const S_TRAY: i32 = 2111;
 const S_STARTUP: i32 = 2112;
@@ -8066,6 +8067,7 @@ const M_REMEMBER: i32 = 2314;
 const M_PLAYLIST_ITEMS: i32 = 2315;
 const M_THUMBNAIL: i32 = 2316;
 const M_FROM_START: i32 = 2317;
+const M_EMBED_TAGS: i32 = 2318;
 /// A background thumbnail load hands its bitmap to the picker (lparam = HBITMAP).
 pub(super) const WM_THUMBNAIL: u32 = WM_APP + 40;
 
@@ -8175,6 +8177,7 @@ struct SettingsFields {
     speed_start: HWND,
     speed_end: HWND,
     speed_kib: HWND,
+    embed_tags: HWND,
     keep_awake: HWND,
     sound: HWND,
     takeover: HWND,
@@ -8296,6 +8299,7 @@ struct MediaFields {
     external_default: HWND,
     external_list: HWND,
     full_verification: HWND,
+    embed_tags: HWND,
     playlist: HWND,
     /// Pending source-retry jobs this handoff can rebind, in combo order.
     renew_job: HWND,
@@ -9314,6 +9318,7 @@ fn settings_fields(value: Settings) -> SettingsFields {
         speed_start: null_mut(),
         speed_end: null_mut(),
         speed_kib: null_mut(),
+        embed_tags: null_mut(),
         keep_awake: null_mut(),
         sound: null_mut(),
         takeover: null_mut(),
@@ -9671,6 +9676,7 @@ unsafe fn show_media_picker(
     if base.max_height.is_none() {
         base.max_height = settings.last_video_height;
     }
+    base.embed_tags = base.embed_tags.or(Some(settings.embed_tags));
     if base.request_id.is_none() {
         base.request_id = Some(uuid::Uuid::new_v4().to_string());
     }
@@ -9702,6 +9708,7 @@ unsafe fn show_media_picker(
                 external_default: null_mut(),
                 external_list: null_mut(),
                 full_verification: null_mut(),
+                embed_tags: null_mut(),
                 playlist: null_mut(),
                 renew_job: null_mut(),
                 renew_restart: null_mut(),

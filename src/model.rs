@@ -247,6 +247,11 @@ pub struct AddRequest {
     /// starts. Left out of the record while false, so earlier jobs keep their fingerprint.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub live_from_start: bool,
+    /// Writes the source's title, artist, album, date, page address, cover and chapters into the
+    /// finished audio or video file. `None` in a new request follows `Settings::embed_tags`, in a
+    /// job it means no.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub embed_tags: Option<bool>,
 }
 impl AddRequest {
     /// Whether the download starts as soon as it is added: it has no start time
@@ -330,6 +335,7 @@ impl Default for AddRequest {
             publish_as: None,
             full_verification: false,
             live_from_start: false,
+            embed_tags: None,
         }
     }
 }
@@ -717,16 +723,18 @@ pub struct Settings {
     pub completion_sound: bool,
     /// The extension hands ordinary browser downloads over to SSDownload.
     pub browser_takeover: bool,
+    /// The file types it hands over, without the dot.
+    pub takeover_extensions: Vec<String>,
+    /// Host names, each with its subdomains, whose downloads stay in the browser.
+    pub takeover_excluded_hosts: Vec<String>,
     /// A browser download that would start now opens the New download window instead.
     pub ask_browser_downloads: bool,
     /// The program started for each finished file; empty: none.
     pub file_program: PathBuf,
     /// The arguments of `file_program` as on a command line; `{file}` is the path of the file.
     pub file_program_arguments: String,
-    /// The file types it hands over, without the dot.
-    pub takeover_extensions: Vec<String>,
-    /// Host names, each with its subdomains, whose downloads stay in the browser.
-    pub takeover_excluded_hosts: Vec<String>,
+    /// Finished audio and video files get the source's tags, cover and chapters.
+    pub embed_tags: bool,
     /// Completed jobs older than this many days leave the list (files stay); 0 = never.
     pub history_days: u32,
     /// Double-click on a completed row: `open` the file or show it in its `folder`.
@@ -861,6 +869,7 @@ impl Default for Settings {
                 .map(|extension| (*extension).to_owned())
                 .collect(),
             takeover_excluded_hosts: Vec::new(),
+            embed_tags: false,
             history_days: 0,
             double_click: "open".into(),
             completion_card: true,

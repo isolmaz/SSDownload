@@ -1165,6 +1165,8 @@ impl Actor {
                 let options = |request: &AddRequest| {
                     serde_json::to_value(AddRequest {
                         directory: None,
+                        // Left open, it is what the setting said when the job was added.
+                        embed_tags: request.embed_tags.or(existing.request.embed_tags),
                         ..request.idempotency_view()
                     })
                 };
@@ -1180,6 +1182,10 @@ impl Actor {
                 return Ok(vec![existing.id.clone()]);
             }
         }
+        // Decided once, so that a job that is resumed later gives the same file.
+        request.embed_tags = request
+            .embed_tags
+            .or(self.settings.embed_tags.then_some(true));
         let id = Uuid::new_v4().to_string();
         if request.request_id.is_none() {
             request.request_id = Some(id.clone());

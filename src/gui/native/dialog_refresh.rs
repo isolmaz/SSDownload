@@ -1350,6 +1350,7 @@ pub(super) unsafe fn media_request(
         };
     }
     request.full_verification = check(f.full_verification);
+    request.embed_tags = Some(check(f.embed_tags));
     request.playlist = check(f.playlist);
     let items = text(f.playlist_items).trim().replace(' ', "");
     if items.is_empty() {

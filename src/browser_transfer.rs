@@ -1072,6 +1072,7 @@ mod tests {
             publish_as: None,
             full_verification: true,
             live_from_start: true,
+            embed_tags: Some(true),
         }
     }
 

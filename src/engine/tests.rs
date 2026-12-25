@@ -311,6 +311,54 @@ fn a_refresh_keeps_the_pages_the_job_was_handed_off_from() {
     );
 }
 
+/// The setting stands in for a choice the request leaves open, once: a job that is resumed or
+/// refreshed after the setting changed gives the file it was added for.
+#[test]
+fn a_job_keeps_the_choice_of_tags_it_was_added_with() {
+    let root = std::env::temp_dir().join(format!("ssdownload-engine-tags-{}", Uuid::new_v4()));
+    let engine = Engine::open(AppPaths::new(root.clone()).unwrap()).unwrap();
+    let embed_by_default = |embed_tags| {
+        let mut settings = engine.snapshot().settings.clone();
+        settings.embed_tags = embed_tags;
+        engine.update_settings(settings).unwrap();
+    };
+    let request = |name: &str, embed_tags| AddRequest {
+        request_id: Some(name.into()),
+        directory: Some(root.join("out")),
+        start_at: Some(4_000_000_000),
+        embed_tags,
+        ..refresh_request("https://media.example.test/film.mp4".into())
+    };
+    let add = |name: &str, embed_tags| engine.add(request(name, embed_tags)).unwrap().remove(0);
+
+    let plain = add("plain", None);
+    embed_by_default(true);
+    let followed = add("followed", None);
+    let refused = add("refused", Some(false));
+    // A request that is sent again finds its job whatever the setting says by now.
+    assert_eq!(add("plain", None), plain);
+    embed_by_default(false);
+    assert_eq!(add("followed", None), followed);
+    let asked = add("asked", Some(true));
+
+    assert!(engine.add(request("refused", Some(true))).is_err());
+    let jobs = engine.snapshot().jobs;
+    let embeds = |id: &String| {
+        let job = jobs.iter().find(|job| job.id == *id).unwrap();
+        job.request.embed_tags == Some(true)
+    };
+    assert_eq!(
+        [&plain, &followed, &refused, &asked].map(embeds),
+        [false, true, false, true]
+    );
+    let followed = jobs.iter().find(|job| job.id == followed).unwrap();
+    let mut refreshed = refresh_request("https://media.example.test/film.mp4?new".into());
+    preserve_refresh_contract(&followed.request, &mut refreshed);
+    assert_eq!(refreshed.embed_tags, Some(true));
+    engine.shutdown();
+    fs::remove_dir_all(root).unwrap();
+}
+
 fn refresh_request(url: String) -> AddRequest {
     AddRequest {
         url,

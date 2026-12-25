@@ -1961,6 +1961,7 @@ pub(super) unsafe fn collect_settings(
     value.speed_schedule_enabled = check(f.speed_schedule);
     value.speed_schedule_start = speed_start;
     value.speed_schedule_end = speed_end;
+    value.embed_tags = check(f.embed_tags);
     value.keep_awake = check(f.keep_awake);
     value.completion_sound = check(f.sound);
     value.browser_takeover = check(f.takeover);

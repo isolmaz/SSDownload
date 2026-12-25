@@ -2570,6 +2570,7 @@ fn blank_picker() -> super::DialogKind {
         external_default: null_mut(),
         external_list: null_mut(),
         full_verification: null_mut(),
+        embed_tags: null_mut(),
         playlist: null_mut(),
         renew_job: null_mut(),
         renew_restart: null_mut(),
@@ -3165,6 +3166,85 @@ fn classic_s_picker_keeps_its_creation_order_and_its_plain_playlist_field() {
                 "{walk:?}"
             );
             assert_ne!(field, cue_proc as *const () as isize);
+        }
+    });
+}
+
+/// Whatever the picker opens with, the download gets what its check box shows.
+#[test]
+fn the_picker_asks_for_the_tags_its_check_box_shows() {
+    on_private_desktop(|| {
+        use super::*;
+        for in_modern in [false, true] {
+            for (preset, picked) in [
+                (Some(true), true),
+                (Some(true), false),
+                (Some(false), true),
+                (Some(false), false),
+            ] {
+                let mut kind = blank_picker();
+                if let DialogKind::Media(f) = &mut kind {
+                    f.base = AddRequest {
+                        url: "https://media.example.invalid/film".into(),
+                        directory: Some(std::env::temp_dir()),
+                        // Scheduled for later, so the engine does no network I/O for it.
+                        start_at: Some(4_000_000_000),
+                        embed_tags: preset,
+                        ..AddRequest::default()
+                    };
+                }
+                unsafe {
+                    let (raw, hwnd, root) = theme_test_dialog(in_modern, kind, 640, 420);
+                    let dialog = &*raw;
+                    let mut opened = None;
+                    let mut queued = None;
+                    if let DialogKind::Media(f) = &dialog.kind {
+                        opened = Some(check(f.embed_tags));
+                        set_check(f.embed_tags, picked);
+                        queued = media_request(hwnd, dialog.error, &dialog.app, f);
+                    }
+                    let request = queued.expect("the selection is a valid one");
+                    dialog.app.dispatch(Action::Add { request }).unwrap();
+                    let jobs = dialog.app.snapshot().jobs;
+                    let asked: Vec<_> = jobs.iter().map(|job| job.request.embed_tags).collect();
+                    close_test_dialog(raw, hwnd, root);
+                    assert_eq!(opened, preset, "modern {in_modern}");
+                    assert_eq!(asked, [Some(picked)], "modern {in_modern}, {preset:?}");
+                }
+            }
+        }
+    });
+}
+
+#[test]
+fn settings_show_and_store_whether_finished_files_get_tags() {
+    on_private_desktop(|| {
+        use super::*;
+        for in_modern in [false, true] {
+            for stored in [false, true] {
+                unsafe {
+                    let value = Settings {
+                        embed_tags: stored,
+                        download_dir: std::env::temp_dir(),
+                        ..Settings::default()
+                    };
+                    let simple = UiMode::parse(&value.ui_mode).is_simple();
+                    let (raw, hwnd, root) = theme_test_dialog(
+                        in_modern,
+                        DialogKind::Settings(Box::new(settings_fields(value))),
+                        settings_width(),
+                        settings_logical_height(in_modern, simple) + SETTINGS_FRAME,
+                    );
+                    let mut saved = Vec::new();
+                    if let DialogKind::Settings(f) = &(*raw).kind {
+                        saved.push(collect_settings(f).map(|value| value.embed_tags).ok());
+                        set_check(f.embed_tags, !stored);
+                        saved.push(collect_settings(f).map(|value| value.embed_tags).ok());
+                    }
+                    close_test_dialog(raw, hwnd, root);
+                    assert_eq!(saved, [Some(stored), Some(!stored)], "modern {in_modern}");
+                }
+            }
         }
     });
 }
@@ -4105,6 +4185,7 @@ fn media_kind() -> super::DialogKind {
         external_default: null_mut(),
         external_list: null_mut(),
         full_verification: null_mut(),
+        embed_tags: null_mut(),
         playlist: null_mut(),
         renew_job: null_mut(),
         renew_restart: null_mut(),
@@ -6375,6 +6456,7 @@ fn the_error_line_of_every_dialog_has_its_own_space() {
             external_default: null_mut(),
             external_list: null_mut(),
             full_verification: null_mut(),
+            embed_tags: null_mut(),
             playlist: null_mut(),
             renew_job: null_mut(),
             renew_restart: null_mut(),

@@ -221,7 +221,7 @@ fn a_copy_stops_at_a_corrupt_packet_except_where_joined_segments_only_look_like_
     assert!(!merge_stops(&transport, &other));
     assert!(!merge_stops(&other, &transport));
     let tagging_stops = |input: &Path| {
-        selected_output_args(input, &[], Path::new("out.mkv"), &request, 0)
+        selected_output_args(input, &[], Path::new("out.mkv"), &request, 0, None)
             .contains(&"-xerror".to_owned())
     };
     assert!(tagging_stops(&other));
@@ -4015,6 +4015,7 @@ fn an_m4a_output_tags_the_selected_language_with_its_three_letter_code() {
         Path::new("selected-output.m4a"),
         &request,
         1,
+        None,
     );
     let tag = args
         .windows(2)
@@ -4063,6 +4064,7 @@ fn every_ffmpeg_input_carries_its_own_protocol_whitelist() {
         Path::new("selected-output.mp4"),
         &request,
         0,
+        None,
     );
     assert_each_input_is_guarded(&tagged, "file,pipe", 3);
 }
