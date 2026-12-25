@@ -1751,7 +1751,7 @@ fn the_modern_tray_menu_has_a_glyph_on_each_command_without_a_check_and_classic_
                     super::set_modern(in_modern);
                     let context = format!("{language} modern={in_modern} dpi={dpi}");
                     unsafe {
-                        let menu = tray_menu(&crate::model::Settings::default(), false);
+                        let menu = tray_menu(&crate::model::Settings::default(), false, false);
                         let bitmaps = tray_menu_glyphs(menu, std::ptr::null_mut(), dpi);
                         let items = entries(menu);
                         // The checks, which carry their own mark, and the submenu's

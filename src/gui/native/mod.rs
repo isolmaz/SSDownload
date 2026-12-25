@@ -59,6 +59,7 @@ use windows_sys::Win32::{
     },
 };
 
+mod accessible;
 mod alert;
 mod card;
 mod dialog_commands;
@@ -69,6 +70,7 @@ mod fluent;
 mod focus;
 mod links;
 mod theme;
+use accessible::*;
 use alert::*;
 use card::*;
 use dialog_commands::*;
@@ -572,6 +574,10 @@ struct MainUi {
     /// Last browser handoff the picker was opened for; a changed `seq` opens it.
     last_launch_seq: u64,
     seen_messages: u64,
+    /// The last completion event that was shown.
+    seen_events: u64,
+    /// Until when the status line keeps the message it shows.
+    message_until: std::cell::Cell<Option<Instant>>,
     known_completed: HashSet<String>,
     clipboard_sequence_text: String,
     wizard_pending: bool,
@@ -1502,6 +1508,8 @@ unsafe fn create_main_window(
         // arrived before this window existed.
         last_launch_seq: 0,
         seen_messages: snapshot.messages.last().map_or(0, |m| m.id),
+        seen_events: snapshot.completion_events.last().map_or(0, |e| e.id),
+        message_until: std::cell::Cell::new(None),
         known_completed: snapshot
             .jobs
             .iter()
@@ -2256,8 +2264,13 @@ unsafe extern "system" fn main_proc(
             0
         }
         WM_TRAY => {
-            // NOTIFYICON_VERSION_4 packs the icon ID in HIWORD(lParam).
-            handle_tray(ui, loword(lparam as usize) as u32);
+            // NOTIFYICON_VERSION_4 packs the icon ID in HIWORD(lParam) and the place the user
+            // picked in wParam.
+            let anchor = POINT {
+                x: loword(wparam) as i16 as i32,
+                y: hiword(wparam) as i16 as i32,
+            };
+            handle_tray(ui, loword(lparam as usize) as u32, anchor);
             0
         }
         WM_CONTEXTMENU if !modern() && wparam as HWND == ui.list => {
@@ -3014,9 +3027,7 @@ unsafe fn create_main_controls(ui: &mut MainUi) {
         refresh_main_surfaces(ui);
     }
     layout_main(ui);
-    if modern() {
-        name_main_controls(ui);
-    }
+    name_main_controls(ui);
     refresh(ui, true);
 }
 
@@ -3263,53 +3274,17 @@ unsafe fn create_modern_controls(ui: &mut MainUi) {
     apply_main_metrics(ui);
 }
 
-/// Gives the controls without a label of their own a name for screen readers
-/// (the page text, the search box and the filter box), through
-/// IAccPropServices::SetHwndPropStr. The names stay with the windows.
+/// Names the controls without a label of their own for screen readers.
 unsafe fn name_main_controls(ui: &MainUi) {
-    use windows_sys::core::GUID;
-    use windows_sys::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
-    const CLSID_ACC_PROP_SERVICES: GUID = GUID::from_u128(0xb5f8350b_0548_48b1_a6ee_88bd00b4a5e7);
-    const IID_IACC_PROP_SERVICES: GUID = GUID::from_u128(0x6e26e776_04f0_495d_80e4_3330352e3169);
-    const PROPID_ACC_NAME: GUID = GUID::from_u128(0x608d3df8_8128_4aa7_a428_f55e49267291);
-    const OBJID_CLIENT: i32 = -4;
-    type SetHwndPropStr =
-        unsafe extern "system" fn(*mut c_void, HWND, u32, u32, GUID, *const u16) -> i32;
-    let mut services: *mut c_void = null_mut();
-    if CoCreateInstance(
-        &CLSID_ACC_PROP_SERVICES,
-        null_mut(),
-        CLSCTX_INPROC_SERVER,
-        &IID_IACC_PROP_SERVICES,
-        &mut services,
-    ) < 0
-        || services.is_null()
-    {
-        return;
-    }
-    let vtable = *(services as *const *const usize);
-    let set: SetHwndPropStr = std::mem::transmute(*vtable.add(7));
-    let release: unsafe extern "system" fn(*mut c_void) -> u32 =
-        std::mem::transmute(*vtable.add(2));
-    for (control, name) in [
+    set_accessible_names(&[
         (ui.details, crate::i18n::ui("İş ayrıntıları", "Job details")),
         (
             ui.search,
             crate::i18n::ui("İndirmelerde ara", "Search downloads"),
         ),
         (ui.filter, crate::i18n::ui("Filtre", "Filter")),
-    ] {
-        let name = wide(name);
-        set(
-            services,
-            control,
-            OBJID_CLIENT as u32,
-            0,
-            PROPID_ACC_NAME,
-            name.as_ptr(),
-        );
-    }
-    release(services);
+        (ui.list, crate::i18n::ui("İndirme işleri", "Downloads")),
+    ]);
 }
 
 /// Menu bar in the order standard Windows applications use. Mnemonics are
@@ -3699,8 +3674,8 @@ unsafe fn apply_menu_mode(ui: &mut MainUi, snapshot: &AppSnapshot) {
             );
         }
         ui.row_cache.clear();
+        name_main_controls(ui);
         if modern() {
-            name_main_controls(ui);
             // Arabic and the other languages use different faces.
             apply_main_metrics(ui);
             update_details(ui);
@@ -4285,23 +4260,13 @@ unsafe fn main_command(ui: &mut MainUi, id: i32, notify_code: u16) {
         }
         ID_TRAY_SHUTDOWN => {
             let snapshot = ui.app.snapshot();
-            if let Some(mut queue) = snapshot
-                .settings
-                .queues
-                .iter()
-                .find(|queue| queue.id == crate::model::DEFAULT_QUEUE_ID)
-                .cloned()
-            {
-                queue.completion =
-                    if matches!(queue.completion, CompletionAction::ShutdownComputer { .. }) {
-                        CompletionAction::None
-                    } else {
-                        CompletionAction::ShutdownComputer {
-                            countdown_seconds: 60,
-                        }
-                    };
+            let stored = queue_that_shuts_down(&snapshot.settings).cloned();
+            let enabled = !snapshot.shutdown_when_done && stored.is_none();
+            if let Some(mut queue) = stored {
+                queue.completion = CompletionAction::None;
                 dispatch(ui, Action::UpdateQueuePolicy { queue });
             }
+            dispatch(ui, Action::SetShutdownWhenDone { enabled });
         }
         ID_TRAY_FOLDER => {
             let folder = ui.snapshot.settings.download_dir.clone();
@@ -4505,7 +4470,10 @@ unsafe fn update_title_and_tray(ui: &mut MainUi) {
         "SSDownload".to_string()
     } else {
         match fraction {
-            Some(value) => format!("SSDownload · {summary} · %{}", (value * 100.0) as u32),
+            Some(value) => format!(
+                "SSDownload · {summary} · {}",
+                percent_text((value * 100.0) as u32)
+            ),
             None => format!("SSDownload · {summary}"),
         }
     };
@@ -5039,7 +5007,7 @@ unsafe fn export_url_list(ui: &MainUi) {
         );
         return;
     }
-    set_text(ui.status, &addresses_exported_text(urls.len(), &path));
+    show_message(ui, &addresses_exported_text(urls.len(), &path));
 }
 
 /// What the status line says after the list of `count` addresses was written to `path`.
@@ -5226,12 +5194,17 @@ impl ProgressNotice {
     }
 }
 
+/// A whole percentage as the language writes it.
+fn percent_text(percent: u32) -> String {
+    crate::i18n::ui_format!("%{0}", "{0}%", percent)
+}
+
 /// One balloon body: the phase text and, when the work can measure itself, the
 /// whole percent.
 fn notice_body(message: &str, percent: Option<u32>) -> String {
     match (percent, message.is_empty()) {
-        (Some(percent), false) => format!("{message} · %{percent}"),
-        (Some(percent), true) => format!("%{percent}"),
+        (Some(percent), false) => format!("{message} · {}", percent_text(percent)),
+        (Some(percent), true) => percent_text(percent),
         (None, _) => message.to_string(),
     }
 }
@@ -5326,7 +5299,9 @@ unsafe fn refresh_notices(ui: &mut MainUi) {
         } else {
             format!("{pending} · {body}")
         };
-        set_text(ui.status, &line);
+        if !message_held(ui) {
+            set_text(ui.status, &line);
+        }
     } else if ui.dependency_notice.active {
         ui.dependency_notice.idle();
         // The install is over, so the next balloon is its outcome: the media
@@ -5351,6 +5326,7 @@ unsafe fn refresh_notices(ui: &mut MainUi) {
             // in Araçlar while the components are missing or the last attempt
             // failed. The line stays until the next state change instead of
             // falling back to the counters, so the way back is not lost.
+            ui.message_until.set(None);
             notify(
                 ui,
                 NOTICE_TITLE,
@@ -5382,7 +5358,9 @@ unsafe fn refresh_notices(ui: &mut MainUi) {
             } else {
                 format!("{notice_title} {}: {body}", update.version)
             };
-            set_text(ui.status, &line);
+            if !message_held(ui) {
+                set_text(ui.status, &line);
+            }
             if !ui.update_notice.active {
                 ui.update_notice.active = true;
                 ui.update_notice.shown(&update.message, percent, now);
@@ -5444,7 +5422,7 @@ unsafe fn refresh(ui: &mut MainUi, force_rows: bool) {
     for item in snapshot.messages.iter().filter(|m| m.id > seen_messages) {
         ui.seen_messages = ui.seen_messages.max(item.id);
         let message = shown_message(item, &ui.app.paths().base_dir, &snapshot.settings);
-        set_text(ui.status, &message);
+        show_message(ui, &message);
         if item.error {
             notify(
                 ui,
@@ -5453,6 +5431,17 @@ unsafe fn refresh(ui: &mut MainUi, force_rows: bool) {
                 true,
             );
         }
+    }
+    let seen_events = ui.seen_events;
+    for event in &snapshot.completion_events {
+        if event.id > seen_events {
+            ui.seen_events = ui.seen_events.max(event.id);
+            show_message(ui, &event.message);
+            notify(ui, NOTICE_TITLE, &event.message, false);
+        }
+    }
+    if snapshot.completion_countdown.is_some() && !ui.exiting {
+        show_countdown(ui.hwnd, &ui.app);
     }
     if snapshot.settings.color_mode() != ui.snapshot.settings.color_mode() {
         apply_dark_mode(ui.hwnd, settings_dark(&snapshot.settings));
@@ -5471,8 +5460,15 @@ unsafe fn refresh(ui: &mut MainUi, force_rows: bool) {
     apply_menu_mode(ui, &snapshot);
     update_tools_menu(ui, &snapshot);
     retry_tray(ui);
+    let message_over = ui.message_until.get().is_some() && !message_held(ui);
+    if message_over {
+        ui.message_until.set(None);
+    }
     if snapshot.revision == ui.snapshot.revision && !force_rows {
         ui.snapshot = snapshot;
+        if message_over {
+            update_status(ui);
+        }
         refresh_notices(ui);
         if let Some(launch) = &launch {
             open_media_launch(ui, launch);
@@ -5537,9 +5533,28 @@ unsafe fn refresh(ui: &mut MainUi, force_rows: bool) {
     }
 }
 
+/// How long a message stays in the status line before the counters come back.
+const MESSAGE_HOLD: Duration = Duration::from_secs(6);
+
+/// Shows `text` in the status line for as long as a message is held.
+unsafe fn show_message(ui: &MainUi, text: &str) {
+    set_text(ui.status, text);
+    ui.message_until.set(Some(Instant::now() + MESSAGE_HOLD));
+}
+
+/// Whether the status line still has to keep the message it shows.
+fn message_held(ui: &MainUi) -> bool {
+    ui.message_until
+        .get()
+        .is_some_and(|until| until > Instant::now())
+}
+
 /// Status line: queue counters plus the current multi-selection. A pending engine
-/// warning replaces it, matching the message stream that preceded this refactor.
+/// warning replaces it, and a message that is held stays.
 unsafe fn update_status(ui: &MainUi) {
+    if message_held(ui) {
+        return;
+    }
     let active = ui
         .snapshot
         .jobs
@@ -7276,8 +7291,9 @@ unsafe fn tray_menu_glyphs(menu: HMENU, hwnd: HWND, dpi: u32) -> Vec<HBITMAP> {
 }
 
 /// The tray's right-click menu: the everyday actions without opening the window.
-/// `quiet` is whether notifications are muted for the hour.
-unsafe fn tray_menu(settings: &Settings, quiet: bool) -> HMENU {
+/// `shutdown` is whether the computer shuts down once every download is done, `quiet` whether
+/// notifications are muted for the hour.
+unsafe fn tray_menu(settings: &Settings, shutdown: bool, quiet: bool) -> HMENU {
     let menu = CreatePopupMenu();
     append(
         menu,
@@ -7351,11 +7367,6 @@ unsafe fn tray_menu(settings: &Settings, quiet: bool) -> HMENU {
         speed as usize,
         wide(crate::i18n::ui("Hız sınırı", "Speed limit")).as_ptr(),
     );
-    let shutdown = settings
-        .queues
-        .iter()
-        .find(|queue| queue.id == crate::model::DEFAULT_QUEUE_ID)
-        .is_some_and(|queue| matches!(queue.completion, CompletionAction::ShutdownComputer { .. }));
     AppendMenuW(
         menu,
         MF_STRING | if shutdown { MF_CHECKED } else { 0 },
@@ -7408,7 +7419,17 @@ unsafe fn tray_menu(settings: &Settings, quiet: bool) -> HMENU {
     menu
 }
 
-unsafe fn handle_tray(ui: &mut MainUi, event: u32) {
+/// The default queue when shutting down is its own action, which it repeats whenever it is done.
+/// The tray counts that as on and can end it, because Basic has no other place for it.
+fn queue_that_shuts_down(settings: &Settings) -> Option<&QueuePolicy> {
+    settings.queues.iter().find(|queue| {
+        queue.id == crate::model::DEFAULT_QUEUE_ID
+            && matches!(queue.completion, CompletionAction::ShutdownComputer { .. })
+    })
+}
+
+/// Answers the tray icon. `anchor` is the pointer for a click, and the icon for a key.
+unsafe fn handle_tray(ui: &mut MainUi, event: u32, anchor: POINT) {
     match event {
         NIN_BALLOONUSERCLICK_ => {
             // The balloon of a completed download opens its folder; any other
@@ -7423,17 +7444,18 @@ unsafe fn handle_tray(ui: &mut MainUi, event: u32) {
         WM_LBUTTONUP | WM_LBUTTONDBLCLK | NIN_SELECT | NIN_KEYSELECT => show_main(ui),
         WM_RBUTTONUP | WM_CONTEXTMENU => {
             let quiet = ui.quiet_until.is_some_and(|until| until > Instant::now());
-            let menu = tray_menu(&ui.snapshot.settings, quiet);
-            let mut p: POINT = zeroed();
-            GetCursorPos(&mut p);
+            let snapshot = ui.app.snapshot();
+            let shutdown = snapshot.shutdown_when_done
+                || queue_that_shuts_down(&snapshot.settings).is_some();
+            let menu = tray_menu(&ui.snapshot.settings, shutdown, quiet);
             // The menu opens on the monitor of the taskbar, which is not the window's.
-            let glyphs = tray_menu_glyphs(menu, ui.hwnd, dpi_at(p));
+            let glyphs = tray_menu_glyphs(menu, ui.hwnd, dpi_at(anchor));
             SetForegroundWindow(ui.hwnd);
             let cmd = TrackPopupMenu(
                 menu,
                 TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY,
-                p.x,
-                p.y,
+                anchor.x,
+                anchor.y,
                 0,
                 ui.hwnd,
                 null(),
@@ -10047,14 +10069,13 @@ unsafe fn refresh_completion_countdown(hwnd: HWND, f: &QueueFields, snapshot: &A
         })
         .unwrap_or_default();
     if let Some(countdown) = &snapshot.completion_countdown {
-        let remaining = (countdown.deadline - chrono::Utc::now().timestamp()).max(0);
         set_text(
             f.countdown,
             &crate::i18n::ui_format!(
                 "{quota}Bitiş eylemi {remaining} saniye içinde çalışacak; iptal edebilirsiniz.",
                 "{quota}The completion action will run in {remaining} seconds; you can cancel it.",
                 quota = quota,
-                remaining = remaining
+                remaining = countdown.remaining_seconds
             ),
         );
         EnableWindow(GetDlgItem(hwnd, Q_CANCEL_COMPLETION), 1);
