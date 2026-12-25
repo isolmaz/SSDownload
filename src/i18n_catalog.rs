@@ -360,7 +360,6 @@ static AR: &[(&str, &str)] = &[
     ("Invalid executable path", "مسار الملف التنفيذي غير صالح"),
     ("Invalid file name", "اسم الملف غير صالح"),
     ("Invalid folder rule ID or host name.", "معرّف قاعدة المجلد أو اسم المضيف غير صالح."),
-    ("Invalid folder rule host name", "اسم مضيف قاعدة المجلد غير صالح"),
     ("Invalid job ID", "معرّف المهمة غير صالح"),
     ("Invalid or excessively long URL", "عنوان URL غير صالح أو طويل بشكل مفرط"),
     ("Invalid proxy mode.", "وضع الخادم الوكيل غير صالح."),
@@ -790,6 +789,7 @@ static AR: &[(&str, &str)] = &[
     ("The Windows Job could not be created", "تعذّر إنشاء Windows Job"),
     ("The Windows Job limit could not be set", "تعذّر تعيين حد Windows Job"),
     ("The Windows message loop failed", "فشلت حلقة رسائل Windows"),
+    ("The Windows proxy setting names no HTTP proxy that can be used", "لا يحدد إعداد الوكيل في Windows خادم وكيل HTTP يمكن استخدامه"),
     ("The Zone.Identifier data could not be saved", "تعذّر حفظ بيانات Zone.Identifier"),
     ("The Zone.Identifier data could not be written", "تعذّرت كتابة بيانات Zone.Identifier"),
     ("The action JSON file could not be read", "تعذّرت قراءة ملف إجراء JSON"),
@@ -1876,7 +1876,6 @@ static ES: &[(&str, &str)] = &[
     ("Invalid executable path", "Ruta de ejecutable no válida"),
     ("Invalid file name", "Nombre de archivo no válido"),
     ("Invalid folder rule ID or host name.", "ID o nombre de host de la regla de carpeta no válido."),
-    ("Invalid folder rule host name", "Nombre de host de la regla de carpeta no válido"),
     ("Invalid job ID", "ID de tarea no válido"),
     ("Invalid or excessively long URL", "URL no válida o demasiado larga"),
     ("Invalid proxy mode.", "Modo de proxy no válido."),
@@ -2306,6 +2305,7 @@ static ES: &[(&str, &str)] = &[
     ("The Windows Job could not be created", "No se pudo crear el Windows Job"),
     ("The Windows Job limit could not be set", "No se pudo establecer el límite del Windows Job"),
     ("The Windows message loop failed", "Error en el bucle de mensajes de Windows"),
+    ("The Windows proxy setting names no HTTP proxy that can be used", "La configuración de proxy de Windows no indica ningún proxy HTTP utilizable"),
     ("The Zone.Identifier data could not be saved", "No se pudieron guardar los datos de Zone.Identifier"),
     ("The Zone.Identifier data could not be written", "No se pudieron escribir los datos de Zone.Identifier"),
     ("The action JSON file could not be read", "No se pudo leer el archivo JSON de la acción"),
@@ -3392,7 +3392,6 @@ static PT: &[(&str, &str)] = &[
     ("Invalid executable path", "Caminho do executável inválido"),
     ("Invalid file name", "Nome de arquivo inválido"),
     ("Invalid folder rule ID or host name.", "ID de regra de pasta ou nome de host inválido."),
-    ("Invalid folder rule host name", "Nome de host da regra de pasta inválido"),
     ("Invalid job ID", "ID de tarefa inválido"),
     ("Invalid or excessively long URL", "URL inválida ou excessivamente longa"),
     ("Invalid proxy mode.", "Modo de proxy inválido."),
@@ -3822,6 +3821,7 @@ static PT: &[(&str, &str)] = &[
     ("The Windows Job could not be created", "Não foi possível criar o Job do Windows"),
     ("The Windows Job limit could not be set", "Não foi possível definir o limite do Job do Windows"),
     ("The Windows message loop failed", "O loop de mensagens do Windows falhou"),
+    ("The Windows proxy setting names no HTTP proxy that can be used", "A configuração de proxy do Windows não indica nenhum proxy HTTP utilizável"),
     ("The Zone.Identifier data could not be saved", "Não foi possível salvar os dados do Zone.Identifier"),
     ("The Zone.Identifier data could not be written", "Não foi possível gravar os dados do Zone.Identifier"),
     ("The action JSON file could not be read", "Não foi possível ler o arquivo JSON de ação"),
@@ -4908,7 +4908,6 @@ static FR: &[(&str, &str)] = &[
     ("Invalid executable path", "Chemin d'exécutable invalide"),
     ("Invalid file name", "Nom de fichier invalide"),
     ("Invalid folder rule ID or host name.", "Identifiant ou nom d'hôte de règle de dossier invalide."),
-    ("Invalid folder rule host name", "Nom d'hôte de règle de dossier invalide"),
     ("Invalid job ID", "Identifiant de tâche invalide"),
     ("Invalid or excessively long URL", "URL invalide ou excessivement longue"),
     ("Invalid proxy mode.", "Mode de proxy invalide."),
@@ -5338,6 +5337,7 @@ static FR: &[(&str, &str)] = &[
     ("The Windows Job could not be created", "Le Job Windows n'a pas pu être créé"),
     ("The Windows Job limit could not be set", "La limite du Job Windows n'a pas pu être définie"),
     ("The Windows message loop failed", "La boucle de messages Windows a échoué"),
+    ("The Windows proxy setting names no HTTP proxy that can be used", "Le réglage de proxy de Windows n'indique aucun proxy HTTP utilisable"),
     ("The Zone.Identifier data could not be saved", "Les données Zone.Identifier n'ont pas pu être enregistrées"),
     ("The Zone.Identifier data could not be written", "Les données Zone.Identifier n'ont pas pu être écrites"),
     ("The action JSON file could not be read", "Le fichier JSON d'action n'a pas pu être lu"),
@@ -6424,7 +6424,6 @@ static DE: &[(&str, &str)] = &[
     ("Invalid executable path", "Ungültiger Pfad zur ausführbaren Datei"),
     ("Invalid file name", "Ungültiger Dateiname"),
     ("Invalid folder rule ID or host name.", "Ungültige Ordnerregel-ID oder ungültiger Hostname."),
-    ("Invalid folder rule host name", "Ungültiger Hostname für die Ordnerregel"),
     ("Invalid job ID", "Ungültige Auftrags-ID"),
     ("Invalid or excessively long URL", "Ungültige oder zu lange URL"),
     ("Invalid proxy mode.", "Ungültiger Proxy-Modus."),
@@ -6854,6 +6853,7 @@ static DE: &[(&str, &str)] = &[
     ("The Windows Job could not be created", "Das Windows-Job-Objekt konnte nicht erstellt werden"),
     ("The Windows Job limit could not be set", "Das Limit des Windows-Job-Objekts konnte nicht gesetzt werden"),
     ("The Windows message loop failed", "Die Windows-Nachrichtenschleife ist fehlgeschlagen"),
+    ("The Windows proxy setting names no HTTP proxy that can be used", "Die Windows-Proxyeinstellung nennt keinen verwendbaren HTTP-Proxy"),
     ("The Zone.Identifier data could not be saved", "Die Zone.Identifier-Daten konnten nicht gespeichert werden"),
     ("The Zone.Identifier data could not be written", "Die Zone.Identifier-Daten konnten nicht geschrieben werden"),
     ("The action JSON file could not be read", "Die Aktions-JSON-Datei konnte nicht gelesen werden"),
@@ -7940,7 +7940,6 @@ static ID: &[(&str, &str)] = &[
     ("Invalid executable path", "Jalur executable tidak valid"),
     ("Invalid file name", "Nama file tidak valid"),
     ("Invalid folder rule ID or host name.", "ID atau nama host aturan folder tidak valid."),
-    ("Invalid folder rule host name", "Nama host aturan folder tidak valid"),
     ("Invalid job ID", "ID tugas tidak valid"),
     ("Invalid or excessively long URL", "URL tidak valid atau terlalu panjang"),
     ("Invalid proxy mode.", "Mode proxy tidak valid."),
@@ -8370,6 +8369,7 @@ static ID: &[(&str, &str)] = &[
     ("The Windows Job could not be created", "Windows Job tidak dapat dibuat"),
     ("The Windows Job limit could not be set", "Batas Windows Job tidak dapat ditetapkan"),
     ("The Windows message loop failed", "Loop pesan Windows gagal"),
+    ("The Windows proxy setting names no HTTP proxy that can be used", "Setelan proxy Windows tidak menyebutkan proxy HTTP yang dapat digunakan"),
     ("The Zone.Identifier data could not be saved", "Data Zone.Identifier tidak dapat disimpan"),
     ("The Zone.Identifier data could not be written", "Data Zone.Identifier tidak dapat ditulis"),
     ("The action JSON file could not be read", "File JSON tindakan tidak dapat dibaca"),
@@ -9456,7 +9456,6 @@ static RO: &[(&str, &str)] = &[
     ("Invalid executable path", "Cale de executabil invalidă"),
     ("Invalid file name", "Nume de fișier invalid"),
     ("Invalid folder rule ID or host name.", "ID de regulă de dosar sau nume de gazdă invalid."),
-    ("Invalid folder rule host name", "Nume de gazdă al regulii de dosar invalid"),
     ("Invalid job ID", "ID de activitate invalid"),
     ("Invalid or excessively long URL", "URL invalid sau excesiv de lung"),
     ("Invalid proxy mode.", "Mod proxy invalid."),
@@ -9886,6 +9885,7 @@ static RO: &[(&str, &str)] = &[
     ("The Windows Job could not be created", "Obiectul Windows Job nu a putut fi creat"),
     ("The Windows Job limit could not be set", "Limita Windows Job nu a putut fi setată"),
     ("The Windows message loop failed", "Bucla de mesaje Windows a eșuat"),
+    ("The Windows proxy setting names no HTTP proxy that can be used", "Setarea de proxy din Windows nu indică niciun proxy HTTP utilizabil"),
     ("The Zone.Identifier data could not be saved", "Datele Zone.Identifier nu au putut fi salvate"),
     ("The Zone.Identifier data could not be written", "Datele Zone.Identifier nu au putut fi scrise"),
     ("The action JSON file could not be read", "Fișierul JSON de acțiune nu a putut fi citit"),
@@ -10972,7 +10972,6 @@ static ZH: &[(&str, &str)] = &[
     ("Invalid executable path", "无效的可执行文件路径"),
     ("Invalid file name", "无效的文件名"),
     ("Invalid folder rule ID or host name.", "无效的文件夹规则 ID 或主机名。"),
-    ("Invalid folder rule host name", "无效的文件夹规则主机名"),
     ("Invalid job ID", "无效的任务 ID"),
     ("Invalid or excessively long URL", "URL 无效或过长"),
     ("Invalid proxy mode.", "无效的代理模式。"),
@@ -11402,6 +11401,7 @@ static ZH: &[(&str, &str)] = &[
     ("The Windows Job could not be created", "无法创建 Windows 作业"),
     ("The Windows Job limit could not be set", "无法设置 Windows 作业限制"),
     ("The Windows message loop failed", "Windows 消息循环失败"),
+    ("The Windows proxy setting names no HTTP proxy that can be used", "Windows 代理设置中没有可用的 HTTP 代理"),
     ("The Zone.Identifier data could not be saved", "无法保存 Zone.Identifier 数据"),
     ("The Zone.Identifier data could not be written", "无法写入 Zone.Identifier 数据"),
     ("The action JSON file could not be read", "无法读取操作 JSON 文件"),
@@ -12199,6 +12199,9 @@ macro_rules! __ui_template_ar {
     ("1 address exported: {0}") => {
         "تم تصدير عنوان واحد: {0}"
     };
+    ("A batch pattern can hold at most {limit} ranges. Write square brackets that belong to a file name as %5B and %5D.") => {
+        "يمكن أن يحتوي النمط الدفعي على {limit} نطاقات كحد أقصى. اكتب الأقواس المربعة التي تنتمي إلى اسم الملف على شكل %5B و%5D."
+    };
     ("A fragment was skipped; unfinished files discarded: {0} ({1:.1} MB). The stream restarts (attempt {2}, connections: {3}).") => {
         "تم تخطي مقطع؛ الملفات غير المكتملة المتجاهلة: {0} ({1:.1} MB). يُعاد بدء البث (المحاولة {2}، الاتصالات: {3})."
     };
@@ -12697,6 +12700,9 @@ macro_rules! __ui_template_ar {
     ("The owner of the process serving the SSDownload local pipe could not be verified; nothing was sent ({error:#})") => {
         "تعذّر التحقق من مالك العملية التي تخدم الأنبوب المحلي لـ SSDownload؛ لم يُرسل شيء ({error:#})"
     };
+    ("The password of these site logins could not be decrypted: {hosts}. Enter it again under Site logins.") => {
+        "تعذّر فك تشفير كلمة مرور تسجيلات الدخول إلى هذه المواقع: {hosts}. أدخلها مجددًا ضمن تسجيلات دخول المواقع."
+    };
     ("The path to open is invalid: {plain}") => {
         "مسار الفتح غير صالح: {plain}"
     };
@@ -13070,6 +13076,9 @@ macro_rules! __ui_template_es {
     };
     ("1 address exported: {0}") => {
         "1 dirección exportada: {0}"
+    };
+    ("A batch pattern can hold at most {limit} ranges. Write square brackets that belong to a file name as %5B and %5D.") => {
+        "Un patrón por lotes puede contener como máximo {limit} intervalos. Escriba los corchetes que pertenecen al nombre de un archivo como %5B y %5D."
     };
     ("A fragment was skipped; unfinished files discarded: {0} ({1:.1} MB). The stream restarts (attempt {2}, connections: {3}).") => {
         "Se omitió un fragmento; archivos incompletos descartados: {0} ({1:.1} MB). El flujo se reinicia (intento {2}, conexiones: {3})."
@@ -13569,6 +13578,9 @@ macro_rules! __ui_template_es {
     ("The owner of the process serving the SSDownload local pipe could not be verified; nothing was sent ({error:#})") => {
         "No se pudo verificar el propietario del proceso que atiende el named pipe local de SSDownload; no se envió nada ({error:#})"
     };
+    ("The password of these site logins could not be decrypted: {hosts}. Enter it again under Site logins.") => {
+        "No se pudo descifrar la contraseña de estos inicios de sesión de sitios: {hosts}. Introdúzcala de nuevo en Inicios de sesión en sitios."
+    };
     ("The path to open is invalid: {plain}") => {
         "La ruta que se va a abrir no es válida: {plain}"
     };
@@ -13942,6 +13954,9 @@ macro_rules! __ui_template_pt {
     };
     ("1 address exported: {0}") => {
         "1 endereço exportado: {0}"
+    };
+    ("A batch pattern can hold at most {limit} ranges. Write square brackets that belong to a file name as %5B and %5D.") => {
+        "Um padrão de lote pode conter no máximo {limit} intervalos. Escreva os colchetes que pertencem ao nome de um arquivo como %5B e %5D."
     };
     ("A fragment was skipped; unfinished files discarded: {0} ({1:.1} MB). The stream restarts (attempt {2}, connections: {3}).") => {
         "Um segmento foi ignorado; arquivos inacabados descartados: {0} ({1:.1} MB). O fluxo reinicia (tentativa {2}, conexões: {3})."
@@ -14441,6 +14456,9 @@ macro_rules! __ui_template_pt {
     ("The owner of the process serving the SSDownload local pipe could not be verified; nothing was sent ({error:#})") => {
         "Não foi possível verificar o dono do processo que atende o pipe local do SSDownload; nada foi enviado ({error:#})"
     };
+    ("The password of these site logins could not be decrypted: {hosts}. Enter it again under Site logins.") => {
+        "Não foi possível descriptografar a senha destes logins de sites: {hosts}. Digite-a novamente em Logins de sites."
+    };
     ("The path to open is invalid: {plain}") => {
         "O caminho a abrir é inválido: {plain}"
     };
@@ -14814,6 +14832,9 @@ macro_rules! __ui_template_fr {
     };
     ("1 address exported: {0}") => {
         "1 adresse exportée : {0}"
+    };
+    ("A batch pattern can hold at most {limit} ranges. Write square brackets that belong to a file name as %5B and %5D.") => {
+        "Un motif de lot peut contenir au plus {limit} plages. Écrivez les crochets qui font partie d'un nom de fichier sous la forme %5B et %5D."
     };
     ("A fragment was skipped; unfinished files discarded: {0} ({1:.1} MB). The stream restarts (attempt {2}, connections: {3}).") => {
         "Un fragment a été ignoré ; fichiers inachevés supprimés : {0} ({1:.1} MB). Le flux redémarre (tentative {2}, connexions : {3})."
@@ -15313,6 +15334,9 @@ macro_rules! __ui_template_fr {
     ("The owner of the process serving the SSDownload local pipe could not be verified; nothing was sent ({error:#})") => {
         "Le propriétaire du processus qui sert le tube local SSDownload n'a pas pu être vérifié ; rien n'a été envoyé ({error:#})"
     };
+    ("The password of these site logins could not be decrypted: {hosts}. Enter it again under Site logins.") => {
+        "Le mot de passe de ces identifiants de sites n'a pas pu être déchiffré : {hosts}. Saisissez-le à nouveau dans Identifiants de connexion aux sites."
+    };
     ("The path to open is invalid: {plain}") => {
         "Le chemin à ouvrir est invalide : {plain}"
     };
@@ -15686,6 +15710,9 @@ macro_rules! __ui_template_de {
     };
     ("1 address exported: {0}") => {
         "1 Adresse exportiert: {0}"
+    };
+    ("A batch pattern can hold at most {limit} ranges. Write square brackets that belong to a file name as %5B and %5D.") => {
+        "Ein Stapel-Muster kann höchstens {limit} Bereiche enthalten. Schreiben Sie eckige Klammern, die zu einem Dateinamen gehören, als %5B und %5D."
     };
     ("A fragment was skipped; unfinished files discarded: {0} ({1:.1} MB). The stream restarts (attempt {2}, connections: {3}).") => {
         "Ein Fragment wurde übersprungen; verworfene unvollständige Dateien: {0} ({1:.1} MB). Der Stream startet neu (Versuch {2}, Verbindungen: {3})."
@@ -16185,6 +16212,9 @@ macro_rules! __ui_template_de {
     ("The owner of the process serving the SSDownload local pipe could not be verified; nothing was sent ({error:#})") => {
         "Der Eigentümer des Prozesses, der die lokale Pipe von SSDownload bedient, konnte nicht geprüft werden; es wurde nichts gesendet ({error:#})"
     };
+    ("The password of these site logins could not be decrypted: {hosts}. Enter it again under Site logins.") => {
+        "Das Passwort dieser Website-Anmeldungen konnte nicht entschlüsselt werden: {hosts}. Geben Sie es unter Website-Anmeldungen erneut ein."
+    };
     ("The path to open is invalid: {plain}") => {
         "Der zu öffnende Pfad ist ungültig: {plain}"
     };
@@ -16558,6 +16588,9 @@ macro_rules! __ui_template_id {
     };
     ("1 address exported: {0}") => {
         "1 alamat diekspor: {0}"
+    };
+    ("A batch pattern can hold at most {limit} ranges. Write square brackets that belong to a file name as %5B and %5D.") => {
+        "Pola massal dapat memuat paling banyak {limit} rentang. Tulis tanda kurung siku yang merupakan bagian dari nama file sebagai %5B dan %5D."
     };
     ("A fragment was skipped; unfinished files discarded: {0} ({1:.1} MB). The stream restarts (attempt {2}, connections: {3}).") => {
         "Sebuah fragmen dilewati; file yang belum selesai dibuang: {0} ({1:.1} MB). Aliran dimulai ulang (percobaan {2}, koneksi: {3})."
@@ -17057,6 +17090,9 @@ macro_rules! __ui_template_id {
     ("The owner of the process serving the SSDownload local pipe could not be verified; nothing was sent ({error:#})") => {
         "Pemilik proses yang melayani pipa lokal SSDownload tidak dapat diverifikasi; tidak ada yang dikirim ({error:#})"
     };
+    ("The password of these site logins could not be decrypted: {hosts}. Enter it again under Site logins.") => {
+        "Kata sandi login situs berikut tidak dapat didekripsi: {hosts}. Masukkan lagi di Login situs."
+    };
     ("The path to open is invalid: {plain}") => {
         "Jalur yang akan dibuka tidak valid: {plain}"
     };
@@ -17430,6 +17466,9 @@ macro_rules! __ui_template_ro {
     };
     ("1 address exported: {0}") => {
         "1 adresă exportată: {0}"
+    };
+    ("A batch pattern can hold at most {limit} ranges. Write square brackets that belong to a file name as %5B and %5D.") => {
+        "Un model de lot poate conține cel mult {limit} intervale. Scrieți parantezele drepte care fac parte dintr-un nume de fișier ca %5B și %5D."
     };
     ("A fragment was skipped; unfinished files discarded: {0} ({1:.1} MB). The stream restarts (attempt {2}, connections: {3}).") => {
         "Un fragment a fost omis; fișierele neterminate au fost eliminate: {0} ({1:.1} MB). Fluxul repornește (încercarea {2}, conexiuni: {3})."
@@ -17929,6 +17968,9 @@ macro_rules! __ui_template_ro {
     ("The owner of the process serving the SSDownload local pipe could not be verified; nothing was sent ({error:#})") => {
         "Proprietarul procesului care deservește conducta locală SSDownload nu a putut fi verificat; nu s-a trimis nimic ({error:#})"
     };
+    ("The password of these site logins could not be decrypted: {hosts}. Enter it again under Site logins.") => {
+        "Parola acestor autentificări pe site-uri nu a putut fi decriptată: {hosts}. Introduceți-o din nou în Autentificări pe site."
+    };
     ("The path to open is invalid: {plain}") => {
         "Calea de deschis este invalidă: {plain}"
     };
@@ -18302,6 +18344,9 @@ macro_rules! __ui_template_zh {
     };
     ("1 address exported: {0}") => {
         "已导出 1 个地址：{0}"
+    };
+    ("A batch pattern can hold at most {limit} ranges. Write square brackets that belong to a file name as %5B and %5D.") => {
+        "批量模式最多可包含 {limit} 个范围。属于文件名的方括号请写成 %5B 和 %5D。"
     };
     ("A fragment was skipped; unfinished files discarded: {0} ({1:.1} MB). The stream restarts (attempt {2}, connections: {3}).") => {
         "已跳过某个分片；已丢弃未完成的文件：{0}（{1:.1} MB）。流将重新开始（尝试 {2}，连接数：{3}）。"
@@ -18800,6 +18845,9 @@ macro_rules! __ui_template_zh {
     };
     ("The owner of the process serving the SSDownload local pipe could not be verified; nothing was sent ({error:#})") => {
         "无法验证为 SSDownload 本地管道提供服务的进程所有者；未发送任何内容 ({error:#})"
+    };
+    ("The password of these site logins could not be decrypted: {hosts}. Enter it again under Site logins.") => {
+        "无法解密以下网站登录的密码：{hosts}。请在网站登录中重新输入。"
     };
     ("The path to open is invalid: {plain}") => {
         "要打开的路径无效：{plain}"

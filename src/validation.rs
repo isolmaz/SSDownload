@@ -513,22 +513,7 @@ fn validate_folder_rule(rule: &FolderRule) -> Result<()> {
             )
         );
     }
-    let host = rule.host.trim().trim_end_matches('.');
-    let parsed = url::Url::parse(&format!("https://{host}")).context(crate::i18n::ui(
-        "Klasör kuralı host adı geçersiz",
-        "Invalid folder rule host name",
-    ))?;
-    if parsed.host_str().is_none()
-        || !parsed
-            .host_str()
-            .is_some_and(|parsed| parsed.eq_ignore_ascii_case(host))
-        || !parsed.username().is_empty()
-        || parsed.password().is_some()
-        || parsed.port().is_some()
-        || parsed.path() != "/"
-        || parsed.query().is_some()
-        || parsed.fragment().is_some()
-    {
+    if crate::network::canonical_host_name(&rule.host).is_none() {
         bail!(
             "{}",
             crate::i18n::ui(
@@ -818,6 +803,8 @@ pub(crate) fn validate_proxy(proxy: &crate::model::ProxySettings) -> Result<()> 
 
 /// Upper bound of addresses one batch pattern may produce.
 pub(crate) const MAX_BATCH_URLS: usize = 1000;
+/// Upper bound of ranges in one batch address: each is one level of recursion.
+const MAX_BATCH_RANGES: usize = 8;
 
 /// Expands the first `[start-end]` range of a batch address, recursively, into the
 /// addresses it names: numeric ranges keep the start's zero padding (`[001-120]`), letter
@@ -826,6 +813,19 @@ pub(crate) fn expand_batch_pattern(value: &str) -> Result<Option<Vec<String>>> {
     let Some((prefix, range, suffix)) = find_batch_range(value) else {
         return Ok(None);
     };
+    let mut further = std::iter::successors(find_batch_range(suffix), |&(_, _, rest)| {
+        find_batch_range(rest)
+    });
+    if further.nth(MAX_BATCH_RANGES - 1).is_some() {
+        bail!(
+            "{}",
+            crate::i18n::ui_format!(
+                "Bir toplu indirme deseni en fazla {limit} aralık içerebilir. Dosya adına ait köşeli parantezleri %5B ve %5D olarak yazın.",
+                "A batch pattern can hold at most {limit} ranges. Write square brackets that belong to a file name as %5B and %5D.",
+                limit = MAX_BATCH_RANGES
+            )
+        );
+    }
     let (start, end) = range.split_once('-').expect("checked by find_batch_range");
     let items: Vec<String> =
         if let (Ok(first), Ok(last)) = (start.parse::<u64>(), end.parse::<u64>()) {
@@ -997,6 +997,92 @@ mod tests {
         assert!(expand_batch_pattern("https://a.example/[1-5000].bin").is_err());
         assert!(expand_batch_pattern("https://a.example/[9-1].bin").is_err());
         assert_eq!(expand_batch_pattern("https://[::1]/x").unwrap(), None);
+    }
+
+    #[test]
+    fn a_batch_address_holds_at_most_eight_ranges() {
+        let address = |ranges: usize| format!("https://a.example/{}.bin", "[1-1]".repeat(ranges));
+        assert_eq!(
+            expand_batch_pattern(&address(8)).unwrap().unwrap(),
+            ["https://a.example/11111111.bin"]
+        );
+        assert!(expand_batch_pattern(&address(9)).is_err());
+    }
+
+    #[test]
+    fn a_folder_rule_takes_a_host_name_in_any_spelling_and_nothing_else() {
+        let accepted = |host: &str| {
+            validate_folder_rule(&FolderRule {
+                id: "rule-1".into(),
+                host: host.into(),
+                destination: r"C:\Downloads".into(),
+                ..Default::default()
+            })
+            .is_ok()
+        };
+        for host in [
+            "files.example",
+            " Files.Example. ",
+            "bücher.example",
+            "BÜCHER.example",
+            "xn--bcher-kva.example",
+            "192.168.1.10",
+            "[::1]",
+        ] {
+            assert!(accepted(host), "{host}");
+        }
+        for host in [
+            "",
+            ".",
+            "a b",
+            "https://files.example",
+            "files.example/a",
+            "files.example:8080",
+            "user@files.example",
+            "files.example?a",
+            "files.example#a",
+        ] {
+            assert!(!accepted(host), "{host}");
+        }
+    }
+
+    #[test]
+    fn a_folder_rule_places_the_downloads_of_its_host_in_any_spelling() {
+        let root =
+            std::env::temp_dir().join(format!("ssdownload-folder-rule-{}", uuid::Uuid::new_v4()));
+        let paths = crate::paths::AppPaths::new(root.clone()).unwrap();
+        let engine = crate::engine::Engine::open(paths.clone()).unwrap();
+        let destination = root.join("books");
+        let mut settings = engine.snapshot().settings;
+        settings.folder_rules = vec![FolderRule {
+            id: "rule-1".into(),
+            host: "Bücher.example.".into(),
+            include_subdomains: true,
+            destination: destination.clone(),
+            enabled: true,
+            ..Default::default()
+        }];
+        engine.update_settings(settings).unwrap();
+        for url in [
+            "https://xn--bcher-kva.example/a.bin",
+            "https://cdn.bücher.example/b.bin",
+        ] {
+            let request = AddRequest {
+                url: url.into(),
+                start_at: Some(chrono::Utc::now().timestamp() + 3600),
+                ..Default::default()
+            };
+            engine.add(request).unwrap();
+        }
+        engine.shutdown();
+        let mut store = crate::store::Store::open(&paths.database).unwrap();
+        let jobs = store.load_jobs().unwrap();
+        drop(store);
+        assert_eq!(jobs.len(), 2);
+        for job in &jobs {
+            assert_eq!(job.path.parent(), Some(destination.as_path()));
+        }
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     fn settings_with_logins(hosts: &[&str]) -> Settings {
