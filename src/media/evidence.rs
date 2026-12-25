@@ -357,6 +357,98 @@ pub(super) fn pinned_hls_declared_durations(source: &PinnedMediaSource) -> (Vec<
     (video, audio)
 }
 
+/// The duration of every segment of a playlist, as its `EXTINF` tags write it.
+fn listed_durations(body: &str) -> impl Iterator<Item = &str> {
+    body.lines()
+        .filter_map(|line| line.trim().strip_prefix("#EXTINF:"))
+        .map(|value| value.split(',').next().unwrap_or_default().trim())
+}
+
+/// Whether a playlist lists every duration as a whole number, as protocol versions below 3 require.
+fn lists_whole_seconds(body: &str) -> bool {
+    listed_durations(body).all(|duration| !duration.contains('.'))
+}
+
+/// How far the lengths the pinned playlists declare may be from the streams because they list
+/// whole seconds: half a second for every segment, 0 where they list fractions.
+pub(super) fn pinned_hls_rounding(source: &PinnedMediaSource) -> f64 {
+    source
+        .manifests
+        .iter()
+        .filter(|manifest| lists_whole_seconds(&manifest.body))
+        .map(|manifest| listed_durations(&manifest.body).count() as f64 * 0.5)
+        .fold(0.0, f64::max)
+}
+
+/// The media segments a finished source lists for a stream of the output.
+pub(super) struct SegmentTimeline {
+    pub(super) video: bool,
+    pub(super) audio: bool,
+    /// The seconds each segment lasts, in order; never empty.
+    pub(super) segments: Vec<f64>,
+    /// How often the source itself announces a break in the timeline.
+    pub(super) breaks: usize,
+    pub(super) whole_seconds: bool,
+}
+
+impl SegmentTimeline {
+    /// Whether the segments carry the video, or else the audio, of the output.
+    pub(super) fn describes(&self, video: bool) -> bool {
+        if video {
+            self.video
+        } else {
+            self.audio
+        }
+    }
+}
+
+/// The segments the pinned source lists for the selected streams, for the streams it lists with
+/// their durations.
+pub(super) fn pinned_timelines(source: &PinnedMediaSource) -> Vec<SegmentTimeline> {
+    let carries = |format: &Value, codec: &str| {
+        !stream_absent(format.get(codec).and_then(Value::as_str))
+    };
+    let playlists = source.manifests.iter().filter_map(|manifest| {
+        let format = object_with_url(&source.inspection, &manifest.marker)?;
+        Some(SegmentTimeline {
+            video: carries(format, "vcodec"),
+            audio: carries(format, "acodec"),
+            segments: finished_hls_fragments(&manifest.body)?,
+            breaks: manifest
+                .body
+                .lines()
+                .filter(|line| line.trim() == "#EXT-X-DISCONTINUITY")
+                .count(),
+            whole_seconds: lists_whole_seconds(&manifest.body),
+        })
+    });
+    let dash = source.dash_formats.iter().filter_map(|pinned| {
+        let format = selected_format(&source.inspection, pinned.entry_index, &pinned.format_id)?;
+        // Only the initialization section, which comes first, has no duration.
+        let segments = format
+            .get("fragments")?
+            .as_array()?
+            .iter()
+            .enumerate()
+            .map(|(index, fragment)| {
+                let duration = fragment.get("duration").and_then(Value::as_f64);
+                (index, duration.filter(|seconds| *seconds > 0.0))
+            })
+            .filter(|(index, duration)| *index > 0 || duration.is_some())
+            .map(|(_, duration)| duration)
+            .collect::<Option<Vec<_>>>()
+            .filter(|segments| !segments.is_empty())?;
+        Some(SegmentTimeline {
+            video: carries(format, "vcodec"),
+            audio: carries(format, "acodec"),
+            segments,
+            breaks: 0,
+            whole_seconds: false,
+        })
+    });
+    playlists.chain(dash).collect()
+}
+
 pub(super) fn object_with_url<'a>(value: &'a Value, url: &str) -> Option<&'a Value> {
     match value {
         Value::Object(object) if object.get("url").and_then(Value::as_str) == Some(url) => {
@@ -1777,5 +1869,43 @@ mod tests {
         };
         assert!(evidence("old").same_segments(&evidence("old")));
         assert!(!evidence("old").same_segments(&evidence("new")));
+    }
+
+    #[test]
+    fn a_pinned_source_gives_the_segments_of_each_stream_and_how_they_are_rounded() {
+        let source = |duration: &str| PinnedMediaSource {
+            inspection: json!({"formats": [
+                {"format_id": "v", "url": "pinned-0", "vcodec": "avc1", "acodec": "none"},
+                {"format_id": "a", "vcodec": "none", "acodec": "mp4a", "fragments": [
+                    {"url": "https://cdn.example/init"},
+                    {"url": "https://cdn.example/0", "duration": 5.5},
+                    {"url": "https://cdn.example/1", "duration": 4.5}
+                ]}
+            ]}),
+            manifests: vec![PinnedManifest {
+                marker: "pinned-0".into(),
+                body: format!(
+                    "#EXTM3U\n#EXTINF:{duration},\n0.ts\n#EXT-X-DISCONTINUITY\n\
+                     #EXTINF:{duration},\n1.ts\n#EXT-X-ENDLIST\n"
+                ),
+            }],
+            dash_formats: vec![PinnedDashFormat {
+                entry_index: None,
+                format_id: "a".into(),
+            }],
+        };
+        assert_eq!(pinned_hls_rounding(&source("10")), 1.0);
+        assert_eq!(pinned_hls_rounding(&source("10.000")), 0.0);
+
+        let timelines = pinned_timelines(&source("10"));
+        let [video, audio] = timelines.as_slice() else {
+            panic!("{} streams", timelines.len());
+        };
+        assert!(video.describes(true) && !video.describes(false));
+        assert_eq!(video.segments, [10.0, 10.0]);
+        assert_eq!((video.breaks, video.whole_seconds), (1, true));
+        assert!(audio.describes(false) && !audio.describes(true));
+        assert_eq!(audio.segments, [5.5, 4.5]);
+        assert_eq!((audio.breaks, audio.whole_seconds), (0, false));
     }
 }

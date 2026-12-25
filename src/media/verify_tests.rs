@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::test_http::{Config, Document, Server, TempDir};
+use serde_json::json;
 
 /// A folder of files that a server offers, and the media tools the application installed.
 struct Site {
@@ -241,4 +242,75 @@ fn a_playlist_that_lists_whole_seconds_does_not_fail_for_what_they_leave_out() {
 
     site.download("whole.m3u8", film(), "film.mp4")
         .unwrap_or_else(|error| panic!("{error:#}"));
+}
+
+/// A file joined without one of its segments keeps the time that segment had, so neither its
+/// length nor decoding it shows the loss. The times of its packets do.
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn a_file_joined_without_one_of_its_segments_is_refused() {
+    let site = Site::new();
+    site.ffmpeg(&[
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc=size=320x180:rate=25:duration=12",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=frequency=440:sample_rate=48000:duration=12",
+        "-c:v",
+        "libopenh264",
+        "-g",
+        "50",
+        "-c:a",
+        "aac",
+        "-f",
+        "segment",
+        "-segment_time",
+        "2",
+        "-segment_format",
+        "mpegts",
+        "-segment_list",
+        "whole.m3u8",
+        "part%d.ts",
+    ]);
+    let pinned = PinnedMediaSource {
+        inspection: json!({"formats": [
+            {"format_id": "0", "url": "pinned", "vcodec": "avc1", "acodec": "mp4a"}
+        ]}),
+        manifests: vec![PinnedManifest {
+            marker: "pinned".into(),
+            body: fs::read_to_string(site.file("whole.m3u8")).unwrap(),
+        }],
+        dash_formats: Vec::new(),
+    };
+    let joined = |name: &str, parts: &[usize]| {
+        let bytes = parts
+            .iter()
+            .flat_map(|part| fs::read(site.file(&format!("part{part}.ts"))).unwrap())
+            .collect::<Vec<_>>();
+        fs::write(site.file("joined.ts"), bytes).unwrap();
+        site.ffmpeg(&["-i", "joined.ts", "-c", "copy", name]);
+        verify_segments_present(
+            &site.file(name),
+            Some(&pinned),
+            &site.tools,
+            &TransferControl::default(),
+        )
+    };
+
+    let remarks = joined("whole.mp4", &[0, 1, 2, 3, 4, 5]).unwrap();
+    assert!(remarks.is_empty(), "{remarks:?}");
+    let error = joined("short.mp4", &[0, 1, 2, 4, 5]).unwrap_err();
+    assert_eq!(
+        crate::error_codes::code_of(&error),
+        Some(crate::error_codes::TRF_012),
+        "{error:#}"
+    );
+    let text = error.to_string();
+    assert!(
+        text.contains("0:00:06") && text.contains("0:00:08"),
+        "{text}"
+    );
 }

@@ -3365,6 +3365,7 @@ fn a_separate_audio_track_is_refused_for_a_video_format_that_already_has_audio()
 #[test]
 fn a_rounded_extractor_frame_rate_matches_the_exact_ntsc_rate_but_not_another_rate() {
     let info = media_info_from_json(&json!({"formats": [
+        {"format_id": "v30", "height": 720, "vcodec": "avc1.64001f", "acodec": "none", "fps": 30},
         {"format_id": "v60", "height": 720, "vcodec": "avc1.64001f", "acodec": "none", "fps": 60},
         {"format_id": "audio", "vcodec": "none", "acodec": "mp4a.40.2"}
     ]}))
@@ -3380,10 +3381,16 @@ fn a_rounded_extractor_frame_rate_matches_the_exact_ntsc_rate_but_not_another_ra
             {"codec_type": "audio", "codec_name": "aac"}
         ], "format": {"duration": "2"}})
     };
-    validate_probe(&probe("60000/1001"), &request, &info).unwrap();
-    validate_probe(&probe("60/1"), &request, &info).unwrap();
-    assert!(validate_probe(&probe("30000/1001"), &request, &info).is_err());
-    assert!(validate_probe(&probe("50/1"), &request, &info).is_err());
+    let findings = |rate: &str| validate_probe(&probe(rate), &request, &info);
+    assert!(findings("60000/1001").unwrap().is_empty());
+    assert!(findings("60/1").unwrap().is_empty());
+    assert!(findings("30000/1001").is_err());
+    // No offered quality has this rate, so it is the chosen one, with a remark.
+    let remarks = findings("50/1").unwrap().join("\n");
+    assert!(
+        remarks.contains("50.00") && remarks.contains("60.00"),
+        "{remarks}"
+    );
 }
 
 /// The extractor lists formats from worst to best in its own preference order; an alternate
@@ -4981,11 +4988,11 @@ fn every_stream_is_decoded_up_to_half_a_second_before_its_own_end() {
     let unconfirmed = [stream(0, None), stream(1, None)];
     assert_eq!(
         args(&unconfirmed, 8.0, Some(2.0)),
-        "-t 2.000 -map 0:v? -map 0:a? -f null -"
+        "-t 2.000 -map 0:V? -map 0:a? -f null -"
     );
     assert_eq!(
         args(&unconfirmed, 0.0, None),
-        "-map 0:v? -map 0:a? -f null -"
+        "-map 0:V? -map 0:a? -f null -"
     );
 
     // Both are confirmed: the video stops at 9.5 s and the audio at 8.8 s.

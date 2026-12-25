@@ -15,6 +15,9 @@ pub(super) fn stream_postprocess_needed(request: &AddRequest) -> Result<bool> {
         || !request.external_subtitles.is_empty())
 }
 
+/// Tags the selected streams of the downloaded file and merges the external subtitles into it, and
+/// verifies the result (see `verify_media_output`, whose findings it gives). `None` where nothing
+/// is to be done and the file is not verified yet.
 pub(super) fn postprocess_selected_streams(
     path: &Path,
     request: &AddRequest,
@@ -22,9 +25,9 @@ pub(super) fn postprocess_selected_streams(
     tools: &tools::VerifiedTools,
     control: &TransferControl,
     network: &NetworkGovernor,
-) -> Result<bool> {
+) -> Result<Option<Vec<String>>> {
     if !stream_postprocess_needed(request)? {
-        return Ok(false);
+        return Ok(None);
     }
     let single_audio = request.audio_format_id.is_some() || request.audio_language.is_some();
     let audio_count = if request.audio_tracks.is_empty() {
@@ -139,7 +142,7 @@ pub(super) fn postprocess_selected_streams(
             )
         );
     }
-    verify_media_output(&staged, request, info, tools, control)?;
+    let warnings = verify_media_output(&staged, request, info, tools, control)?;
     let backup = parent.join(format!("downloaded-before-selection.{extension}"));
     if backup.exists() {
         fs::remove_file(&backup)?;
@@ -156,7 +159,7 @@ pub(super) fn postprocess_selected_streams(
     for subtitle in subtitles {
         fs::remove_file(subtitle)?;
     }
-    Ok(true)
+    Ok(Some(warnings))
 }
 
 /// The language the selection expects for the audio stream at `index`.

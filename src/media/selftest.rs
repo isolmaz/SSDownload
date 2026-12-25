@@ -93,7 +93,7 @@ fn check_tools(tools: &tools::VerifiedTools, scratch: &Path, run: &mut Run) -> R
         "Medya inceleyici JSON yazdırmadı",
         "The media inspector did not print JSON",
     ))?;
-    validate_probe(&probe, &probe_request(), &MediaInfo::default())
+    validate_probe(&probe, &probe_request(), &MediaInfo::default()).map(|_| ())
 }
 
 /// What the merged file has to be: a video with audio.
