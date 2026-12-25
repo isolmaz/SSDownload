@@ -68,6 +68,19 @@ try {
     [System.IO.File]::WriteAllText((Join-Path $work 'file.txt'), 'two')
     Assert-Stops { Get-CleanCommit $work } 'uncommitted changes' 'a changed file'
 
+    # Extension: both folders must have the version of the release.
+    foreach ($browser in 'chromium', 'firefox') {
+        New-Item -ItemType Directory -Path (Join-Path $Root "browser\$browser") -Force | Out-Null
+    }
+    foreach ($case in @('1.2.3', '1.2.3', ''), @('1.2.2', '1.2.3', 'browser/chromium'), @('1.2.3', '1.2.2', 'browser/firefox')) {
+        [System.IO.File]::WriteAllText((Join-Path $Root 'browser\chromium\manifest.json'), "{`"version`":`"$($case[0])`"}")
+        [System.IO.File]::WriteAllText((Join-Path $Root 'browser\firefox\manifest.json'), "{`"version`":`"$($case[1])`"}")
+        if ($case[2]) {
+            Assert-Stops { Assert-ExtensionVersion $Root '1.2.3' } "$($case[2])/manifest.json reports version 1.2.2" $case[2]
+        }
+        else { Assert-ExtensionVersion $Root '1.2.3' }
+    }
+
     # The Python steps of check.ps1 run before a release and leave compiled files in the tree.
     & git -C (Split-Path $PSScriptRoot) check-ignore --quiet 'src/media/yt_dlp_plugin/__pycache__/plugin.pyc'
     Assert-Equal $LASTEXITCODE 0 'compiled Python files are ignored'

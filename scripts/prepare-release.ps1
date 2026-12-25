@@ -166,12 +166,7 @@ function Assert-ManifestBytes {
 Assert-ManifestBytes -ManifestPath (Join-Path $PackageRoot 'SHA256SUMS') -Directory $PackageRoot `
     -RequiredNames @($SetupName, $ZipName, "SSDownload-$Version-symbols.zip")
 
-# The Setup and the portable ZIP ship browser/chromium; its version must be
-# this release's.
-$extensionManifest = Get-Content -LiteralPath (Join-Path $ProjectRoot 'browser\chromium\manifest.json') -Raw | ConvertFrom-Json
-if ($extensionManifest.version -ne $Version) {
-    throw "browser/chromium/manifest.json reports version $($extensionManifest.version) instead of $Version; update it and repackage."
-}
+Assert-ExtensionVersion $ProjectRoot $Version
 
 # The public list covers exactly the published artifacts, so every row resolves
 # to an asset of this release. The symbols ZIP stays local to the package folder.
