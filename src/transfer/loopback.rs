@@ -7773,10 +7773,12 @@ fn a_second_download_over_several_connections_that_is_refused_leaves_the_first_f
 
 #[test]
 fn a_server_that_goes_away_ends_the_attempt_soon() {
-    // The HEAD, the range probe and two ranges are answered, and nothing after them. What is left
-    // of the file is far more than the ranges an attempt may try before it gives up.
+    // The HEAD, the range probe and two ranges are answered, and nothing after them. At the rate of
+    // this server what is left of the file is some 25 ranges, far more than an attempt may try
+    // before it gives up.
     let server = Server::start(Config {
         size: 512 * MIB,
+        throttle: Some(8 * MIB),
         gone_from: Some(4),
         ..Config::default()
     });
