@@ -1934,11 +1934,9 @@ unsafe extern "system" fn main_proc(
             0
         }
         WM_SETTINGCHANGE => {
-            refresh_apps_use_light_theme();
-            apply_dark_mode(hwnd, settings_dark(&ui.snapshot.settings));
-            if modern() {
-                refresh_main_surfaces(ui);
-            }
+            read_windows_colours();
+            let dark = settings_dark(&ui.snapshot.settings);
+            apply_main_scheme(ui, dark);
             0
         }
         WM_DISPLAYCHANGE => {
@@ -3100,13 +3098,19 @@ unsafe fn create_main_controls(ui: &mut MainUi) {
     AddClipboardFormatListener(ui.hwnd);
     add_tray(ui);
     SetTimer(ui.hwnd, TIMER_REFRESH, 350, None);
-    apply_dark_mode(ui.hwnd, settings_dark(&ui.snapshot.settings));
-    if modern() {
-        refresh_main_surfaces(ui);
-    }
+    let dark = settings_dark(&ui.snapshot.settings);
+    apply_main_scheme(ui, dark);
     layout_main(ui);
     name_main_controls(ui);
     refresh(ui, true);
+}
+
+unsafe fn apply_main_scheme(ui: &mut MainUi, dark: bool) {
+    apply_scheme(ui.hwnd, dark, || {
+        if modern() {
+            refresh_main_surfaces(ui);
+        }
+    });
 }
 
 /// The Classic main window: system buttons, a labelled search box, the
@@ -4256,18 +4260,16 @@ unsafe fn main_command(ui: &mut MainUi, id: i32, notify_code: u16) {
             }
         }
         ID_REDOWNLOAD => {
-            let requests: Vec<AddRequest> = selected_jobs(ui)
+            let batch = selected_jobs(ui)
                 .iter()
                 .map(|job| {
                     let mut request = job.request.idempotency_view();
                     request.request_id = None;
                     request.directory = job.path.parent().map(Path::to_path_buf);
-                    request
+                    Action::Add { request }
                 })
                 .collect();
-            for request in requests {
-                dispatch(ui, Action::Add { request });
-            }
+            ui.commands.send(batch);
         }
         ID_RENAME => {
             if let [job] = selected_jobs(ui)[..] {
@@ -5668,10 +5670,7 @@ unsafe fn refresh(ui: &mut MainUi, force_rows: bool) {
         show_countdown(ui.hwnd, &ui.app);
     }
     if snapshot.settings.color_mode() != ui.snapshot.settings.color_mode() {
-        apply_dark_mode(ui.hwnd, settings_dark(&snapshot.settings));
-        if modern() {
-            refresh_main_surfaces(ui);
-        }
+        apply_main_scheme(ui, settings_dark(&snapshot.settings));
     }
     if link_on_watching_turned_on(
         &ui.snapshot.settings,
@@ -6596,10 +6595,21 @@ struct PopupSearch {
 
 unsafe extern "system" fn popup_search(hwnd: HWND, lparam: LPARAM) -> BOOL {
     let search = &mut *(lparam as *mut PopupSearch);
-    if IsWindowVisible(hwnd) != 0 && GetWindow(hwnd, GW_OWNER) == search.owner {
+    if GetWindow(hwnd, GW_OWNER) == search.owner {
         search.found.push(hwnd);
     }
     1
+}
+
+/// Every window owned by `owner`, topmost first, also one that Windows hid when the owner was
+/// minimized.
+unsafe fn owned_windows(owner: HWND) -> Vec<HWND> {
+    let mut search = PopupSearch {
+        owner,
+        found: Vec::new(),
+    };
+    EnumWindows(Some(popup_search), &mut search as *mut _ as LPARAM);
+    search.found
 }
 
 /// Every visible dialog owned by `owner`, topmost first (EnumWindows walks the
@@ -6608,12 +6618,9 @@ unsafe extern "system" fn popup_search(hwnd: HWND, lparam: LPARAM) -> BOOL {
 /// with the owner itself once the owner is enabled again (a nested dialog
 /// re-enables it), which hid a dialog that was still open.
 unsafe fn owned_dialogs(owner: HWND) -> Vec<HWND> {
-    let mut search = PopupSearch {
-        owner,
-        found: Vec::new(),
-    };
-    EnumWindows(Some(popup_search), &mut search as *mut _ as LPARAM);
-    search.found
+    let mut found = owned_windows(owner);
+    found.retain(|&hwnd| IsWindowVisible(hwnd) != 0);
+    found
 }
 
 /// Closes the main window's topmost dialog through WM_CLOSE, so its own teardown
@@ -9032,12 +9039,14 @@ unsafe fn center_window(hwnd: HWND, owner: HWND) {
     } else {
         own_main_window()
     };
-    let mut or: RECT = zeroed();
-    let anchored = !anchor.is_null() && GetWindowRect(anchor, &mut or) != 0;
     let monitor = MonitorFromWindow(
-        if anchored { anchor } else { hwnd },
+        if anchor.is_null() { hwnd } else { anchor },
         MONITOR_DEFAULTTONEAREST,
     );
+    // The rectangle of a minimized window lies outside every monitor.
+    let mut or: RECT = zeroed();
+    let anchored =
+        !anchor.is_null() && IsIconic(anchor) == 0 && GetWindowRect(anchor, &mut or) != 0;
     let mut info: MONITORINFO = zeroed();
     info.cbSize = size_of::<MONITORINFO>() as u32;
     GetMonitorInfoW(monitor, &mut info);
@@ -9168,14 +9177,21 @@ fn add_fields(initial: String, analyze_first: bool, asked: Option<Box<AddRequest
 /// Opens New download for the oldest browser hand-over that waits for the user, one window after
 /// the other.
 unsafe fn open_browser_ask(owner: HWND, app: &App) {
-    let Some(request) = app.browser_ask() else {
+    let Some((request, origin)) = app.browser_ask() else {
         return;
     };
-    let asking = owned_dialogs(owner).into_iter().any(|hwnd| {
+    let asking = owned_windows(owner).into_iter().find(|&hwnd| {
         let state = dialog_state(hwnd);
         !state.is_null() && matches!(&(*state).kind, DialogKind::Add(f) if f.asked.is_some())
     });
-    if asking {
+    if let Some(asking) = asking {
+        // Minimizing the owner hides the window with it. It comes back on its own and with a
+        // taskbar button, as one that opens then.
+        if IsWindowVisible(asking) == 0 {
+            let style = GetWindowLongPtrW(asking, GWL_EXSTYLE);
+            SetWindowLongPtrW(asking, GWL_EXSTYLE, style | WS_EX_APPWINDOW as isize);
+            ShowWindow(asking, SW_SHOWNA);
+        }
         return;
     }
     let request_id = request.request_id.clone();
@@ -9187,7 +9203,7 @@ unsafe fn open_browser_ask(owner: HWND, app: &App) {
             width: 620,
             height: add_window_height(false),
             kind: add_fields(request.url.clone(), false, Some(Box::new(request))),
-            origin: None,
+            origin,
             launch: None,
             modeless: true,
         },
@@ -9384,7 +9400,7 @@ pub(super) unsafe fn open_job_view(owner: HWND, app: App, ids: Vec<String>) {
     if ids.is_empty() {
         return;
     }
-    let open = owned_dialogs(owner).into_iter().find(|&hwnd| {
+    let open = owned_windows(owner).into_iter().find(|&hwnd| {
         let state = dialog_state(hwnd);
         !state.is_null() && matches!(&(*state).kind, DialogKind::Progress(f) if f.ids == ids)
     });
@@ -9969,9 +9985,7 @@ unsafe extern "system" fn dialog_proc(
             0
         }
         WM_SETTINGCHANGE => {
-            // The scroll bar shows only in the light scheme, so a new scheme lays the page out
-            // again.
-            refresh_apps_use_light_theme();
+            read_windows_colours();
             apply_dialog_scheme(dlg, settings_dark(&dlg.app.snapshot().settings));
             0
         }
@@ -10101,14 +10115,12 @@ unsafe fn paint_again(hwnd: HWND) {
     );
 }
 
-/// The layout goes by the settings and comes first, so the one repaint in the new colours is the
-/// last.
 unsafe fn apply_dialog_scheme(dlg: &DialogUi, dark: bool) {
-    if dark != scheme_dark(dlg.hwnd) {
+    apply_scheme(dlg.hwnd, dark, || {
+        colour_link_list(dlg);
+        // The scroll bar shows only in the light scheme and takes room from the page.
         layout_dialog(dlg);
-    }
-    apply_dark_mode(dlg.hwnd, dark);
-    colour_link_list(dlg);
+    });
 }
 
 /// Fluent's field labels carry no colon, so Modern drops a trailing one.
@@ -10346,9 +10358,7 @@ unsafe fn create_dialog_controls(dlg: &mut DialogUi) {
     } else if matches!(dlg.kind, DialogKind::Wizard(_)) {
         fit_first_label(dlg);
     }
-    apply_dark_mode(dlg.hwnd, settings_dark(&dlg.app.snapshot().settings));
-    colour_link_list(dlg);
-    layout_dialog(dlg);
+    apply_dialog_scheme(dlg, settings_dark(&dlg.app.snapshot().settings));
     if let DialogKind::Rename(f) = &dlg.kind {
         // Selected once the field has its width: an edit control scrolls the
         // caret into view, and in the 10 px field the controls are created with
@@ -11048,11 +11058,17 @@ fn add_urls(raw: &str) -> std::result::Result<Vec<String>, String> {
     }
     Ok(urls)
 }
-/// The folder typed in the field `dir`. `None` while it is the one the window offered: the folder
-/// rules decide then.
+/// The folder the user put into the field `dir`. `None` while it is the one the window offered and
+/// nobody touched it: the folder rules decide then.
 unsafe fn chosen_folder(dir: HWND, offered: &str) -> Option<PathBuf> {
-    let dir = text(dir).trim().to_owned();
-    (!dir.is_empty() && dir != offered).then(|| PathBuf::from(dir))
+    let touched = SendMessageW(dir, EM_GETMODIFY, 0, 0) != 0;
+    let folder = text(dir).trim().to_owned();
+    (!folder.is_empty() && (touched || folder != offered)).then(|| PathBuf::from(folder))
+}
+/// Puts the folder the user picked into the field `dir`, where it counts as typed.
+unsafe fn put_folder(dir: HWND, folder: &Path) {
+    set_text(dir, &folder.to_string_lossy());
+    SendMessageW(dir, EM_SETMODIFY, 1, 0);
 }
 unsafe fn collect_add(
     f: &AddFields,

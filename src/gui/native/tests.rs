@@ -3481,7 +3481,7 @@ fn with_download_window<T: Send>(
                 MEDIA_WIDTH,
                 media_window_height(PROGRESS_HEIGHT, 420),
             );
-            apply_dark_mode(hwnd, dark);
+            apply_scheme(hwnd, dark, || {});
             ShowWindow(hwnd, SW_SHOWNOACTIVATE);
             KillTimer(hwnd, TIMER_DIALOG);
             let error = (*raw).error;
@@ -3539,7 +3539,7 @@ fn the_block_of_a_processing_bar_keeps_moving_in_the_download_window_and_the_pic
         on_private_desktop(|| {
             with_common_controls_6(|| unsafe {
                 let (raw, hwnd, root) = theme_test_dialog(in_modern, media_kind(), 640, 420);
-                apply_dark_mode(hwnd, dark);
+                apply_scheme(hwnd, dark, || {});
                 ShowWindow(hwnd, SW_SHOWNOACTIVATE);
                 KillTimer(hwnd, TIMER_DIALOG);
                 let dlg = &*raw;
@@ -3607,7 +3607,7 @@ fn a_bar_that_stops_painting_itself_mid_sweep_stops_asking_for_frames() {
             bar,
             windows_sys::Win32::UI::WindowsAndMessaging::GA_ROOT,
         );
-        super::apply_dark_mode(root, false);
+        super::apply_scheme(root, false, || {});
         // The frame that is already scheduled still comes.
         run_message_loop(300);
         assert_eq!(
@@ -9483,7 +9483,7 @@ mod dark_caption {
             STORED.with(|held| held.borrow_mut().clear());
             let before = (GetActiveWindow() as usize, GetFocus() as usize);
             let frame_before = frame_is_active(hwnd);
-            native::apply_dark_mode(hwnd, true);
+            native::apply_scheme(hwnd, true, || {});
             let after = (GetActiveWindow() as usize, GetFocus() as usize);
             let frame_after = frame_is_active(hwnd);
             let seen = SEEN.with(|seen| seen.borrow().clone());
@@ -9551,7 +9551,7 @@ mod dark_caption {
                 GetActiveWindow() == hwnd && !frame_is_active(hwnd),
                 "the window is the thread's active window with an inactive frame"
             );
-            native::apply_dark_mode(hwnd, true);
+            native::apply_scheme(hwnd, true, || {});
             assert!(!frame_is_active(hwnd), "the frame is still inactive");
             assert_eq!(GetActiveWindow(), hwnd, "the activation is untouched");
         });
@@ -9599,13 +9599,13 @@ mod dark_caption {
     #[test]
     fn applying_the_scheme_to_a_window_sets_its_title_bar() {
         with_dialog(rename_kind, 460, 150, |dialog| unsafe {
-            native::apply_dark_mode(dialog.hwnd, true);
+            native::apply_scheme(dialog.hwnd, true, || {});
             assert_eq!(
                 stored(dialog.hwnd),
                 Some(!native::high_contrast() as i32),
                 "dark"
             );
-            native::apply_dark_mode(dialog.hwnd, false);
+            native::apply_scheme(dialog.hwnd, false, || {});
             assert_eq!(stored(dialog.hwnd), Some(0), "light");
         });
     }
@@ -10048,7 +10048,8 @@ mod dark_buttons {
             native::scale(22, dlg.dpi),
             0,
         );
-        native::apply_dark_mode(dialog.hwnd, dark);
+        native::apply_scheme(dialog.hwnd, dark, || {});
+        native::theme_child(button, dark as isize);
         button
     }
 

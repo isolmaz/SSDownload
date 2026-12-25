@@ -11,7 +11,9 @@ use windows_sys::core::GUID;
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetActiveWindow, SetActiveWindow};
 
+mod browser_ask;
 mod page_links;
+mod painting;
 
 /// The class of the popup menus the system shows.
 const CLASS_MENU: &str = "#32768";
@@ -1277,6 +1279,72 @@ fn a_dragged_split_reaches_the_screen_in_mirrored_windows_too() {
             DestroyWindow(window);
         }
     });
+}
+
+/// The errors the app has reported to its user.
+fn reported_errors(app: &App) -> Vec<String> {
+    let messages = app.snapshot().messages;
+    messages
+        .iter()
+        .filter(|message| message.error)
+        .map(|message| message.text.clone())
+        .collect()
+}
+
+#[test]
+fn every_download_a_command_fails_for_is_reported_once() {
+    on_main_window(
+        true,
+        |_| {},
+        |window| unsafe {
+            let commands = &(*window.raw).commands;
+            commands.send(
+                ["gone", "gone too"]
+                    .map(|id| Action::Reorder {
+                        ids: vec![id.into()],
+                        top: true,
+                    })
+                    .to_vec(),
+            );
+            // The batches run in order, so the queue is there once the one before it is through.
+            commands.send(vec![Action::CreateQueue {
+                name: "After".into(),
+            }]);
+            run_until("the batch is through", || {
+                let queues = window.app.snapshot().settings.queues;
+                queues.iter().any(|queue| queue.name == "After")
+            });
+            let errors = reported_errors(&window.app);
+            assert_eq!(errors.len(), 2, "{errors:?}");
+        },
+    );
+}
+
+#[test]
+fn downloading_again_to_a_folder_that_is_gone_does_not_hold_the_window() {
+    on_main_window(
+        true,
+        |_| {},
+        |window| unsafe {
+            // A file where the folder was.
+            let folder = window.root.join("gone");
+            std::fs::write(&folder, b"").unwrap();
+            let mut job = sample_job("again", JobState::Completed);
+            job.request.url = "https://files.example/again.zip".into();
+            job.path = folder.join("again.zip");
+            window.show_jobs(vec![job]);
+            window.select_only("again");
+            let held = when_shown(CLASS_ALERT, |alert| {
+                DestroyWindow(alert);
+            });
+            main_command(&mut *window.raw, ID_REDOWNLOAD, 0);
+            run_until("the failure is reported", || {
+                !reported_errors(&window.app).is_empty()
+            });
+            assert!(!held.get(), "a message box stands before the window");
+            assert_eq!(reported_errors(&window.app).len(), 1);
+        },
+    );
 }
 
 #[test]

@@ -43,12 +43,16 @@ struct UiState {
     show_window_seq: u64,
     /// Browser hand-overs whose download window the main window has not opened yet.
     job_views: Vec<String>,
-    /// Browser hand-overs that wait for the user in a New download window, oldest first.
-    browser_asks: Vec<AddRequest>,
+    /// Browser hand-overs that wait for the user in a New download window, oldest first, each with
+    /// the monitor the browser was on.
+    browser_asks: Vec<(AddRequest, Option<[i32; 4]>)>,
     /// The request ids of the hand-overs whose window closed while it was adding the download.
     closing_asks: Vec<String>,
     /// The request ids of the hand-overs whose window added nothing, newest last.
     refused_asks: Vec<String>,
+    /// The request ids of the hand-overs that a download already in the list answers, and the id
+    /// of that download, newest last.
+    answered_asks: Vec<(String, String)>,
     /// The newest page whose links the browser handed over, and the monitor the browser is on,
     /// until the main window shows them.
     page_links: Option<(PageLinks, Option<[i32; 4]>)>,
@@ -82,6 +86,13 @@ pub fn debug_mode_override() -> Option<bool> {
     )
 }
 
+impl UiState {
+    /// The download of `jobs` that the user chose for the browser hand-over `request_id`.
+    fn answered_by<'a>(&self, request_id: &str, jobs: &'a [Job]) -> Option<&'a Job> {
+        let (_, job_id) = self.answered_asks.iter().find(|(id, _)| id == request_id)?;
+        jobs.iter().find(|job| job.id == *job_id)
+    }
+}
 impl App {
     pub fn open(paths: AppPaths) -> Result<Self> {
         // The log starts first: opening the queue completes downloads and can fail.
@@ -176,6 +187,7 @@ impl App {
                     browser_asks: Vec::new(),
                     closing_asks: Vec::new(),
                     refused_asks: Vec::new(),
+                    answered_asks: Vec::new(),
                     page_links: None,
                     quit_requested: false,
                     media_launch: None,
@@ -307,27 +319,46 @@ impl App {
         std::mem::take(&mut ui.job_views)
     }
     /// Keeps a browser hand-over for its New download window, once however often it is sent.
-    /// Returns the job when one was made of it already.
+    /// Returns the job when one was made of it already or the user chose one for it.
     fn ask_about(&self, request: &AddRequest) -> Result<Option<String>> {
         self.inner.engine.preview(request)?;
         let same = |other: &AddRequest| other.request_id == request.request_id;
         let snapshot = self.inner.engine.snapshot();
-        if let Some(job) = snapshot.jobs.iter().find(|job| same(&job.request)) {
+        let origin = crate::gui::foreground_monitor();
+        let mut ui = self.inner.ui.lock().unwrap_or_else(|e| e.into_inner());
+        let answer = request
+            .request_id
+            .as_deref()
+            .and_then(|id| ui.answered_by(id, &snapshot.jobs));
+        if let Some(job) = answer.or_else(|| snapshot.jobs.iter().find(|job| same(&job.request))) {
             return Ok(Some(job.id.clone()));
         }
-        let mut ui = self.inner.ui.lock().unwrap_or_else(|e| e.into_inner());
         ui.refused_asks
             .retain(|id| request.request_id.as_ref() != Some(id));
         let closing = |id: &String| ui.closing_asks.contains(id);
-        if !ui.browser_asks.iter().any(same) && !request.request_id.as_ref().is_some_and(closing) {
-            ui.browser_asks.push(request.clone());
+        if !ui.browser_asks.iter().any(|(other, _)| same(other))
+            && !request.request_id.as_ref().is_some_and(closing)
+        {
+            ui.browser_asks.push((request.clone(), origin));
         }
         Ok(None)
     }
-    /// The oldest browser hand-over that waits for its New download window.
-    pub(crate) fn browser_ask(&self) -> Option<AddRequest> {
+    /// The oldest browser hand-over that waits for its New download window, and the monitor the
+    /// browser was on.
+    pub(crate) fn browser_ask(&self) -> Option<(AddRequest, Option<[i32; 4]>)> {
         let ui = self.inner.ui.lock().unwrap_or_else(|e| e.into_inner());
         ui.browser_asks.first().cloned()
+    }
+    /// The user wants the download `job_id`, which is in the list already, for the browser
+    /// hand-over `request_id`. The extension hears of that download from now on.
+    pub(crate) fn answer_browser_ask(&self, request_id: &str, job_id: &str) {
+        let mut ui = self.inner.ui.lock().unwrap_or_else(|e| e.into_inner());
+        ui.answered_asks
+            .push((request_id.to_owned(), job_id.to_owned()));
+        // The extension asks about at most 100 of its downloads.
+        if ui.answered_asks.len() > 100 {
+            ui.answered_asks.remove(0);
+        }
     }
     /// The New download window of a browser hand-over has closed. When it added no job, the
     /// extension learns that the download was refused and leaves it to the browser.
@@ -339,9 +370,9 @@ impl App {
         let added = AddJobStatus::of(&snapshot.jobs, request_id).found;
         let mut ui = self.inner.ui.lock().unwrap_or_else(|e| e.into_inner());
         ui.browser_asks
-            .retain(|request| request.request_id.as_deref() != Some(request_id));
+            .retain(|(request, _)| request.request_id.as_deref() != Some(request_id));
         ui.closing_asks.retain(|id| id != request_id);
-        if !added {
+        if !added && ui.answered_by(request_id, &snapshot.jobs).is_none() {
             ui.refused_asks.push(request_id.to_owned());
             // The extension asks about at most 100 of its downloads.
             if ui.refused_asks.len() > 100 {
@@ -362,7 +393,7 @@ impl App {
         {
             let mut ui = self.inner.ui.lock().unwrap_or_else(|e| e.into_inner());
             ui.browser_asks
-                .retain(|request| request.request_id.as_ref() != Some(&request_id));
+                .retain(|(request, _)| request.request_id.as_ref() != Some(&request_id));
             ui.closing_asks.push(request_id.clone());
         }
         let app = self.clone();
@@ -377,10 +408,15 @@ impl App {
         let mut status = AddJobStatus::of(jobs, request_id);
         if !status.found {
             let ui = self.inner.ui.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(job) = ui.answered_by(request_id, jobs) {
+                let mut job = job.clone();
+                job.request.request_id = Some(request_id.to_owned());
+                return AddJobStatus::of(&[job], request_id);
+            }
             let waits = ui
                 .browser_asks
                 .iter()
-                .any(|request| request.request_id.as_deref() == Some(request_id))
+                .any(|(request, _)| request.request_id.as_deref() == Some(request_id))
                 || ui.closing_asks.iter().any(|id| id == request_id);
             if waits {
                 status.state = Some(JobState::Queued);
@@ -1462,16 +1498,18 @@ impl App {
                 ..AddRequest::default()
             });
         }
-        self.add_listed(requests)
+        self.add_listed(requests, |_| true)
     }
     /// Adds the links the user chose on a page, each as the browser's own link entry would. It
-    /// writes every download to the disk, so it does not belong on the window's thread.
+    /// writes every download to the disk, so it does not belong on the window's thread. `go_on` is
+    /// asked before each link, with the number of those before it, and ends the work with `false`.
     pub(crate) fn add_page_links(
         &self,
         page_url: &str,
         urls: Vec<String>,
         queue_id: Option<String>,
         directory: Option<std::path::PathBuf>,
+        go_on: impl FnMut(usize) -> bool,
     ) -> Result<Vec<String>> {
         let requests = urls
             .into_iter()
@@ -1484,15 +1522,19 @@ impl App {
                 ..AddRequest::default()
             })
             .collect();
-        let added = self.add_listed(requests);
+        let added = self.add_listed(requests, go_on);
         if let Err(error) = &added {
             self.message(format!("{error:#}"), true);
         }
         added
     }
     /// Adds the downloads chosen from a list of links. An address the app already has a download
-    /// for is left out and counted in the message.
-    fn add_listed(&self, requests: Vec<AddRequest>) -> Result<Vec<String>> {
+    /// for is left out and counted in the message. `go_on` is as in `add_page_links`.
+    fn add_listed(
+        &self,
+        requests: Vec<AddRequest>,
+        mut go_on: impl FnMut(usize) -> bool,
+    ) -> Result<Vec<String>> {
         let existing = self.inner.engine.snapshot().jobs;
         let known: std::collections::HashSet<&str> = existing
             .iter()
@@ -1500,7 +1542,10 @@ impl App {
             .collect();
         let mut jobs = Vec::new();
         let mut skipped = 0usize;
-        for request in requests {
+        for (before, request) in requests.into_iter().enumerate() {
+            if !go_on(before) {
+                break;
+            }
             if known.contains(request.url.as_str()) {
                 skipped += 1;
                 continue;
@@ -2373,7 +2418,10 @@ mod tests {
             .unwrap()
             .remove(0)
         };
-        let waiting = || app.browser_ask().and_then(|request| request.request_id);
+        let waiting = || {
+            app.browser_ask()
+                .and_then(|(request, _)| request.request_id)
+        };
 
         for _ in 0..2 {
             assert!(hand_over("one", DownloadKind::File)
@@ -2396,7 +2444,7 @@ mod tests {
 
         // Sent again and accepted, with a folder and a later start.
         hand_over("one", DownloadKind::File).unwrap();
-        let request = app.browser_ask().unwrap();
+        let (request, _) = app.browser_ask().unwrap();
         app.dispatch(Action::Add {
             request: AddRequest {
                 directory: Some(root.join("chosen")),
@@ -2415,7 +2463,7 @@ mod tests {
         // only when that ends without a job.
         for (id, adds) in [("late", true), ("never", false)] {
             hand_over(id, DownloadKind::File).unwrap();
-            let request = app.browser_ask().unwrap();
+            let (request, _) = app.browser_ask().unwrap();
             let (go, wait) = std::sync::mpsc::channel::<()>();
             let adder = app.clone();
             let adding = std::thread::spawn(move || {
@@ -2445,6 +2493,26 @@ mod tests {
                 assert_eq!(status(id).state, Some(JobState::Failed));
             }
         }
+
+        // The user takes a download of the list instead: the extension hears of that one, also
+        // when it asks again, until the download is gone.
+        let jobs = app.snapshot().jobs;
+        let there = jobs.iter().find(|job| job.state == JobState::Scheduled);
+        let there = there.unwrap().clone();
+        hand_over("same", DownloadKind::File).unwrap();
+        app.answer_browser_ask("same", &there.id);
+        app.end_browser_ask(Some("same"));
+        assert_eq!(waiting(), None);
+        assert_eq!(status("same").state, Some(there.state));
+        let again = hand_over("same", DownloadKind::File).unwrap();
+        assert_eq!(again.job_ids, [there.id.clone()]);
+        assert_eq!(waiting(), None);
+        app.dispatch(Action::RemoveJobs {
+            ids: vec![there.id],
+            delete_file: false,
+        })
+        .unwrap();
+        assert!(!status("same").found);
 
         // What a download could not start with is refused at once, without a window.
         assert!(hand_over("two", DownloadKind::Audio).is_err());
@@ -3078,15 +3146,22 @@ mod tests {
         let second = "http://127.0.0.1:9/b.zip".to_string();
         let folder = root.join("chosen");
         let added = app
-            .add_page_links(page, vec![first.clone()], None, Some(folder.clone()))
+            .add_page_links(
+                page,
+                vec![first.clone(), second.clone()],
+                None,
+                Some(folder.clone()),
+                |before| before < 1,
+            )
             .unwrap();
-        assert_eq!(added.len(), 1);
+        assert_eq!(added.len(), 1, "it is stopped before the second");
         let again = app
             .add_page_links(
                 page,
                 vec![first, second.clone()],
                 None,
                 Some(folder.clone()),
+                |_| true,
             )
             .unwrap();
         assert_eq!(again.len(), 1, "the first address has a download already");

@@ -677,8 +677,8 @@ pub(super) unsafe fn dialog_command(dlg: &mut DialogUi, id: i32, _code: u16) {
         },
         DialogKind::Add(f) => match id {
             D_BROWSE => {
-                if let Some(p) = browse_folder(dlg.hwnd, &text(f.dir)) {
-                    set_text(f.dir, &p.to_string_lossy());
+                if let Some(folder) = browse_folder(dlg.hwnd, &text(f.dir)) {
+                    put_folder(f.dir, &folder);
                 }
             }
             D_ADVANCED => {
@@ -743,6 +743,10 @@ pub(super) unsafe fn dialog_command(dlg: &mut DialogUi, id: i32, _code: u16) {
                         // Only existing downloads are wanted, so their window answers.
                         let owner = GetWindow(dlg.hwnd, GW_OWNER);
                         let app = dlg.app.clone();
+                        let asked = f.asked.as_ref().and_then(|asked| asked.request_id.as_ref());
+                        if let (Some(request_id), [job]) = (asked, existing.as_slice()) {
+                            app.answer_browser_ask(request_id, job);
+                        }
                         DestroyWindow(dlg.hwnd);
                         open_job_view(owner, app, existing);
                         return;
@@ -1011,11 +1015,7 @@ pub(super) unsafe fn dialog_command(dlg: &mut DialogUi, id: i32, _code: u16) {
                 Err(e) => set_dialog_error(dlg.hwnd, dlg.error, &format!("{e:#}"), null_mut()),
             };
         }
-        DialogKind::PageLinks(f) => {
-            if let Err(e) = page_links_command(dlg, f, id, _code) {
-                set_dialog_error(dlg.hwnd, dlg.error, &format!("{e:#}"), null_mut());
-            }
-        }
+        DialogKind::PageLinks(f) => page_links_command(dlg, f, id, _code),
         DialogKind::Synchronization(f) => {
             match sync_command(dlg.hwnd, &dlg.app, f, id, _code) {
                 Ok(()) => set_text(dlg.error, ""),
@@ -1616,7 +1616,13 @@ unsafe fn add_external_subtitle(dlg: &DialogUi, f: &mut MediaFields) -> bool {
 
 /// Runs `actions`, which add downloads, for the dialog; `downloads_added` ends it.
 unsafe fn start_adding(dlg: &mut DialogUi, actions: Vec<Action>) {
-    match Adding::start(dlg.hwnd, dlg.app.clone(), actions) {
+    let adding = Adding::start(dlg.hwnd, dlg.app.clone(), actions);
+    wait_for_additions(dlg, adding);
+}
+
+/// Has the dialog show how far `adding` is until `downloads_added` ends it.
+pub(super) unsafe fn wait_for_additions(dlg: &mut DialogUi, adding: std::io::Result<Adding>) {
+    match adding {
         Ok(adding) => {
             dlg.adding = Some(adding);
             SetTimer(dlg.hwnd, TIMER_DIALOG, 300, None);
@@ -1647,7 +1653,7 @@ pub(super) unsafe fn downloads_added(dlg: &mut DialogUi) {
         Ok(ids) => ids,
         Err(error) => {
             adding.release(dlg);
-            let reason = match &(*dlg_ptr).kind {
+            let reason = match &mut (*dlg_ptr).kind {
                 DialogKind::Add(f) => {
                     let left: Vec<&str> = adding
                         .left()
@@ -1668,6 +1674,10 @@ pub(super) unsafe fn downloads_added(dlg: &mut DialogUi) {
                     "The media could not be queued: {e:#}",
                     e = error
                 ),
+                DialogKind::PageLinks(f) => {
+                    offer_links_again(f);
+                    format!("{error:#}")
+                }
                 _ => format!("{error:#}"),
             };
             set_dialog_error(dlg.hwnd, dlg.error, &reason, null_mut());
@@ -1695,6 +1705,9 @@ pub(super) unsafe fn downloads_added(dlg: &mut DialogUi) {
             if !ids.is_empty() && IsWindow(dlg.hwnd) != 0 {
                 begin_job_view(dlg, ids);
             }
+        }
+        DialogKind::PageLinks(_) => {
+            DestroyWindow(dlg.hwnd);
         }
         _ => {
             adding.release(dlg);

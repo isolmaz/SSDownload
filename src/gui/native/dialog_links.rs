@@ -33,8 +33,8 @@ pub(super) struct PageLinksFields {
     /// The link each row of the list shows.
     rows: RefCell<Vec<usize>>,
     queue_ids: Vec<String>,
-    /// Adds the chosen links while the window waits for it.
-    adding: Option<std::thread::JoinHandle<Result<Vec<String>>>>,
+    /// The chosen links are being added.
+    adding: bool,
     pub(super) filter: HWND,
     pub(super) file_type: HWND,
     pub(super) count: HWND,
@@ -83,7 +83,7 @@ impl PageLinksFields {
             links,
             rows: RefCell::new(Vec::new()),
             queue_ids: Vec::new(),
-            adding: None,
+            adding: false,
             filter: null_mut(),
             file_type: null_mut(),
             count: null_mut(),
@@ -289,7 +289,7 @@ unsafe fn show_choice(f: &PageLinksFields) {
         f.all,
         !rows.is_empty() && rows.iter().all(|&index| f.links[index].chosen.get()),
     );
-    EnableWindow(f.add, (chosen > 0 && f.adding.is_none()) as BOOL);
+    enable_control(f.add, chosen > 0 && !f.adding);
 }
 
 /// Takes over a check mark that the mouse, the space bar or a screen reader changed.
@@ -307,11 +307,11 @@ pub(super) unsafe fn link_row_changed(f: &PageLinksFields, change: &NMLISTVIEW) 
 }
 
 pub(super) unsafe fn page_links_command(
-    dlg: &DialogUi,
+    dlg: &mut DialogUi,
     f: &mut PageLinksFields,
     id: i32,
     code: u16,
-) -> Result<()> {
+) {
     match id {
         K_FILTER if code as u32 == EN_CHANGE => list_links(f),
         K_TYPE if code as u32 == CBN_SELCHANGE => list_links(f),
@@ -325,10 +325,10 @@ pub(super) unsafe fn page_links_command(
         }
         D_BROWSE => {
             if let Some(folder) = browse_folder(dlg.hwnd, &text(f.dir)) {
-                set_text(f.dir, &folder.to_string_lossy());
+                put_folder(f.dir, &folder);
             }
         }
-        K_ADD if f.adding.is_none() => {
+        K_ADD => {
             let urls: Vec<String> = f
                 .links
                 .iter()
@@ -336,49 +336,31 @@ pub(super) unsafe fn page_links_command(
                 .map(|link| link.url.clone())
                 .collect();
             if urls.is_empty() {
-                return Ok(());
+                return;
             }
             let directory = chosen_folder(f.dir, &f.offered_dir);
             let queue = usize::try_from(combo_index(f.queue))
                 .ok()
                 .and_then(|index| f.queue_ids.get(index).cloned());
             let (app, page_url) = (dlg.app.clone(), f.page_url.clone());
-            f.adding = Some(
-                std::thread::Builder::new()
-                    .name("page-links-add".into())
-                    .spawn(move || app.add_page_links(&page_url, urls, queue, directory))?,
-            );
             set_text(dlg.error, "");
-            // The button is about to be disabled, and a disabled one takes no keys.
-            SetFocus(f.list);
+            let adding = Adding::run(dlg.hwnd, urls.len(), move |progress| {
+                app.add_page_links(&page_url, urls, queue, directory, |before| {
+                    progress.reached(before)
+                })
+            });
+            wait_for_additions(dlg, adding);
+            f.adding = dlg.adding.is_some();
             show_choice(f);
         }
         _ => {}
     }
-    Ok(())
 }
 
-/// Closes the window once its downloads are added, or tells why some are not. Returns whether it
-/// closed.
-pub(super) unsafe fn finish_adding(dlg: &DialogUi, f: &mut PageLinksFields) -> bool {
-    let Some(adding) = f.adding.take_if(|adding| adding.is_finished()) else {
-        return false;
-    };
-    let error = match adding.join() {
-        Ok(Ok(_)) => {
-            DestroyWindow(dlg.hwnd);
-            return true;
-        }
-        Ok(Err(error)) => format!("{error:#}"),
-        Err(_) => crate::i18n::ui(
-            "Bağlantılar beklenmeyen bir hata yüzünden eklenemedi.",
-            "The links could not be added because of an unexpected error.",
-        )
-        .to_owned(),
-    };
+/// Lets the user try again after a link was refused.
+pub(super) unsafe fn offer_links_again(f: &mut PageLinksFields) {
+    f.adding = false;
     show_choice(f);
-    set_dialog_error(dlg.hwnd, dlg.error, &error, null_mut());
-    false
 }
 
 /// Gives the list the colours of its dialog, which a list view does not ask for as a list box does.
@@ -397,5 +379,4 @@ pub(super) unsafe fn colour_link_list(dlg: &DialogUi) {
     SendMessageW(f.list, LVM_SETBKCOLOR, 0, back as isize);
     SendMessageW(f.list, LVM_SETTEXTBKCOLOR, 0, back as isize);
     SendMessageW(f.list, LVM_SETTEXTCOLOR, 0, fore as isize);
-    InvalidateRect(f.list, null(), 1);
 }

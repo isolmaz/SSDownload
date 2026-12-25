@@ -624,14 +624,15 @@ pub(super) unsafe extern "system" fn alert_proc(
                 );
             }
             ui.dark = !window.is_null() && scheme_dark(window);
-            if !ui.link_handle.is_null() && !ui.modern {
-                let mut item: LITEM = zeroed();
-                item.mask = LIF_ITEMINDEX | LIF_STATE;
-                item.state = if ui.dark { LIS_DEFAULTCOLORS } else { 0 };
-                item.stateMask = LIS_DEFAULTCOLORS;
-                SendMessageW(ui.link_handle, LM_SETITEM, 0, &item as *const _ as LPARAM);
-            }
-            apply_dark_mode(hwnd, ui.dark);
+            apply_scheme(hwnd, ui.dark, || {
+                if !ui.link_handle.is_null() && !ui.modern {
+                    let mut item: LITEM = zeroed();
+                    item.mask = LIF_ITEMINDEX | LIF_STATE;
+                    item.state = if ui.dark { LIS_DEFAULTCOLORS } else { 0 };
+                    item.stateMask = LIS_DEFAULTCOLORS;
+                    SendMessageW(ui.link_handle, LM_SETITEM, 0, &item as *const _ as LPARAM);
+                }
+            });
             0
         }
         WM_ERASEBKGND | WM_PAINT | WM_PRINTCLIENT => {
@@ -937,13 +938,7 @@ pub(super) unsafe fn run_alert_linked(
         drop(Box::from_raw(raw));
         return None;
     }
-    if dark {
-        SetPropW(hwnd, dark_prop(), 1usize as HANDLE);
-        let theme = wide("DarkMode_Explorer");
-        SetWindowTheme(hwnd, theme.as_ptr(), null());
-        set_dark_caption(hwnd, true);
-        EnumChildWindows(hwnd, Some(theme_child), 1);
-    }
+    apply_scheme(hwnd, dark, || {});
     center_window(hwnd, owner);
     if flags & MB_TOPMOST != 0 {
         SetWindowPos(

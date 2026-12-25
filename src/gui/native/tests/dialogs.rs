@@ -615,6 +615,81 @@ fn use_existing_opens_the_window_of_the_download_that_is_there() {
     });
 }
 
+#[test]
+fn use_existing_answers_the_browser_with_the_download_that_is_there() {
+    with_seeded_dialog(one_download, add_kind, 620, 340, |dialog| unsafe {
+        let app = dialog.app().clone();
+        let mut settings = app.snapshot().settings;
+        settings.ask_browser_downloads = true;
+        app.update_settings_quiet(settings).unwrap();
+        let there = app.snapshot().jobs[0].clone();
+        let hand_over = || {
+            let request = AddRequest {
+                url: there.request.url.clone(),
+                kind: DownloadKind::File,
+                request_id: Some("from-the-browser".into()),
+                ..Default::default()
+            };
+            app.dispatch_result(Action::BrowserAdd { request }).unwrap()
+        };
+        assert!(hand_over().job_ids.is_empty(), "the user is asked first");
+        open_browser_ask(null_mut(), &app);
+        let [ask] = super::ask_windows()[..] else {
+            panic!("one window asks")
+        };
+        when_shown(CLASS_ALERT, |alert| {
+            SendMessageW(alert, WM_COMMAND, IDYES as usize, 0);
+        });
+        SendMessageW(ask, WM_COMMAND, D_ADD_OK as usize, 0);
+        assert!(super::ask_windows().is_empty(), "the question is answered");
+        assert_eq!(app.snapshot().jobs.len(), 1, "nothing was added");
+        let status = app
+            .dispatch_result(Action::AddStatus {
+                request_ids: vec!["from-the-browser".into()],
+            })
+            .unwrap()
+            .add_status
+            .unwrap()
+            .remove(0);
+        // "Failed" would make the browser download the file itself.
+        assert!(status.found);
+        assert_eq!(status.state, Some(there.state));
+        assert_eq!(status.request_id, "from-the-browser");
+        assert_eq!(hand_over().job_ids, [there.id.clone()], "sent once more");
+        assert!(app.browser_ask().is_none(), "it is not asked again");
+        for window in job_windows(&there.id) {
+            DestroyWindow(window);
+        }
+    });
+}
+
+/// Types `value` over what `field` holds, as the keyboard does.
+pub(super) unsafe fn type_over(field: HWND, value: &str) {
+    SendMessageW(field, EM_SETSEL, 0, -1);
+    let value = wide(value);
+    SendMessageW(field, EM_REPLACESEL, 1, value.as_ptr() as LPARAM);
+}
+
+#[test]
+fn the_folder_new_download_offers_wins_over_the_rules_once_the_user_puts_it_in() {
+    in_both_themes(add_kind, 620, 340, |dialog, in_modern| unsafe {
+        let DialogKind::Add(f) = dialog.kind() else {
+            unreachable!()
+        };
+        set_text(f.urls, "https://files.example/a.zip");
+        let folder = || collect_add(f, false).unwrap()[0].directory.clone();
+        assert_eq!(folder(), None, "modern {in_modern}: the rules decide");
+        let offered = text(f.dir);
+        let chosen = Some(PathBuf::from(&offered));
+        type_over(f.dir, &offered);
+        assert_eq!(folder(), chosen, "modern {in_modern}: typed");
+        set_text(f.dir, &offered);
+        assert_eq!(folder(), None, "modern {in_modern}: offered anew");
+        put_folder(f.dir, Path::new(&offered));
+        assert_eq!(folder(), chosen, "modern {in_modern}: picked with Browse");
+    });
+}
+
 /// The text of the alert that New download shows for `links`, answered with Cancel.
 unsafe fn question_about(dialog: &HiddenDialog, links: &str) -> Option<String> {
     let DialogKind::Add(f) = dialog.kind() else {
@@ -757,7 +832,7 @@ fn a_live_change_to_chinese_gives_the_classic_window_a_chinese_face() {
 }
 
 /// The client area of a shown window as it stands on the screen now, as COLORREFs row by row.
-unsafe fn picture(window: HWND) -> Vec<u32> {
+pub(super) unsafe fn picture(window: HWND) -> Vec<u32> {
     let mut client: RECT = zeroed();
     GetClientRect(window, &mut client);
     let (width, height) = (client.right, client.bottom);
@@ -793,6 +868,20 @@ unsafe fn picture(window: HWND) -> Vec<u32> {
     pixels
 }
 
+/// How much of a picture, in percent, has the brightness of the scheme that is not `dark`. Text and
+/// marks take little room; a surface of the other scheme takes much.
+pub(super) fn foreign_share(pixels: &[u32], dark: bool) -> f64 {
+    let foreign = pixels.iter().filter(|pixel| {
+        let mut parts = pixel.to_le_bytes().into_iter().take(3);
+        if dark {
+            parts.all(|part| part > 0xb0)
+        } else {
+            parts.all(|part| part < 0x50)
+        }
+    });
+    foreign.count() as f64 * 100.0 / pixels.len() as f64
+}
+
 /// Checks the picture a window has right after something changed it, before it handles another
 /// message: that is what the screen can show next. It has to be the finished one, in the colours
 /// of the scheme.
@@ -807,16 +896,7 @@ unsafe fn assert_finished(window: HWND, dark: bool, what: &str) {
         "{what}: {:.1} % of the window was still to be drawn",
         percent(open)
     );
-    // Text and marks take little room; a surface of the other scheme takes much.
-    let foreign = shown.iter().filter(|pixel| {
-        let mut parts = pixel.to_le_bytes().into_iter().take(3);
-        if dark {
-            parts.all(|part| part > 0xb0)
-        } else {
-            parts.all(|part| part < 0x50)
-        }
-    });
-    let foreign = percent(foreign.count());
+    let foreign = foreign_share(&shown, dark);
     assert!(
         foreign < 15.0,
         "{what}: {foreign:.1} % has the colours of the other scheme"

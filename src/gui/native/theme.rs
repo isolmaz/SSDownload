@@ -1,6 +1,7 @@
 //! Dark/light theming: painters for frames, lists, headers, menu strip, tabs, cards and progress bars.
 
 use super::*;
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 /// The theme the app paints with, read once from the settings at startup: a
 /// change in Settings applies after a restart.
@@ -30,7 +31,7 @@ pub(super) fn modern() -> bool {
     MODERN.with(std::cell::Cell::get)
 }
 
-/// The window property `apply_dark_mode` stamps on the window that owns a
+/// The window property `apply_scheme` stamps on the window that owns a
 /// surface; painters read it instead of the settings snapshot, which arrives
 /// after the first frame.
 pub(super) fn dark_prop() -> *const u16 {
@@ -2359,9 +2360,16 @@ static APPS_USE_LIGHT_THEME: std::sync::LazyLock<std::sync::atomic::AtomicU64> =
 fn apps_use_light_theme() -> Option<u32> {
     u32::try_from(APPS_USE_LIGHT_THEME.load(Ordering::Relaxed)).ok()
 }
-/// Reads Windows' app mode again; the main window and every dialog call it on WM_SETTINGCHANGE
-/// before they apply their scheme, since Windows sends that message to the windows in no set
-/// order.
+/// Reads again what the colours follow in Windows. The main window and every dialog call it on
+/// WM_SETTINGCHANGE before they apply their scheme, since Windows sends that message to the
+/// windows in no set order.
+pub(super) unsafe fn read_windows_colours() {
+    refresh_apps_use_light_theme();
+    if modern() {
+        read_accent_shades();
+    }
+}
+/// Reads Windows' app mode again.
 #[cfg(not(test))]
 pub(super) fn refresh_apps_use_light_theme() {
     APPS_USE_LIGHT_THEME.store(
@@ -2525,25 +2533,63 @@ unsafe fn redraw_caption(hwnd: HWND, active: bool) {
     SendMessageW(hwnd, WM_NCACTIVATE, !active as WPARAM, 0);
     SendMessageW(hwnd, WM_NCACTIVATE, active as WPARAM, 0);
 }
-pub(super) unsafe fn apply_dark_mode(hwnd: HWND, enabled: bool) {
+/// Everything the colours of a window follow, as one value that is never null: the scheme, high
+/// contrast, the accent and the system colours.
+unsafe fn scheme_stamp(dark: bool) -> HANDLE {
+    let mut hasher = DefaultHasher::new();
+    (dark, high_contrast()).hash(&mut hasher);
+    if modern() {
+        let AccentShades { dark1, light2 } = accent_shades();
+        (dark1, light2).hash(&mut hasher);
+    }
+    for index in COLOR_SCROLLBAR..=COLOR_MENUBAR {
+        GetSysColor(index).hash(&mut hasher);
+    }
+    (hasher.finish() as usize | 1) as HANDLE
+}
+/// Gives `hwnd` the dark or the light colours, and what `own` sets for this kind of window only.
+/// A window that has these colours already is left alone. A shown one keeps its picture until all
+/// of them are set and is then painted once.
+pub(super) unsafe fn apply_scheme(hwnd: HWND, dark: bool, own: impl FnOnce()) {
+    static STAMP: std::sync::LazyLock<Vec<u16>> =
+        std::sync::LazyLock::new(|| wide("SSDownload.Scheme"));
+    let stamp = scheme_stamp(dark);
+    if GetPropW(hwnd, STAMP.as_ptr()) == stamp {
+        return;
+    }
+    SetPropW(hwnd, STAMP.as_ptr(), stamp);
     // SetWindowTheme can draw the frame active again, so the state to keep is
     // read before it.
     let framed = frame_is_active(hwnd);
-    let enabled = enabled && !high_contrast();
+    // Ending the pause shows a window, so one that is hidden gets none.
+    let shown = IsWindowVisible(hwnd) != 0;
+    if shown {
+        SendMessageW(hwnd, WM_SETREDRAW, 0, 0);
+    }
+    let dark = dark && !high_contrast();
+    set_dark_mode(hwnd, dark);
+    own();
+    // The title bar changes with the next picture of the screen, so it comes last.
+    set_dark_caption(hwnd, dark);
+    if shown {
+        paint_again(hwnd);
+    }
+    redraw_caption(hwnd, framed);
+}
+unsafe fn set_dark_mode(hwnd: HWND, enabled: bool) {
     dark_app_mode(enabled);
     if let Some(allow) = allow_dark_mode_for_window() {
         allow(hwnd, enabled as BOOL);
     }
     SetPropW(
         hwnd,
-        wide("SSDownload.Dark").as_ptr(),
+        dark_prop(),
         if enabled {
             1usize as HANDLE
         } else {
             null_mut()
         },
     );
-    set_dark_caption(hwnd, enabled);
     let theme = wide("DarkMode_Explorer");
     SetWindowTheme(hwnd, if enabled { theme.as_ptr() } else { null() }, null());
     EnumChildWindows(hwnd, Some(theme_child), enabled as LPARAM);
@@ -2576,15 +2622,6 @@ pub(super) unsafe fn apply_dark_mode(hwnd: HWND, enabled: bool) {
             SendMessageW(list, LVM_SETEXTENDEDLISTVIEWSTYLE, 0, wanted as isize);
         }
     }
-    // Children keep their previous painting until they are invalidated, so a
-    // theme switch has to redraw the whole descendant tree.
-    RedrawWindow(
-        hwnd,
-        std::ptr::null_mut(),
-        std::ptr::null_mut(),
-        RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW,
-    );
-    redraw_caption(hwnd, framed);
 }
 /// Applies the colour scheme to every descendant, including the list header
 /// which is nested inside the list view rather than owned by the window.
