@@ -571,16 +571,45 @@ fn collect_entries(
     Ok(entries)
 }
 
-/// `text` with `folder`, the user's own in Windows, written as `%USERPROFILE%`, because its name
-/// is that of the account.
-fn without_user_folder(text: &str, folder: &str) -> String {
+/// The names of the user's own folder in Windows: the full one and, for an account name that is
+/// longer than 8 letters or has a blank, the short (8.3) one, which `%TEMP%` has.
+fn user_folders() -> Vec<String> {
+    let full = std::env::var("USERPROFILE").unwrap_or_default();
+    let short = short_form(&full);
+    let mut folders = vec![full];
+    folders.extend(short);
+    folders.retain(|folder| !folder.is_empty());
+    folders
+}
+
+/// The short (8.3) form of the path of an existing `folder`, `None` when it has no other one.
+fn short_form(folder: &str) -> Option<String> {
+    let path: Vec<u16> = folder.encode_utf16().chain(Some(0)).collect();
+    let mut short = vec![0u16; path.len().max(260)];
+    let length = unsafe {
+        windows_sys::Win32::Storage::FileSystem::GetShortPathNameW(
+            path.as_ptr(),
+            short.as_mut_ptr(),
+            short.len() as u32,
+        )
+    };
+    let short = String::from_utf16_lossy(short.get(..length as usize)?);
+    (!short.is_empty() && !short.eq_ignore_ascii_case(folder)).then_some(short)
+}
+
+/// `text` with each of `folders`, the names of the user's own one in Windows, written as
+/// `%USERPROFILE%`, because they are made of the name of the account.
+fn without_user_folder(text: &str, folders: &[impl AsRef<str>]) -> String {
     let mut hidden = String::with_capacity(text.len());
     let mut from = 0;
     for (at, _) in text.char_indices() {
         if at < from {
             continue;
         }
-        if let Some(rest) = after_folder(&text[at..], folder) {
+        let found = folders
+            .iter()
+            .find_map(|folder| after_folder(&text[at..], folder.as_ref()));
+        if let Some(rest) = found {
             hidden.push_str(&text[from..at]);
             hidden.push_str("%USERPROFILE%");
             from = text.len() - rest.len();
@@ -686,10 +715,9 @@ fn write_package(
     prefix: &str,
     mut entries: Vec<(String, Vec<u8>)>,
 ) -> Result<Package> {
-    if let Ok(folder) = std::env::var("USERPROFILE") {
-        for (_, bytes) in &mut entries {
-            *bytes = without_user_folder(&String::from_utf8_lossy(bytes), &folder).into_bytes();
-        }
+    let folders = user_folders();
+    for (_, bytes) in &mut entries {
+        *bytes = without_user_folder(&String::from_utf8_lossy(bytes), &folders).into_bytes();
     }
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M").to_string();
     let stem = format!("{prefix}-{}-{stamp}", env!("CARGO_PKG_VERSION"));
@@ -1229,7 +1257,9 @@ mod tests {
         let shown_by_python = format!("'{}'", path.replace('\\', r"\\"));
         let event = serde_json::json!({"event": "shell.open", "detail": format!("path={path}")});
         let failure = serde_json::json!({"event": "job.fail", "detail": shown_by_python});
-        let events = format!("{event}\n{failure}\n");
+        let short = short_form(&user).unwrap_or_else(|| user.clone());
+        let temporary = serde_json::json!({"event": "job.fail", "detail": format!(r"{short}\x")});
+        let events = format!("{event}\n{failure}\n{temporary}\n");
         for (name, text) in [
             ("events-20261226.jsonl", events.clone()),
             (
@@ -1256,7 +1286,9 @@ mod tests {
             let mut file = archive.by_index(index).unwrap();
             let mut text = String::new();
             std::io::Read::read_to_string(&mut file, &mut text).unwrap();
-            assert!(!bare(&text).contains(&bare(&user)), "{text}");
+            for folder in [&user, &short] {
+                assert!(!bare(&text).contains(&bare(folder)), "{text}");
+            }
         }
         for (name, shown) in [
             (
@@ -1281,7 +1313,7 @@ mod tests {
 
     #[test]
     fn the_users_folder_is_found_in_every_spelling() {
-        let hidden = |text: &str| without_user_folder(text, r"C:\Users\Işık");
+        let hidden = |text: &str| without_user_folder(text, &[r"C:\Users\Işık"]);
         assert_eq!(hidden(r"path=c:\users\IŞIK\x"), r"path=%USERPROFILE%\x");
         for backslashes in 1..=9 {
             let slash = "\\".repeat(backslashes);
@@ -1316,7 +1348,7 @@ mod tests {
         }
 
         // The small and the capital letter take a different number of bytes.
-        let hidden = |text: &str| without_user_folder(text, r"C:\Users\İsmail");
+        let hidden = |text: &str| without_user_folder(text, &[r"C:\Users\İsmail"]);
         for name in ["İsmail", "ismail", "i\u{307}smail", "İSMAİL", "%C4%B0smail"] {
             assert_eq!(
                 hidden(&format!(r"İİ C:\Users\{name}\İ")),
@@ -1326,10 +1358,53 @@ mod tests {
         assert_eq!(
             without_user_folder(
                 r"\\Users\\\xfcnal\\x D:\\Users\\\xfcnal\\x",
-                r"D:\Users\Ünal"
+                &[r"D:\Users\Ünal"]
             ),
             r"\\Users\\\xfcnal\\x %USERPROFILE%\\x"
         );
+    }
+
+    #[test]
+    fn the_short_form_of_the_users_folder_is_hidden_as_the_full_one() {
+        let folders = [r"C:\Users\İsmail Can", r"C:\Users\ISMAIL~1"];
+        let hidden = |text: &str| without_user_folder(text, &folders);
+        for folder in [
+            r"C:\Users\İsmail Can",
+            r"C:\Users\ISMAIL~1",
+            r"c:\\\\users\\\\ismail~1",
+            "C:/Users/ISMAIL~1",
+            "c%3A%5Cusers%5CISMAIL%7E1",
+        ] {
+            assert_eq!(
+                hidden(&format!(r"a {folder}\AppData\x")),
+                r"a %USERPROFILE%\AppData\x"
+            );
+        }
+        for other in [
+            r"ISMAIL~1\x",
+            r"D:\Users\ISMAIL~1\x",
+            r"C:\Users\OTHER~1\x",
+            r"C:\PROGRA~1\x",
+        ] {
+            assert_eq!(hidden(other), other);
+        }
+    }
+
+    /// A disk without short names has none for any folder.
+    #[test]
+    fn the_short_form_names_the_same_folder_or_there_is_none() {
+        let base = std::env::temp_dir().join(format!("ssdownload short {}", uuid::Uuid::new_v4()));
+        let folder = base.to_str().unwrap();
+        assert_eq!(short_form(folder), None, "the folder does not exist");
+        std::fs::create_dir_all(&base).unwrap();
+        if let Some(short) = short_form(folder) {
+            assert_ne!(short, folder);
+            assert_eq!(
+                std::fs::canonicalize(short).unwrap(),
+                base.canonicalize().unwrap()
+            );
+        }
+        std::fs::remove_dir_all(&base).ok();
     }
 
     #[test]
