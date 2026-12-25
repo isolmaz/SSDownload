@@ -410,6 +410,8 @@ fn every_dialog_changes_its_colours_in_one_paint() {
                         let dialog = HiddenDialog::seeded(kind(), 760, height, follow_windows);
                         unfold(&dialog);
                         show_painted(dialog.hwnd);
+                        // The event log lists what every test of this process writes meanwhile.
+                        KillTimer(dialog.hwnd, TIMER_DIALOG);
                         let found = faults_of_following(dialog.hwnd);
                         drop(dialog);
                         OleUninitialize();
