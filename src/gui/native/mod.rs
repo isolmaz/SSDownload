@@ -654,6 +654,9 @@ struct MainUi {
     splitting: Option<i32>,
     /// Filter entry counts last written into the filter box.
     filter_counts: Vec<usize>,
+    /// The checks the refresh timer repeats. Only `run` sets it: a window made for a test asks no
+    /// server.
+    upkeep: Option<crate::upkeep::Upkeep>,
 }
 
 fn wide(s: &str) -> Vec<u16> {
@@ -1312,51 +1315,12 @@ pub fn run(app: App, start_hidden: bool) -> Result<()> {
             PostMessageW(hwnd, WM_SHOW_TOUR, 0, 0);
         }
         UpdateWindow(hwnd);
-        // Non-blocking scheduled update check (daily-gated, background thread).
-        crate::update::startup_check((*raw).app.clone());
+        crate::update::report_install_failure((*raw).app.paths());
+        (*raw).upkeep = Some(crate::upkeep::Upkeep::default());
         // Policies older versions wrote block the extension; a developer run
         // is never interrupted by the prompt this may need.
         if !(*raw).app.snapshot().settings.debug_mode {
             crate::gui::clean_legacy_extension_policies((*raw).app.clone());
-        }
-        // Missing media dependencies are fetched by the application itself: the
-        // user never has to open a menu for them. The short delay lets the
-        // window paint first, and the thread owns nothing of the UI - the
-        // install reports itself through the snapshot.
-        if !(*raw).app.snapshot().settings.debug_mode {
-            let app = (*raw).app.clone();
-            let spawned = std::thread::Builder::new()
-                .name("tools-autostart".into())
-                .spawn(move || {
-                    std::thread::sleep(Duration::from_millis(800));
-                    let snapshot = app.snapshot();
-                    if snapshot.settings.debug_mode || snapshot.installing_tools {
-                        return;
-                    }
-                    let installed = snapshot.tools.iter().all(|tool| tool.installed);
-                    // An installed toolchain older than a week is refreshed in the
-                    // background, so site support keeps up with the extractor. The
-                    // engine refuses the swap while media jobs run; the next start
-                    // tries again.
-                    let stale = installed
-                        && crate::tools::toolchain_age_days(app.paths())
-                            .is_some_and(|days| days >= TOOLCHAIN_REFRESH_DAYS);
-                    if installed && !stale {
-                        return;
-                    }
-                    let _ = app.dispatch(Action::InstallTools {
-                        request_id: None,
-                        force_update: stale,
-                        automatic: true,
-                    });
-                });
-            if let Err(error) = spawned {
-                crate::logging::record(
-                    crate::logging::Event::warn("gui.tools_autostart_spawn").detail(format!(
-                        "The tools auto-install thread could not be started: {error}"
-                    )),
-                );
-            }
         }
         let accelerators = [
             ACCEL {
@@ -1567,6 +1531,7 @@ unsafe fn create_main_window(
         hotkey_registered: false,
         dragging: None,
         filter_counts: Vec::new(),
+        upkeep: None,
         // Classic shows every column in the queue order.
         columns: if modern() {
             visible_columns(&snapshot.settings.hidden_columns)
@@ -1977,6 +1942,9 @@ unsafe extern "system" fn main_proc(
         }
         WM_TIMER if wparam == TIMER_REFRESH => {
             refresh(ui, false);
+            if let Some(upkeep) = ui.upkeep.as_mut().filter(|_| !ui.exiting) {
+                upkeep.tick(&ui.app, &ui.snapshot);
+            }
             if ui
                 .snapshot
                 .jobs
@@ -3620,7 +3588,10 @@ unsafe fn create_main_menu(mode: UiMode, debug: bool) -> HMENU {
     append(
         tools,
         ID_INSTALL_TOOLS,
-        crate::i18n::ui("Medya &desteğini kur...", "&Install media support..."),
+        crate::i18n::ui(
+            "Medya &desteğini kur veya güncelle...",
+            "&Install or update media support...",
+        ),
     );
     append(
         tools,
@@ -3791,12 +3762,11 @@ unsafe fn apply_menu_mode(ui: &mut MainUi, snapshot: &AppSnapshot) {
     }
 }
 
-/// Keeps the user-facing retry usable exactly while it can do something: a
-/// component is missing or the last attempt reported a failure, and no install
-/// is running. Called on every tick so the state follows the snapshot.
+/// The entry that installs, repairs or updates the media support can be used
+/// while no install is running. Called on every tick so the state follows the
+/// snapshot.
 unsafe fn update_tools_menu(ui: &MainUi, snapshot: &AppSnapshot) {
-    let usable = !snapshot.installing_tools
-        && (snapshot.tools_error.is_some() || snapshot.tools.iter().any(|tool| !tool.installed));
+    let usable = !snapshot.installing_tools;
     EnableMenuItem(
         GetMenu(ui.hwnd),
         ID_INSTALL_TOOLS as u32,
@@ -4161,7 +4131,7 @@ unsafe fn main_command(ui: &mut MainUi, id: i32, notify_code: u16) {
         ID_INSTALL_TOOLS => {
             if let Err(error) = ui.app.dispatch_result(Action::InstallTools {
                 request_id: None,
-                force_update: false,
+                force_update: true,
                 automatic: false,
             }) {
                 ui.app.message(
@@ -4501,9 +4471,6 @@ unsafe fn main_command(ui: &mut MainUi, id: i32, notify_code: u16) {
         _ => {}
     }
 }
-
-/// Age after which the media toolchain is refreshed at startup.
-const TOOLCHAIN_REFRESH_DAYS: i64 = 7;
 
 /// Repaints the progress cells of the processing rows on screen: their bars move while
 /// nothing about the job changes.
@@ -4995,11 +4962,22 @@ fn licenses_url() -> String {
     )
 }
 
-/// The page an About button opens, `None` for the buttons that open none.
+/// The third-party notices in the folder of the program, else the page of them.
+fn licenses_link(folder: Option<&Path>) -> String {
+    folder
+        .map(|folder| folder.join("THIRD-PARTY-NOTICES.txt"))
+        .filter(|file| file.is_file())
+        .map_or_else(licenses_url, |file| file.display().to_string())
+}
+
+/// The page or file an About button opens, `None` for the buttons that open none.
 fn about_link(button: i32) -> Option<String> {
     match button {
         ABOUT_NOTES => Some("https://ssdownload.isolmaz.com/changelog.html".to_string()),
-        ABOUT_LICENSES => Some(licenses_url()),
+        ABOUT_LICENSES => {
+            let program = std::env::current_exe().ok();
+            Some(licenses_link(program.as_deref().and_then(Path::parent)))
+        }
         _ => None,
     }
 }
@@ -5444,9 +5422,8 @@ unsafe fn refresh_notices(ui: &mut MainUi) {
         .map(|progress| progress.message.as_str())
         .unwrap_or("");
     let percent = progress.and_then(tool_percent);
-    // A background refresh of an installed toolchain runs silently.
-    let refreshing = ui.snapshot.tools.iter().all(|tool| tool.installed);
-    if ui.snapshot.installing_tools && !refreshing {
+    // An automatic refresh of a working set runs silently: it reports no progress.
+    if ui.snapshot.installing_tools && progress.is_some() {
         let shown_message = if message.is_empty() {
             String::new()
         } else {
@@ -5498,25 +5475,24 @@ unsafe fn refresh_notices(ui: &mut MainUi) {
             update_status(ui);
         } else {
             // The retry has to be findable without the developer screen: the
-            // balloon and the status line name it, and the same entry is enabled
-            // in Araçlar while the components are missing or the last attempt
-            // failed. The line stays until the next state change instead of
-            // falling back to the counters, so the way back is not lost.
+            // balloon and the status line name its entry in Araçlar. The line
+            // stays until the next state change instead of falling back to the
+            // counters, so the way back is not lost.
             ui.message_until.set(None);
             notify(
                 ui,
                 NOTICE_TITLE,
                 crate::i18n::ui(
-                    "Video ve ses desteği indirilemedi. Araçlar > Medya desteğini kur ile yeniden deneyin.",
-                    "Video and audio support could not be downloaded. Try again via Tools > Install media support.",
+                    "Video ve ses desteği kurulamadı veya güncellenemedi. Araçlar > Medya desteğini kur veya güncelle ile yeniden deneyin.",
+                    "Video and audio support could not be installed or updated. Try again via Tools > Install or update media support.",
                 ),
                 true,
             );
             set_text(
                 ui.status,
                 crate::i18n::ui(
-                    "Video ve ses desteği indirilemedi · Araçlar > Medya desteğini kur",
-                    "Video and audio support could not be downloaded · Tools > Install media support",
+                    "Video ve ses desteği kurulamadı veya güncellenemedi · Araçlar > Medya desteğini kur veya güncelle",
+                    "Video and audio support could not be installed or updated · Tools > Install or update media support",
                 ),
             );
         }
@@ -8858,6 +8834,13 @@ unsafe fn own_main_window() -> HWND {
         if process == GetCurrentProcessId() {
             return window;
         }
+    }
+}
+
+pub fn main_window_hidden() -> bool {
+    unsafe {
+        let window = own_main_window();
+        !window.is_null() && IsWindowVisible(window) == 0
     }
 }
 
