@@ -1872,7 +1872,11 @@ mod tests {
             let step = if video { 0.04 } else { 0.02 };
             let scale = if video { 1 } else { 2 };
             let times = (0..count * frames * scale).map(|index| {
-                let behind = if index < 4 * frames * scale { 0 } else { gap * scale };
+                let behind = if index < 4 * frames * scale {
+                    0
+                } else {
+                    gap * scale
+                };
                 let key = !video || index % frames == 0;
                 ((index + behind) as f64 * step, key)
             });

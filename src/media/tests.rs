@@ -6100,10 +6100,7 @@ fn playlist_item(id: &str, live: bool) -> Value {
 fn a_recording_in_a_playlist_outlives_its_stream() {
     let clip = playlist_item("a", false);
     let scripted = start_playlist(
-        &[
-            json!([clip, playlist_item("b", true)]),
-            json!([clip, null]),
-        ],
+        &[json!([clip, playlist_item("b", true)]), json!([clip, null])],
         &[">\"%%w\\002 - Video.mp4.part\" echo recorded", "rem"],
     );
 
@@ -6217,12 +6214,8 @@ fn a_file_the_tools_could_not_check_is_not_called_bad() {
             code as i32
         );
         fs::write(&ffprobe, script).unwrap();
-        let tools = tools::VerifiedTools::staged(
-            "yt-dlp".into(),
-            "deno".into(),
-            "ffmpeg".into(),
-            ffprobe,
-        );
+        let tools =
+            tools::VerifiedTools::staged("yt-dlp".into(), "deno".into(), "ffmpeg".into(), ffprobe);
         let job = MediaJob {
             request: &request,
             output: &file,
@@ -6259,8 +6252,7 @@ fn a_recording_is_deleted_only_for_a_copy_that_holds_all_of_it() {
         ("nothing of note", "1000", true),
     ] {
         let mut scripted = ScriptedTools::new(&[]);
-        let [ffmpeg, ffprobe] =
-            ["ffmpeg.cmd", "ffprobe.cmd"].map(|name| scripted.root.join(name));
+        let [ffmpeg, ffprobe] = ["ffmpeg.cmd", "ffprobe.cmd"].map(|name| scripted.root.join(name));
         // The output is the last argument.
         let write = format!(
             "@echo off\r\n:next\r\nif not \"%~2\"==\"\" (shift & goto next)\r\n\

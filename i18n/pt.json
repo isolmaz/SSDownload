@@ -1863,5 +1863,7 @@
   "The cover image could not be added to the file": "Não foi possível adicionar a imagem de capa ao arquivo",
   "this file type cannot hold them": "este tipo de arquivo não os aceita",
   "{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.": "Os downloads de {kind} estão desativados para o seu modo de uso. Ative-os em Configurações > Modo de uso.",
-  "The folder of the download cannot be reached now; its files stay where they are": "A pasta do download não pode ser acessada agora; os arquivos dele continuam no lugar"
+  "The folder of the download cannot be reached now; its files stay where they are": "A pasta do download não pode ser acessada agora; os arquivos dele continuam no lugar",
+  "This unfinished file can be a live recording of an earlier version, so it was not deleted: {0}. Copy it if you need it, then restart the download from the beginning.": "Este arquivo incompleto pode ser uma gravação ao vivo de uma versão anterior, por isso não foi excluído: {0}. Copie-o se precisar dele e depois reinicie o download do início.",
+  "The file could not be checked because of a problem on this computer: {0}": "Não foi possível verificar o arquivo por causa de um problema neste computador: {0}"
 }

@@ -1546,13 +1546,7 @@ fn check_once(
         let mut label = None;
         let (error, of_download) = loop {
             let processed = postprocess_selected_streams(
-                file,
-                &asked,
-                info,
-                additions,
-                toolchain,
-                control,
-                network,
+                file, &asked, info, additions, toolchain, control, network,
             );
             let (found, of_download) = match processed {
                 Ok(Processed::Unneeded) => (verify(&asked), true),

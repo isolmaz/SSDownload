@@ -1863,5 +1863,7 @@
   "The cover image could not be added to the file": "تعذّرت إضافة صورة الغلاف إلى الملف",
   "this file type cannot hold them": "لا يمكن لنوع الملف هذا الاحتفاظ بها",
   "{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.": "تنزيلات {kind} معطّلة في وضع الاستخدام لديك. فعّلها من الإعدادات > وضع الاستخدام.",
-  "The folder of the download cannot be reached now; its files stay where they are": "لا يمكن الوصول إلى مجلد التنزيل الآن؛ تبقى ملفاته في مكانها"
+  "The folder of the download cannot be reached now; its files stay where they are": "لا يمكن الوصول إلى مجلد التنزيل الآن؛ تبقى ملفاته في مكانها",
+  "This unfinished file can be a live recording of an earlier version, so it was not deleted: {0}. Copy it if you need it, then restart the download from the beginning.": "قد يكون هذا الملف غير المكتمل تسجيلًا لبث مباشر من إصدار سابق، لذلك لم يُحذف: {0}. انسخه إذا كنت تحتاج إليه، ثم أعد بدء التنزيل من البداية.",
+  "The file could not be checked because of a problem on this computer: {0}": "تعذّر فحص الملف بسبب مشكلة في هذا الكمبيوتر: {0}"
 }

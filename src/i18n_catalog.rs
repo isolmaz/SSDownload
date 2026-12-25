@@ -12960,6 +12960,9 @@ macro_rules! __ui_template_ar {
     ("The failure report could not be created: {error:#}") => {
         "تعذّر إنشاء تقرير الفشل: {error:#}"
     };
+    ("The file could not be checked because of a problem on this computer: {0}") => {
+        "تعذّر فحص الملف بسبب مشكلة في هذا الكمبيوتر: {0}"
+    };
     ("The file could not be opened: {e:#}") => {
         "تعذّر فتح الملف: {e:#}"
     };
@@ -13208,6 +13211,9 @@ macro_rules! __ui_template_ar {
     };
     ("This job is no longer in the queue.\r\nId: {0}\r\n\r\nIt may have been removed from another window, or completed entries may have been cleaned up.") => {
         "لم تعد هذه المهمة في قائمة الانتظار.\r\nالمعرّف: {0}\r\n\r\nربما أُزيلت من نافذة أخرى، أو تم تنظيف السجلات المكتملة."
+    };
+    ("This unfinished file can be a live recording of an earlier version, so it was not deleted: {0}. Copy it if you need it, then restart the download from the beginning.") => {
+        "قد يكون هذا الملف غير المكتمل تسجيلًا لبث مباشر من إصدار سابق، لذلك لم يُحذف: {0}. انسخه إذا كنت تحتاج إليه، ثم أعد بدء التنزيل من البداية."
     };
     ("Total size: {size}") => {
         "الحجم الإجمالي: {size}"
@@ -13904,6 +13910,9 @@ macro_rules! __ui_template_es {
     ("The failure report could not be created: {error:#}") => {
         "No se pudo crear el informe de fallos: {error:#}"
     };
+    ("The file could not be checked because of a problem on this computer: {0}") => {
+        "No se pudo comprobar el archivo por un problema en este equipo: {0}"
+    };
     ("The file could not be opened: {e:#}") => {
         "No se pudo abrir el archivo: {e:#}"
     };
@@ -14152,6 +14161,9 @@ macro_rules! __ui_template_es {
     };
     ("This job is no longer in the queue.\r\nId: {0}\r\n\r\nIt may have been removed from another window, or completed entries may have been cleaned up.") => {
         "Esta tarea ya no está en la cola.\r\nID: {0}\r\n\r\nEs posible que se haya quitado desde otra ventana o que se hayan limpiado las entradas completadas."
+    };
+    ("This unfinished file can be a live recording of an earlier version, so it was not deleted: {0}. Copy it if you need it, then restart the download from the beginning.") => {
+        "Este archivo sin terminar puede ser una grabación en directo de una versión anterior, por lo que no se eliminó: {0}. Cópielo si lo necesita y luego reinicie la descarga desde el principio."
     };
     ("Total size: {size}") => {
         "Tamaño total: {size}"
@@ -14848,6 +14860,9 @@ macro_rules! __ui_template_pt {
     ("The failure report could not be created: {error:#}") => {
         "Não foi possível criar o relatório de falha: {error:#}"
     };
+    ("The file could not be checked because of a problem on this computer: {0}") => {
+        "Não foi possível verificar o arquivo por causa de um problema neste computador: {0}"
+    };
     ("The file could not be opened: {e:#}") => {
         "Não foi possível abrir o arquivo: {e:#}"
     };
@@ -15096,6 +15111,9 @@ macro_rules! __ui_template_pt {
     };
     ("This job is no longer in the queue.\r\nId: {0}\r\n\r\nIt may have been removed from another window, or completed entries may have been cleaned up.") => {
         "Esta tarefa não está mais na fila.\r\nID: {0}\r\n\r\nEla pode ter sido removida de outra janela, ou os registros concluídos podem ter sido limpos."
+    };
+    ("This unfinished file can be a live recording of an earlier version, so it was not deleted: {0}. Copy it if you need it, then restart the download from the beginning.") => {
+        "Este arquivo incompleto pode ser uma gravação ao vivo de uma versão anterior, por isso não foi excluído: {0}. Copie-o se precisar dele e depois reinicie o download do início."
     };
     ("Total size: {size}") => {
         "Tamanho total: {size}"
@@ -15792,6 +15810,9 @@ macro_rules! __ui_template_fr {
     ("The failure report could not be created: {error:#}") => {
         "Le rapport d'erreur n'a pas pu être créé : {error:#}"
     };
+    ("The file could not be checked because of a problem on this computer: {0}") => {
+        "Le fichier n'a pas pu être vérifié à cause d'un problème sur cet ordinateur : {0}"
+    };
     ("The file could not be opened: {e:#}") => {
         "Le fichier n'a pas pu être ouvert : {e:#}"
     };
@@ -16040,6 +16061,9 @@ macro_rules! __ui_template_fr {
     };
     ("This job is no longer in the queue.\r\nId: {0}\r\n\r\nIt may have been removed from another window, or completed entries may have been cleaned up.") => {
         "Cette tâche ne figure plus dans la file d'attente.\r\nIdentifiant : {0}\r\n\r\nElle a peut-être été retirée depuis une autre fenêtre, ou les enregistrements terminés ont peut-être été nettoyés."
+    };
+    ("This unfinished file can be a live recording of an earlier version, so it was not deleted: {0}. Copy it if you need it, then restart the download from the beginning.") => {
+        "Ce fichier inachevé peut être un enregistrement en direct d'une version antérieure, il n'a donc pas été supprimé : {0}. Copiez-le si vous en avez besoin, puis relancez le téléchargement depuis le début."
     };
     ("Total size: {size}") => {
         "Taille totale : {size}"
@@ -16736,6 +16760,9 @@ macro_rules! __ui_template_de {
     ("The failure report could not be created: {error:#}") => {
         "Der Fehlerbericht konnte nicht erstellt werden: {error:#}"
     };
+    ("The file could not be checked because of a problem on this computer: {0}") => {
+        "Die Datei konnte wegen eines Problems auf diesem Computer nicht geprüft werden: {0}"
+    };
     ("The file could not be opened: {e:#}") => {
         "Die Datei konnte nicht geöffnet werden: {e:#}"
     };
@@ -16984,6 +17011,9 @@ macro_rules! __ui_template_de {
     };
     ("This job is no longer in the queue.\r\nId: {0}\r\n\r\nIt may have been removed from another window, or completed entries may have been cleaned up.") => {
         "Dieser Auftrag ist nicht mehr in der Warteschlange.\r\nID: {0}\r\n\r\nEr wurde möglicherweise in einem anderen Fenster entfernt, oder abgeschlossene Einträge wurden bereinigt."
+    };
+    ("This unfinished file can be a live recording of an earlier version, so it was not deleted: {0}. Copy it if you need it, then restart the download from the beginning.") => {
+        "Diese unfertige Datei kann eine Live-Aufnahme einer früheren Version sein und wurde deshalb nicht gelöscht: {0}. Kopieren Sie sie, falls Sie sie brauchen, und starten Sie den Download dann von vorn."
     };
     ("Total size: {size}") => {
         "Gesamtgröße: {size}"
@@ -17680,6 +17710,9 @@ macro_rules! __ui_template_id {
     ("The failure report could not be created: {error:#}") => {
         "Laporan kegagalan tidak dapat dibuat: {error:#}"
     };
+    ("The file could not be checked because of a problem on this computer: {0}") => {
+        "File tidak dapat diperiksa karena ada masalah di komputer ini: {0}"
+    };
     ("The file could not be opened: {e:#}") => {
         "File tidak dapat dibuka: {e:#}"
     };
@@ -17928,6 +17961,9 @@ macro_rules! __ui_template_id {
     };
     ("This job is no longer in the queue.\r\nId: {0}\r\n\r\nIt may have been removed from another window, or completed entries may have been cleaned up.") => {
         "Tugas ini tidak lagi berada di antrean.\r\nId: {0}\r\n\r\nMungkin tugas dihapus dari jendela lain, atau entri yang selesai telah dibersihkan."
+    };
+    ("This unfinished file can be a live recording of an earlier version, so it was not deleted: {0}. Copy it if you need it, then restart the download from the beginning.") => {
+        "File yang belum selesai ini bisa jadi rekaman siaran langsung dari versi sebelumnya, jadi tidak dihapus: {0}. Salin jika Anda memerlukannya, lalu mulai ulang unduhan dari awal."
     };
     ("Total size: {size}") => {
         "Ukuran total: {size}"
@@ -18624,6 +18660,9 @@ macro_rules! __ui_template_ro {
     ("The failure report could not be created: {error:#}") => {
         "Raportul de eroare nu a putut fi creat: {error:#}"
     };
+    ("The file could not be checked because of a problem on this computer: {0}") => {
+        "Fișierul nu a putut fi verificat din cauza unei probleme pe acest computer: {0}"
+    };
     ("The file could not be opened: {e:#}") => {
         "Fișierul nu a putut fi deschis: {e:#}"
     };
@@ -18872,6 +18911,9 @@ macro_rules! __ui_template_ro {
     };
     ("This job is no longer in the queue.\r\nId: {0}\r\n\r\nIt may have been removed from another window, or completed entries may have been cleaned up.") => {
         "Această activitate nu mai este în coadă.\r\nID: {0}\r\n\r\nEste posibil să fi fost eliminată din altă fereastră sau intrările finalizate să fi fost curățate."
+    };
+    ("This unfinished file can be a live recording of an earlier version, so it was not deleted: {0}. Copy it if you need it, then restart the download from the beginning.") => {
+        "Acest fișier neterminat poate fi o înregistrare live a unei versiuni anterioare, așa că nu a fost șters: {0}. Copiați-l dacă aveți nevoie de el, apoi reporniți descărcarea de la început."
     };
     ("Total size: {size}") => {
         "Dimensiune totală: {size}"
@@ -19568,6 +19610,9 @@ macro_rules! __ui_template_zh {
     ("The failure report could not be created: {error:#}") => {
         "无法创建失败报告：{error:#}"
     };
+    ("The file could not be checked because of a problem on this computer: {0}") => {
+        "由于此电脑上的问题，无法检查该文件：{0}"
+    };
     ("The file could not be opened: {e:#}") => {
         "无法打开文件：{e:#}"
     };
@@ -19816,6 +19861,9 @@ macro_rules! __ui_template_zh {
     };
     ("This job is no longer in the queue.\r\nId: {0}\r\n\r\nIt may have been removed from another window, or completed entries may have been cleaned up.") => {
         "此任务已不在队列中。\r\nId: {0}\r\n\r\n它可能已从另一个窗口移除，或已完成的条目已被清理。"
+    };
+    ("This unfinished file can be a live recording of an earlier version, so it was not deleted: {0}. Copy it if you need it, then restart the download from the beginning.") => {
+        "这个未完成的文件可能是早期版本的直播录制，因此未被删除：{0}。如有需要请先复制，然后从头重新开始下载。"
     };
     ("Total size: {size}") => {
         "总大小：{size}"

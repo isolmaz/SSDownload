@@ -2920,10 +2920,7 @@ fn a_recording_is_joined_only_from_all_that_was_recorded() {
     let handle = locked.as_raw_handle();
     assert_ne!(unsafe { LockFile(handle, from, 0, 4096, 0) }, 0);
     assert!(join().is_err());
-    assert_eq!(
-        fs::metadata(part(2)).unwrap().len(),
-        recorded.len() as u64
-    );
+    assert_eq!(fs::metadata(part(2)).unwrap().len(), recorded.len() as u64);
     drop(locked);
     assert!(join().unwrap() >= 116.0);
 

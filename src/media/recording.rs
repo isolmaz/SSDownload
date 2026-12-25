@@ -125,7 +125,9 @@ impl LiveRun {
             let place = |number: &String| places.get(number).unwrap_or(number).clone();
             run.entries = run.entries.iter().map(place).collect();
             let ids = run.ids.iter();
-            run.ids = ids.map(|(number, id)| (place(number), id.clone())).collect();
+            run.ids = ids
+                .map(|(number, id)| (place(number), id.clone()))
+                .collect();
             // The texts are kept by number.
             run.tags = String::new();
         }
@@ -371,7 +373,10 @@ fn reserve_number(workspace: &Path, run: &LiveRun) -> Result<u32> {
         aside: Some(number),
         ..run.clone()
     };
-    crate::recovery::atomic_write(&workspace.join(LIVE_RUN_FILE), &serde_json::to_vec(&record)?)?;
+    crate::recovery::atomic_write(
+        &workspace.join(LIVE_RUN_FILE),
+        &serde_json::to_vec(&record)?,
+    )?;
     Ok(number)
 }
 
@@ -638,7 +643,9 @@ pub(super) fn outgrew_earlier_runs(workspace: &Path, request: &AddRequest, last:
 /// Whether the tool finished only one stream of two and has not put them together
 /// (`<title>.f<format>.<type>`).
 fn is_half(path: &Path) -> bool {
-    let format = path.file_stem().and_then(|stem| Path::new(stem).extension());
+    let format = path
+        .file_stem()
+        .and_then(|stem| Path::new(stem).extension());
     let format = format.and_then(|format| format.to_str());
     format.is_some_and(|format| format.starts_with('f') && !format.contains(' '))
 }
@@ -651,7 +658,9 @@ pub(super) fn finished_entries(
 ) -> Result<Vec<PathBuf>> {
     let names = recorded_files(workspace, true)?;
     let alone = |name: &str| {
-        let same = names.iter().filter(|other| entry_of(other) == entry_of(name));
+        let same = names
+            .iter()
+            .filter(|other| entry_of(other) == entry_of(name));
         same.count() == 1
     };
     let finished = names.iter().filter(|name| {
@@ -808,7 +817,11 @@ fn join_runs(
     let written = stream_ends(&recorded_streams(job, &output)?);
     // Where one run follows another, the time of a few packets can be lost.
     let allowed = 1.0 + 0.5 * pieces.len() as f64;
-    if ends.iter().zip(written).any(|(end, written)| written + allowed < *end) {
+    if ends
+        .iter()
+        .zip(written)
+        .any(|(end, written)| written + allowed < *end)
+    {
         fs::remove_file(&output)?;
         return Err(unwritten_recording("FFmpeg"));
     }
@@ -1283,7 +1296,10 @@ mod tests {
         // The tool ended this one by itself, so it holds the stream from its beginning to its end.
         write(
             &folder,
-            &[("media.mp4", "the whole stream from its beginning to its end")],
+            &[(
+                "media.mp4",
+                "the whole stream from its beginning to its end",
+            )],
         );
         assert_eq!(numbers(&single(true)), [4]);
     }

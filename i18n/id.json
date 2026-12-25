@@ -1863,5 +1863,7 @@
   "The cover image could not be added to the file": "Gambar sampul tidak dapat ditambahkan ke file",
   "this file type cannot hold them": "jenis file ini tidak dapat menyimpannya",
   "{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.": "Unduhan {kind} dinonaktifkan untuk mode penggunaan Anda. Aktifkan di Pengaturan > Mode penggunaan.",
-  "The folder of the download cannot be reached now; its files stay where they are": "Folder unduhan tidak dapat dijangkau sekarang; file-filenya tetap di tempatnya"
+  "The folder of the download cannot be reached now; its files stay where they are": "Folder unduhan tidak dapat dijangkau sekarang; file-filenya tetap di tempatnya",
+  "This unfinished file can be a live recording of an earlier version, so it was not deleted: {0}. Copy it if you need it, then restart the download from the beginning.": "File yang belum selesai ini bisa jadi rekaman siaran langsung dari versi sebelumnya, jadi tidak dihapus: {0}. Salin jika Anda memerlukannya, lalu mulai ulang unduhan dari awal.",
+  "The file could not be checked because of a problem on this computer: {0}": "File tidak dapat diperiksa karena ada masalah di komputer ini: {0}"
 }
