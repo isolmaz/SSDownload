@@ -61,6 +61,10 @@ try {
     [System.IO.File]::WriteAllText((Join-Path $work 'file.txt'), 'two')
     Assert-Stops { Get-CleanCommit $work } 'uncommitted changes' 'a changed file'
 
+    # The Python steps of check.ps1 run before a release and leave compiled files in the tree.
+    & git -C (Split-Path $PSScriptRoot) check-ignore --quiet 'src/media/yt_dlp_plugin/__pycache__/plugin.pyc'
+    Assert-Equal $LASTEXITCODE 0 'compiled Python files are ignored'
+
     # Published files: the bytes decide.
     $local = Join-Path $Root 'local.bin'
     $served = Join-Path $Root 'served.bin'

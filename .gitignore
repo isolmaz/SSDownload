@@ -2,6 +2,7 @@
 /artifacts/
 /.qa/
 /AGENTS.md
+__pycache__/
 *.log
 *.key
 *.pem
