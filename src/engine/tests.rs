@@ -1,6 +1,7 @@
 use super::*;
 use std::fs;
 
+mod folders;
 mod resilience;
 
 static LIVE_JOBS: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
@@ -627,13 +628,15 @@ fn folder_rule_subdomains_require_a_label_boundary() {
     assert!(matching_folder(
         std::slice::from_ref(&rule),
         &Url::parse("https://cdn.example.com/file").unwrap(),
-        DownloadKind::File
+        DownloadKind::File,
+        None
     )
     .is_some());
     assert!(matching_folder(
         &[rule],
         &Url::parse("https://fakeexample.com/file").unwrap(),
-        DownloadKind::File
+        DownloadKind::File,
+        None
     )
     .is_none());
 }
@@ -2894,7 +2897,7 @@ fn a_job_whose_destination_folder_was_deleted_recreates_it_before_starting() {
     let error = run_job(
         &paths,
         &job,
-        &output,
+        &Settings::default,
         &TransferControl::default(),
         &NetworkGovernor::new(2),
         allocation,
@@ -2968,7 +2971,7 @@ fn a_finished_file_left_in_the_work_folder_is_published_instead_of_downloaded_ag
     let done = run_job(
         &paths,
         &job,
-        &output,
+        &Settings::default,
         &TransferControl::default(),
         &NetworkGovernor::new(2),
         allocation,
@@ -3012,7 +3015,13 @@ fn an_auto_job_whose_file_is_whole_on_disk_is_finished_when_its_link_has_died() 
         };
         let network = NetworkGovernor::new(2);
         run_job(
-            &paths, &job, &output, control, &network, allocation, progress,
+            &paths,
+            &job,
+            &Settings::default,
+            control,
+            &network,
+            allocation,
+            progress,
         )
     };
     // The last byte is in when the first attempt is paused, and the file is not published yet.
@@ -3098,7 +3107,7 @@ fn the_archive_of_a_restarted_browser_transfer_is_not_published_as_the_file() {
     let done = run_job(
         &paths,
         &job,
-        &output,
+        &Settings::default,
         &TransferControl::default(),
         &NetworkGovernor::new(2),
         allocation,

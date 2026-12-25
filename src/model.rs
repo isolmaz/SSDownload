@@ -576,9 +576,25 @@ pub struct FolderRule {
     pub include_subdomains: bool,
     /// Empty means every kind.
     pub kinds: Vec<DownloadKind>,
+    /// File name extensions without their first dot, such as `zip` or `tar.gz`; empty means every
+    /// file.
+    pub extensions: Vec<String>,
     pub destination: PathBuf,
     pub priority: i32,
     pub enabled: bool,
+}
+impl FolderRule {
+    /// Whether the rule takes a file called `name`, `None` while the name is unknown.
+    pub(crate) fn takes_name(&self, name: Option<&str>) -> bool {
+        if self.extensions.is_empty() {
+            return true;
+        }
+        let name = name.unwrap_or_default().to_lowercase();
+        self.extensions.iter().any(|extension| {
+            name.strip_suffix(&extension.to_lowercase())
+                .is_some_and(|stem| stem.len() > 1 && stem.ends_with('.'))
+        })
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]

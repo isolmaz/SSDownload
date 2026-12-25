@@ -35,12 +35,14 @@ use windows_sys::Win32::{
 
 mod completion;
 mod finalize;
+mod folders;
 mod hold;
 mod refresh;
 mod scheduling;
 mod sync;
 use completion::*;
 use finalize::*;
+use folders::*;
 use hold::*;
 use refresh::*;
 use scheduling::*;
@@ -92,6 +94,7 @@ enum Command {
     UpdateSettings(Box<Settings>, Reply<()>),
     BeginSourceRefresh(String, Reply<SourceRefreshTicket>),
     CompleteSourceRefresh(String, String, Box<AddRequest>, bool, Reply<()>),
+    BeginFolderChange(String, PathBuf, Reply<Option<FolderChange>>),
     CreateQueue(String, Reply<String>),
     RenameQueue(String, String, Reply<()>),
     DeleteQueue(String, Reply<()>),
@@ -130,6 +133,12 @@ enum WorkerEvent {
     SynchronizationFinished {
         policy: SyncPolicy,
         result: std::result::Result<SyncOutcome, String>,
+    },
+    /// The files of a job whose folder changes have moved, or not.
+    FolderChanged {
+        id: String,
+        result: std::result::Result<(), String>,
+        reply: Reply<()>,
     },
 }
 
@@ -419,6 +428,8 @@ struct Actor {
     source_refresh: HashMap<String, SourceRefreshGrant>,
     source_refresh_workers: HashMap<u64, ActiveSourceRefresh>,
     browser_transfers: BTreeMap<String, BrowserTransferLease>,
+    /// The jobs whose files another thread is taking to a new folder.
+    moving: HashMap<String, TransferControl>,
     /// The requested host cap is already applied to new acquisitions, while
     /// this records whether pre-existing actual sockets still need to drain.
     network_limit_pending: bool,
@@ -527,7 +538,17 @@ impl Engine {
             store.save_jobs(&queue_migrations)?;
         }
         let mut removed_ids = BTreeSet::new();
+        let moves = crate::recovery::begun_moves(&paths);
         for job in &mut jobs {
+            if job.remove_requested.is_none() && moves.contains(&job.id) {
+                let settled = if job.state == JobState::Completed {
+                    crate::recovery::end_move(&paths, &job.id, None).map(|()| None)
+                } else {
+                    settle_move(&paths, &mut store, job)
+                };
+                let leftovers = settled.unwrap_or_else(|error| Some(leftovers_text(&error)));
+                store.warnings.extend(leftovers);
+            }
             if let Some(delete) = job.remove_requested {
                 match crate::recovery::remove(&paths, job, delete) {
                     Ok(()) => {
@@ -557,11 +578,7 @@ impl Engine {
                                 )),
                         );
                         if let Err(error) = crate::recovery::acknowledge(&paths, job) {
-                            store.warnings.push(crate::i18n::ui_format!(
-                                "Geçici dosyalar temizlenemedi: {error}",
-                                "Temporary files could not be cleaned up: {error}",
-                                error = error
-                            ));
+                            store.warnings.push(leftovers_text(&error));
                         }
                     }
                     Ok(None) => {}
@@ -644,6 +661,7 @@ impl Engine {
                     source_refresh: HashMap::new(),
                     source_refresh_workers: HashMap::new(),
                     browser_transfers: BTreeMap::new(),
+                    moving: HashMap::new(),
                     network_limit_pending: false,
                     queue_cursor: 0,
                     quota_accounted,
@@ -710,14 +728,8 @@ impl Engine {
             let directory = request
                 .directory
                 .clone()
-                .filter(|directory| {
-                    directory.is_absolute()
-                        && !directory
-                            .components()
-                            .any(|part| matches!(part, std::path::Component::ParentDir))
-                })
-                .or_else(|| matching_folder(&settings.folder_rules, &url, request.kind))
-                .unwrap_or(settings.download_dir);
+                .filter(|directory| is_safe_folder(directory))
+                .unwrap_or_else(|| default_folder(&settings, &request, &url));
             let _ = std::fs::create_dir_all(directory);
         }
         self.request(|reply| Command::Add(Box::new(request), reply))
@@ -916,10 +928,15 @@ impl Engine {
                 crate::i18n::ui("İndirme motoru kapalı", "The download engine is closed")
             );
         }
+        self.ask(|reply| Message::Command(make(reply)))
+    }
+
+    /// Sends the actor a message and waits for its answer.
+    fn ask<T>(&self, make: impl FnOnce(Reply<T>) -> Message) -> Result<T> {
         let (sender, receiver) = mpsc::sync_channel(1);
         self.inner
             .sender
-            .send(Message::Command(make(sender)))
+            .send(make(sender))
             .map_err(|_| {
                 anyhow!(
                     "{}",
@@ -993,6 +1010,7 @@ impl Actor {
         while !self.active.is_empty()
             || !self.source_refresh_workers.is_empty()
             || !self.synchronization_running.is_empty()
+            || !self.moving.is_empty()
         {
             if Instant::now() >= live_deadline {
                 for active in self.active.values() {
@@ -1060,6 +1078,9 @@ impl Actor {
             }
             Command::CompleteSourceRefresh(id, token, request, restart, reply) => {
                 self.start_source_refresh(id, token, *request, restart, reply)
+            }
+            Command::BeginFolderChange(id, folder, reply) => {
+                respond(reply, self.begin_folder_change(&id, &folder))
             }
             Command::CreateQueue(name, reply) => respond(reply, self.create_queue(name)),
             Command::RenameQueue(id, name, reply) => respond(reply, self.rename_queue(&id, name)),
@@ -1152,9 +1173,14 @@ impl Actor {
                 .values()
                 .find(|job| job.request.request_id.as_ref() == Some(key))
             {
-                if serde_json::to_value(existing.request.idempotency_view())?
-                    != serde_json::to_value(request.idempotency_view())?
-                {
+                // The user can choose another folder after the submission.
+                let options = |request: &AddRequest| {
+                    serde_json::to_value(AddRequest {
+                        directory: None,
+                        ..request.idempotency_view()
+                    })
+                };
+                if options(&existing.request)? != options(&request)? {
                     bail!(
                         "{}",
                         crate::i18n::ui(
@@ -1173,25 +1199,17 @@ impl Actor {
         if request.request_id.is_none() {
             request.request_id = Some(id.clone());
         }
-        if request.directory.as_deref().is_some_and(|directory| {
-            !directory.is_absolute()
-                || directory
-                    .components()
-                    .any(|part| matches!(part, std::path::Component::ParentDir))
-        }) {
-            bail!(
-                "{}",
-                crate::i18n::ui(
-                    "İndirme klasörü güvenli, mutlak bir yol olmalı.",
-                    "The download folder must be a safe, absolute path."
-                )
-            );
+        if request
+            .directory
+            .as_deref()
+            .is_some_and(|directory| !is_safe_folder(directory))
+        {
+            bail!("{}", unsafe_folder_text());
         }
         let directory = request
             .directory
             .clone()
-            .or_else(|| matching_folder(&self.settings.folder_rules, &url, request.kind))
-            .unwrap_or_else(|| self.settings.download_dir.clone());
+            .unwrap_or_else(|| default_folder(&self.settings, &request, &url));
         std::fs::create_dir_all(&directory).with_context(|| {
             crate::i18n::ui_format!(
                 "İndirme klasörü oluşturulamadı: {0}",
@@ -1211,30 +1229,7 @@ impl Actor {
         } else {
             directory.join(&name)
         };
-        let mut path = self.available_path(&desired);
-        for attempt in 0..10000 {
-            match crate::recovery::claim(&path, &id) {
-                Ok(()) => break,
-                Err(error) => {
-                    if error
-                        .downcast_ref::<std::io::Error>()
-                        .is_some_and(|e| e.kind() != std::io::ErrorKind::AlreadyExists)
-                    {
-                        return Err(error);
-                    }
-                }
-            }
-            if attempt == 9999 {
-                bail!(
-                    "{}",
-                    crate::i18n::ui(
-                        "Hedef adı ayrılamadı; klasör erişimini kontrol edin",
-                        "The target name could not be reserved; check folder access"
-                    )
-                )
-            }
-            path = self.available_path(&crate::output::numbered(&desired, attempt + 1));
-        }
+        let path = self.reserve_name(&desired, &id)?;
         let local = Local::now();
         let now = local.timestamp();
         let state = job_scheduling_state_at(&self.settings, &request, &local);
@@ -1298,6 +1293,27 @@ impl Actor {
         self.completion_armed.insert(queue_id);
         self.publish();
         Ok(vec![id])
+    }
+
+    /// Claims `desired` for the job `id`, or the first numbered name after it that is free.
+    fn reserve_name(&self, desired: &Path, id: &str) -> Result<PathBuf> {
+        let mut path = self.available_path(desired);
+        for attempt in 1..10_000 {
+            match crate::recovery::claim(&path, id) {
+                Ok(()) => return Ok(path),
+                Err(error) if !crate::recovery::is_taken(&error) => return Err(error),
+                Err(_) => {
+                    path = self.available_path(&crate::output::numbered(desired, attempt));
+                }
+            }
+        }
+        bail!(
+            "{}",
+            crate::i18n::ui(
+                "Hedef adı ayrılamadı; klasör erişimini kontrol edin",
+                "The target name could not be reserved; check folder access"
+            )
+        )
     }
 
     /// The job as a pause or resume finds it, `None` when it has nothing to pause or to resume, or
@@ -1825,6 +1841,8 @@ impl Actor {
             if let Some(active) = self.active.get_mut(&id) {
                 active.control.cancel();
                 active.desired = DesiredStop::Remove { delete_file };
+            } else if let Some(control) = self.moving.get(&id) {
+                control.cancel();
             } else if !refresh_running {
                 idle.push(id);
             }
@@ -2045,6 +2063,7 @@ impl Actor {
         if job.state == JobState::Completed
             || job.remove_requested.is_some()
             || self.active.contains_key(id)
+            || self.moving.contains_key(id)
             || self.browser_transfers.contains_key(id)
         {
             bail!(
@@ -2165,7 +2184,10 @@ impl Actor {
             .get(&id)
             .cloned()
             .context(crate::i18n::ui("İş bulunamadı", "Job not found"))?;
-        if job.state != JobState::AwaitingSource || job.remove_requested.is_some() {
+        if job.state != JobState::AwaitingSource
+            || job.remove_requested.is_some()
+            || self.moving.contains_key(&id)
+        {
             bail!(
                 "{}",
                 crate::i18n::ui(
@@ -2341,6 +2363,7 @@ impl Actor {
         let current = std::mem::replace(&mut updated.request, active.request.clone());
         // The user can move the job and change its limit while the refresh is open.
         updated.request.queue_id = current.queue_id;
+        updated.request.directory = current.directory;
         updated.request.speed_limit_kib = current.speed_limit_kib;
         updated.request.start_at = current.start_at;
         updated.name = match &updated.request.publish_as {
@@ -2779,6 +2802,7 @@ impl Actor {
         if job.state == JobState::Completed
             || job.remove_requested.is_some()
             || self.active.contains_key(id)
+            || self.moving.contains_key(id)
             || self.browser_transfers.contains_key(id)
         {
             crate::bail_code!(
@@ -3862,6 +3886,12 @@ impl Actor {
                     }
                 }
             }
+            WorkerEvent::FolderChanged { id, result, reply } => {
+                // The caller waits, as for a command, and then reads the snapshot.
+                self.last_publish = Instant::now() - Duration::from_secs(1);
+                let outcome = self.finish_folder_change(&id, result);
+                respond(reply, outcome);
+            }
             WorkerEvent::SynchronizationFinished {
                 policy: started,
                 result,
@@ -4113,11 +4143,7 @@ impl Actor {
                 self.jobs.insert(id.into(), job.clone());
                 if job.state == JobState::Completed {
                     if let Err(error) = crate::recovery::acknowledge(&self.paths, &job) {
-                        job.error = Some(crate::i18n::ui_format!(
-                            "Geçici dosyalar temizlenemedi: {error}",
-                            "Temporary files could not be cleaned up: {error}",
-                            error = error
-                        ));
+                        job.error = Some(leftovers_text(&error));
                         self.warning = job.error.clone();
                         self.jobs.insert(id.into(), job.clone());
                         if let Err(error) = self.store.save_job(&job) {
@@ -4244,6 +4270,7 @@ impl Actor {
                     && job.state == JobState::Queued
                     && self.may_try_now(job)
                     && !self.active.contains_key(&job.id)
+                    && !self.moving.contains_key(&job.id)
                     && !self.browser_transfers.contains_key(&job.id)
             })
             .map(|job| job.id.clone())
@@ -4285,6 +4312,7 @@ impl Actor {
                             && !job.browser_transfer_authorized
                             && job.remove_requested.is_none()
                             && !self.active.contains_key(&job.id)
+                            && !self.moving.contains_key(&job.id)
                             && !self.browser_transfers.contains_key(&job.id)
                             && job_queue_id(job) == queue.id
                     })
@@ -4345,6 +4373,7 @@ impl Actor {
             job.state != JobState::Completed
                 && job.remove_requested.is_none()
                 && !self.active.contains_key(&job.id)
+                && !self.moving.contains_key(&job.id)
         }) {
             if let Ok(Some(done)) = crate::recovery::recovered(&self.paths, &job.id) {
                 complete_job(&self.paths, job, done, recovered_phase());
@@ -4476,6 +4505,9 @@ impl Actor {
     }
 
     fn start_job(&mut self, id: &str) -> Result<()> {
+        if let Some(leftovers) = self.settle_move(id)? {
+            self.warning = Some(leftovers);
+        }
         let allocation = {
             let request = &self
                 .jobs
@@ -4522,8 +4554,8 @@ impl Actor {
         job.updated_at = Utc::now().timestamp();
         self.store.save_job(job)?;
         let job_copy = job.clone();
-        let output = job.path.clone();
         let paths = self.paths.clone();
+        let snapshot = self.snapshot.clone();
         let network = self.network.clone();
         let thread_control = control.clone();
         let sender = self.sender.clone();
@@ -4540,10 +4572,14 @@ impl Actor {
                     }));
                 };
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let settings = || {
+                        let snapshot = snapshot.read().unwrap_or_else(|e| e.into_inner());
+                        snapshot.settings.clone()
+                    };
                     run_job(
                         &paths,
                         &job_copy,
-                        &output,
+                        &settings,
                         &thread_control,
                         &network,
                         allocation,
@@ -4917,6 +4953,14 @@ impl Actor {
                 job.phase = notice.into();
             }
         }
+        if !self.moving.is_empty() {
+            for job in Arc::make_mut(&mut value.jobs) {
+                if self.moving.contains_key(&job.id) {
+                    job.phase =
+                        crate::i18n::ui("Klasörü değiştiriliyor", "Changing its folder").into();
+                }
+            }
+        }
         let mut warnings = Vec::new();
         if let Some(warning) = &self.persistence_error {
             warnings.push(warning.clone());
@@ -4942,6 +4986,9 @@ impl Actor {
         }
         for running in self.synchronization_running.values() {
             running.control.cancel();
+        }
+        for control in self.moving.values() {
+            control.cancel();
         }
         let now = Utc::now().timestamp();
         let mut changed = Vec::new();
@@ -5007,15 +5054,17 @@ impl Actor {
     }
 }
 
+/// Downloads the file of `job` and publishes it. `settings` are read when the file is finished.
 fn run_job(
     paths: &AppPaths,
     job: &Job,
-    output: &Path,
+    settings: &dyn Fn() -> Settings,
     control: &TransferControl,
     network: &NetworkGovernor,
     allocation: ConnectionAllocation,
     progress: &mut dyn FnMut(TransferProgress),
 ) -> Result<TransferResult> {
+    let output = job.path.as_path();
     // The output lock names the folder by its canonical path, so a destination the user
     // deleted or renamed since the job was queued must be recreated first.
     if let Some(parent) = output.parent() {
@@ -5033,8 +5082,8 @@ fn run_job(
     }
     let scratch = if job.work_dir.is_some() {
         let scratch = crate::recovery::prepare_work(job)?;
-        if let Some(done) = crate::recovery::adopt_finished(paths, job)? {
-            return Ok(done);
+        if let Some(done) = crate::recovery::finished_result(job)? {
+            return publish_result(paths, job, done, &settings(), control);
         }
         scratch
     } else {
@@ -5094,7 +5143,7 @@ fn run_job(
     }
     let result = result?;
     if job.work_dir.is_some() {
-        crate::recovery::publish(paths, job, result)
+        publish_result(paths, job, result, &settings(), control)
     } else {
         Ok(result)
     }
@@ -5125,34 +5174,6 @@ fn queue_completed_successfully(jobs: &BTreeMap<String, Job>, queue_id: &str) ->
         }
     }
     found
-}
-
-fn matching_folder(rules: &[FolderRule], url: &Url, kind: DownloadKind) -> Option<PathBuf> {
-    let host = crate::network::canonical_host(url).ok()?;
-    rules
-        .iter()
-        .filter(|rule| rule.enabled)
-        .filter_map(|rule| {
-            let rule_host = crate::network::canonical_host_name(&rule.host)?;
-            let exact = host == rule_host;
-            let subdomain = rule.include_subdomains
-                && host
-                    .strip_suffix(&rule_host)
-                    .is_some_and(|prefix| prefix.ends_with('.'));
-            let kind_matches =
-                rule.kinds.is_empty() || (kind != DownloadKind::Auto && rule.kinds.contains(&kind));
-            (kind_matches && (exact || subdomain)).then_some((
-                rule.priority,
-                exact,
-                rule_host.len(),
-                &rule.id,
-                &rule.destination,
-            ))
-        })
-        .max_by(|left, right| {
-            (left.0, left.1, left.2, left.3).cmp(&(right.0, right.1, right.2, right.3))
-        })
-        .map(|(_, _, _, _, destination)| destination.clone())
 }
 
 fn uses_media_refresh(request: &AddRequest) -> bool {

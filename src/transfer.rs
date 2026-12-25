@@ -4403,7 +4403,7 @@ fn prepare_dynamic_state(
 /// Marks a range file sparse before it is extended, so unwritten ranges occupy no disk
 /// space and a write far into the file does not make NTFS zero-fill everything before it.
 /// Volumes without sparse support (FAT32, exFAT) keep the plain allocation.
-fn mark_sparse(file: &File) {
+pub(crate) fn mark_sparse(file: &File) {
     set_sparse(file, true);
 }
 

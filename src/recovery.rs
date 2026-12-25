@@ -7,8 +7,9 @@ use crate::{
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::BTreeSet,
     fs::{self, OpenOptions},
-    io::Write,
+    io::{Read, Seek, SeekFrom, Write},
     os::windows::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
     sync::LazyLock,
@@ -434,7 +435,7 @@ fn claim_for(path: &Path, id: &str, own: Option<&Claimant>) -> Result<()> {
     Ok(())
 }
 /// Whether `claim` failed because the name is taken.
-fn is_taken(error: &anyhow::Error) -> bool {
+pub(crate) fn is_taken(error: &anyhow::Error) -> bool {
     error
         .downcast_ref::<std::io::Error>()
         .is_some_and(|error| error.kind() == std::io::ErrorKind::AlreadyExists)
@@ -543,16 +544,21 @@ pub(crate) fn prepare_work(job: &Job) -> Result<PathBuf> {
         create_work_dirs(path)?;
         atomic_write(&marker, job.id.as_bytes())?;
     }
-    if let Some(root) = path.ancestors().nth(2) {
+    hide_work_root(path)?;
+    Ok(path.join(job.path.file_name().context(crate::i18n::ui(
+        "Dosya adı eksik",
+        "The file name is missing",
+    ))?))
+}
+/// Hides the `.ssdownload-work` folder that holds the work folder `work`.
+fn hide_work_root(work: &Path) -> Result<()> {
+    if let Some(root) = work.ancestors().nth(2) {
         let attributes = fs::symlink_metadata(root)?.file_attributes();
         unsafe {
             SetFileAttributesW(wide(root).as_ptr(), attributes | FILE_ATTRIBUTE_HIDDEN);
         }
     }
-    Ok(path.join(job.path.file_name().context(crate::i18n::ui(
-        "Dosya adı eksik",
-        "The file name is missing",
-    ))?))
+    Ok(())
 }
 fn inventory(root: &Path, path: &Path, entries: &mut Vec<Entry>) -> Result<()> {
     reject_link(path)?;
@@ -575,22 +581,28 @@ pub(crate) fn publish(
     job: &Job,
     result: TransferResult,
 ) -> Result<TransferResult> {
+    let folder = job.path.parent().context(crate::i18n::ui(
+        "Hedef klasör eksik",
+        "The target folder is missing",
+    ))?;
+    publish_in(paths, job, folder, result)
+}
+/// Publishes the finished `result` of `job` in `folder`, which is on the drive of the result.
+pub(crate) fn publish_in(
+    paths: &AppPaths,
+    job: &Job,
+    folder: &Path,
+    result: TransferResult,
+) -> Result<TransferResult> {
     let mut entries = Vec::new();
     let directory = result.path.is_dir();
     if directory {
         inventory(&result.path, &result.path, &mut entries)?;
     }
-    let desired = job
-        .path
-        .parent()
-        .context(crate::i18n::ui(
-            "Hedef klasör eksik",
-            "The target folder is missing",
-        ))?
-        .join(result.path.file_name().context(crate::i18n::ui(
-            "Çıktı adı eksik",
-            "The output name is missing",
-        ))?);
+    let desired = folder.join(result.path.file_name().context(crate::i18n::ui(
+        "Çıktı adı eksik",
+        "The output name is missing",
+    ))?);
     let found = look(&result.path)?;
     for index in 0..10000 {
         let target = if index == 0 {
@@ -669,8 +681,8 @@ pub(crate) fn publish(
 /// Names in a work folder that are not a download's result: the owner marker, temporaries of
 /// `atomic_write`, the media workspace, the transfer's part, state and segment files, the
 /// output a browser transfer stages while it remuxes. The `browser-transfer` folder and its
-/// `browser-transfer-previous-<uuid>` archives are none of them: they keep `adopt_finished`
-/// from adopting anything.
+/// `browser-transfer-previous-<uuid>` archives are none of them: they keep
+/// `finished_result` from finding one.
 fn is_work_artifact(name: &str) -> bool {
     name == ".job"
         || name == ".ssdownload-work"
@@ -716,18 +728,18 @@ fn is_possible_result(job: &Job, name: &str) -> bool {
         })
 }
 
-/// Publishes the finished result of a download that stopped before `publish` wrote its journal
-/// entry. A download first moves its result out of its part files into the work folder
+/// The finished result of a download that stopped before `publish` wrote its journal entry, for the
+/// caller to publish. A download first moves its result out of its part files into the work folder
 /// (`output::publish`) and `publish` journals and moves it on; between the two nothing names the
 /// result, `recovered` finds nothing and the download would start over. The result is the one
 /// regular file of the work folder that the job's downloader can have left (`is_possible_result`)
-/// and that is not an artifact of the transfer. Nothing is adopted when the folder holds
-/// anything else, a folder included. The `browser-transfer` folder is one: its receiver puts the
-/// file in the work folder first and verifies it after, so a file beside the folder may have
-/// failed that verification. So is a `browser-transfer-previous-<uuid>` archive: a restart
-/// archives the folder before it moves the earlier output into it, so a file beside an archive
-/// can be the output the restart discards. The caller has checked the folder with `prepare_work`.
-pub(crate) fn adopt_finished(paths: &AppPaths, job: &Job) -> Result<Option<TransferResult>> {
+/// and that is not an artifact of the transfer. There is none when the folder holds anything else,
+/// a folder included. The `browser-transfer` folder is one: its receiver puts the file in the work
+/// folder first and verifies it after, so a file beside the folder may have failed that
+/// verification. So is a `browser-transfer-previous-<uuid>` archive: a restart archives the folder
+/// before it moves the earlier output into it, so a file beside an archive can be the output the
+/// restart discards. The caller has checked the folder with `prepare_work`.
+pub(crate) fn finished_result(job: &Job) -> Result<Option<TransferResult>> {
     let Some(work) = &job.work_dir else {
         return Ok(None);
     };
@@ -750,27 +762,26 @@ pub(crate) fn adopt_finished(paths: &AppPaths, job: &Job) -> Result<Option<Trans
     };
     reject_link(&path)?;
     let bytes = fs::metadata(&path)?.len();
-    publish(
-        paths,
-        job,
-        TransferResult {
-            path,
-            bytes,
-            warning: None,
-        },
-    )
-    .map(Some)
+    Ok(Some(TransferResult {
+        path,
+        bytes,
+        warning: None,
+    }))
 }
 
 pub(crate) fn cleanup_work(job: &Job) -> Result<()> {
-    let Some(path) = &job.work_dir else {
-        return Ok(());
-    };
+    match &job.work_dir {
+        Some(path) => clean_work_dir(path, &job.id),
+        None => Ok(()),
+    }
+}
+/// Removes the work folder `path` of the job `id`, and the folders around it that this empties.
+fn clean_work_dir(path: &Path, id: &str) -> Result<()> {
     if path.exists() {
         reject_link(path)?;
         // A crash before the marker was written leaves an empty folder, which is nobody else's.
         let owned = match fs::read_to_string(path.join(".job")) {
-            Ok(owner) => owner == job.id,
+            Ok(owner) => owner.strip_prefix(ARRIVING).unwrap_or(&owner) == id,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 fs::read_dir(path)?.next().is_none()
             }
@@ -798,7 +809,7 @@ pub(crate) fn cleanup_work(job: &Job) -> Result<()> {
     if let Some(archives) = path
         .ancestors()
         .nth(2)
-        .map(|root| root.join("refresh-archives").join(&job.id))
+        .map(|root| root.join("refresh-archives").join(id))
         .filter(|archives| archives.exists())
     {
         reject_link(&archives)?;
@@ -873,7 +884,7 @@ pub(crate) fn remove(paths: &AppPaths, job: &Job, delete_final: bool) -> Result<
     if let Some(receipt) = read_receipt(paths, &job.id)? {
         release(&receipt.target, &job.id)?;
     }
-    Ok(())
+    end_move(paths, &job.id, None)
 }
 pub(crate) fn acknowledge(paths: &AppPaths, job: &Job) -> Result<()> {
     if let Some(path) = &job.claim {
@@ -883,7 +894,281 @@ pub(crate) fn acknowledge(paths: &AppPaths, job: &Job) -> Result<()> {
     if let Some(receipt) = read_receipt(paths, &job.id)? {
         release(&receipt.target, &job.id)?;
     }
-    cleanup_work(job)
+    cleanup_work(job)?;
+    end_move(paths, &job.id, None)
+}
+
+/// A change of the folder of a job that goes on elsewhere. The record stands from before the work
+/// folder moves until the job is saved in the place that holds it.
+#[derive(Serialize, Deserialize)]
+struct FolderMove {
+    owner: String,
+    /// The output of the job before the change and after it.
+    from: PathBuf,
+    to: PathBuf,
+    /// The name of the media workspace in the work folder, which comes from the place of the
+    /// work folder.
+    workspace: Option<String>,
+    /// Whether the user chose the folder, and not a folder rule.
+    chosen: bool,
+}
+/// Stands before the job id in the marker of a work folder whose files are still arriving from
+/// another drive.
+const ARRIVING: &str = "arriving ";
+
+fn moves_folder(paths: &AppPaths) -> PathBuf {
+    paths.base_dir.join("moves")
+}
+fn move_path(paths: &AppPaths, id: &str) -> PathBuf {
+    moves_folder(paths).join(format!("{id}.json"))
+}
+fn read_move(paths: &AppPaths, id: &str) -> Result<Option<FolderMove>> {
+    let sealed = match fs::read_to_string(move_path(paths, id)) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        other => other?,
+    };
+    let moved: FolderMove = serde_json::from_str(&secure::unseal(&sealed)?)?;
+    if moved.owner != id {
+        bail!(
+            "{}",
+            crate::i18n::ui(
+                "Çalışma dosyaları başka bir işe ait",
+                "The work files belong to another job"
+            )
+        );
+    }
+    Ok(Some(moved))
+}
+/// The jobs whose change of folder has not ended.
+pub(crate) fn begun_moves(paths: &AppPaths) -> BTreeSet<String> {
+    fs::read_dir(moves_folder(paths))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name();
+            Some(name.to_str()?.strip_suffix(".json")?.to_owned())
+        })
+        .collect()
+}
+/// Takes back a publication that could not move its file, so that `finished_result` finds the file
+/// in the work folder. False when the job has a publication that this cannot be done for.
+pub(crate) fn withdraw(paths: &AppPaths, job: &Job) -> Result<bool> {
+    let Some(receipt) = read_receipt(paths, &job.id)? else {
+        return Ok(true);
+    };
+    if receipt.directory || !receipt.source.exists() || receipt.target.exists() {
+        return Ok(false);
+    }
+    forget(paths, &job.id)?;
+    if receipt.target != job.path {
+        release(&receipt.target, &job.id)?;
+    }
+    Ok(true)
+}
+/// Records that `job` goes on to the output `to`, whose name it has claimed.
+pub(crate) fn record_move(paths: &AppPaths, job: &Job, to: &Path, chosen: bool) -> Result<()> {
+    let workspace = match (&job.work_dir, job.path.file_name()) {
+        (Some(work), Some(name)) if work.exists() => {
+            Some(crate::output::identity(&work.join(name))?)
+        }
+        _ => None,
+    };
+    let record = FolderMove {
+        owner: job.id.clone(),
+        from: job.path.clone(),
+        to: to.to_path_buf(),
+        workspace,
+        chosen,
+    };
+    atomic_write(
+        &move_path(paths, &job.id),
+        secure::seal(serde_json::to_string(&record)?)?.as_bytes(),
+    )
+}
+/// Takes the work folder of `job` to the place that belongs to the output `to`. Until all of it is
+/// there, the one in the old place stays whole. `stopped` ends a copy to another drive early.
+pub(crate) fn relocate(job: &Job, to: &Path, stopped: &dyn Fn() -> bool) -> Result<()> {
+    let from = job.work_dir.as_ref().context(crate::i18n::ui(
+        "İş çalışma klasörü eksik",
+        "The job work folder is missing",
+    ))?;
+    let target = work_dir(to, &job.id);
+    for ancestor in target.ancestors().take(3) {
+        reject_link_if_present(ancestor)?;
+    }
+    clean_work_dir(&target, &job.id)?;
+    if from.exists() {
+        prepare_work(job)?;
+        create_work_dirs(target.parent().unwrap_or(&target))?;
+        match rename_folder(from, &target) {
+            Err(error) if !crate::output::is_transient_lock(&error) => {
+                copy_work(job, from, &target, stopped)?
+            }
+            moved => moved.context(crate::i18n::ui(
+                "Çalışma dosyaları yeni klasöre taşınamadı",
+                "The work files could not be moved to the new folder",
+            ))?,
+        }
+    } else {
+        create_work_dirs(&target)?;
+        atomic_write(&target.join(".job"), job.id.as_bytes())?;
+    }
+    hide_work_root(&target)
+}
+fn rename_folder(from: &Path, to: &Path) -> std::io::Result<()> {
+    #[cfg(test)]
+    if tests::is_on_another_drive() {
+        return Err(std::io::ErrorKind::CrossesDevices.into());
+    }
+    rename_patiently(from, to)
+}
+/// `fs::rename` that waits for a scanner or indexer to let go.
+fn rename_patiently(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut attempt = 0u32;
+    loop {
+        match fs::rename(from, to) {
+            Err(error)
+                if attempt < crate::output::LOCK_RETRIES
+                    && crate::output::is_transient_lock(&error) =>
+            {
+                attempt += 1;
+                std::thread::sleep(crate::output::LOCK_RETRY_STEP * attempt);
+            }
+            done => return done,
+        }
+    }
+}
+/// Copies the work folder `from` of `job` to `to` on another drive.
+fn copy_work(job: &Job, from: &Path, to: &Path, stopped: &dyn Fn() -> bool) -> Result<()> {
+    let mut files = Vec::new();
+    inventory(from, from, &mut files)?;
+    let bytes = files
+        .iter()
+        .filter_map(|file| file.stamp)
+        .fold(0u64, |sum, stamp| sum.saturating_add(stamp.size));
+    crate::output::require_space(to, bytes)?;
+    fs::create_dir(to)?;
+    let marker = to.join(".job");
+    atomic_write(&marker, format!("{ARRIVING}{}", job.id).as_bytes())?;
+    for file in files {
+        if file.relative == Path::new(".job") {
+            continue;
+        }
+        let target = to.join(&file.relative);
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        copy_file(&from.join(&file.relative), &target, stopped)?;
+    }
+    atomic_write(&marker, job.id.as_bytes())
+}
+fn copy_file(from: &Path, to: &Path, stopped: &dyn Fn() -> bool) -> Result<()> {
+    const STEP: usize = 1024 * 1024;
+    let mut source = fs::File::open(from)?;
+    let found = source.metadata()?;
+    let mut target = OpenOptions::new().write(true).create_new(true).open(to)?;
+    let sparse = found.file_attributes() & FILE_ATTRIBUTE_SPARSE_FILE != 0;
+    if sparse {
+        crate::transfer::mark_sparse(&target);
+        target.set_len(found.len())?;
+    }
+    let mut buffer = vec![0u8; STEP];
+    loop {
+        if stopped() {
+            bail!(
+                "{}",
+                crate::i18n::ui(
+                    "Klasör değişikliği durduruldu; dosyalar yerinde kaldı",
+                    "The change of folder was stopped; the files stayed in place"
+                )
+            );
+        }
+        let count = source.read(&mut buffer)?;
+        if count == 0 {
+            break;
+        }
+        // The parts of a sparse file that nothing was written to read as zeros.
+        if sparse && buffer[..count].iter().all(|byte| *byte == 0) {
+            target.seek(SeekFrom::Current(count as i64))?;
+        } else {
+            target.write_all(&buffer[..count])?;
+        }
+    }
+    target.set_modified(found.modified()?)?;
+    target.sync_all()?;
+    Ok(())
+}
+/// Points `job` at the place that holds its work files. False when no change of its folder was
+/// begun. The caller saves the job and then calls `end_move`.
+pub(crate) fn settle_move(paths: &AppPaths, job: &mut Job) -> Result<bool> {
+    let Some(moved) = read_move(paths, &job.id)? else {
+        return Ok(false);
+    };
+    let work = work_dir(&moved.to, &job.id);
+    if fs::read_to_string(work.join(".job")).is_ok_and(|owner| owner == job.id) {
+        rename_work_files(&work, &moved)?;
+        if moved.chosen {
+            job.request.directory = moved.to.parent().map(Path::to_path_buf);
+        }
+        if let (None, Some(name)) = (&job.request.publish_as, moved.to.file_name()) {
+            job.name = name.to_string_lossy().into_owned();
+        }
+        job.work_dir = Some(work);
+        job.claim = Some(moved.to.clone());
+        job.path = moved.to;
+    }
+    Ok(true)
+}
+/// Names the files in the work folder `work`, which has arrived, after its new place.
+fn rename_work_files(work: &Path, moved: &FolderMove) -> Result<()> {
+    let name = |path: &Path| {
+        path.file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned()
+    };
+    let (old, new) = (name(&moved.from), name(&moved.to));
+    let workspaces = work.join(".ssdownload-work");
+    if let Some(workspace) = moved
+        .workspace
+        .as_ref()
+        .map(|owner| workspaces.join(owner))
+        .filter(|workspace| workspace.exists())
+    {
+        let owner = crate::output::identity(&work.join(&new))?;
+        atomic_write(&workspace.join(".owner"), owner.as_bytes())?;
+        rename_patiently(&workspace, &workspaces.join(owner))?;
+    }
+    if old != new {
+        let prefix = format!("{old}.ssdownload.");
+        for entry in fs::read_dir(work)? {
+            let entry = entry?;
+            if let Some(part) = entry.file_name().to_string_lossy().strip_prefix(&prefix) {
+                rename_patiently(&entry.path(), &work.join(format!("{new}.ssdownload.{part}")))?;
+            }
+        }
+    }
+    Ok(())
+}
+/// Removes what the job `id` left in the places of a change of its folder that it is not in, and
+/// then the record. `kept` is the output of a job that goes on.
+pub(crate) fn end_move(paths: &AppPaths, id: &str, kept: Option<&Path>) -> Result<()> {
+    let Some(moved) = read_move(paths, id)? else {
+        return Ok(());
+    };
+    for output in [&moved.from, &moved.to] {
+        if kept == Some(output.as_path()) {
+            continue;
+        }
+        clean_work_dir(&work_dir(output, id), id)?;
+        let marker = claim_path(output);
+        if fs::read_to_string(&marker).is_ok_and(|owner| owner == id) {
+            fs::remove_file(marker)?;
+        }
+    }
+    fs::remove_file(move_path(paths, id))?;
+    Ok(())
 }
 
 /// Points a publication journal at the renamed final file of its job.
@@ -906,7 +1191,7 @@ pub(crate) fn forget(paths: &AppPaths, id: &str) -> Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::model::{AddRequest, JobState};
     use std::{
@@ -931,6 +1216,34 @@ mod tests {
         fn drop(&mut self) {
             ON_FAT.set(false);
         }
+    }
+
+    thread_local! {
+        static ON_ANOTHER_DRIVE: Cell<bool> = const { Cell::new(false) };
+    }
+
+    /// Makes this thread see a folder that a job moves to as one on another drive while it lives.
+    pub(crate) struct AnotherDrive;
+    impl AnotherDrive {
+        pub(crate) fn new() -> Self {
+            ON_ANOTHER_DRIVE.set(true);
+            Self
+        }
+    }
+    impl Drop for AnotherDrive {
+        fn drop(&mut self) {
+            ON_ANOTHER_DRIVE.set(false);
+        }
+    }
+    pub(crate) fn is_on_another_drive() -> bool {
+        ON_ANOTHER_DRIVE.get()
+    }
+
+    /// What `run_job` does with a result that an earlier run left.
+    fn adopt_finished(paths: &AppPaths, job: &Job) -> Result<Option<TransferResult>> {
+        finished_result(job)?
+            .map(|result| publish(paths, job, result))
+            .transpose()
     }
 
     /// On FAT the index comes from the folder of a file and its entry there, and a time has steps

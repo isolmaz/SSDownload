@@ -503,8 +503,21 @@ pub(crate) fn validate_queue(queue: &QueuePolicy) -> Result<()> {
     Ok(())
 }
 
+/// The extensions in a list the user types: `zip, .7z; *.tar.gz` holds `zip`, `7z` and `tar.gz`.
+pub(crate) fn file_extensions(text: &str) -> Vec<String> {
+    let mut extensions = Vec::new();
+    for part in text.split(|c: char| c.is_whitespace() || matches!(c, ',' | ';')) {
+        let extension = part.trim_start_matches(['*', '.']).to_lowercase();
+        if !extension.is_empty() && !extensions.contains(&extension) {
+            extensions.push(extension);
+        }
+    }
+    extensions
+}
+
 fn validate_folder_rule(rule: &FolderRule) -> Result<()> {
-    if !valid_id(&rule.id) || rule.host.trim().is_empty() || rule.host.len() > 253 {
+    let any_host = rule.host.trim().is_empty();
+    if !valid_id(&rule.id) || rule.host.len() > 253 {
         bail!(
             "{}",
             crate::i18n::ui(
@@ -513,7 +526,32 @@ fn validate_folder_rule(rule: &FolderRule) -> Result<()> {
             )
         );
     }
-    if crate::network::canonical_host_name(&rule.host).is_none() {
+    if any_host && rule.extensions.is_empty() && rule.kinds.is_empty() {
+        bail!(
+            "{}",
+            crate::i18n::ui(
+                "Klasör kuralı için bir host, dosya türü veya indirme türü girin.",
+                "Enter a host, file types or a download type for the folder rule."
+            )
+        );
+    }
+    if rule.extensions.len() > 64
+        || rule.extensions.iter().any(|extension| {
+            extension.len() > 32
+                || extension
+                    .split('.')
+                    .any(|part| part.is_empty() || !part.chars().all(char::is_alphanumeric))
+        })
+    {
+        bail!(
+            "{}",
+            crate::i18n::ui(
+                "Dosya türlerini zip, pdf, tar.gz gibi uzantılarla yazın (en fazla 64).",
+                "Write the file types as extensions such as zip, pdf, tar.gz (at most 64)."
+            )
+        );
+    }
+    if !any_host && crate::network::canonical_host_name(&rule.host).is_none() {
         bail!(
             "{}",
             crate::i18n::ui(
@@ -1044,6 +1082,35 @@ mod tests {
         ] {
             assert!(!accepted(host), "{host}");
         }
+    }
+
+    #[test]
+    fn a_folder_rule_without_a_host_needs_file_types_or_a_download_type() {
+        let accepted = |kinds: &[DownloadKind], extensions: &[&str]| {
+            validate_folder_rule(&FolderRule {
+                id: "rule-1".into(),
+                kinds: kinds.to_vec(),
+                extensions: extensions.iter().map(|part| part.to_string()).collect(),
+                destination: r"C:\Downloads".into(),
+                ..Default::default()
+            })
+            .is_ok()
+        };
+        assert!(accepted(&[], &["zip", "7Z", "tar.gz"]));
+        assert!(accepted(&[DownloadKind::Audio], &[]));
+        assert!(!accepted(&[], &[]));
+        for extension in ["", ".zip", "zip.", "*.zip", "a b", r"zip\..", "zip/a"] {
+            assert!(!accepted(&[], &[extension]), "{extension}");
+        }
+    }
+
+    #[test]
+    fn typed_file_types_are_read_in_any_usual_spelling() {
+        assert_eq!(
+            file_extensions(" zip, .PDF;*.tar.gz\t7z zip ,"),
+            ["zip", "pdf", "tar.gz", "7z"]
+        );
+        assert!(file_extensions(" , ").is_empty());
     }
 
     #[test]
