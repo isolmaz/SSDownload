@@ -1938,12 +1938,12 @@ pub(super) unsafe fn collect_settings(
     value.proxy.url = text(f.proxy_url).trim().to_string();
     value.proxy.username = text(f.proxy_user).trim().to_string();
     let proxy_password = text(f.proxy_pass);
-    if value.proxy.username.is_empty() {
-        value.proxy.password.clear();
-    } else if !proxy_password.is_empty() {
+    value.proxy.password.clear();
+    if !value.proxy.username.is_empty() && !proxy_password.is_empty() {
         value.proxy.password = crate::secure::seal(proxy_password)
             .map_err(|error| (format!("{error:#}"), f.proxy_pass))?;
     }
+    value.keep_passwords(&f.value);
     if let Err(error) = crate::validation::validate_proxy(&value.proxy) {
         return Err((error.to_string(), f.proxy_url));
     }

@@ -437,6 +437,48 @@ fn saving_site_logins_keeps_the_one_typed_and_not_added() {
     });
 }
 
+#[test]
+fn a_saved_proxy_password_stays_only_with_its_address_and_user_name() {
+    let saved = crate::model::ProxySettings {
+        mode: "manual".into(),
+        url: "http://a.example:8080".into(),
+        username: "me".into(),
+        password: crate::secure::seal("secret".into()).unwrap(),
+    };
+    let stored = saved.clone();
+    let kind = move || {
+        let mut kind = settings_kind(UiMode::Advanced);
+        if let DialogKind::Settings(f) = &mut kind {
+            f.value.proxy = stored.clone();
+        }
+        kind
+    };
+    let height = settings_logical_height(modern(), false) + SETTINGS_FRAME;
+    with_dialog(kind, settings_width(), height, |dialog| unsafe {
+        let DialogKind::Settings(f) = dialog.kind() else {
+            unreachable!()
+        };
+        set_text(f.dir, &std::env::temp_dir().to_string_lossy());
+        let password = |url: &str, user: &str, typed: &str| {
+            set_text(f.proxy_url, url);
+            set_text(f.proxy_user, user);
+            set_text(f.proxy_pass, typed);
+            let settings = collect_settings(f).unwrap_or_else(|(error, _)| panic!("{error}"));
+            settings.proxy.password
+        };
+        assert_eq!(password(&saved.url, "me", ""), saved.password);
+        for (url, user) in [
+            ("http://b.example:8080", "me"),
+            (&saved.url, "you"),
+            (&saved.url, ""),
+        ] {
+            assert_eq!(password(url, user, ""), "", "{url} {user:?}");
+        }
+        let typed = password("http://b.example:8080", "me", "other");
+        assert_eq!(crate::secure::unseal(&typed).unwrap(), "other");
+    });
+}
+
 /// Loads an analysis with two qualities into a picker.
 unsafe fn load_analysis(dialog: &HiddenDialog) {
     let DialogKind::Media(f) = &mut (*dialog.raw).kind else {
