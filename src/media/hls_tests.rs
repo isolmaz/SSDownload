@@ -2678,3 +2678,42 @@ fn a_muxed_playlist_paused_in_the_middle_has_every_picture_after_it_resumes() {
         );
     }
 }
+
+/// The limit holds for the four segments that yt-dlp fetches at once together, and a new limit
+/// takes effect without a second run, which would fetch segments again.
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn a_speed_limit_holds_for_all_segments_together_and_changes_without_a_new_run() {
+    let fixture = Fixture::new(Source {
+        video_seconds: 60,
+        muxed: true,
+        ..Source::default()
+    });
+    let bytes = fixture.segment_bytes("m");
+    let control = TransferControl::default();
+    control.set_speed_limit(bytes / 20);
+    let changing = control.clone();
+    let server = Arc::clone(&fixture.server);
+    thread::spawn(move || {
+        let requested = || {
+            let requests = server.requests.lock().unwrap();
+            requests.iter().filter(|name| name.ends_with(".ts")).count()
+        };
+        while requested() < 10 {
+            thread::sleep(Duration::from_millis(20));
+        }
+        changing.set_speed_limit(bytes / 15);
+    });
+
+    let started = Instant::now();
+    fixture.download(&control, 4).expect("the download");
+
+    // At four times the limit the segments take five seconds, and starting the tools a few more.
+    assert!(
+        started.elapsed() >= Duration::from_secs(13),
+        "{bytes} bytes in {:?}",
+        started.elapsed()
+    );
+    let requests = fixture.requests("m");
+    assert!(requests.iter().all(|count| *count == 1), "{requests:?}");
+}

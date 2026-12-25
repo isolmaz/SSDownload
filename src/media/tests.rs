@@ -2248,7 +2248,6 @@ fn cancellation_terminates_the_owned_media_process_tree() {
     let result = monitor_download(
         &mut running,
         &control,
-        0,
         &mut |_| {},
         &mut HashSet::new(),
         &mut None,
@@ -2335,7 +2334,6 @@ fn a_finish_request_stops_the_tool_with_its_own_outcome() {
     let result = monitor_download(
         &mut running,
         &control,
-        0,
         &mut |_| {},
         &mut HashSet::new(),
         &mut None,
@@ -2381,7 +2379,6 @@ fn a_finish_request_during_post_processing_keeps_the_file_the_tool_finishes() {
     let result = monitor_download(
         &mut running,
         &control,
-        0,
         &mut |update| {
             if update.processing {
                 control.finish_recording();
@@ -2430,7 +2427,6 @@ fn a_finish_request_stops_a_live_playlist_entry_after_an_earlier_entry_was_post_
     let result = monitor_download(
         &mut running,
         &control,
-        0,
         &mut |update| {
             if update.processing {
                 post_processed = true;
@@ -2544,7 +2540,6 @@ fn monitor_reports_live_recording_size_from_a_silent_process() {
     let result = monitor_download(
         &mut running,
         &control,
-        0,
         &mut |update| reported.push(update.downloaded),
         &mut HashSet::new(),
         &mut None,
@@ -3209,58 +3204,40 @@ fn startup_sweep_removes_cookie_jars_and_extractor_document_and_plugin_leases_on
     fs::remove_dir_all(root).unwrap();
 }
 
-/// A new speed limit ends a plain download so it can resume with the limit; a live recording
-/// keeps running, because a restart would cut the capture and start it over from the present.
+/// The proxy of the tool keeps to a new speed limit, so neither a download nor a recording is cut
+/// off for one.
 #[test]
-fn a_new_speed_limit_restarts_a_download_but_not_a_live_recording() {
+fn a_new_speed_limit_leaves_the_tool_running() {
     let args: Vec<String> = vec!["/C".into(), "ping -n 10 127.0.0.1 > nul".into()];
-
-    let mut plain =
-        RunningDownload::spawn_with_proxy(Path::new("cmd.exe"), &args, b"", None).unwrap();
-    let control = TransferControl::default();
-    control.set_speed_limit(1_000_000);
-    let outcome = monitor_download(
-        &mut plain,
-        &control,
-        0,
-        &mut |_| {},
-        &mut HashSet::new(),
-        &mut None,
-        None,
-    )
-    .unwrap();
-    assert!(matches!(outcome, MonitorOutcome::RestartForSpeed));
-
-    let root = std::env::temp_dir().join(format!("ssdownload-live-test-{}", uuid::Uuid::new_v4()));
-    fs::create_dir_all(&root).unwrap();
-    let mut live =
-        RunningDownload::spawn_with_proxy(Path::new("cmd.exe"), &args, b"", None).unwrap();
-    let control = TransferControl::default();
-    control.set_speed_limit(1_000_000);
-    let stopper = {
-        let control = control.clone();
-        thread::spawn(move || {
-            thread::sleep(Duration::from_millis(2500));
-            control.cancel();
-        })
-    };
-    let mut gauge = LiveRecordingGauge::new(&root);
-    let outcome = monitor_download(
-        &mut live,
-        &control,
-        0,
-        &mut |_| {},
-        &mut HashSet::new(),
-        &mut None,
-        Some(&mut gauge),
-    )
-    .unwrap();
-    stopper.join().unwrap();
-    assert!(
-        matches!(outcome, MonitorOutcome::Cancelled),
-        "the recording must run until it is stopped"
-    );
-    fs::remove_dir_all(&root).unwrap();
+    let folder = recording_folder();
+    for live in [false, true] {
+        let mut running =
+            RunningDownload::spawn_with_proxy(Path::new("cmd.exe"), &args, b"", None).unwrap();
+        let control = TransferControl::default();
+        control.set_speed_limit(1_000_000);
+        let stopper = {
+            let control = control.clone();
+            thread::spawn(move || {
+                thread::sleep(Duration::from_millis(2500));
+                control.cancel();
+            })
+        };
+        let mut gauge = live.then(|| LiveRecordingGauge::new(&folder.0));
+        let outcome = monitor_download(
+            &mut running,
+            &control,
+            &mut |_| {},
+            &mut HashSet::new(),
+            &mut None,
+            gauge.as_mut(),
+        )
+        .unwrap();
+        stopper.join().unwrap();
+        assert!(
+            matches!(outcome, MonitorOutcome::Cancelled),
+            "the tool runs until it is stopped"
+        );
+    }
 }
 
 #[test]
@@ -4480,7 +4457,6 @@ fn updates_from_script(
     let outcome = monitor_download(
         &mut running,
         &TransferControl::default(),
-        0,
         &mut |update| updates.push((Instant::now(), update)),
         &mut HashSet::new(),
         &mut None,
@@ -4558,7 +4534,6 @@ fn a_post_processor_marker_on_stderr_reaches_the_progress() {
         monitor_download(
             &mut running,
             &TransferControl::default(),
-            0,
             &mut |update| updates.push(update),
             &mut HashSet::new(),
             &mut None,
@@ -4597,7 +4572,6 @@ fn a_silent_post_processor_is_stalled_by_its_own_limit_not_the_transfer_limit() 
     let outcome = monitor_download(
         &mut running,
         &TransferControl::default(),
-        0,
         &mut |_| {},
         &mut HashSet::new(),
         &mut None,
@@ -4642,7 +4616,6 @@ fn a_live_recording_that_the_tool_post_processes_stays_in_processing() {
     let outcome = monitor_download(
         &mut running,
         &TransferControl::default(),
-        0,
         &mut |update| updates.push(update),
         &mut HashSet::new(),
         &mut None,
@@ -4689,7 +4662,6 @@ fn live_updates(
     let outcome = monitor_download(
         &mut running,
         &TransferControl::default(),
-        0,
         &mut |update| {
             updates.push(update);
             after_update();

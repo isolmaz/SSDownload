@@ -410,18 +410,25 @@ pub(super) struct ActivityWatch {
     pub(super) limit: Duration,
     pub(super) postprocess_limit: Duration,
     pub(super) pings: Vec<Arc<std::sync::atomic::AtomicU64>>,
+    /// The bytes per second the transfer keeps to; 0 is no limit.
+    speed_limit: u64,
     /// A yt-dlp post-processor (FFmpeg merge, remux or audio conversion) is running.
     pub(super) postprocessing: bool,
     pub(super) post_processing_started: bool,
 }
 
 impl ActivityWatch {
+    /// What the tool or FFmpeg can receive before it says so: they report by the block and write
+    /// by the buffer.
+    const UNREPORTED_BYTES: u64 = 1 << 20;
+
     pub(super) fn new(limit: Duration, pings: Vec<Arc<std::sync::atomic::AtomicU64>>) -> Self {
         Self {
             last: Instant::now(),
             limit,
             postprocess_limit: POSTPROCESS_STALL_LIMIT,
             pings,
+            speed_limit: 0,
             postprocessing: false,
             post_processing_started: false,
         }
@@ -429,6 +436,14 @@ impl ActivityWatch {
 
     pub(super) fn touch(&mut self) {
         self.last = Instant::now();
+    }
+
+    /// The time without a sign of life counts afresh from a change of the speed limit.
+    pub(super) fn follow_speed_limit(&mut self, speed_limit: u64) {
+        if speed_limit != self.speed_limit {
+            self.speed_limit = speed_limit;
+            self.touch();
+        }
     }
 
     /// yt-dlp reports a post-processor only at its start and end. FFmpeg runs silently and
@@ -445,7 +460,9 @@ impl ActivityWatch {
         let limit = if self.postprocessing {
             self.postprocess_limit
         } else {
-            self.limit
+            // Under a low speed limit the bytes of one report take longer than the usual time.
+            let seconds = Self::UNREPORTED_BYTES.checked_div(self.speed_limit);
+            self.limit.max(Duration::from_secs(seconds.unwrap_or(0)))
         };
         if self.last.elapsed() < limit {
             return false;
@@ -725,7 +742,6 @@ fn remaining_seconds(total: Option<u64>, downloaded: u64, speed: u64) -> Option<
 }
 
 pub(super) enum MonitorOutcome {
-    RestartForSpeed,
     Stalled,
     Paused,
     Cancelled,
@@ -736,13 +752,11 @@ pub(super) enum MonitorOutcome {
 pub(super) fn monitor_download(
     running: &mut RunningDownload,
     control: &TransferControl,
-    launch_limit: u64,
     progress: &mut dyn FnMut(TransferProgress),
     completed_files: &mut HashSet<PathBuf>,
     last_path: &mut Option<PathBuf>,
     mut live: Option<&mut LiveRecordingGauge>,
 ) -> Result<MonitorOutcome> {
-    let mut pending_limit: Option<(u64, Instant)> = None;
     let mut gauge = DownloadGauge::new(completed_file_bytes(completed_files));
     let mut pings = vec![Arc::clone(&running.stderr_alive)];
     if let Some(proxy) = running._proxy.as_ref() {
@@ -815,24 +829,8 @@ pub(super) fn monitor_download(
             running.terminate();
             return Ok(MonitorOutcome::Paused);
         }
-        let requested_limit = control.speed_limit();
-        // A live recording keeps the limit it started with: a restart for a new one would cut the
-        // capture and start it over from the present.
-        if live.is_some() || requested_limit == launch_limit {
-            pending_limit = None;
-        } else {
-            match pending_limit {
-                Some((value, since))
-                    if value == requested_limit
-                        && since.elapsed() >= Duration::from_millis(750) =>
-                {
-                    running.terminate();
-                    return Ok(MonitorOutcome::RestartForSpeed);
-                }
-                Some((value, _)) if value == requested_limit => {}
-                _ => pending_limit = Some((requested_limit, Instant::now())),
-            }
-        }
+        // The proxy of the tool keeps to the limit.
+        activity.follow_speed_limit(control.speed_limit());
         // A tunnel that died mid-stream leaves yt-dlp sleeping between retries with no bytes
         // moving for minutes; reconnect the transfer instead of waiting it out.
         if activity.stalled() {

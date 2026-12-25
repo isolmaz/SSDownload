@@ -793,7 +793,6 @@ fn download_with(
     };
     let mut completed_files = HashSet::new();
     let mut last_path = None;
-    let mut restart_count = 0u32;
     let mut compatibility_retry = false;
     let mut fragment_restarts = 0u32;
     let mut stall_restarts = 0u32;
@@ -815,13 +814,9 @@ fn download_with(
                 "The download was paused"
             ));
         }
-        let launch_limit = control.speed_limit();
         let mut args = base_args.clone();
         if compatibility_retry {
             args.extend(["--impersonate".into(), "".into()]);
-        }
-        if launch_limit > 0 {
-            args.extend(["--limit-rate".into(), launch_limit.to_string()]);
         }
         args.extend([
             "--concurrent-fragments".into(),
@@ -839,20 +834,8 @@ fn download_with(
             total: None,
             speed: 0,
             eta: None,
-            phase_name: if restart_count == 0 {
-                "downloading media"
-            } else {
-                "continuing with the new speed limit"
-            },
-            phase: if restart_count == 0 {
-                crate::i18n::ui("Medya indiriliyor", "Downloading media").into()
-            } else {
-                crate::i18n::ui(
-                    "Yeni hız sınırıyla sürdürülüyor",
-                    "Continuing with the new speed limit",
-                )
-                .into()
-            },
+            phase_name: "downloading media",
+            phase: crate::i18n::ui("Medya indiriliyor", "Downloading media").into(),
         });
 
         // Files finished before this attempt are known good; of the attempt's own files only the
@@ -886,17 +869,12 @@ fn download_with(
         let outcome = monitor_download(
             &mut running,
             control,
-            launch_limit,
             progress,
             &mut completed_files,
             &mut last_path,
             live_gauge.as_mut(),
         )?;
         match outcome {
-            MonitorOutcome::RestartForSpeed => {
-                restart_count = restart_count.saturating_add(1);
-                continue;
-            }
             MonitorOutcome::Stalled => {
                 stall_restarts = stall_restarts.saturating_add(1);
                 if stall_restarts > STALL_RESTARTS {
@@ -4548,6 +4526,20 @@ mod extractor_error_tests {
         assert!(watch.stalled());
         watch.touch();
         assert!(!watch.stalled());
+    }
+
+    #[test]
+    fn a_transfer_under_a_low_speed_limit_has_the_time_its_next_report_takes() {
+        let mut watch = super::ActivityWatch::new(std::time::Duration::from_millis(20), Vec::new());
+        // The megabyte the tool may hold back takes four seconds at this limit.
+        watch.follow_speed_limit(1 << 18);
+        std::thread::sleep(std::time::Duration::from_millis(40));
+        assert!(!watch.stalled());
+
+        // Without the limit the usual time counts, from the moment the limit is gone.
+        watch.follow_speed_limit(0);
+        std::thread::sleep(std::time::Duration::from_millis(40));
+        assert!(watch.stalled());
     }
 
     #[test]
