@@ -29,7 +29,7 @@ function served({ status = 200, type, disposition, redirected = false, body = PA
 }
 
 // `resume` is the stream the desktop reports as already stored: a direct run continues from it.
-function relayContentHarness({ request, answer, resume = null }) {
+function relayContentHarness({ request, answer, resume = null, crypto = webcrypto }) {
   const commands = [], fetched = [];
   let listener = null, answered = null;
   const reply = message => {
@@ -49,7 +49,7 @@ function relayContentHarness({ request, answer, resume = null }) {
   };
   const context = vm.createContext({ browser, URL, Headers, AbortController, setTimeout, clearTimeout, TextEncoder, TextDecoder, atob, btoa,
     origin: "https://site.example",
-    crypto: webcrypto, fetch: async (url, options) => { fetched.push({ url, range: options.headers.get("range"), credentials: options.credentials }); answered = await answer(url, options); return answered.response; } });
+    crypto, fetch: async (url, options) => { fetched.push({ url, range: options.headers.get("range"), credentials: options.credentials }); answered = await answer(url, options); return answered.response; } });
   loadI18n(context);
   vm.runInContext(chromium("relay-sha256.js"), context, { filename: "relay-sha256.js" });
   vm.runInContext(chromium("relay-content.js"), context, { filename: "relay-content.js" });
@@ -584,6 +584,7 @@ test("a file the server compresses is transferred without a size that is not the
   };
   assert.equal(await total({ headers: { "content-length": "5000" } }), 5000);
   assert.equal(await total({ headers: { "content-length": "40", "content-encoding": "gzip" } }), null);
+  assert.equal(await total({}), null, "an answer that names no length");
   // Another origin's answer does not say whether it was compressed; servers send video as it is.
   assert.equal(await total({ headers: { "content-length": "40" }, otherOrigin: true }), null);
   assert.equal(await total({ headers: { "content-length": "5000" }, otherOrigin: true, type: "video/mp4" }), 5000);
@@ -620,4 +621,18 @@ test("a job that starts again while its previous run is still active takes over"
   while (!["finish", "failed"].includes(h.names().at(-1))) await new Promise(resolve => setImmediate(resolve));
   assert.equal(h.names().at(-1), "finish");
   assert.equal(h.commands.at(-1).runToken, "run-2");
+});
+
+test("every chunk carries its own hash and the seal that of the file, whether or not the page has the browser's digest", async () => {
+  const body = "0123456789abcdef".repeat(50000), sha = data => createHash("sha256").update(data).digest("hex");
+  // A page without a secure context has no `crypto.subtle`.
+  for (const crypto of [webcrypto, { randomUUID: () => webcrypto.randomUUID() }]) {
+    const h = relayContentHarness({ request: { kind: "file" }, crypto, answer: () => served({ type: "application/octet-stream", body }) });
+    await h.run();
+    const chunks = h.commands.filter(command => command.command === "chunk").map(({ data, sha256 }) => [Buffer.from(data, "base64"), sha256]);
+    assert.equal(chunks.length, 2);
+    for (const [data, sha256] of chunks) assert.equal(sha256, sha(data));
+    assert.equal(Buffer.concat(chunks.map(([data]) => data)).toString(), body);
+    assert.equal(h.commands.find(command => command.command === "seal").sha256, sha(body));
+  }
 });

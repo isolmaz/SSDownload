@@ -174,6 +174,7 @@ The Firefox add-on (`ssdownload@ssdownload.local`) uses the same extension code 
   - Asking again is not an attempt and does not use up the retry limit. An address obtained this way is renewed again only after a byte came from it.
   - When the address cannot be renewed, a job that has a page to refresh from waits as **Awaiting source** and any other job fails. **Refresh source address** (or the extension's browser transfer entry) resumes the same job with a fresh address. **Pause all** and **Start now** leave such a job waiting; **Pause all** also cancels a refresh still running for it.
   - A browser transfer that ends before it has started to receive the file (the connection to the extension closes, or the transfer is paused or cancelled) leaves the job waiting as **Awaiting source** again, and so does closing the app at that point. A transfer that ends after it started receiving pauses the job.
+  - A browser transfer shows the received amount without a percentage when the file's size is not known: the server names none or compresses the file, or a server of another site does not let the page see whether it compresses it (video and audio files count as not compressed).
 
 ### Queue, windows and guards
 
