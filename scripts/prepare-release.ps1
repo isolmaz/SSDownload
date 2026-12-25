@@ -19,12 +19,14 @@ param(
     [string]$OutputDirectory = '',   # artifacts/<version>/release by default
     [string]$Notes = '',
     [string]$Repository = 'isolmaz/SSDownload',
-    [string]$SigningKeyPath = $(if ($env:SSDOWNLOAD_UPDATE_KEY) { $env:SSDOWNLOAD_UPDATE_KEY } else { Join-Path $env:LOCALAPPDATA 'SSDownload\keys\update-signing.key' }),
+    [string]$SigningKeyPath = $env:SSDOWNLOAD_UPDATE_KEY,   # else update-signing.key of the release keys folder
     [switch]$Publish
 )
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+. (Join-Path $PSScriptRoot 'release-common.ps1')
+if (-not $SigningKeyPath) { $SigningKeyPath = Resolve-ReleaseKey 'update-signing.key' }
 
 $ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $CargoText = Get-Content -LiteralPath (Join-Path $ProjectRoot 'Cargo.toml') -Raw
@@ -44,6 +46,13 @@ foreach ($input in $Inputs) {
         throw "Missing release input: $($input.Source)"
     }
 }
+
+# The release tag must name the source the artifacts were built from.
+$commit = Get-CleanCommit $ProjectRoot
+Assert-Pushed $ProjectRoot $commit
+$commitPath = Join-Path $PackageRoot 'SOURCE-COMMIT'
+$packaged = if (Test-Path -LiteralPath $commitPath -PathType Leaf) { (Get-Content -LiteralPath $commitPath -Raw).Trim() } else { 'uncommitted source' }
+if ($packaged -ne $commit) { throw "$PackageRoot was built from $packaged, not from $commit; run scripts\package.ps1 again" }
 
 # Fail before anything is written or published: a feed signed by a key the
 # application does not embed is rejected by every shipped build, so the signing
@@ -192,9 +201,9 @@ $assetPaths = $uploadNames | ForEach-Object { Join-Path $Dist $_ }
 
 if (-not $Publish) {
     Write-Host ''
-    Write-Host 'Verify gh authentication and push the release commit, then publish with:'
+    Write-Host 'Verify gh authentication, then publish with:'
     $assetList = $uploadNames | ForEach-Object { "$OutputDirectory/$_" }
-    Write-Host ("  gh release create {0} --repo {1} --title `"SSDownload {2}`" --notes-file {3} --draft {4}" -f $releaseTag, $Repository, $Version, $notesPath, ($assetList -join ' '))
+    Write-Host ("  gh release create {0} --repo {1} --target {2} --title `"SSDownload {3}`" --notes-file {4} --draft {5}" -f $releaseTag, $Repository, $commit, $Version, $notesPath, ($assetList -join ' '))
     Write-Host ("  gh release edit {0} --repo {1} --draft=false" -f $releaseTag, $Repository)
     Write-Host '  (or rerun this script with -Publish)'
     exit 0
@@ -205,45 +214,48 @@ if (-not $Publish) {
 # so the "does the release exist" probe runs with errors suppressed.
 $probePreference = $ErrorActionPreference
 $ErrorActionPreference = 'SilentlyContinue'
-$existingRelease = & gh release view $releaseTag --repo $Repository --json tagName --jq '.tagName' 2>$null
-$probeExit = $LASTEXITCODE
+$existingDraft = & gh release view $releaseTag --repo $Repository --json isDraft --jq '.isDraft' 2>$null
+$releaseExists = $LASTEXITCODE -eq 0
+$tagged = & gh api "repos/$Repository/commits/tags/$releaseTag" --jq '.sha' 2>$null
+$tagExists = $LASTEXITCODE -eq 0
 $ErrorActionPreference = $probePreference
+if ($releaseExists -and $existingDraft -ne 'true') {
+    throw "Release $releaseTag is already published. Installed copies may have read it, so its files never change; raise the version instead."
+}
+# GitHub ignores --target for a tag that exists.
+if ($tagExists -and $tagged -ne $commit) { throw "Tag $releaseTag exists on $tagged, not on $commit" }
 # A published release is visible to `releases/latest/download` the moment it exists, so a
 # client could read version.json before the Setup it names is uploaded. The release is
 # therefore created as a draft, every asset is uploaded, and only then is it published.
-$releaseIsDraft = $true
-if ($probeExit -eq 0 -and $existingRelease) {
-    $releaseIsDraft = ((& gh release view $releaseTag --repo $Repository --json isDraft --jq '.isDraft') -eq 'true')
-    Write-Host "Release $releaseTag exists (draft: $releaseIsDraft); uploading the current artifacts"
+if ($releaseExists) {
+    Write-Host "Draft $releaseTag exists; uploading the current artifacts"
     & gh release upload $releaseTag --repo $Repository --clobber @assetPaths
     if ($LASTEXITCODE -ne 0) { throw 'gh release upload failed' }
 }
 else {
-    & gh release create $releaseTag --repo $Repository --title "SSDownload $Version" --notes-file $notesPath --draft @assetPaths
+    & gh release create $releaseTag --repo $Repository --target $commit --title "SSDownload $Version" --notes-file $notesPath --draft @assetPaths
     if ($LASTEXITCODE -ne 0) { throw 'gh release create failed' }
 }
-if ($releaseIsDraft) {
-    & gh release edit $releaseTag --repo $Repository --draft=false
-    if ($LASTEXITCODE -ne 0) { throw "gh release edit --draft=false failed; the draft $releaseTag is complete but unpublished" }
-}
+& gh release edit $releaseTag --repo $Repository --target $commit --notes-file $notesPath --draft=false
+if ($LASTEXITCODE -ne 0) { throw "gh release edit --draft=false failed; the draft $releaseTag is complete but unpublished" }
 
-# Read the feed exactly as an installed copy does: anonymously. A private repository or a
-# missing asset answers 404 here, which the application reports as SSD-UPD-001. The
+# Read every file an installed copy or a user reads, anonymously as they do. A private repository
+# or a missing asset answers 404 here, which the application reports as SSD-UPD-001. The
 # "latest" redirect may still name the previous release for a moment after publishing.
-$feedProblem = ''
-for ($attempt = 1; $attempt -le 12; $attempt++) {
-    $publicFeed = & curl.exe --silent --show-error --location --fail "$feedBase/version.json"
-    if ($LASTEXITCODE -ne 0) {
-        $feedProblem = "The published feed $feedBase/version.json is not publicly readable"
+$published = @(
+    @{ Url = "$feedBase/version.json"; Path = $feedPath },
+    @{ Url = "$feedBase/version.json.sig"; Path = $signaturePath },
+    @{ Url = "$releaseBase/$SetupName"; Path = (Join-Path $Dist $SetupName) },
+    @{ Url = "$releaseBase/$ZipName"; Path = (Join-Path $Dist $ZipName) }
+)
+foreach ($file in $published) {
+    for ($attempt = 1; $attempt -le 12; $attempt++) {
+        $difference = Get-PublishedDifference $file.Url $file.Path
+        if (-not $difference) { break }
+        Start-Sleep -Seconds 10
     }
-    else {
-        $publicVersion = (($publicFeed -join "`n") | ConvertFrom-Json).version
-        if ($publicVersion -eq $Version) { $feedProblem = ''; break }
-        $feedProblem = "The public feed serves version $publicVersion instead of $Version"
-    }
-    Start-Sleep -Seconds 10
+    if ($difference) { throw "$difference (checked for two minutes)" }
 }
-if ($feedProblem) { throw "$feedProblem (checked for two minutes)" }
 
 Write-Host ''
 Write-Host 'Published:'

@@ -8992,6 +8992,20 @@ fn the_licenses_button_opens_the_notices_file_of_this_version_that_the_repositor
 }
 
 #[test]
+fn the_licenses_button_opens_the_notices_next_to_the_program_when_they_are_there() {
+    use super::{licenses_link, licenses_url};
+    let folder = crate::test_http::TempDir::new("about-notices");
+    assert_eq!(licenses_link(Some(&folder.0)), licenses_url());
+    assert_eq!(licenses_link(None), licenses_url());
+    let notices = folder.0.join("THIRD-PARTY-NOTICES.txt");
+    std::fs::write(&notices, "notices").unwrap();
+    assert_eq!(
+        licenses_link(Some(&folder.0)),
+        notices.display().to_string()
+    );
+}
+
+#[test]
 fn the_about_buttons_open_the_release_notes_and_the_licenses_of_this_version() {
     use super::{about_link, licenses_url, ABOUT_COPY, ABOUT_LICENSES, ABOUT_NOTES};
     use windows_sys::Win32::UI::WindowsAndMessaging::IDOK;
@@ -9005,43 +9019,35 @@ fn the_about_buttons_open_the_release_notes_and_the_licenses_of_this_version() {
 }
 
 #[test]
-fn the_packages_ship_no_license_files_and_the_installer_removes_old_copies() {
+fn the_packages_ship_the_third_party_notices_and_only_the_uninstaller_removes_them() {
     let read = |path: &str| {
         std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(path))
             .unwrap_or_else(|error| panic!("{path}: {error}"))
     };
-    let package = read("scripts/package.ps1");
-    let inventory = read("scripts/release-inventory.py");
-    let installer = read("packaging/installer.nsi");
-    for line in package.lines() {
-        let lower = line.to_lowercase();
-        assert!(
-            !lower.contains("third-party") && !lower.contains("licenses"),
-            "the portable ZIP gets no license files: {line}"
-        );
-    }
     assert!(
-        !inventory.contains("copyfile") && !inventory.contains("copytree"),
-        "the inventory copies no license texts into the package"
+        read("scripts/package.ps1")
+            .lines()
+            .any(|line| line.contains("'THIRD-PARTY-NOTICES.txt'")),
+        "the package folder, and with it the portable ZIP, gets the notices"
     );
-    for line in installer.lines().map(str::trim) {
-        let lower = line.to_lowercase();
-        if lower.starts_with("file ") || lower.starts_with("setoutpath ") {
-            assert!(
-                !lower.contains("third-party") && !lower.contains("licenses"),
-                "the installer installs no license files: {line}"
-            );
-        }
-    }
-    for removal in [
-        r#"Delete "$INSTDIR\THIRD-PARTY-NOTICES.txt""#,
-        r#"RMDir /r "$INSTDIR\licenses""#,
-    ] {
-        assert!(
-            installer.lines().any(|line| line.trim() == removal),
-            "an installer upgrade removes the copy an earlier version installed: {removal}"
-        );
-    }
+    let installer = read("packaging/installer.nsi");
+    let lines: Vec<&str> = installer.lines().map(str::trim).collect();
+    let installed = lines
+        .iter()
+        .position(|line| *line == r#"File "${STAGE_DIR}\THIRD-PARTY-NOTICES.txt""#)
+        .expect("Setup installs the notices");
+    let removed: Vec<usize> = (0..lines.len())
+        .filter(|&at| lines[at] == r#"Delete "$INSTDIR\THIRD-PARTY-NOTICES.txt""#)
+        .collect();
+    let uninstaller = lines
+        .iter()
+        .position(|line| line.starts_with("WriteUninstaller "))
+        .expect("Setup writes the uninstaller");
+    assert!(installed < uninstaller);
+    assert!(
+        matches!(removed[..], [at] if at > uninstaller),
+        "only the uninstaller deletes the notices: lines {removed:?}"
+    );
 }
 
 /// Posts a key press to the window that has the focus, or to `alert` while no control has
