@@ -3,7 +3,8 @@
 use super::*;
 use crate::test_http::TempDir;
 
-/// What the program below was started with is left in this folder beside the folder of the file.
+/// What the program below was started with is left in this file beside the folder of the file: a
+/// line each time, written as the program ends.
 const SEEN: &str = "seen";
 
 /// Is beside `SEEN` once the program below has found another one still running.
@@ -24,8 +25,6 @@ fn leaves_the_path_it_was_started_with() {
         return;
     };
     let folder = Path::new(&file).parent().and_then(Path::parent).unwrap();
-    let seen = folder.join(SEEN);
-    fs::create_dir_all(&seen).unwrap();
     let running = folder.join("running");
     if Path::new(&file).ends_with(STAYS_OPEN) {
         wait_until("the test to close it", || folder.join(CLOSED).exists());
@@ -36,11 +35,14 @@ fn leaves_the_path_it_was_started_with() {
         fs::write(folder.join(TOGETHER), b"").unwrap();
     }
     let size = fs::metadata(&file).map_or(0, |file| file.len());
-    let line = format!("{size} {}", Path::new(&file).display());
-    // Complete from the first moment a test looks at it.
-    let temporary = folder.join(Uuid::new_v4().to_string());
-    fs::write(&temporary, line).unwrap();
-    fs::rename(&temporary, seen.join(Uuid::new_v4().to_string())).unwrap();
+    let line = format!("{size} {}\n", Path::new(&file).display());
+    // One write, so a test that looks meanwhile sees the whole line or nothing of it.
+    let mut seen = fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(folder.join(SEEN))
+        .unwrap();
+    seen.write_all(line.as_bytes()).unwrap();
 }
 
 /// The settings that start the test above for each file.
@@ -53,15 +55,10 @@ fn with_program(mut settings: Settings, root: &TempDir) -> Settings {
     settings
 }
 
-/// What the program was started with, once for each time.
+/// What the program was started with, once for each time and in the order it ended.
 fn seen(root: &TempDir) -> Vec<String> {
-    let mut seen = fs::read_dir(root.0.join(SEEN))
-        .into_iter()
-        .flatten()
-        .map(|entry| fs::read_to_string(entry.unwrap().path()).unwrap())
-        .collect::<Vec<_>>();
-    seen.sort();
-    seen
+    let seen = fs::read_to_string(root.0.join(SEEN)).unwrap_or_default();
+    seen.lines().map(str::to_owned).collect()
 }
 
 fn open(root: &TempDir) -> Engine {
@@ -102,7 +99,9 @@ fn the_program_gets_each_finished_file_once_whatever_its_name_is() {
     engine.shutdown();
     open(&root).shutdown();
     thread::sleep(Duration::from_millis(600));
-    assert_eq!(seen(&root), expected);
+    let mut seen = seen(&root);
+    seen.sort();
+    assert_eq!(seen, expected);
 }
 
 #[test]
@@ -176,7 +175,7 @@ fn the_programs_for_the_files_of_one_job_run_one_after_another() {
     let settings = with_program(Settings::default(), &root);
     let out = root.0.join("out");
     fs::create_dir_all(&out).unwrap();
-    let files = ["1.mp4", "2.mp4", "3.mp4", "4.mp4"].map(|name| out.join(name));
+    let files = ["3.mp4", "1.mp4", "4.mp4", "2.mp4"].map(|name| out.join(name));
     for file in &files {
         fs::write(file, b"12345").unwrap();
     }
