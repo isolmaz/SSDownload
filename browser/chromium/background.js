@@ -2339,11 +2339,12 @@ async function takeOverDownload(item) {
   await dropOffer(offer);
 }
 // Only a download that still runs is handed over: one that has finished, or that the user
-// cancelled or paused meanwhile, is the browser's. Chrome refuses to pause any other.
+// cancelled or paused meanwhile, is the browser's.
 async function claimBrowserCopy(downloadId) {
   try {
-    if (isFirefoxRuntime) return (await invoke(api.downloads, "search", { id: downloadId }))[0]?.state === "in_progress";
-    await invoke(api.downloads, "pause", downloadId);
+    const [item] = await invoke(api.downloads, "search", { id: downloadId });
+    if (item?.state !== "in_progress" || item.paused === true) return false;
+    if (!isFirefoxRuntime) await invoke(api.downloads, "pause", downloadId);
     return true;
   } catch (_) { return false; }
 }
