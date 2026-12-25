@@ -1152,6 +1152,118 @@ fn a_refused_addition_gives_the_form_back_with_what_is_left() {
 }
 
 #[test]
+fn an_addition_whose_worker_panics_gives_the_form_back_with_an_error() {
+    in_both_themes(add_kind, 620, 340, |dialog, in_modern| unsafe {
+        show(dialog);
+        let DialogKind::Add(f) = dialog.kind() else {
+            unreachable!()
+        };
+        let adding = Adding::run(dialog.hwnd, 1, |_| panic!("the worker of a test"));
+        (*dialog.raw).adding = Some(adding.unwrap());
+        tick(dialog);
+        assert_eq!(text(dialog.error_line()), "Adding...");
+        assert_eq!(IsWindowEnabled(f.urls), 0, "modern {in_modern}: it waits");
+        run_until("the answer is there", || (*dialog.raw).adding.is_none());
+        let line = text(dialog.error_line());
+        assert!(
+            line.starts_with("The download could not be added: "),
+            "modern {in_modern}: {line:?}"
+        );
+        assert_ne!(IsWindowEnabled(f.urls), 0, "modern {in_modern}");
+    });
+}
+
+#[test]
+fn a_refused_setting_opens_its_page_and_gets_the_keyboard() {
+    let kind = || settings_kind(UiMode::Advanced);
+    let height = settings_logical_height(true, false) + SETTINGS_FRAME;
+    in_both_themes(kind, 720, height, |dialog, in_modern| unsafe {
+        show(dialog);
+        let DialogKind::Settings(f) = dialog.kind() else {
+            unreachable!()
+        };
+        set_text(f.dir, &std::env::temp_dir().to_string_lossy());
+        combo_select(f.proxy_mode, 2);
+        let tabs = GetDlgItem(dialog.hwnd, S_TABS);
+        // Each refused field is on another page than the one the case before it opened.
+        for (field, wrong, right, page) in [
+            (f.proxy_url, "no address", "http://127.0.0.1:8080", 2),
+            (f.history, "a year", "0", 3),
+            (f.per_host, "99", "4", 1),
+            (f.start, "25:00", "01:00", 0),
+            (f.speed_end, "25:00", "07:00", 2),
+        ] {
+            let case = format!("modern {in_modern}, page {page}, {wrong:?}");
+            set_text(field, wrong);
+            assert_eq!(IsWindowVisible(field), 0, "{case}: another page is open");
+            command(dialog, S_OK);
+            assert!(dialog.is_open(), "{case}: nothing is saved");
+            assert!(!text(dialog.error_line()).is_empty(), "{case}");
+            assert_eq!(SendMessageW(tabs, TCM_GETCURSEL, 0, 0), page, "{case}");
+            assert_ne!(IsWindowVisible(field), 0, "{case}: the field is shown");
+            assert_eq!(GetFocus(), field, "{case}");
+            set_text(field, right);
+        }
+    });
+}
+
+/// The picture of every visible control of a shown dialog.
+unsafe fn control_pictures(dialog: HWND) -> Vec<(i32, String, Vec<u32>)> {
+    let mut found = Vec::new();
+    let mut child = GetWindow(dialog, GW_CHILD);
+    while !child.is_null() {
+        if IsWindowVisible(child) != 0 {
+            found.push((GetDlgCtrlID(child), window_class(child), picture(child)));
+        }
+        child = GetWindow(child, GW_HWNDNEXT);
+    }
+    found
+}
+
+#[test]
+fn the_job_view_that_follows_the_picker_has_the_colours_of_its_scheme() {
+    for in_modern in [false, true] {
+        for mode in [ColorMode::Dark, ColorMode::Light] {
+            on_private_desktop(|| {
+                with_common_controls_6(|| unsafe {
+                    set_modern(in_modern);
+                    let dialog = HiddenDialog::seeded(media_kind(), 760, 620, |app| {
+                        one_download(app);
+                        let mut settings = app.snapshot().settings;
+                        settings.set_color_mode(mode);
+                        app.update_settings_quiet(settings).unwrap();
+                    });
+                    show(&dialog);
+                    let id = dialog.app().snapshot().jobs[0].id.clone();
+                    begin_job_view(&mut *dialog.raw, vec![id]);
+                    KillTimer(dialog.hwnd, TIMER_DIALOG);
+                    pump_messages();
+                    let whole = picture(dialog.hwnd);
+                    let given = control_pictures(dialog.hwnd);
+                    assert!(given.len() > 5, "the job view has its controls");
+
+                    // Colouring every control once more changes nothing.
+                    clear_scheme_stamp(dialog.hwnd);
+                    apply_dialog_scheme(&*dialog.raw, mode == ColorMode::Dark);
+                    pump_messages();
+                    let wanted = control_pictures(dialog.hwnd);
+                    let wrong: Vec<_> = given
+                        .iter()
+                        .zip(&wanted)
+                        .filter(|(given, wanted)| given != wanted)
+                        .map(|((id, class, _), _)| (id, class))
+                        .collect();
+                    let case = format!("modern {in_modern}, dark {}", mode == ColorMode::Dark);
+                    assert!(wrong.is_empty(), "{case}: {wrong:?}");
+                    // The frames of the controls lie outside of their own pictures.
+                    assert!(whole == picture(dialog.hwnd), "{case}: a frame");
+                })
+            });
+        }
+    }
+}
+
+#[test]
 fn a_log_follows_its_end_only_for_a_reader_who_is_there() {
     in_both_themes(events_kind, 640, 425, |dialog, in_modern| unsafe {
         KillTimer(dialog.hwnd, TIMER_DIALOG);

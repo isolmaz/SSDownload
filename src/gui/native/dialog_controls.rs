@@ -395,6 +395,8 @@ pub(super) unsafe fn create_kind_controls(dlg: &mut DialogUi) {
             );
             f.schedule = dialog_edit(dlg.hwnd, dlg.font, D_SCHEDULE, false, false);
             if let Some(asked) = &f.asked {
+                // Settings can open beside this window, whose colours follow its colour mode.
+                SetTimer(dlg.hwnd, TIMER_DIALOG, 300, None);
                 SendMessageW(f.urls, EM_SETREADONLY, 1, 0);
                 set_text(f.filename, asked.filename.as_deref().unwrap_or_default());
                 set_text(f.checksum, asked.checksum.as_deref().unwrap_or_default());

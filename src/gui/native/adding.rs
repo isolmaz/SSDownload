@@ -85,7 +85,19 @@ impl Adding {
         let worker = std::thread::Builder::new()
             .name("add-downloads".into())
             .spawn(move || {
-                if sender.send(add(&reached)).is_ok() {
+                let added =
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| add(&reached)))
+                        .unwrap_or_else(|panic| {
+                            crate::logging::record(crate::logging::Event::panic(
+                                "gui.add_panic",
+                                panic.as_ref(),
+                            ));
+                            Err(anyhow::anyhow!(crate::i18n::ui(
+                                "İndirme işçisi beklenmedik şekilde durdu",
+                                "The download worker stopped unexpectedly"
+                            )))
+                        });
+                if sender.send(added).is_ok() {
                     unsafe { PostMessageW(dialog as HWND, WM_ADDED, 0, 0) };
                 }
             })?;
