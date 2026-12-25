@@ -1144,10 +1144,19 @@ fn attempt(
                         ));
                     }
                 }
-                // A skipped fragment leaves a permanent hole: discard this attempt's unfinished files
-                // so the next one downloads the affected stream again instead of resuming it.
-                let stderr = running.stderr_text();
-                if !live && fragment_loss(&stderr) {
+                let mut stderr = running.stderr_text();
+                // A loaded analysis gives the same addresses to every run, so a refusal is final.
+                let refusal = refused_fragment(&stderr)
+                    .filter(|_| source_info.is_some() && !status.success())
+                    .map(|answer| format!("\nERROR: {answer}"));
+                if let Some(refusal) = &refusal {
+                    stderr.push_str(refusal);
+                }
+                // A skipped fragment leaves a permanent hole. The segments of a recorded source are
+                // cut back to what is known to be whole before the next run; of any other source
+                // this attempt's unfinished files are discarded, so that the affected stream is
+                // downloaded again.
+                if !live && refusal.is_none() && fragment_loss(&stderr) {
                     // The tool's own account of the loss, which the restart below hides.
                     let visible = non_debug_lines(&stderr);
                     let lines = visible.lines().collect::<Vec<_>>();
@@ -1160,14 +1169,27 @@ fn attempt(
                             ),
                         ),
                     );
-                    let discarded = discard_attempt_outputs(&output_plan, &known_good)?;
-                    if discarded.0 > 0 {
+                    let cut_back = source_capture.pinned.is_some();
+                    let discarded = if cut_back {
+                        (0, 0)
+                    } else {
+                        discard_attempt_outputs(&output_plan, &known_good)?
+                    };
+                    if cut_back || discarded.0 > 0 {
                         fragment_restarts = fragment_restarts.saturating_add(1);
                         progress(TransferProgress {
                             ranges: None,
                             resumable: None,
                             phase_name: "restarting after a skipped fragment",
-                            phase: crate::i18n::ui_format!("Parça atlandı; atılan yarım dosyalar: {0} ({1:.1} MB). Akış baştan indiriliyor (deneme {2}, bağlantı sayısı: {3}).", "A fragment was skipped; unfinished files discarded: {0} ({1:.1} MB). The stream restarts (attempt {2}, connections: {3}).", discarded.0, discarded.1 as f64 / (1024.0 * 1024.0), fragment_restarts + 1, fragment_concurrency(request.connections, network.per_host_limit(), fragment_restarts)),
+                            phase: if cut_back {
+                                crate::i18n::ui_format!(
+                                    "Aktarım ilerlemedi; bağlantı yenileniyor ({0}).",
+                                    "The transfer stalled; reconnecting ({0}).",
+                                    fragment_restarts
+                                )
+                            } else {
+                                crate::i18n::ui_format!("Parça atlandı; atılan yarım dosyalar: {0} ({1:.1} MB). Akış baştan indiriliyor (deneme {2}, bağlantı sayısı: {3}).", "A fragment was skipped; unfinished files discarded: {0} ({1:.1} MB). The stream restarts (attempt {2}, connections: {3}).", discarded.0, discarded.1 as f64 / (1024.0 * 1024.0), fragment_restarts + 1, fragment_concurrency(request.connections, network.per_host_limit(), fragment_restarts))
+                            },
                             ..TransferProgress::default()
                         });
                         crate::logging::record_job(
@@ -1190,7 +1212,6 @@ fn attempt(
                     }
                 }
                 if !status.success() {
-                    let stderr = running.stderr_text();
                     // The tool goes on behind an entry of a playlist that fails. What a failed
                     // connection cost is left to the next attempt, and what the source refuses
                     // stays out.
@@ -2635,6 +2656,19 @@ fn without_tracebacks(text: &str) -> (String, Option<&str>) {
 /// and neither is an earlier error of a run that ended another way.
 fn drm_protected(stderr: &str) -> bool {
     final_error_line(stderr).is_some_and(|line| line.to_ascii_lowercase().contains("drm protected"))
+}
+
+/// The answer of a source that refuses the tool a segment, where the tool gave a stream up for
+/// that: `HTTP Error 403: Forbidden`. The error it ends with names only the segment.
+fn refused_fragment(stderr: &str) -> Option<&str> {
+    let mut lines = stderr.lines().rev();
+    let (_, last) = lines.find_map(|line| line.split_once("Got error: "))?;
+    let answer = last.split(". ").next().unwrap_or(last);
+    let status = answer.strip_prefix("HTTP Error ")?;
+    let refused = ["401", "403", "410"]
+        .into_iter()
+        .any(|refusal| status.starts_with(refusal));
+    (refused && fragment_loss(stderr)).then_some(answer)
 }
 
 /// yt-dlp reports a hole in the stream instead of failing the download: "[download] fragment not
