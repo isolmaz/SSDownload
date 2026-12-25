@@ -1088,11 +1088,6 @@ fn attempt(
             reconnects.recorded = true;
         }
         let mut fragments = FragmentRecord::open(&output_plan.workspace, live);
-        if let Some(pinned) = &source_capture.pinned {
-            let mut manifests = pinned.manifests.iter();
-            fragments.encrypted =
-                manifests.any(|manifest| manifest.body.contains("METHOD=AES-128"));
-        }
         fragments
             .in_one_piece
             .clone_from(&failure_stages.in_one_piece);

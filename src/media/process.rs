@@ -1062,8 +1062,21 @@ pub(super) fn completed_file_bytes(files: &HashSet<PathBuf>) -> u64 {
         .filter_map(|p| fs::metadata(p).ok().map(|m| m.len()))
         .fold(0u64, u64::saturating_add)
 }
+/// The NTSTATUS codes with which Windows ends a program that went wrong itself, as a tool can over a
+/// damaged file: an access violation, an illegal instruction, a division by zero, a full stack, a
+/// corrupt heap and a failed check of its own.
+const CRASHES: [u32; 6] = [
+    0xc000_0005,
+    0xc000_001d,
+    0xc000_0094,
+    0xc000_00fd,
+    0xc000_0374,
+    0xc000_0409,
+];
+
 /// What stopped a tool where that was this computer and not the file: the tool says that it was
-/// refused memory, space or access, or Windows ended it with an error of its own (an NTSTATUS).
+/// refused memory, space or access, or Windows ended it with an NTSTATUS that is none of `CRASHES`,
+/// for want of memory or because it could not be started.
 pub(super) fn machine_failure(result: &Captured) -> Option<String> {
     const REFUSALS: [&str; 4] = [
         "Cannot allocate memory",
@@ -1076,8 +1089,7 @@ pub(super) fn machine_failure(result: &Captured) -> Option<String> {
         return Some(line.trim().to_owned());
     }
     let status = result.status.code().unwrap_or_default() as u32;
-    (0xc000_0000..=0xc000_ffff)
-        .contains(&status)
+    ((0xc000_0000..=0xc000_ffff).contains(&status) && !CRASHES.contains(&status))
         .then(|| format!("NTSTATUS 0x{status:08x}"))
 }
 

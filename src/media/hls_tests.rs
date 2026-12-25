@@ -2648,19 +2648,64 @@ fn pause_after(fixture: &Fixture, control: &TransferControl, segments: usize) {
     });
 }
 
+/// Encrypts the first `count` segments of a muxed fixture with AES-128.
+fn encrypt_first_segments(fixture: &Fixture, count: usize) {
+    const KEY: &str = "000102030405060708090a0b0c0d0e0f";
+    let site = &fixture.server.site;
+    let tools = tools::verified_toolchain(&fixture.paths, &TransferControl::default()).unwrap();
+    fs::write(site.join("key"), hex::decode(KEY).unwrap()).unwrap();
+    for index in 0..count {
+        let segment = site.join(format!("m{index}.ts"));
+        let encrypted = site.join("encrypted");
+        let status = std::process::Command::new(&tools.ffmpeg)
+            .args(["-y", "-v", "fatal", "-f", "data", "-i"])
+            .arg(&segment)
+            .args(["-map", "0", "-c", "copy", "-f", "data"])
+            .args(["-encryption_key", KEY, "-encryption_iv", KEY])
+            .arg(format!("crypto:{}", encrypted.display()))
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let bytes = |file: &Path| fs::metadata(file).unwrap().len();
+        assert_eq!(bytes(&encrypted), bytes(&segment) / 16 * 16 + 16);
+        fs::rename(&encrypted, &segment).unwrap();
+    }
+    let playlist = site.join("muxed.m3u8");
+    let listed = fs::read_to_string(&playlist).unwrap();
+    let mut keyed = String::new();
+    let mut segments = 0;
+    for line in listed.lines() {
+        if line.starts_with("#EXTINF:") {
+            if segments == 0 {
+                keyed.push_str(&format!(
+                    "#EXT-X-KEY:METHOD=AES-128,URI=\"key\",IV=0x{KEY}\n"
+                ));
+            } else if segments == count {
+                keyed.push_str("#EXT-X-KEY:METHOD=NONE\n");
+            }
+            segments += 1;
+        }
+        keyed.push_str(&format!("{line}\n"));
+    }
+    fs::write(&playlist, keyed).unwrap();
+}
+
 /// yt-dlp downloads a playlist that holds video and audio, four segments at a time. A stop in the
 /// middle can leave its count of segments ahead of the file it writes; every picture has to be in
-/// the finished file all the same.
+/// the finished file all the same, also where the first segments are encrypted.
 #[test]
 #[ignore = "needs the installed media tools; run explicitly"]
 fn a_muxed_playlist_paused_in_the_middle_has_every_picture_after_it_resumes() {
-    for paused_after in [8, 14, 22] {
+    for (paused_after, encrypted) in [(8, 0), (14, 0), (22, 0), (10, 15), (22, 15)] {
         let fixture = Fixture::new(Source {
             video_seconds: 60,
             muxed: true,
             segment_delay: Duration::from_millis(250),
             ..Source::default()
         });
+        if encrypted > 0 {
+            encrypt_first_segments(&fixture, encrypted);
+        }
         let control = TransferControl::default();
         pause_after(&fixture, &control, paused_after);
         let paused = fixture.download(&control, 4).unwrap_err();

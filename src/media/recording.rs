@@ -79,6 +79,7 @@ impl LiveRun {
         let mut entries = BTreeSet::from([String::new()]);
         let mut ids = EntryIds::new();
         let mut broadcast = String::new();
+        let mut from_start = from_start;
         if playlist {
             entries = playlist_entries(inspection)
                 .filter(|(_, entry)| live_value(entry))
@@ -91,6 +92,7 @@ impl LiveRun {
                 .chain(inspection["entries"].as_array().into_iter().flatten());
             let recorded = items.find(|item| item["formats"].is_array());
             broadcast = recorded.and_then(source_id).unwrap_or_default();
+            from_start &= !recorded.is_some_and(beginning_is_gone);
         }
         Self {
             info: MediaInfo {
@@ -264,6 +266,15 @@ impl LiveRun {
         self.broadcasts.insert(number, earlier.broadcast);
         crate::recovery::atomic_write(&workspace.join(LIVE_RUN_FILE), &serde_json::to_vec(self)?)
     }
+}
+
+/// Whether the source no longer has the beginning of the live stream `item`: YouTube keeps the last
+/// five days of one. A run starts at the oldest moment there is, which moves on, so it does not
+/// stand for the runs before it.
+fn beginning_is_gone(item: &Value) -> bool {
+    const KEPT_SECONDS: i64 = 5 * 24 * 60 * 60;
+    let began = item["release_timestamp"].as_i64();
+    began.is_some_and(|began| chrono::Utc::now().timestamp() - began > KEPT_SECONDS)
 }
 
 pub(super) fn file_names(workspace: &Path) -> Result<Vec<String>> {
@@ -853,7 +864,9 @@ pub(super) fn join_recording(
     let mut to_join = 0;
     let mut recording = Recording::default();
     for runs in entries.values_mut() {
-        keep_longest_from_start(runs, &mut |run| recorded_seconds(job, run))?;
+        keep_longest_from_start(runs, &mut |run| {
+            recorded_seconds(job, run, copy_timeout(run.bytes()))
+        })?;
         match runs.as_slice() {
             [run] if job.request.kind != DownloadKind::Audio && run.finished_file().is_some() => {
                 let (name, path) = run.files[0].clone();
@@ -1159,13 +1172,13 @@ fn joined_kinds(job: &MediaJob) -> &'static [&'static str] {
 
 /// How many seconds of `run` a joined file would hold. FFmpeg says it of the copy it would make,
 /// because the durations that the files give are unreliable or missing. `None` where it cannot read
-/// a run that holds more than its first moments.
-fn recorded_seconds(job: &MediaJob, run: &Run) -> Result<Option<f64>> {
+/// a run that holds more than its first moments, or takes longer than `timeout`, as it would for
+/// every later attempt too.
+fn recorded_seconds(job: &MediaJob, run: &Run, timeout: Duration) -> Result<Option<f64>> {
     let files = run.held_by().map(|(_, path)| path.clone());
     let files = files.collect::<Vec<_>>();
     let report = ["-progress", "pipe:1", "-nostats"].map(String::from);
     let args = copy_args(&files, joined_kinds(job), &report, Path::new("NUL"));
-    let timeout = copy_timeout(run.bytes());
     let mut seconds = 0.0;
     let mut note = |time: Duration| seconds = time.as_secs_f64();
     let read = run_ffmpeg_reporting(
@@ -1178,9 +1191,14 @@ fn recorded_seconds(job: &MediaJob, run: &Run) -> Result<Option<f64>> {
     let read = match read.map(|result| (kept_from_work(&result), result)) {
         Ok((Some(error), _)) => Err(error),
         Ok((None, result)) => Ok(result.status.success()),
-        Err(error) => Err(unfinished_merge(error, timeout)),
+        Err(error) => Err(error),
+    };
+    let too_slow = |error: &anyhow::Error| {
+        !job.control.stop_requested()
+            && crate::error_codes::code_of(error) == Some(crate::error_codes::MED_011)
     };
     match read {
+        Err(error) if too_slow(&error) => Ok(None),
         Err(error) if left_to_the_next_attempt(job, &error) => Err(error),
         Ok(true) if seconds > 0.0 => {
             let mut names = run.held_by().map(|(name, _)| name);
@@ -1985,6 +2003,64 @@ mod tests {
             ]),
             [3, 2]
         );
+    }
+
+    #[test]
+    fn runs_from_the_oldest_moment_the_source_still_has_do_not_replace_each_other() {
+        let kept = |days: i64| {
+            let folder = TempDir::new("recording");
+            let began = chrono::Utc::now().timestamp() - days * 24 * 60 * 60;
+            let inspection = json!({"formats": [], "release_timestamp": began});
+            let mut last = LiveRun::default();
+            let part = "media.mp4.part";
+            for (file, bytes) in [(part, 20), (part, 30), (part, 10), ("media.mp4", 90)] {
+                last = LiveRun::new(&MediaInfo::default(), true, &inspection, false);
+                last.start(&folder.0, false).unwrap();
+                fs::write(folder.0.join(file), vec![0; bytes]).unwrap();
+            }
+            let mut runs = recorded_runs(&folder.0, &AddRequest::default(), &last).unwrap();
+            let runs = runs.get_mut("").unwrap();
+            keep_longest_by_size(runs);
+            runs.iter().map(|run| run.number).collect::<Vec<_>>()
+        };
+
+        assert_eq!(kept(4), [4]);
+        assert_eq!(kept(6), [1, 2, 3, 4]);
+    }
+
+    /// A slow disk is as slow for every later attempt.
+    #[test]
+    fn a_run_that_takes_too_long_to_read_is_compared_by_its_size() {
+        let folder = TempDir::new("recording");
+        let ffmpeg = folder.0.join("ffmpeg.cmd");
+        fs::write(&ffmpeg, "@ping -n 60 127.0.0.1 > nul\r\n").unwrap();
+        let tools =
+            tools::VerifiedTools::staged("yt-dlp".into(), "deno".into(), ffmpeg, "ffprobe".into());
+        let request = AddRequest::default();
+        let file = folder.0.join("media.mp4.part");
+        fs::write(&file, "recorded").unwrap();
+        let run = Run {
+            number: 1,
+            from_start: true,
+            broadcast: String::new(),
+            files: vec![("media.mp4.part".into(), file.clone())],
+        };
+        let control = TransferControl::default();
+        let measured = || {
+            let job = MediaJob {
+                request: &request,
+                output: &file,
+                toolchain: &tools,
+                control: &control,
+                network: &NetworkGovernor::new(2),
+                id: "job-1",
+            };
+            recorded_seconds(&job, &run, Duration::from_millis(300))
+        };
+
+        assert_eq!(measured().unwrap(), None);
+        control.cancel();
+        assert!(measured().is_err());
     }
 
     #[test]
