@@ -4566,7 +4566,7 @@ impl Actor {
         #[cfg(test)]
         if tests::pretends_live(id) {
             control.mark_live();
-            tests::note_start(id, &control);
+            tests::note_start(id, control.finish_requested_by_user());
         }
         job.state = JobState::Connecting;
         job.phase = crate::i18n::ui("Bağlanıyor", "Connecting").into();
@@ -5033,13 +5033,12 @@ impl Actor {
         let now = Utc::now().timestamp();
         let mut changed = Vec::new();
         for (id, active) in &mut self.active {
-            // Until its first report a run may still be analysing its source. Finishing it then
-            // would complete a playlist without the items that are still to come.
-            let reported = self
-                .jobs
-                .get(id)
-                .is_some_and(|job| job.state != JobState::Connecting);
-            if reported && keepable_recording(active) {
+            if keepable_recording(active)
+                && self
+                    .jobs
+                    .get(id)
+                    .is_some_and(|job| ends_with_the_app(&job.request, job.state))
+            {
                 active.control.finish_recording();
             } else {
                 active.control.cancel();
@@ -5243,6 +5242,13 @@ fn run_job(
     } else {
         Ok(result)
     }
+}
+
+/// Whether closing the app may end what a job of `request` in `state` records. Until its first
+/// report a run may still be analysing its source, and a playlist would be complete without the
+/// items still to come.
+fn ends_with_the_app(request: &AddRequest, state: JobState) -> bool {
+    !request.playlist || state != JobState::Connecting
 }
 
 /// Whether `active` records a live stream that can be ended now and kept.

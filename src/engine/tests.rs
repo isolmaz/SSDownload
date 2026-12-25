@@ -16,20 +16,17 @@ pub(super) fn pretends_live(id: &str) -> bool {
     LIVE_JOBS.lock().unwrap().contains(id)
 }
 
-/// Whether each start of a job that pretends to be live was to finish its recording, and the
-/// control of that run.
-static LIVE_STARTS: Mutex<Vec<(String, bool, TransferControl)>> = Mutex::new(Vec::new());
+/// Whether each start of a job that pretends to be live was to finish its recording.
+static LIVE_STARTS: Mutex<Vec<(String, bool)>> = Mutex::new(Vec::new());
 
-pub(super) fn note_start(id: &str, control: &TransferControl) {
-    let finishing = control.finish_requested_by_user();
-    let start = (id.to_owned(), finishing, control.clone());
-    LIVE_STARTS.lock().unwrap().push(start);
+pub(super) fn note_start(id: &str, finishing: bool) {
+    LIVE_STARTS.lock().unwrap().push((id.to_owned(), finishing));
 }
 
 fn live_starts(id: &str) -> Vec<bool> {
     let starts = LIVE_STARTS.lock().unwrap();
-    let of_job = starts.iter().filter(|(job, ..)| job == id);
-    of_job.map(|(_, finishing, _)| *finishing).collect()
+    let of_job = starts.iter().filter(|(job, _)| job == id);
+    of_job.map(|(_, finishing)| *finishing).collect()
 }
 
 const NEVER_MATCHING_CHECKSUM: &str =
@@ -4973,35 +4970,19 @@ fn a_recording_is_finished_without_asking_its_address_what_it_is() {
 }
 
 #[test]
-fn closing_the_app_finishes_only_a_recording_that_has_begun() {
-    for begun in [true, false] {
-        let root =
-            std::env::temp_dir().join(format!("ssdownload-engine-closing-{}", Uuid::new_v4()));
-        let server = FileServer::start(vec![("/live.bin".into(), vec![4; 4096], true)]);
-        let engine = Engine::open(AppPaths::new(root.clone()).unwrap()).unwrap();
+fn closing_the_app_does_not_complete_a_playlist_that_is_being_analysed() {
+    let ends = |playlist: bool, state: JobState| {
         let request = AddRequest {
-            start_at: Some(Utc::now().timestamp() + 3600),
-            ..file_request(server.url("/live.bin"), &root.join("out"))
+            playlist,
+            ..Default::default()
         };
-        let id = engine.add(request).unwrap().remove(0);
-        mark_as_live_recording(&id);
-        engine.start_now(&id).unwrap();
-        wait_until("the job to run", || {
-            !server.hits.lock().unwrap().is_empty()
-                && job_state(&engine, &id) == JobState::Connecting
-        });
-        if begun {
-            report_downloaded(&engine, &id, &[1000]);
-        }
-
-        engine.shutdown();
-
-        let starts = LIVE_STARTS.lock().unwrap();
-        let (.., control) = starts.iter().find(|(job, ..)| *job == id).unwrap();
-        assert_eq!(control.finish_requested(), begun);
-        drop(starts);
-        fs::remove_dir_all(root).unwrap();
-    }
+        ends_with_the_app(&request, state)
+    };
+    assert!(!ends(true, JobState::Connecting));
+    assert!(ends(true, JobState::Downloading));
+    // A recording of its own has no items to come.
+    assert!(ends(false, JobState::Connecting));
+    assert!(ends(false, JobState::Downloading));
 }
 
 #[test]
