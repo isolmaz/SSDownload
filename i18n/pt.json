@@ -352,7 +352,6 @@
   "Invalid executable path": "Caminho do executável inválido",
   "Invalid file name": "Nome de arquivo inválido",
   "Invalid folder rule ID or host name.": "ID de regra de pasta ou nome de host inválido.",
-  "Invalid folder rule host name": "Nome de host da regra de pasta inválido",
   "Invalid job ID": "ID de tarefa inválido",
   "Invalid local message: {error}": "Mensagem local inválida: {error}",
   "Invalid or excessively long URL": "URL inválida ou excessivamente longa",
@@ -1210,7 +1209,6 @@
   "The publication journal does not match": "O registro de publicação não corresponde",
   "The quarantine folder could not be created: {0}": "Não foi possível criar a pasta de quarentena: {0}",
   "The queue completion program was started.": "O programa de conclusão da fila foi iniciado.",
-  "The queue could not be saved: {error}": "Não foi possível salvar a fila: {error}",
   "The queue could not be saved: {error}. Downloads were stopped.": "Não foi possível salvar a fila: {error}. Os downloads foram interrompidos.",
   "The queue data could not be protected with Windows DPAPI": "Não foi possível proteger os dados da fila com o Windows DPAPI",
   "The queue end time must use HH:MM format": "O horário de término da fila deve usar o formato HH:MM",
@@ -1797,5 +1795,11 @@
   "<li>Open <b>about:debugging#/runtime/this-firefox</b>.</li><li>Choose <b>Load Temporary Add-on</b>.</li><li>Select the manifest file shown below.</li>": "<li>Abra <b>about:debugging#/runtime/this-firefox</b>.</li><li>Escolha <b>Carregar extensão temporária</b>.</li><li>Selecione o arquivo de manifesto mostrado abaixo.</li>",
   "Open the manifest file": "Abrir o arquivo de manifesto",
   "A temporary add-on is removed when Firefox closes.": "A extensão temporária é removida quando o Firefox fecha.",
-  "The Firefox Native Messaging manifest could not be written": "Não foi possível gravar o manifesto de mensagens nativas do Firefox"
+  "The Firefox Native Messaging manifest could not be written": "Não foi possível gravar o manifesto de mensagens nativas do Firefox",
+  "No connection: downloads are waiting for it to come back": "Sem conexão: os downloads aguardam que ela volte",
+  "Not enough space on the destination disk: {0} MiB needed, {1} MiB free, and running downloads will use {2} MiB of it. Free some space or let them finish, then resume.": "Espaço insuficiente no disco de destino: {0} MiB necessários, {1} MiB livres, dos quais os downloads em andamento usarão {2} MiB. Libere espaço ou espere que terminem e retome.",
+  "The download database was damaged; the records that could be read were kept and the damaged file was saved as {0}. Check the list and the settings.": "O banco de dados de downloads estava danificado; os registros que puderam ser lidos foram mantidos e o arquivo danificado foi salvo como {0}. Verifique a lista e as configurações.",
+  "The Windows proxy setting names no HTTP proxy that can be used": "A configuração de proxy do Windows não indica nenhum proxy HTTP utilizável",
+  "A batch pattern can hold at most {limit} ranges. Write square brackets that belong to a file name as %5B and %5D.": "Um padrão de lote pode conter no máximo {limit} intervalos. Escreva os colchetes que pertencem ao nome de um arquivo como %5B e %5D.",
+  "The password of these site logins could not be decrypted: {hosts}. Enter it again under Site logins.": "Não foi possível descriptografar a senha destes logins de sites: {hosts}. Digite-a novamente em Logins de sites."
 }

@@ -157,6 +157,20 @@ pub(super) fn job_scheduling_state_at<Tz: TimeZone>(
     }
 }
 
+/// The state a waiting job belongs in now. One that was told to start now waits for no start
+/// time, window or quota.
+pub(super) fn waiting_state_at<Tz: TimeZone>(
+    settings: &Settings,
+    job: &Job,
+    now: &DateTime<Tz>,
+) -> JobState {
+    if job.force_start {
+        JobState::Queued
+    } else {
+        job_scheduling_state_at(settings, &job.request, now)
+    }
+}
+
 pub(super) fn reconcile_job_scheduling_state_at<Tz: TimeZone>(
     settings: &Settings,
     job: &mut Job,
@@ -165,7 +179,7 @@ pub(super) fn reconcile_job_scheduling_state_at<Tz: TimeZone>(
     if !matches!(job.state, JobState::Queued | JobState::Scheduled) {
         return false;
     }
-    let state = job_scheduling_state_at(settings, &job.request, now);
+    let state = waiting_state_at(settings, job, now);
     if job.state == state {
         return false;
     }

@@ -9,18 +9,60 @@ use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, OpenOptions},
     io::Write,
-    os::windows::fs::MetadataExt,
+    os::windows::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
+    sync::LazyLock,
 };
 use windows_sys::Win32::{
     Foundation::{CloseHandle, INVALID_HANDLE_VALUE},
     Storage::FileSystem::*,
+    System::SystemServices::FILE_SUPPORTS_OPEN_BY_FILE_ID,
 };
 
+/// The size and the time of the last write (in the 100 ns steps of a `FILETIME`) of a file. They
+/// tell a file that was moved from another one on a volume that gives it a new index then.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+struct Stamp {
+    size: u64,
+    written: u64,
+}
+impl Stamp {
+    /// FAT keeps the time as local time in steps of two seconds: read later it is rounded, and
+    /// off by quarters of an hour after a change of the time zone or of daylight saving.
+    fn matches(self, other: Self) -> bool {
+        const STEP: u64 = 2 * 10_000_000;
+        const QUARTER: u64 = 15 * 60 * 10_000_000;
+        let apart = self.written.abs_diff(other.written) % QUARTER;
+        self.size == other.size && (apart <= STEP || QUARTER - apart <= STEP)
+    }
+}
+/// A file or folder as its volume reports it now.
+struct Found {
+    /// The serial number of the volume and the file index.
+    identity: [u32; 3],
+    stamp: Stamp,
+    /// Whether the index belongs to the file for as long as it exists. FAT and exFAT derive it
+    /// from the place of the folder entry, so a move changes it.
+    lasting: bool,
+}
 #[derive(Clone, Serialize, Deserialize)]
 struct Entry {
     relative: PathBuf,
     identity: [u32; 3],
+    #[serde(default)]
+    stamp: Option<Stamp>,
+}
+impl Entry {
+    /// Whether the file at `path` is the one the journal names.
+    fn is_at(&self, path: &Path) -> Result<bool> {
+        let found = look(path)?;
+        Ok(match self.stamp {
+            Some(stamp) if !found.lasting => {
+                found.identity[0] == self.identity[0] && stamp.matches(found.stamp)
+            }
+            _ => found.identity == self.identity,
+        })
+    }
 }
 #[derive(Clone, Serialize, Deserialize)]
 struct Receipt {
@@ -28,9 +70,33 @@ struct Receipt {
     source: PathBuf,
     target: PathBuf,
     identity: [u32; 3],
+    /// A journal of version 1.12.1 has none.
+    #[serde(default)]
+    stamp: Option<Stamp>,
     bytes: u64,
     directory: bool,
     files: Vec<Entry>,
+}
+impl Receipt {
+    /// Whether the file or folder at `path` is the one the journal names.
+    fn is_at(&self, path: &Path) -> Result<bool> {
+        let found = look(path)?;
+        if found.lasting {
+            return Ok(found.identity == self.identity);
+        }
+        let alike = if self.directory {
+            // Its files are compared one by one.
+            self.files
+                .iter()
+                .any(|entry| path.join(&entry.relative).exists())
+        } else {
+            match self.stamp {
+                Some(stamp) => stamp.matches(found.stamp),
+                None => found.stamp.size == self.bytes,
+            }
+        };
+        Ok(alike && found.identity[0] == self.identity[0])
+    }
 }
 fn wide(path: &Path) -> Vec<u16> {
     crate::winpath::wide_long(path)
@@ -45,7 +111,7 @@ fn receipt_path(paths: &AppPaths, id: &str) -> Result<PathBuf> {
         .join("completions")
         .join(format!("{id}.json")))
 }
-fn file_identity(path: &Path) -> Result<[u32; 3]> {
+fn look(path: &Path) -> Result<Found> {
     reject_link(path)?;
     unsafe {
         let handle = CreateFileW(
@@ -63,15 +129,38 @@ fn file_identity(path: &Path) -> Result<[u32; 3]> {
         let mut info: BY_HANDLE_FILE_INFORMATION = std::mem::zeroed();
         let ok = GetFileInformationByHandle(handle, &mut info);
         let error = std::io::Error::last_os_error();
+        let mut flags = 0u32;
+        let described = GetVolumeInformationByHandleW(
+            handle,
+            std::ptr::null_mut(),
+            0,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &mut flags,
+            std::ptr::null_mut(),
+            0,
+        );
         CloseHandle(handle);
         if ok == 0 {
             return Err(error.into());
         }
-        Ok([
-            info.dwVolumeSerialNumber,
-            info.nFileIndexHigh,
-            info.nFileIndexLow,
-        ])
+        let joined = |high: u32, low: u32| (u64::from(high) << 32) | u64::from(low);
+        let written = info.ftLastWriteTime;
+        let found = Found {
+            identity: [
+                info.dwVolumeSerialNumber,
+                info.nFileIndexHigh,
+                info.nFileIndexLow,
+            ],
+            stamp: Stamp {
+                size: joined(info.nFileSizeHigh, info.nFileSizeLow),
+                written: joined(written.dwHighDateTime, written.dwLowDateTime),
+            },
+            lasting: described != 0 && flags & FILE_SUPPORTS_OPEN_BY_FILE_ID != 0,
+        };
+        #[cfg(test)]
+        let found = tests::as_on_fat(path, found);
+        Ok(found)
     }
 }
 fn reject_link(path: &Path) -> Result<()> {
@@ -120,7 +209,7 @@ pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
     fs::create_dir_all(parent)?;
     // Rust filesystem calls support long paths, but raw Win32 calls require
     // the extended-length prefix for both sides of the atomic replacement.
-    let parent = parent.canonicalize()?;
+    let parent = crate::winpath::resolved(parent)?;
     let path = parent.join(path.file_name().context(crate::i18n::ui(
         "Kayıt dosya adı eksik",
         "Record filename is missing",
@@ -173,9 +262,9 @@ pub(crate) fn recovered(paths: &AppPaths, id: &str) -> Result<Option<TransferRes
     let Some(value) = read_receipt(paths, id)? else {
         return Ok(None);
     };
-    if value.target.exists() && file_identity(&value.target)? == value.identity {
+    if value.target.exists() && value.is_at(&value.target)? {
         for entry in &value.files {
-            if file_identity(&value.target.join(&entry.relative))? != entry.identity {
+            if !entry.is_at(&value.target.join(&entry.relative))? {
                 bail!(
                     "{}",
                     crate::i18n::ui(
@@ -191,10 +280,7 @@ pub(crate) fn recovered(paths: &AppPaths, id: &str) -> Result<Option<TransferRes
             warning: None,
         }));
     }
-    if value.source.exists()
-        && !value.target.exists()
-        && file_identity(&value.source)? == value.identity
-    {
+    if value.source.exists() && !value.target.exists() && value.is_at(&value.source)? {
         let _lock = crate::output::OutputLock::acquire(&value.target)?;
         if unsafe {
             MoveFileExW(
@@ -213,22 +299,166 @@ pub(crate) fn recovered(paths: &AppPaths, id: &str) -> Result<Option<TransferRes
     }
     Ok(None)
 }
-pub(crate) fn claim(path: &Path, id: &str) -> Result<()> {
+/// Holds the random id of a profile, in its folder.
+const PROFILE_ID_FILE: &str = "profile-id";
+
+/// The profile whose job made a claim. It stands, sealed, in a stream of its own beside the
+/// content of the marker, which is the job's id alone. A claim without it (from version 1.12.1,
+/// or on a volume without streams) belongs to a profile that may still be there.
+#[derive(Serialize, Deserialize)]
+struct Claimant {
+    computer: String,
+    /// The serial number of the volume that holds `profile`.
+    volume: u32,
+    profile: PathBuf,
+    id: String,
+}
+impl Claimant {
+    fn of(profile: &Path) -> Option<Self> {
+        let path = profile.join(PROFILE_ID_FILE);
+        let id = match fs::read_to_string(&path) {
+            Ok(id) => id,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                let id = uuid::Uuid::new_v4().to_string();
+                write_temp(&path, |file| {
+                    file.write_all(id.as_bytes())?;
+                    file.sync_all()
+                })
+                .ok()?;
+                id
+            }
+            Err(_) => return None,
+        };
+        Some(Self {
+            computer: computer_name()?,
+            volume: look(profile).ok()?.identity[0],
+            profile: profile.to_owned(),
+            id,
+        })
+    }
+    /// The profile of this process. A test build names none: its tests share one process and
+    /// delete the profiles they make.
+    fn own() -> Option<&'static Self> {
+        static OWN: LazyLock<Option<Claimant>> =
+            LazyLock::new(|| Claimant::of(crate::paths::active_base()?));
+        if cfg!(test) {
+            return None;
+        }
+        OWN.as_ref()
+    }
+    fn read(marker: &Path) -> Option<Self> {
+        let sealed = fs::read_to_string(Self::stream(marker)).ok()?;
+        serde_json::from_str(&secure::unseal(&sealed).ok()?).ok()
+    }
+    fn write(&self, marker: &Path) -> Result<()> {
+        let sealed = secure::seal(serde_json::to_string(self)?)?;
+        Ok(fs::write(Self::stream(marker), sealed)?)
+    }
+    fn stream(marker: &Path) -> PathBuf {
+        let mut name = marker.as_os_str().to_os_string();
+        name.push(":profile");
+        PathBuf::from(name)
+    }
+    /// Whether the profile that made the claim `marker` was deleted: its volume is here, in this
+    /// computer, and at its place is no profile, or another one that was made after the claim. A
+    /// drive that is not connected, a folder this user may not read and any other doubt leave
+    /// the claim standing.
+    fn is_gone(&self, marker: &Path, own: Option<&Self>) -> bool {
+        let here = computer_name().as_ref() == Some(&self.computer)
+            && match self.profile.ancestors().last().map(look) {
+                Some(Ok(root)) => root.identity[0] == self.volume,
+                _ => false,
+            };
+        if !here || own.is_some_and(|own| own.id == self.id) {
+            return false;
+        }
+        let missing = |error: std::io::Error| error.kind() == std::io::ErrorKind::NotFound;
+        let queue = fs::symlink_metadata(self.profile.join(crate::paths::DATABASE_FILE))
+            .and_then(|queue| queue.created());
+        match fs::read_to_string(self.profile.join(PROFILE_ID_FILE)) {
+            Ok(id) if id == self.id => false,
+            Ok(_) => {
+                // An id that was lost is made anew, but then the queue is older than the claim.
+                let claimed = fs::symlink_metadata(marker).and_then(|marker| marker.modified());
+                queue.is_ok_and(|queue| claimed.is_ok_and(|claimed| queue > claimed))
+            }
+            Err(error) => missing(error) && queue.is_err_and(missing),
+        }
+    }
+}
+fn computer_name() -> Option<String> {
+    std::env::var("COMPUTERNAME").ok()
+}
+/// Whether the claim `marker` is left from a profile that was deleted.
+fn is_stale(marker: &Path, own: Option<&Claimant>) -> bool {
+    Claimant::read(marker).is_some_and(|claimant| claimant.is_gone(marker, own))
+}
+/// Whether a job holds the output name `path`.
+pub(crate) fn is_claimed(path: &Path) -> bool {
     let marker = claim_path(path);
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&marker)
-        .context(crate::i18n::ui(
+    marker.exists() && !is_stale(&marker, Claimant::own())
+}
+/// Reserves the output name `path` for the job `id`. Only the claim of a profile that was deleted
+/// gives way.
+pub(crate) fn claim(path: &Path, id: &str) -> Result<()> {
+    claim_for(path, id, Claimant::own())
+}
+fn claim_for(path: &Path, id: &str, own: Option<&Claimant>) -> Result<()> {
+    let marker = claim_path(path);
+    let made = write_temp(&marker, |file| {
+        file.write_all(id.as_bytes())?;
+        file.sync_all()
+    });
+    if let Err(error) = made {
+        if !is_taken(&error) {
+            return Err(error.context(crate::i18n::ui(
+                "Hedef adı ayrılamadı; klasör erişimini kontrol edin",
+                "The target name could not be reserved; check folder access",
+            )));
+        }
+        if take_over(&marker, id, own) {
+            return Ok(());
+        }
+        return Err(error.context(crate::i18n::ui(
             "Bu çıktı adı başka bir iş için ayrılmış",
             "This output name is reserved for another job",
-        ))?;
-    file.write_all(id.as_bytes())?;
-    file.sync_all()?;
+        )));
+    }
+    if let Some(own) = own {
+        // Without it the claim is one of version 1.12.1: nobody takes it over.
+        let _ = own.write(&marker);
+    }
     unsafe {
         SetFileAttributesW(wide(&marker).as_ptr(), FILE_ATTRIBUTE_HIDDEN);
     }
     Ok(())
+}
+/// Whether `claim` failed because the name is taken.
+fn is_taken(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<std::io::Error>()
+        .is_some_and(|error| error.kind() == std::io::ErrorKind::AlreadyExists)
+}
+/// Makes the claim of a deleted profile the claim of the job `id`. Nobody else can open the
+/// marker meanwhile, so of two jobs that want it one gets it.
+fn take_over(marker: &Path, id: &str, own: Option<&Claimant>) -> bool {
+    let held = OpenOptions::new().write(true).share_mode(0).open(marker);
+    let Ok(mut file) = held else {
+        return false;
+    };
+    if !is_stale(marker, own) {
+        return false;
+    }
+    let named = match own {
+        Some(own) => own.write(marker).is_ok(),
+        None => fs::remove_file(Claimant::stream(marker)).is_ok(),
+    };
+    named
+        && file
+            .write_all(id.as_bytes())
+            .and_then(|()| file.set_len(id.len() as u64))
+            .and_then(|()| file.sync_all())
+            .is_ok()
 }
 pub(crate) fn claim_path(path: &Path) -> PathBuf {
     let mut name = path.as_os_str().to_os_string();
@@ -331,9 +561,11 @@ fn inventory(root: &Path, path: &Path, entries: &mut Vec<Entry>) -> Result<()> {
             inventory(root, &child?.path(), entries)?;
         }
     } else {
+        let found = look(path)?;
         entries.push(Entry {
             relative: path.strip_prefix(root)?.to_owned(),
-            identity: file_identity(path)?,
+            identity: found.identity,
+            stamp: Some(found.stamp),
         });
     }
     Ok(())
@@ -359,7 +591,7 @@ pub(crate) fn publish(
             "Çıktı adı eksik",
             "The output name is missing",
         ))?);
-    let identity = file_identity(&result.path)?;
+    let found = look(&result.path)?;
     for index in 0..10000 {
         let target = if index == 0 {
             desired.clone()
@@ -373,14 +605,20 @@ pub(crate) fn publish(
         let ours = fs::read_to_string(&marker)
             .map(|s| s == job.id)
             .unwrap_or(false);
-        if !ours && claim(&target, &job.id).is_err() {
-            continue;
+        if !ours {
+            match claim(&target, &job.id) {
+                Ok(()) => {}
+                Err(error) if is_taken(&error) => continue,
+                // No other name helps in a folder that takes no file.
+                Err(error) => return Err(error),
+            }
         }
         let receipt = Receipt {
             owner: job.id.clone(),
             source: result.path.clone(),
             target: target.clone(),
-            identity,
+            identity: found.identity,
+            stamp: Some(found.stamp),
             bytes: result.bytes,
             directory,
             files: entries.clone(),
@@ -583,7 +821,7 @@ pub(crate) fn remove(paths: &AppPaths, job: &Job, delete_final: bool) -> Result<
     if delete_final {
         if let Some(receipt) = read_receipt(paths, &job.id)? {
             if receipt.target.exists() {
-                if file_identity(&receipt.target)? != receipt.identity {
+                if !receipt.is_at(&receipt.target)? {
                     bail!(
                         "{}",
                         crate::i18n::ui(
@@ -598,7 +836,7 @@ pub(crate) fn remove(paths: &AppPaths, job: &Job, delete_final: bool) -> Result<
                         if !file.exists() {
                             continue;
                         }
-                        if file_identity(&file)? != entry.identity {
+                        if !entry.is_at(&file)? {
                             bail!(
                                 "{}",
                                 crate::i18n::ui(
@@ -671,6 +909,49 @@ pub(crate) fn forget(paths: &AppPaths, id: &str) -> Result<()> {
 mod tests {
     use super::*;
     use crate::model::{AddRequest, JobState};
+    use std::{
+        cell::Cell,
+        hash::{DefaultHasher, Hash, Hasher},
+        time::{Duration, SystemTime},
+    };
+
+    thread_local! {
+        static ON_FAT: Cell<bool> = const { Cell::new(false) };
+    }
+
+    /// Makes this thread see every volume as FAT is while it lives.
+    struct OnFat;
+    impl OnFat {
+        fn new() -> Self {
+            ON_FAT.set(true);
+            Self
+        }
+    }
+    impl Drop for OnFat {
+        fn drop(&mut self) {
+            ON_FAT.set(false);
+        }
+    }
+
+    /// On FAT the index comes from the folder of a file and its entry there, and a time has steps
+    /// of two seconds.
+    pub(super) fn as_on_fat(path: &Path, found: Found) -> Found {
+        if !ON_FAT.get() {
+            return found;
+        }
+        let mut place = DefaultHasher::new();
+        path.parent().and_then(Path::file_name).hash(&mut place);
+        path.file_name().hash(&mut place);
+        let place = place.finish();
+        Found {
+            identity: [found.identity[0], (place >> 32) as u32, place as u32],
+            stamp: Stamp {
+                size: found.stamp.size,
+                written: found.stamp.written.next_multiple_of(20_000_000),
+            },
+            lasting: false,
+        }
+    }
 
     fn fixture() -> (AppPaths, PathBuf) {
         let root =
@@ -1203,6 +1484,35 @@ mod tests {
     }
 
     #[test]
+    fn a_publication_into_a_folder_that_takes_no_file_says_why() {
+        let (paths, root) = fixture();
+        let mut job = job(&root, uuid::Uuid::new_v4().to_string(), "movie.mp4");
+        let scratch = prepare_work(&job).unwrap();
+        fs::write(&scratch, b"movie bytes").unwrap();
+        job.path = root.join("gone").join("movie.mp4");
+
+        let error = publish(
+            &paths,
+            &job,
+            TransferResult {
+                path: scratch.clone(),
+                bytes: 11,
+                warning: None,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(
+            error
+                .downcast_ref::<std::io::Error>()
+                .map(|error| error.kind()),
+            Some(std::io::ErrorKind::NotFound),
+            "{error:#}"
+        );
+        assert_eq!(fs::read(&scratch).unwrap(), b"movie bytes");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn a_publication_whose_move_failed_keeps_its_claim_until_the_retry_moves_the_file() {
         use std::os::windows::fs::OpenOptionsExt;
         let (paths, root) = fixture();
@@ -1344,6 +1654,208 @@ mod tests {
         fs::write(work.join("movie.mp4.ssdownload.part"), b"unknown").unwrap();
         assert!(remove(&paths, &job, false).is_err());
         assert!(work.join("movie.mp4.ssdownload.part").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_file_a_move_gave_a_new_index_is_still_the_published_one() {
+        let _fat = OnFat::new();
+        let (paths, root) = fixture();
+        let (job, _) = stopped_before_the_journal(&root, "movie.mp4", b"movie bytes");
+        adopt_finished(&paths, &job).unwrap().unwrap();
+        // The app ended before it saved the job as completed.
+        assert_eq!(recovered(&paths, &job.id).unwrap().unwrap().path, job.path);
+
+        let written = fs::metadata(&job.path).unwrap().modified().unwrap();
+        let write_time = |time: SystemTime| {
+            let file = OpenOptions::new().write(true).open(&job.path).unwrap();
+            file.set_modified(time).unwrap();
+        };
+        write_time(written - Duration::from_secs(5 * 60));
+        assert!(remove(&paths, &job, true).is_err());
+        assert!(job.path.exists());
+        // The volume keeps local time, which daylight saving shifts by an hour.
+        write_time(written - Duration::from_secs(60 * 60));
+        remove(&paths, &job, true).unwrap();
+        assert!(!job.path.exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_journal_of_version_1_12_1_names_a_file_with_a_new_index_by_its_size() {
+        let _fat = OnFat::new();
+        let (paths, root) = fixture();
+        let (job, _) = stopped_before_the_journal(&root, "movie.mp4", b"movie bytes");
+        adopt_finished(&paths, &job).unwrap().unwrap();
+        let path = receipt_path(&paths, &job.id).unwrap();
+        let journal = secure::unseal(&fs::read_to_string(&path).unwrap()).unwrap();
+        let mut journal: serde_json::Value = serde_json::from_str(&journal).unwrap();
+        journal.as_object_mut().unwrap().remove("stamp").unwrap();
+        fs::write(&path, secure::seal(journal.to_string()).unwrap()).unwrap();
+
+        fs::write(&job.path, b"another movie").unwrap();
+        assert!(remove(&paths, &job, true).is_err());
+        assert_eq!(fs::read(&job.path).unwrap(), b"another movie");
+        fs::write(&job.path, b"movie bytes").unwrap();
+        remove(&paths, &job, true).unwrap();
+        assert!(!job.path.exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_playlist_folder_a_move_gave_a_new_index_is_told_from_a_foreign_one() {
+        let _fat = OnFat::new();
+        let (paths, root) = fixture();
+        let job = job(&root, uuid::Uuid::new_v4().to_string(), "Playlist");
+        claim(&job.path, &job.id).unwrap();
+        let scratch = prepare_work(&job).unwrap();
+        fs::create_dir(&scratch).unwrap();
+        fs::write(scratch.join("1.mp4"), b"first").unwrap();
+        fs::write(scratch.join("2.mp4"), b"second").unwrap();
+        let result = TransferResult {
+            path: scratch,
+            bytes: 11,
+            warning: None,
+        };
+        publish(&paths, &job, result).unwrap();
+        assert_eq!(recovered(&paths, &job.id).unwrap().unwrap().path, job.path);
+
+        let aside = root.join("out").join("aside");
+        fs::rename(&job.path, &aside).unwrap();
+        fs::create_dir(&job.path).unwrap();
+        fs::write(job.path.join("own.txt"), b"user file").unwrap();
+        assert!(remove(&paths, &job, true).is_err());
+        assert_eq!(fs::read(job.path.join("own.txt")).unwrap(), b"user file");
+
+        fs::remove_dir_all(&job.path).unwrap();
+        fs::rename(&aside, &job.path).unwrap();
+        remove(&paths, &job, true).unwrap();
+        assert!(!job.path.exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// The profile in the folder `name` of `root`, with a queue.
+    fn profile(root: &Path, name: &str) -> (PathBuf, Claimant) {
+        let path = root.join(name);
+        fs::create_dir_all(&path).unwrap();
+        fs::write(path.join(crate::paths::DATABASE_FILE), b"queue").unwrap();
+        let claimant = Claimant::of(&path).unwrap();
+        (path, claimant)
+    }
+
+    #[test]
+    fn the_claim_of_a_deleted_profile_gives_way_to_one_job() {
+        let (_, root) = fixture();
+        let output = root.join("out").join("file.bin");
+        let (path, deleted) = profile(&root, "deleted");
+        let (_, own) = profile(&root, "own");
+        let (_, third) = profile(&root, "third");
+        claim_for(&output, "a job of the deleted profile", Some(&deleted)).unwrap();
+        assert!(claim_for(&output, "too early", Some(&own)).is_err());
+
+        fs::remove_dir_all(path).unwrap();
+        claim_for(&output, "first", Some(&own)).unwrap();
+        assert!(claim_for(&output, "second", Some(&third)).is_err());
+        assert_eq!(fs::read_to_string(claim_path(&output)).unwrap(), "first");
+        release(&output, "first").unwrap();
+        claim_for(&output, "second", Some(&third)).unwrap();
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_new_profile_in_the_folder_of_a_deleted_one_takes_over_its_claims() {
+        use std::os::windows::fs::FileTimesExt;
+        let (_, root) = fixture();
+        let output = root.join("out").join("file.bin");
+        let (path, deleted) = profile(&root, "profile");
+        claim_for(&output, "old job", Some(&deleted)).unwrap();
+        fs::remove_dir_all(&path).unwrap();
+
+        let (path, own) = profile(&root, "profile");
+        let queue = path.join(crate::paths::DATABASE_FILE);
+        let queue = OpenOptions::new().write(true).open(queue).unwrap();
+        let later = SystemTime::now() + Duration::from_secs(60);
+        queue
+            .set_times(fs::FileTimes::new().set_created(later))
+            .unwrap();
+        claim_for(&output, "new job", Some(&own)).unwrap();
+        assert_eq!(fs::read_to_string(claim_path(&output)).unwrap(), "new job");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_download_gets_the_name_a_deleted_profile_reserved() {
+        let (paths, root) = fixture();
+        let out = root.join("out");
+        let (path, deleted) = profile(&root, "deleted");
+        let (_, live) = profile(&root, "live");
+        claim_for(&out.join("free.bin"), "old job", Some(&deleted)).unwrap();
+        claim_for(&out.join("taken.bin"), "old job", Some(&live)).unwrap();
+        fs::remove_dir_all(path).unwrap();
+
+        let engine = crate::engine::Engine::open(paths.clone()).unwrap();
+        for name in ["free.bin", "taken.bin"] {
+            let request = AddRequest {
+                url: format!("https://files.example/{name}"),
+                filename: Some(name.into()),
+                directory: Some(out.clone()),
+                start_at: Some(chrono::Utc::now().timestamp() + 3600),
+                ..Default::default()
+            };
+            engine.add(request).unwrap();
+        }
+        engine.shutdown();
+        let mut store = crate::store::Store::open(&paths.database).unwrap();
+        let jobs = store.load_jobs().unwrap();
+        drop(store);
+        let given = |path: PathBuf| jobs.iter().any(|job| job.path == path);
+        assert!(given(out.join("free.bin")));
+        assert!(given(crate::output::numbered(&out.join("taken.bin"), 1)));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_claim_stands_while_its_profile_may_still_be_there() {
+        let (_, root) = fixture();
+        let (_, own) = profile(&root, "own");
+        let stands = |claimant: Option<&Claimant>, profile_id: Option<&str>| {
+            let output = root.join("out").join("file.bin");
+            claim_for(&output, "old job", claimant).unwrap();
+            if let Some(claimant) = claimant {
+                let path = claimant.profile.join(PROFILE_ID_FILE);
+                match profile_id {
+                    Some(id) => fs::write(path, id).unwrap(),
+                    None => drop(fs::remove_file(path)),
+                }
+            }
+            let refused = claim_for(&output, "new job", Some(&own)).is_err();
+            release(&output, "old job").unwrap();
+            refused
+        };
+        // Version 1.12.1 names no profile.
+        assert!(stands(None, None));
+        // The queue is there, but the id was lost, or made anew after that.
+        let (path, live) = profile(&root, "live");
+        assert!(stands(Some(&live), None));
+        assert!(stands(Some(&live), Some("another id")));
+
+        fs::remove_dir_all(path).unwrap();
+        let elsewhere = |computer: &str, volume: u32, id: &str| Claimant {
+            computer: computer.into(),
+            volume,
+            profile: live.profile.clone(),
+            id: id.into(),
+        };
+        let another_computer = elsewhere("another computer", live.volume, &live.id);
+        assert!(stands(Some(&another_computer), None));
+        let absent_volume = elsewhere(&live.computer, !live.volume, &live.id);
+        assert!(stands(Some(&absent_volume), None));
+        // This profile was moved to another folder.
+        let moved = elsewhere(&live.computer, live.volume, &own.id);
+        assert!(stands(Some(&moved), None));
+        // Without any of these doubts it gives way.
+        claim_for(&root.join("out").join("last.bin"), "old job", Some(&live)).unwrap();
+        claim_for(&root.join("out").join("last.bin"), "new job", Some(&own)).unwrap();
         fs::remove_dir_all(root).unwrap();
     }
 
