@@ -101,12 +101,10 @@ impl Receipt {
         Ok(alike && found.identity[0] == self.identity[0])
     }
 
-    /// `is_at` for a file that is to be deleted: one that only its size would name can be another.
-    fn may_delete(&self, path: &Path) -> Result<bool> {
-        if self.stamp.is_none() && !self.directory {
-            return Ok(look(path)?.identity == self.identity);
-        }
-        self.is_at(path)
+    /// Whether the file or folder at `path`, for which `is_at` holds, may be deleted: a file that
+    /// only its size names can be another.
+    fn is_proven_at(&self, path: &Path) -> Result<bool> {
+        Ok(self.stamp.is_some() || self.directory || look(path)?.identity == self.identity)
     }
 }
 fn wide(path: &Path) -> Vec<u16> {
@@ -890,7 +888,7 @@ pub(crate) fn remove(paths: &AppPaths, job: &Job, delete_final: bool) -> Result<
     if delete_final {
         if let Some(receipt) = read_receipt(paths, &job.id)? {
             if receipt.target.exists() {
-                if !receipt.may_delete(&receipt.target)? {
+                if !receipt.is_at(&receipt.target)? {
                     bail!(
                         "{}",
                         crate::i18n::ui(
@@ -898,6 +896,9 @@ pub(crate) fn remove(paths: &AppPaths, job: &Job, delete_final: bool) -> Result<
                             "The final file has changed; it was not deleted"
                         )
                     )
+                }
+                if !receipt.is_proven_at(&receipt.target)? {
+                    bail!(unproven_text());
                 }
                 if receipt.directory {
                     for entry in &receipt.files {
@@ -942,6 +943,14 @@ pub(crate) fn remove(paths: &AppPaths, job: &Job, delete_final: bool) -> Result<
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),
         _ => Ok(()),
     }
+}
+/// Said of a file that has the place and the size of the finished one and nothing that proves it:
+/// a record of version 1.12.1 has only the index, which a move on FAT and exFAT changes.
+fn unproven_text() -> &'static str {
+    crate::i18n::ui(
+        "Bu dosyanın uygulamanın indirdiği dosya olduğu kanıtlanamıyor; silinmedi. Dosyayı kendiniz silebilirsiniz",
+        "The app cannot prove that this is the file it downloaded, so it was not deleted; you can delete it yourself",
+    )
 }
 pub(crate) fn acknowledge(paths: &AppPaths, job: &Job) -> Result<()> {
     release_names(paths, job)?;
@@ -2272,18 +2281,38 @@ pub(crate) mod tests {
         let (paths, root) = fixture();
         let (job, _) = stopped_before_the_journal(&root, "movie.mp4", b"movie bytes");
         adopt_finished(&paths, &job).unwrap().unwrap();
-        let path = receipt_path(&paths, &job.id).unwrap();
-        let journal = secure::unseal(&fs::read_to_string(&path).unwrap()).unwrap();
-        let mut journal: serde_json::Value = serde_json::from_str(&journal).unwrap();
-        journal.as_object_mut().unwrap().remove("stamp").unwrap();
-        fs::write(&path, secure::seal(journal.to_string()).unwrap()).unwrap();
+        edit_journal(&paths, &job.id, |journal| {
+            journal.as_object_mut().unwrap().remove("stamp").unwrap();
+        });
 
         assert_eq!(recovered(&paths, &job.id).unwrap().unwrap().path, job.path);
+        let refusal = || remove(&paths, &job, true).unwrap_err().to_string();
         // Another file can have the size as well, so the size deletes none.
         fs::write(&job.path, b"other bytes").unwrap();
-        assert!(remove(&paths, &job, true).is_err());
+        assert_eq!(refusal(), unproven_text());
         assert_eq!(fs::read(&job.path).unwrap(), b"other bytes");
+        // One of another size is another file, whatever index it has.
+        fs::write(&job.path, b"another movie").unwrap();
+        assert_ne!(refusal(), unproven_text());
+        let identity = look(&job.path).unwrap().identity;
+        edit_journal(&paths, &job.id, |journal| {
+            journal["identity"] = serde_json::json!(identity);
+        });
+        assert_ne!(refusal(), unproven_text());
+        assert_eq!(fs::read(&job.path).unwrap(), b"another movie");
+        // The index names the file on a server that keeps it through a move.
+        fs::write(&job.path, b"movie bytes").unwrap();
+        remove(&paths, &job, true).unwrap();
+        assert!(!job.path.exists());
         fs::remove_dir_all(root).unwrap();
+    }
+
+    fn edit_journal(paths: &AppPaths, id: &str, edit: impl FnOnce(&mut serde_json::Value)) {
+        let path = receipt_path(paths, id).unwrap();
+        let journal = secure::unseal(&fs::read_to_string(&path).unwrap()).unwrap();
+        let mut journal = serde_json::from_str(&journal).unwrap();
+        edit(&mut journal);
+        fs::write(&path, secure::seal(journal.to_string()).unwrap()).unwrap();
     }
 
     #[test]
