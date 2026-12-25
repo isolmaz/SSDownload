@@ -5,7 +5,7 @@ use ssdownload::{
     app::App,
     bridge, extension, gui,
     i18n::{self, ui},
-    install,
+    install, logging,
     model::*,
     paths::AppPaths,
 };
@@ -369,6 +369,7 @@ fn run(args: &[String]) -> Result<()> {
         }
     }
     let _instance = instance;
+    log_panics(paths.base_dir.join("logs"));
     let app = App::open(paths)?;
     bridge::start_or_warn(&app);
     let result = gui::run(app.clone(), has(args, "--background"));
@@ -908,6 +909,57 @@ fn diagnose_from_log(args: &[String]) -> Result<()> {
 fn wide(value: &str) -> Vec<u16> {
     value.encode_utf16().chain(Some(0)).collect()
 }
+
+/// Writes every panic to `panic.log` in the `logs` folder, unless logging is off. The thread that
+/// panics writes it: a panic in a window procedure ends the process at once, before the log's own
+/// thread gets to an event.
+fn log_panics(logs: PathBuf) {
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic| {
+        if logging::level() != Some(logging::Level::Off) {
+            let payload = panic.payload();
+            let message = payload
+                .downcast_ref::<&str>()
+                .copied()
+                .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+                .unwrap_or_default();
+            let place = panic.location().map(ToString::to_string).unwrap_or_default();
+            let thread = std::thread::current();
+            let line = panic_line(thread.name().unwrap_or("unnamed"), &place, message);
+            let _ = append_panic(&logs, &line);
+        }
+        default(panic);
+    }));
+}
+
+/// A panic as one line. The message can hold what the program was working on, so it goes through
+/// the redaction of the log and names no address at all.
+fn panic_line(thread: &str, place: &str, message: &str) -> String {
+    let message = logging::sanitize(message)
+        .split(' ')
+        .map(|word| if word.contains("://") { "[address]" } else { word })
+        .collect::<Vec<_>>()
+        .join(" ");
+    format!(
+        "{} {} thread={thread} at={place} {message}\r\n",
+        chrono::Local::now().format("%Y-%m-%dT%H:%M:%S%:z"),
+        env!("CARGO_PKG_VERSION"),
+    )
+}
+
+/// Adds `line` to the panic log, which starts anew at 1 MiB.
+fn append_panic(logs: &std::path::Path, line: &str) -> io::Result<()> {
+    std::fs::create_dir_all(logs)?;
+    let file = logs.join("panic.log");
+    let full = std::fs::metadata(&file).is_ok_and(|data| data.len() >= 1024 * 1024);
+    let mut options = std::fs::OpenOptions::new();
+    if full {
+        options.write(true).truncate(true);
+    } else {
+        options.append(true).create(true);
+    }
+    options.open(file)?.write_all(line.as_bytes())
+}
 fn attach_console() {
     unsafe {
         let output = GetStdHandle(STD_OUTPUT_HANDLE);
@@ -932,6 +984,31 @@ mod tests {
 
     fn argv(items: &[&str]) -> Vec<String> {
         items.iter().map(|item| item.to_string()).collect()
+    }
+
+    #[test]
+    fn a_panic_is_in_the_log_folder_at_once_and_names_no_address() {
+        let logs = std::env::temp_dir().join(format!("ssdownload-panic-{}", uuid::Uuid::new_v4()));
+        log_panics(logs.clone());
+        let address = "https://user:secret@files.example/a.zip?token=abc";
+        let panicked = std::thread::Builder::new()
+            .name("painter".into())
+            .spawn(move || panic!("no row for {address}\nin the list"))
+            .unwrap()
+            .join();
+        drop(std::panic::take_hook());
+        assert!(panicked.is_err());
+        let log = std::fs::read_to_string(logs.join("panic.log")).unwrap();
+        let line = log
+            .lines()
+            .find(|line| line.contains("thread=painter"))
+            .unwrap_or_else(|| panic!("the panic is written: {log}"));
+        assert!(line.contains("main.rs:"), "where it happened: {line}");
+        assert!(line.ends_with("no row for [address] in the list"), "{line}");
+        for secret in ["secret", "token", "files.example"] {
+            assert!(!log.contains(secret), "{secret} is in {log}");
+        }
+        std::fs::remove_dir_all(logs).unwrap();
     }
 
     #[test]
