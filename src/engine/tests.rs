@@ -5688,8 +5688,10 @@ mod retry_budget {
             "{:?}",
             job.error
         );
-        // Each attempt sends the HEAD probe and gives up on its answer.
-        assert_eq!(server.log().len(), 3);
+        // Each attempt gives up on the answers to its HEAD probe and to the ranged GET that
+        // follows a refused HEAD.
+        assert_eq!(attempts_made(&server), 3);
+        assert_eq!(server.log().len(), 2 * 3);
         engine.shutdown();
     }
 
@@ -6227,13 +6229,17 @@ mod retry_budget {
         // The reports are those of the app's HLS downloader: a failed attempt has reported its
         // stored segments and the part of a segment still coming, and the next attempt starts
         // from the stored segments. The server holds every answer back for two seconds, so each
-        // attempt waits while its reports go in, and answers the first attempt's probe with 500.
+        // attempt waits while its reports go in, and answers the first attempt's probe, a HEAD and
+        // a GET, with 500.
         let server = Server::start(Config {
             size: 64 * 1024,
-            scripted: vec![Scripted {
-                status: 500,
-                retry_after: None,
-            }],
+            scripted: vec![
+                Scripted {
+                    status: 500,
+                    retry_after: None,
+                };
+                2
+            ],
             latency: Some(Duration::from_secs(2)),
             ..Config::default()
         });
@@ -6585,19 +6591,21 @@ mod retry_budget {
         engine.shutdown();
     }
 
-    /// A job whose first pass met a digest it did not match and whose second pass was refused:
-    /// the server answers the second `HEAD` with 404. `differ` makes the next pass serve other
-    /// bytes than the first; otherwise the bytes stay the same and only the digest is stale.
+    /// A job whose first pass met a digest it did not match and whose second pass met an outage:
+    /// the server answers its `HEAD` and the `GET` that follows with 500, and the job may not
+    /// retry by itself. `differ` makes the next pass serve other bytes than the first; otherwise
+    /// the bytes stay the same and only the digest is stale.
     fn failed_in_its_second_pass(root: &TempDir, differ: bool) -> (Engine, Server, Job) {
         let size = MIB;
         let server = Server::start(Config {
             size,
             extra_headers: vec![repr_digest_header(3, size)],
             switch_version_at_head: differ.then_some(2),
-            head_statuses: vec![None, Some(404)],
+            // The first pass sends a HEAD and a GET.
+            statuses: vec![(2, 500), (3, 500)],
             ..Config::default()
         });
-        let engine = engine_with_retry_limit(&root.0, 20);
+        let engine = engine_with_retry_limit(&root.0, 0);
         let id = add_download(&engine, &server, &root.0.join("out"), None);
         let job = finished_job(&engine, &id);
         assert_eq!(job.state, JobState::Failed, "{:?}", job.error);
@@ -6609,13 +6617,12 @@ mod retry_budget {
             "{:?}",
             job.error
         );
-        // The re-download was granted and recorded before the first bytes were discarded, and
-        // the failed pass left nothing else.
+        // The re-download is recorded as used, and the first copy stays until the bytes of the
+        // second one arrive.
         let kept = kept_in(&job);
-        assert!(
-            kept.iter().all(|name| name.ends_with(".digest-retry")) && kept.len() == 1,
-            "{kept:?}"
-        );
+        for suffix in [".digest-retry", ".ssdownload.part"] {
+            assert!(kept.iter().any(|name| name.ends_with(suffix)), "{kept:?}");
+        }
         assert_eq!(server.body_bytes_sent(), size);
         (engine, server, job)
     }
@@ -6691,17 +6698,20 @@ mod retry_budget {
 
     #[test]
     fn a_progressing_attempt_without_throttling_gives_the_connections_back_to_the_next_attempt() {
-        // Four connections are configured. The HEAD of the first attempt is answered 500, which
-        // halves the cap to two. The second attempt downloads the first half and loses the
-        // second one three times: it kept bytes and met no 429 or 503, so the cap is restored
+        // Four connections are configured. The first attempt's probe, a HEAD and a GET, is answered
+        // 500, which halves the cap to two. The second attempt downloads the first half and loses
+        // the second one three times: it kept bytes and met no 429 or 503, so the cap is restored
         // and the third attempt splits what is left over four connections instead of two.
         let size = 16 * MIB;
         let server = Server::start(Config {
             size,
-            scripted: vec![Scripted {
-                status: 500,
-                retry_after: None,
-            }],
+            scripted: vec![
+                Scripted {
+                    status: 500,
+                    retry_after: None,
+                };
+                2
+            ],
             cut_body: Some(CutBody {
                 after_bytes: 256 * 1024,
                 responses: 3,
