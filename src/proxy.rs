@@ -3,18 +3,23 @@
 //! `Settings.proxy` picks `system` (the Windows static proxy of the current user),
 //! `none` or `manual` (`http://` / `socks5://` with optional credentials). The resolved
 //! choice is process-wide: libcurl handles apply it when they are created, and the media
-//! tools' loopback proxy opens its outbound tunnels through it. PAC scripts are not
-//! evaluated; a `system` profile that only has an automatic-configuration script connects
-//! directly.
+//! tools' loopback proxy opens its outbound tunnels through it. `system` is read from
+//! Windows for every connection, so a proxy that changes with the network applies at once.
+//! PAC scripts are not evaluated; a `system` profile that only has an automatic-configuration
+//! script connects directly.
 
 use crate::model::ProxySettings;
 use anyhow::{bail, Context, Result};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use std::{
-    io::{Read, Write},
-    net::{TcpStream, ToSocketAddrs},
-    sync::{Arc, RwLock},
-    time::Duration,
+    io::{self, Read, Write},
+    net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs},
+    sync::{
+        mpsc::{self, RecvTimeoutError},
+        Arc, RwLock,
+    },
+    thread,
+    time::{Duration, Instant},
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,7 +53,12 @@ impl Default for ProxyConfig {
     }
 }
 
-static CURRENT: RwLock<Option<Arc<ProxyConfig>>> = RwLock::new(None);
+enum Selection {
+    System,
+    Fixed(Arc<ProxyConfig>),
+}
+
+static CURRENT: RwLock<Option<Selection>> = RwLock::new(None);
 
 /// Resolves and installs the proxy selected by `settings`. An unusable selection (an
 /// unreadable password, a malformed system entry) falls back to a direct connection and
@@ -58,16 +68,20 @@ pub(crate) fn configure(settings: &ProxySettings) -> Result<()> {
         Ok(config) => (config, Ok(())),
         Err(error) => (ProxyConfig::default(), Err(error)),
     };
-    *CURRENT.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(config));
+    let selection = match settings.mode.as_str() {
+        "none" | "manual" => Selection::Fixed(Arc::new(config)),
+        _ => Selection::System,
+    };
+    *CURRENT.write().unwrap_or_else(|e| e.into_inner()) = Some(selection);
     result
 }
 
 pub(crate) fn current() -> Arc<ProxyConfig> {
-    CURRENT
-        .read()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone()
-        .unwrap_or_default()
+    match &*CURRENT.read().unwrap_or_else(|e| e.into_inner()) {
+        Some(Selection::System) => Arc::new(system_proxy().unwrap_or_default()),
+        Some(Selection::Fixed(config)) => Arc::clone(config),
+        None => Arc::default(),
+    }
 }
 
 fn resolve(settings: &ProxySettings) -> Result<ProxyConfig> {
@@ -85,6 +99,7 @@ fn resolve(settings: &ProxySettings) -> Result<ProxyConfig> {
                     "Proxy sunucusu eksik",
                     "The proxy address has no host name",
                 ))?
+                .trim_matches(['[', ']'])
                 .to_owned();
             let port = url.port_or_known_default().context(crate::i18n::ui(
                 "Proxy portu eksik",
@@ -130,23 +145,16 @@ fn credentials(username: &str, sealed: &str) -> Result<Option<(String, String)>>
     Ok(Some((username.to_owned(), password)))
 }
 
-/// The current user's WinINET static proxy (`ProxyEnable`, `ProxyServer`,
-/// `ProxyOverride`).
+/// The current user's WinINET static proxy. An entry without an HTTP proxy, a SOCKS-only one
+/// for example, is an error.
 fn system_proxy() -> Result<ProxyConfig> {
-    let key = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
-        .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Internet Settings");
-    let Ok(key) = key else {
+    let Some((server, bypass)) = system_entry() else {
         return Ok(ProxyConfig::default());
     };
-    let enabled: u32 = key.get_value("ProxyEnable").unwrap_or(0);
-    if enabled == 0 {
-        return Ok(ProxyConfig::default());
-    }
-    let server: String = key.get_value("ProxyServer").unwrap_or_default();
-    let bypass: String = key.get_value("ProxyOverride").unwrap_or_default();
-    let Some((host, port)) = parse_system_server(&server) else {
-        return Ok(ProxyConfig::default());
-    };
+    let (host, port) = parse_system_server(&server).context(crate::i18n::ui(
+        "Windows proxy ayarında kullanılabilir bir HTTP proxy yok",
+        "The Windows proxy setting names no HTTP proxy that can be used",
+    ))?;
     Ok(ProxyConfig {
         upstream: Upstream::Http {
             host,
@@ -161,7 +169,25 @@ fn system_proxy() -> Result<ProxyConfig> {
     })
 }
 
-/// `host:port`, or the `https=` (then `http=`) entry of a per-protocol list.
+/// `ProxyServer` and `ProxyOverride` while the proxy is switched on and has a server.
+fn system_entry() -> Option<(String, String)> {
+    #[cfg(test)]
+    if let Some(entry) = tests::SYSTEM_ENTRY.with_borrow(Clone::clone) {
+        return Some(entry);
+    }
+    let key = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
+        .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Internet Settings")
+        .ok()?;
+    let enabled: u32 = key.get_value("ProxyEnable").unwrap_or(0);
+    let server: String = key.get_value("ProxyServer").unwrap_or_default();
+    if enabled == 0 || server.trim().is_empty() {
+        return None;
+    }
+    Some((server, key.get_value("ProxyOverride").unwrap_or_default()))
+}
+
+/// `host:port`, or the `https=` (then `http=`) entry of a per-protocol list. An entry without a
+/// port means port 80.
 fn parse_system_server(value: &str) -> Option<(String, u16)> {
     let value = value.trim();
     let entry = if value.contains('=') {
@@ -186,8 +212,11 @@ fn parse_system_server(value: &str) -> Option<(String, u16)> {
         .strip_prefix("http://")
         .unwrap_or(&entry)
         .trim_end_matches('/');
-    let (host, port) = entry.rsplit_once(':')?;
-    let port = port.parse().ok()?;
+    let (host, port) = match entry.rsplit_once(':') {
+        // The colon before `]` belongs to an IPv6 address.
+        Some((host, port)) if !port.ends_with(']') => (host, port.parse().ok()?),
+        _ => (entry, 80),
+    };
     let host = host.trim_start_matches('[').trim_end_matches(']');
     (!host.is_empty()).then(|| (host.to_owned(), port))
 }
@@ -223,47 +252,74 @@ impl ProxyConfig {
         })
     }
 
-    /// Applies the proxy to a libcurl handle about to fetch from `host` (`None` when the
-    /// host is not known yet). A direct choice sets an explicit empty proxy so libcurl
-    /// never picks one up from the environment.
-    pub(crate) fn apply(&self, easy: &mut curl::easy::Easy, host: Option<&str>, ftp: bool) {
-        let upstream = match host {
-            Some(host) => self.upstream_for(host),
-            None => &self.upstream,
-        };
-        let _ = match upstream {
-            Upstream::Direct => easy.proxy(""),
-            // libcurl would translate FTP into HTTP requests through an HTTP proxy;
-            // FTP stays direct there and only uses a SOCKS tunnel.
-            Upstream::Http { .. } if ftp => easy.proxy(""),
-            Upstream::Http {
-                host,
-                port,
-                credentials,
-            } => easy
-                .proxy(&format!("http://{}:{port}", bracket(host)))
-                .and_then(|_| apply_credentials(easy, credentials.as_ref())),
-            Upstream::Socks5 {
-                host,
-                port,
-                credentials,
-            } => easy
-                .proxy(&format!("socks5h://{}:{port}", bracket(host)))
-                .and_then(|_| apply_credentials(easy, credentials.as_ref())),
-        };
+    /// The host name of the proxy server.
+    pub(crate) fn server(&self) -> Option<&str> {
+        match &self.upstream {
+            Upstream::Direct => None,
+            Upstream::Http { host, .. } | Upstream::Socks5 { host, .. } => Some(host),
+        }
     }
 
-    /// Opens a TCP tunnel to `host:port` through the configured upstream.
-    pub(crate) fn connect(&self, host: &str, port: u16, timeout: Duration) -> Result<TcpStream> {
+    /// Applies the proxy to a libcurl handle about to fetch from `host`.
+    pub(crate) fn apply(&self, easy: &mut curl::easy::Easy, host: &str, ftp: bool) {
+        apply_upstream(easy, self.upstream_for(host), ftp);
+    }
+
+    /// Applies the proxy to a libcurl handle that starts at `host` and follows redirects on its
+    /// own: libcurl then decides for every host whether it is reached directly.
+    pub(crate) fn apply_with_redirects(&self, easy: &mut curl::easy::Easy, host: &str) {
+        apply_upstream(easy, &self.upstream, false);
+        let _ = easy.noproxy(&self.no_proxy_list(host));
+    }
+
+    /// The bypass list for libcurl's `CURLOPT_NOPROXY`. For `first`, the host a handle starts
+    /// at, it holds exactly what `bypasses` says. For a host that a redirect leads to it is as
+    /// close as libcurl comes: a name also covers its subdomains, and `<local>` and a `*` inside
+    /// a name cover nothing.
+    fn no_proxy_list(&self, first: &str) -> String {
+        if self.bypass.iter().any(|pattern| pattern == "*") {
+            return "*".into();
+        }
+        let bypassed = self.bypasses(first);
+        let mut list = String::from("localhost,127.0.0.0/8,::1");
+        if bypassed {
+            list.push(',');
+            list.push_str(first);
+        }
+        for pattern in &self.bypass {
+            let Some(entry) = no_proxy_entry(pattern) else {
+                continue;
+            };
+            let covers_first = first
+                .strip_suffix(&entry)
+                .is_some_and(|rest| rest.is_empty() || rest.ends_with('.'));
+            if bypassed || !covers_first {
+                list.push(',');
+                list.push_str(&entry);
+            }
+        }
+        list
+    }
+
+    /// Opens a TCP tunnel to `host:port` through the configured upstream, unless `stop` ends
+    /// the attempt.
+    pub(crate) fn connect(
+        &self,
+        host: &str,
+        port: u16,
+        timeout: Duration,
+        stop: &dyn Fn() -> bool,
+    ) -> Result<TcpStream> {
         match self.upstream_for(host) {
-            Upstream::Direct => connect_direct(host, port, timeout),
+            Upstream::Direct => connect_direct(host, port, timeout, stop),
             Upstream::Http {
                 host: proxy_host,
                 port: proxy_port,
                 credentials,
             } => {
-                let mut stream = connect_direct(proxy_host, *proxy_port, timeout)?;
-                http_connect(&mut stream, host, port, credentials.as_ref(), timeout)?;
+                let mut stream = connect_direct(proxy_host, *proxy_port, timeout, stop)?;
+                let mut proxy = Handshake::new(&mut stream, timeout, stop);
+                http_connect(&mut proxy, host, port, credentials.as_ref())?;
                 Ok(stream)
             }
             Upstream::Socks5 {
@@ -271,12 +327,88 @@ impl ProxyConfig {
                 port: proxy_port,
                 credentials,
             } => {
-                let mut stream = connect_direct(proxy_host, *proxy_port, timeout)?;
-                socks5_connect(&mut stream, host, port, credentials.as_ref(), timeout)?;
+                let mut stream = connect_direct(proxy_host, *proxy_port, timeout, stop)?;
+                let mut proxy = Handshake::new(&mut stream, timeout, stop);
+                socks5_connect(&mut proxy, host, port, credentials.as_ref())?;
                 Ok(stream)
             }
         }
     }
+}
+
+/// A connection to a proxy while the proxy opens the tunnel: a read waits until `deadline` at
+/// most, and only while there is no `stop`.
+struct Handshake<'a> {
+    stream: &'a mut TcpStream,
+    deadline: Instant,
+    stop: &'a dyn Fn() -> bool,
+}
+
+impl<'a> Handshake<'a> {
+    fn new(stream: &'a mut TcpStream, timeout: Duration, stop: &'a dyn Fn() -> bool) -> Self {
+        Self {
+            stream,
+            deadline: Instant::now() + timeout,
+            stop,
+        }
+    }
+}
+
+impl Read for Handshake<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        crate::network::wait_readable(self.stream, self.deadline, self.stop)?;
+        self.stream.read(buffer)
+    }
+}
+
+impl Write for Handshake<'_> {
+    fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+        self.stream.write(buffer)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.stream.flush()
+    }
+}
+
+/// Sets `upstream` as the proxy of a libcurl handle. A direct choice sets an explicit empty
+/// proxy so libcurl never picks one up from the environment.
+fn apply_upstream(easy: &mut curl::easy::Easy, upstream: &Upstream, ftp: bool) {
+    let _ = match upstream {
+        Upstream::Direct => easy.proxy(""),
+        // libcurl would translate FTP into HTTP requests through an HTTP proxy;
+        // FTP stays direct there and only uses a SOCKS tunnel.
+        Upstream::Http { .. } if ftp => easy.proxy(""),
+        Upstream::Http {
+            host,
+            port,
+            credentials,
+        } => easy
+            .proxy(&format!("http://{}:{port}", bracket(host)))
+            .and_then(|_| apply_credentials(easy, credentials.as_ref())),
+        Upstream::Socks5 {
+            host,
+            port,
+            credentials,
+        } => easy
+            .proxy(&format!("socks5h://{}:{port}", bracket(host)))
+            .and_then(|_| apply_credentials(easy, credentials.as_ref())),
+    };
+}
+
+/// A bypass pattern as an entry of libcurl's `CURLOPT_NOPROXY`, which has networks instead of
+/// `10.*` and takes every name for a domain. `None` for a pattern it cannot express.
+fn no_proxy_entry(pattern: &str) -> Option<String> {
+    let network = pattern.trim_end_matches(".*");
+    let octets = network.split('.').count();
+    let numeric = network.split('.').all(|octet| octet.parse::<u8>().is_ok());
+    if network != pattern && numeric && octets < 4 {
+        let rest = ".0".repeat(4 - octets);
+        return Some(format!("{network}{rest}/{}", octets * 8));
+    }
+    let name = pattern.strip_prefix('*').unwrap_or(pattern);
+    let name = name.trim_start_matches('.').trim_matches(['[', ']']);
+    (!name.is_empty() && !name.contains(['*', '<', ',', ' '])).then(|| name.to_owned())
 }
 
 fn bracket(host: &str) -> String {
@@ -325,17 +457,59 @@ fn wildcard_match(pattern: &str, value: &str) -> bool {
     true
 }
 
-fn connect_direct(host: &str, port: u16, timeout: Duration) -> Result<TcpStream> {
-    let addresses = (host, port)
-        .to_socket_addrs()
-        .context(crate::i18n::ui(
-            "Uzak sunucu adı çözümlenemedi",
-            "The remote host name could not be resolved",
-        ))?
-        .collect::<Vec<_>>();
+/// The addresses of `host`. Windows can take many seconds to give a lookup up and cannot be
+/// interrupted, so a name is looked up on a thread of its own, which `stop` leaves behind.
+pub(crate) fn lookup(host: &str, port: u16, stop: &dyn Fn() -> bool) -> Result<Vec<SocketAddr>> {
+    if let Ok(address) = host.parse::<IpAddr>() {
+        return Ok(vec![SocketAddr::new(address, port)]);
+    }
+    let (sender, answer) = mpsc::channel();
+    let name = host.to_owned();
+    thread::Builder::new()
+        .name("ssdownload-lookup".into())
+        .spawn(move || {
+            let found = (name.as_str(), port).to_socket_addrs();
+            let _ = sender.send(found.map(|found| found.collect::<Vec<_>>()));
+        })?;
+    loop {
+        match answer.recv_timeout(Duration::from_millis(50)) {
+            Ok(found) => {
+                return found.context(crate::i18n::ui(
+                    "Uzak sunucu adı çözümlenemedi",
+                    "The remote host name could not be resolved",
+                ));
+            }
+            Err(RecvTimeoutError::Timeout) if !stop() => {}
+            Err(_) => bail!(
+                "{}",
+                crate::i18n::ui(
+                    "Uzak ağ bağlantısı durduruldu",
+                    "The remote network connection was stopped"
+                )
+            ),
+        }
+    }
+}
+
+/// Connects to the first address of `host` that answers. All of them together get `timeout`,
+/// each one that has others after it only a share of what is left.
+fn connect_direct(
+    host: &str,
+    port: u16,
+    timeout: Duration,
+    stop: &dyn Fn() -> bool,
+) -> Result<TcpStream> {
+    let addresses = lookup(host, port, stop)?;
+    let started = Instant::now();
     let mut last = None;
-    for address in addresses {
-        match TcpStream::connect_timeout(&address, timeout) {
+    for (index, address) in addresses.iter().enumerate() {
+        let left = timeout.saturating_sub(started.elapsed());
+        let limit = if index + 1 < addresses.len() {
+            crate::network::address_share(left)
+        } else {
+            left
+        };
+        match crate::network::connect_address(address, limit, stop) {
             Ok(stream) => return Ok(stream),
             Err(error) => last = Some(error),
         }
@@ -349,13 +523,11 @@ fn connect_direct(host: &str, port: u16, timeout: Duration) -> Result<TcpStream>
 }
 
 fn http_connect(
-    stream: &mut TcpStream,
+    stream: &mut Handshake<'_>,
     host: &str,
     port: u16,
     credentials: Option<&(String, String)>,
-    timeout: Duration,
 ) -> Result<()> {
-    stream.set_read_timeout(Some(timeout))?;
     let authority = format!("{}:{port}", bracket(host));
     let mut request = format!("CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\n");
     if let Some((username, password)) = credentials {
@@ -387,7 +559,6 @@ fn http_connect(
         }
         head.push(byte[0]);
     }
-    stream.set_read_timeout(None)?;
     let status = std::str::from_utf8(&head)
         .ok()
         .and_then(|text| text.split_whitespace().nth(1))
@@ -414,13 +585,11 @@ fn http_connect(
 }
 
 fn socks5_connect(
-    stream: &mut TcpStream,
+    stream: &mut Handshake<'_>,
     host: &str,
     port: u16,
     credentials: Option<&(String, String)>,
-    timeout: Duration,
 ) -> Result<()> {
-    stream.set_read_timeout(Some(timeout))?;
     let methods: &[u8] = if credentials.is_some() {
         &[0x00, 0x02]
     } else {
@@ -532,15 +701,35 @@ fn socks5_connect(
     };
     let mut bound = vec![0u8; skip + 2];
     stream.read_exact(&mut bound)?;
-    stream.set_read_timeout(None)?;
     Ok(())
 }
 
 static SITE_LOGINS: RwLock<Vec<crate::model::SiteLogin>> = RwLock::new(Vec::new());
 
-/// Installs the per-host HTTP Basic credentials used by file transfers.
-pub(crate) fn configure_site_logins(logins: &[crate::model::SiteLogin]) {
+/// Installs the per-host HTTP Basic credentials used by file transfers. The answer is a warning
+/// that names the logins whose password this Windows account cannot decrypt, as in a profile that
+/// came from another computer: their servers get no credentials.
+pub(crate) fn configure_site_logins(logins: &[crate::model::SiteLogin]) -> Option<String> {
     *SITE_LOGINS.write().unwrap_or_else(|e| e.into_inner()) = logins.to_vec();
+    let unreadable = logins
+        .iter()
+        .filter(|login| login_password(login).is_err())
+        .map(|login| login.host.trim())
+        .collect::<Vec<_>>();
+    (!unreadable.is_empty()).then(|| {
+        crate::i18n::ui_format!(
+            "Şu site girişlerinin parolası çözülemedi: {hosts}. Site girişleri penceresinden yeniden girin.",
+            "The password of these site logins could not be decrypted: {hosts}. Enter it again under Site logins.",
+            hosts = unreadable.join(", ")
+        )
+    })
+}
+
+fn login_password(login: &crate::model::SiteLogin) -> Result<String> {
+    if login.password.is_empty() {
+        return Ok(String::new());
+    }
+    crate::secure::unseal(&login.password)
 }
 
 /// The credentials for exactly this URL's host: HTTPS always, plain HTTP only when the
@@ -548,12 +737,7 @@ pub(crate) fn configure_site_logins(logins: &[crate::model::SiteLogin]) {
 pub(crate) fn site_login(url: &url::Url) -> Option<(String, String)> {
     let logins = SITE_LOGINS.read().unwrap_or_else(|e| e.into_inner());
     let login = matching_login(&logins, url)?;
-    let password = if login.password.is_empty() {
-        String::new()
-    } else {
-        crate::secure::unseal(&login.password).ok()?
-    };
-    Some((login.username.clone(), password))
+    Some((login.username.clone(), login_password(login).ok()?))
 }
 
 fn matching_login<'a>(
@@ -598,6 +782,21 @@ mod tests {
             Some(("s.example".into(), 3129))
         );
         assert_eq!(parse_system_server("socks=s.example:1080"), None);
+        assert_eq!(parse_system_server("proxy.example:web"), None);
+        // An entry without a port means port 80.
+        for (entry, host, port) in [
+            ("proxy.example", "proxy.example", 80),
+            ("http://proxy.example/", "proxy.example", 80),
+            ("http=h.example;https=s.example", "s.example", 80),
+            ("[::1]", "::1", 80),
+            ("[::1]:3128", "::1", 3128),
+        ] {
+            assert_eq!(
+                parse_system_server(entry),
+                Some((host.into(), port)),
+                "{entry}"
+            );
+        }
         let config = ProxyConfig {
             upstream: Upstream::Http {
                 host: "proxy.example".into(),
@@ -611,6 +810,201 @@ mod tests {
         assert_eq!(config.upstream_for("10.1.2.3"), &Upstream::Direct);
         assert_eq!(config.upstream_for("127.0.0.1"), &Upstream::Direct);
         assert_ne!(config.upstream_for("cdn.example"), &Upstream::Direct);
+    }
+
+    thread_local! {
+        /// `ProxyServer` and `ProxyOverride` as the code under test finds them in Windows.
+        pub(super) static SYSTEM_ENTRY: std::cell::RefCell<Option<(String, String)>> =
+            const { std::cell::RefCell::new(None) };
+    }
+
+    fn http_proxy(host: &str, port: u16) -> Upstream {
+        Upstream::Http {
+            host: host.into(),
+            port,
+            credentials: None,
+        }
+    }
+
+    #[test]
+    fn a_windows_proxy_that_changes_applies_to_the_next_connection() {
+        let windows_has = |server: &str| {
+            SYSTEM_ENTRY.set(Some((server.into(), "<local>;*.corp.example".into())));
+        };
+        windows_has("one.example:8080");
+        configure(&ProxySettings::default()).unwrap();
+        assert_eq!(
+            current().upstream_for("cdn.example"),
+            &http_proxy("one.example", 8080)
+        );
+
+        windows_has("https=two.example:3128");
+        assert_eq!(
+            current().upstream_for("cdn.example"),
+            &http_proxy("two.example", 3128)
+        );
+        assert_eq!(
+            current().upstream_for("files.corp.example"),
+            &Upstream::Direct
+        );
+
+        // Only an entry that cannot be used is reported; connections go direct meanwhile.
+        windows_has("socks=s.example:1080");
+        assert!(configure(&ProxySettings::default()).is_err());
+        assert_eq!(current().upstream_for("cdn.example"), &Upstream::Direct);
+    }
+
+    /// What a handle fetches that starts at `url` and follows redirects while the proxy is
+    /// `config`; the test hosts are all on this computer.
+    fn fetch_with_redirects(config: &ProxyConfig, url: &str, servers: &[(&str, u16)]) {
+        let mut hosts = curl::easy::List::new();
+        for (host, port) in servers {
+            hosts.append(&format!("{host}:{port}:127.0.0.1")).unwrap();
+        }
+        let mut easy = curl::easy::Easy::new();
+        easy.url(url).unwrap();
+        easy.resolve(hosts).unwrap();
+        easy.follow_location(true).unwrap();
+        easy.timeout(Duration::from_secs(15)).unwrap();
+        let url = url::Url::parse(url).unwrap();
+        config.apply_with_redirects(&mut easy, url.host_str().unwrap());
+        easy.perform().unwrap();
+        assert_eq!(easy.response_code().unwrap(), 200);
+    }
+
+    #[test]
+    fn a_handle_that_follows_redirects_keeps_to_the_bypass_list() {
+        let bind = || {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            (listener, port)
+        };
+        let redirect = |to: &str| {
+            format!(
+                "HTTP/1.1 302 Found\r\nLocation: {to}\r\n\
+                 Content-Length: 0\r\nConnection: close\r\n\r\n"
+            )
+        };
+        let config = |port: u16| ProxyConfig {
+            upstream: http_proxy("127.0.0.1", port),
+            bypass: vec!["<local>".into(), "*.corp.example".into()],
+        };
+
+        // A dotless host is reached directly.
+        let ((server, port), (_proxy, proxy_port)) = (bind(), bind());
+        let request = answer_one(server, EMPTY_ANSWER);
+        let url = format!("http://nas:{port}/a");
+        fetch_with_redirects(&config(proxy_port), &url, &[("nas", port)]);
+        assert!(request.join().unwrap().starts_with("GET /a "));
+
+        // From a host behind the proxy to a listed one, and the other way round.
+        let ((server, port), (proxy, proxy_port)) = (bind(), bind());
+        let listed = format!("http://files.corp.example:{port}/b");
+        let through_proxy = answer_one(proxy, redirect(&listed));
+        let direct = answer_one(server, EMPTY_ANSWER);
+        let hosts = [("files.corp.example", port)];
+        fetch_with_redirects(&config(proxy_port), "http://cdn.example/a", &hosts);
+        assert!(through_proxy
+            .join()
+            .unwrap()
+            .starts_with("GET http://cdn.example/a "));
+        assert!(direct.join().unwrap().starts_with("GET /b "));
+
+        let ((server, port), (proxy, proxy_port)) = (bind(), bind());
+        let direct = answer_one(server, redirect("http://cdn.example/b"));
+        let through_proxy = answer_one(proxy, EMPTY_ANSWER);
+        let url = format!("http://files.corp.example:{port}/a");
+        let hosts = [("files.corp.example", port)];
+        fetch_with_redirects(&config(proxy_port), &url, &hosts);
+        assert!(direct.join().unwrap().starts_with("GET /a "));
+        assert!(through_proxy
+            .join()
+            .unwrap()
+            .starts_with("GET http://cdn.example/b "));
+    }
+
+    #[test]
+    fn bypass_patterns_translate_to_what_libcurl_understands() {
+        for (pattern, entry) in [
+            ("nas.example", Some("nas.example")),
+            ("*.corp.example", Some("corp.example")),
+            ("10.*", Some("10.0.0.0/8")),
+            ("192.168.1.*", Some("192.168.1.0/24")),
+            ("172.16.*.*", Some("172.16.0.0/16")),
+            ("[fe80::1]", Some("fe80::1")),
+            ("<local>", None),
+            ("files.*.example", None),
+        ] {
+            assert_eq!(no_proxy_entry(pattern).as_deref(), entry, "{pattern}");
+        }
+    }
+
+    #[test]
+    fn a_stop_ends_the_wait_for_a_proxy_that_never_answers() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        for scheme in ["http", "socks5"] {
+            let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let config = resolve(&ProxySettings {
+                mode: "manual".into(),
+                url: format!("{scheme}://{}", silent.local_addr().unwrap()),
+                ..Default::default()
+            })
+            .unwrap();
+            let stopped = AtomicBool::new(false);
+            thread::scope(|scope| {
+                scope.spawn(|| {
+                    thread::sleep(Duration::from_millis(300));
+                    stopped.store(true, Ordering::Release);
+                });
+                let started = Instant::now();
+                let stop = || stopped.load(Ordering::Acquire);
+                let limit = Duration::from_secs(20);
+                assert!(config.connect("files.example", 443, limit, &stop).is_err());
+                assert!(started.elapsed() < Duration::from_secs(5), "{scheme}");
+            });
+        }
+    }
+
+    /// Reads one request head and answers it with `reply`; the head is the thread's result.
+    fn answer_one(
+        server: std::net::TcpListener,
+        reply: impl Into<String>,
+    ) -> std::thread::JoinHandle<String> {
+        let reply = reply.into();
+        std::thread::spawn(move || {
+            let (mut stream, _) = server.accept().unwrap();
+            let mut head = Vec::new();
+            let mut byte = [0u8; 1];
+            while !head.ends_with(b"\r\n\r\n") && stream.read(&mut byte).unwrap() > 0 {
+                head.push(byte[0]);
+            }
+            stream.write_all(reply.as_bytes()).unwrap();
+            String::from_utf8(head).unwrap()
+        })
+    }
+
+    const EMPTY_ANSWER: &str = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+
+    #[test]
+    fn a_manual_proxy_at_an_ipv6_address_carries_downloads() {
+        let server = std::net::TcpListener::bind("[::1]:0").unwrap();
+        let config = resolve(&ProxySettings {
+            mode: "manual".into(),
+            url: format!("http://[::1]:{}", server.local_addr().unwrap().port()),
+            ..Default::default()
+        })
+        .unwrap();
+        let request = answer_one(server, EMPTY_ANSWER);
+        let mut easy = curl::easy::Easy::new();
+        easy.url("http://files.example/a.bin").unwrap();
+        easy.timeout(Duration::from_secs(15)).unwrap();
+        config.apply(&mut easy, "files.example", false);
+        easy.perform().unwrap();
+        let request = request.join().unwrap();
+        assert!(
+            request.starts_with("GET http://files.example/a.bin "),
+            "{request}"
+        );
     }
 
     #[test]
@@ -676,5 +1070,35 @@ mod tests {
         assert!(!same_host("files.example.com", "files.example.org"));
         assert!(!same_host("files.example.com", "not a host"));
         assert!(!same_host("not a host", "not a host"));
+    }
+    #[test]
+    fn a_profile_that_came_from_another_computer_names_the_logins_it_cannot_use() {
+        use crate::{engine::Engine, model::SiteLogin, paths::AppPaths};
+        let root =
+            std::env::temp_dir().join(format!("ssdownload-site-logins-{}", uuid::Uuid::new_v4()));
+        let paths = AppPaths::new(root.clone()).unwrap();
+        let engine = Engine::open(paths.clone()).unwrap();
+        let login = |host: &str, password: String| SiteLogin {
+            host: host.into(),
+            username: "user".into(),
+            password,
+            allow_http: false,
+        };
+        let mut settings = engine.snapshot().settings;
+        let sealed = crate::secure::seal("secret".into()).unwrap();
+        let foreign = sealed[..sealed.len() / 2].to_owned();
+        settings.site_logins = vec![
+            login("readable.example", sealed),
+            login("foreign.example", foreign),
+        ];
+        engine.update_settings(settings).unwrap();
+        engine.shutdown();
+
+        let engine = Engine::open(paths).unwrap();
+        let warning = engine.snapshot().warning.unwrap_or_default();
+        assert!(warning.contains("foreign.example"), "{warning}");
+        assert!(!warning.contains("readable.example"), "{warning}");
+        engine.shutdown();
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

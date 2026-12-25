@@ -61,8 +61,9 @@ function show(state) {
   lastState = state;
   document.getElementById("detection").checked = state.detectionEnabled === true;
   // The desktop's availability problem (not installed, not running, refused) is stated where the
-  // user looks; the "Open the app" button below is the explicit action that starts it.
-  document.getElementById("status").textContent = state.capabilityError || "";
+  // user looks; the "Open the app" button below is the explicit action that starts it. Without one,
+  // the line says why the page's list may be short.
+  document.getElementById("status").textContent = state.capabilityError || state.notice || "";
   appMissing = state.appMissing === true;
   document.getElementById("setup").hidden = !appMissing;
   document.getElementById("main").hidden = appMissing;
@@ -82,7 +83,7 @@ function show(state) {
     button.append(label, kind);
     button.addEventListener("click", async () => {
       document.getElementById("status").textContent = t("popupOpeningPicker");
-      const reply = await ask("open-media", { index: item.index });
+      const reply = await ask("open-media", { id: item.id });
       if (reply.error) document.getElementById("status").textContent = reply.error;
       else window.close();
     });

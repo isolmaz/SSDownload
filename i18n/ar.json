@@ -352,7 +352,6 @@
   "Invalid executable path": "مسار الملف التنفيذي غير صالح",
   "Invalid file name": "اسم الملف غير صالح",
   "Invalid folder rule ID or host name.": "معرّف قاعدة المجلد أو اسم المضيف غير صالح.",
-  "Invalid folder rule host name": "اسم مضيف قاعدة المجلد غير صالح",
   "Invalid job ID": "معرّف المهمة غير صالح",
   "Invalid local message: {error}": "رسالة محلية غير صالحة: {error}",
   "Invalid or excessively long URL": "عنوان URL غير صالح أو طويل بشكل مفرط",
@@ -1210,7 +1209,6 @@
   "The publication journal does not match": "سجل النشر لا يطابق",
   "The quarantine folder could not be created: {0}": "تعذّر إنشاء مجلد العزل: {0}",
   "The queue completion program was started.": "تم بدء برنامج الإجراء عند اكتمال قائمة الانتظار.",
-  "The queue could not be saved: {error}": "تعذّر حفظ قائمة الانتظار: {error}",
   "The queue could not be saved: {error}. Downloads were stopped.": "تعذّر حفظ قائمة الانتظار: {error}. توقّفت التنزيلات.",
   "The queue data could not be protected with Windows DPAPI": "تعذّر تأمين بيانات قائمة الانتظار باستخدام Windows DPAPI",
   "The queue end time must use HH:MM format": "يجب أن يكون وقت انتهاء قائمة الانتظار بالصيغة HH:MM",
@@ -1797,5 +1795,11 @@
   "<li>Open <b>about:debugging#/runtime/this-firefox</b>.</li><li>Choose <b>Load Temporary Add-on</b>.</li><li>Select the manifest file shown below.</li>": "<li>افتح <b>about:debugging#/runtime/this-firefox</b>.</li><li>اختر <b>Load Temporary Add-on</b>.</li><li>حدد ملف البيان الموضح أدناه.</li>",
   "Open the manifest file": "افتح ملف البيان",
   "A temporary add-on is removed when Firefox closes.": "تُزال الإضافة المؤقتة عند إغلاق Firefox.",
-  "The Firefox Native Messaging manifest could not be written": "تعذر كتابة بيان المراسلة الأصلية لـ Firefox"
+  "The Firefox Native Messaging manifest could not be written": "تعذر كتابة بيان المراسلة الأصلية لـ Firefox",
+  "No connection: downloads are waiting for it to come back": "لا يوجد اتصال: التنزيلات تنتظر عودته",
+  "Not enough space on the destination disk: {0} MiB needed, {1} MiB free, and running downloads will use {2} MiB of it. Free some space or let them finish, then resume.": "المساحة غير كافية على القرص المستهدف: المطلوب {0} MiB، والمتاح {1} MiB، وستستخدم التنزيلات الجارية {2} MiB منها. حرّر بعض المساحة أو انتظر انتهاءها ثم استأنف.",
+  "The download database was damaged; the records that could be read were kept and the damaged file was saved as {0}. Check the list and the settings.": "كانت قاعدة بيانات التنزيلات تالفة؛ تم الاحتفاظ بالسجلات التي أمكنت قراءتها وحفظ الملف التالف باسم {0}. تحقق من القائمة والإعدادات.",
+  "The Windows proxy setting names no HTTP proxy that can be used": "لا يحدد إعداد الوكيل في Windows خادم وكيل HTTP يمكن استخدامه",
+  "A batch pattern can hold at most {limit} ranges. Write square brackets that belong to a file name as %5B and %5D.": "يمكن أن يحتوي النمط الدفعي على {limit} نطاقات كحد أقصى. اكتب الأقواس المربعة التي تنتمي إلى اسم الملف على شكل %5B و%5D.",
+  "The password of these site logins could not be decrypted: {hosts}. Enter it again under Site logins.": "تعذّر فك تشفير كلمة مرور تسجيلات الدخول إلى هذه المواقع: {hosts}. أدخلها مجددًا ضمن تسجيلات دخول المواقع."
 }

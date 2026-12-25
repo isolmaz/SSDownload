@@ -360,7 +360,6 @@ static AR: &[(&str, &str)] = &[
     ("Invalid executable path", "مسار الملف التنفيذي غير صالح"),
     ("Invalid file name", "اسم الملف غير صالح"),
     ("Invalid folder rule ID or host name.", "معرّف قاعدة المجلد أو اسم المضيف غير صالح."),
-    ("Invalid folder rule host name", "اسم مضيف قاعدة المجلد غير صالح"),
     ("Invalid job ID", "معرّف المهمة غير صالح"),
     ("Invalid or excessively long URL", "عنوان URL غير صالح أو طويل بشكل مفرط"),
     ("Invalid proxy mode.", "وضع الخادم الوكيل غير صالح."),
@@ -487,6 +486,7 @@ static AR: &[(&str, &str)] = &[
     ("No active completion countdown.", "لا يوجد عد تنازلي نشط لإجراء الاكتمال."),
     ("No active downloads.", "لا توجد تنزيلات نشطة."),
     ("No capacity for the network connection became free in time", "لم تتوفر سعة للاتصال بالشبكة في الوقت المناسب"),
+    ("No connection: downloads are waiting for it to come back", "لا يوجد اتصال: التنزيلات تنتظر عودته"),
     ("No countdown is active", "لا يوجد عد تنازلي نشط"),
     ("No download is attached to this window.", "لا يوجد تنزيل مرتبط بهذه النافذة."),
     ("No downloadable media format found", "لم يُعثر على تنسيق وسائط قابل للتنزيل"),
@@ -789,6 +789,7 @@ static AR: &[(&str, &str)] = &[
     ("The Windows Job could not be created", "تعذّر إنشاء Windows Job"),
     ("The Windows Job limit could not be set", "تعذّر تعيين حد Windows Job"),
     ("The Windows message loop failed", "فشلت حلقة رسائل Windows"),
+    ("The Windows proxy setting names no HTTP proxy that can be used", "لا يحدد إعداد الوكيل في Windows خادم وكيل HTTP يمكن استخدامه"),
     ("The Zone.Identifier data could not be saved", "تعذّر حفظ بيانات Zone.Identifier"),
     ("The Zone.Identifier data could not be written", "تعذّرت كتابة بيانات Zone.Identifier"),
     ("The action JSON file could not be read", "تعذّرت قراءة ملف إجراء JSON"),
@@ -1875,7 +1876,6 @@ static ES: &[(&str, &str)] = &[
     ("Invalid executable path", "Ruta de ejecutable no válida"),
     ("Invalid file name", "Nombre de archivo no válido"),
     ("Invalid folder rule ID or host name.", "ID o nombre de host de la regla de carpeta no válido."),
-    ("Invalid folder rule host name", "Nombre de host de la regla de carpeta no válido"),
     ("Invalid job ID", "ID de tarea no válido"),
     ("Invalid or excessively long URL", "URL no válida o demasiado larga"),
     ("Invalid proxy mode.", "Modo de proxy no válido."),
@@ -2002,6 +2002,7 @@ static ES: &[(&str, &str)] = &[
     ("No active completion countdown.", "No hay ninguna cuenta atrás de finalización activa."),
     ("No active downloads.", "No hay descargas activas."),
     ("No capacity for the network connection became free in time", "No quedó capacidad libre para la conexión de red a tiempo"),
+    ("No connection: downloads are waiting for it to come back", "Sin conexión: las descargas esperan a que vuelva"),
     ("No countdown is active", "No hay ninguna cuenta atrás activa"),
     ("No download is attached to this window.", "No hay ninguna descarga asociada a esta ventana."),
     ("No downloadable media format found", "No se encontró ningún formato multimedia descargable"),
@@ -2304,6 +2305,7 @@ static ES: &[(&str, &str)] = &[
     ("The Windows Job could not be created", "No se pudo crear el Windows Job"),
     ("The Windows Job limit could not be set", "No se pudo establecer el límite del Windows Job"),
     ("The Windows message loop failed", "Error en el bucle de mensajes de Windows"),
+    ("The Windows proxy setting names no HTTP proxy that can be used", "La configuración de proxy de Windows no indica ningún proxy HTTP utilizable"),
     ("The Zone.Identifier data could not be saved", "No se pudieron guardar los datos de Zone.Identifier"),
     ("The Zone.Identifier data could not be written", "No se pudieron escribir los datos de Zone.Identifier"),
     ("The action JSON file could not be read", "No se pudo leer el archivo JSON de la acción"),
@@ -3390,7 +3392,6 @@ static PT: &[(&str, &str)] = &[
     ("Invalid executable path", "Caminho do executável inválido"),
     ("Invalid file name", "Nome de arquivo inválido"),
     ("Invalid folder rule ID or host name.", "ID de regra de pasta ou nome de host inválido."),
-    ("Invalid folder rule host name", "Nome de host da regra de pasta inválido"),
     ("Invalid job ID", "ID de tarefa inválido"),
     ("Invalid or excessively long URL", "URL inválida ou excessivamente longa"),
     ("Invalid proxy mode.", "Modo de proxy inválido."),
@@ -3517,6 +3518,7 @@ static PT: &[(&str, &str)] = &[
     ("No active completion countdown.", "Nenhuma contagem regressiva de conclusão ativa."),
     ("No active downloads.", "Nenhum download ativo."),
     ("No capacity for the network connection became free in time", "Não ficou disponível capacidade para a conexão de rede a tempo"),
+    ("No connection: downloads are waiting for it to come back", "Sem conexão: os downloads aguardam que ela volte"),
     ("No countdown is active", "Nenhuma contagem regressiva está ativa"),
     ("No download is attached to this window.", "Nenhum download está vinculado a esta janela."),
     ("No downloadable media format found", "Nenhum formato de mídia disponível para download foi encontrado"),
@@ -3819,6 +3821,7 @@ static PT: &[(&str, &str)] = &[
     ("The Windows Job could not be created", "Não foi possível criar o Job do Windows"),
     ("The Windows Job limit could not be set", "Não foi possível definir o limite do Job do Windows"),
     ("The Windows message loop failed", "O loop de mensagens do Windows falhou"),
+    ("The Windows proxy setting names no HTTP proxy that can be used", "A configuração de proxy do Windows não indica nenhum proxy HTTP utilizável"),
     ("The Zone.Identifier data could not be saved", "Não foi possível salvar os dados do Zone.Identifier"),
     ("The Zone.Identifier data could not be written", "Não foi possível gravar os dados do Zone.Identifier"),
     ("The action JSON file could not be read", "Não foi possível ler o arquivo JSON de ação"),
@@ -4905,7 +4908,6 @@ static FR: &[(&str, &str)] = &[
     ("Invalid executable path", "Chemin d'exécutable invalide"),
     ("Invalid file name", "Nom de fichier invalide"),
     ("Invalid folder rule ID or host name.", "Identifiant ou nom d'hôte de règle de dossier invalide."),
-    ("Invalid folder rule host name", "Nom d'hôte de règle de dossier invalide"),
     ("Invalid job ID", "Identifiant de tâche invalide"),
     ("Invalid or excessively long URL", "URL invalide ou excessivement longue"),
     ("Invalid proxy mode.", "Mode de proxy invalide."),
@@ -5032,6 +5034,7 @@ static FR: &[(&str, &str)] = &[
     ("No active completion countdown.", "Aucun compte à rebours de fin n'est actif."),
     ("No active downloads.", "Aucun téléchargement en cours."),
     ("No capacity for the network connection became free in time", "Aucune capacité n'a été libérée à temps pour la connexion réseau"),
+    ("No connection: downloads are waiting for it to come back", "Aucune connexion : les téléchargements attendent son rétablissement"),
     ("No countdown is active", "Aucun compte à rebours n'est actif"),
     ("No download is attached to this window.", "Aucun téléchargement n'est associé à cette fenêtre."),
     ("No downloadable media format found", "Aucun format média téléchargeable trouvé"),
@@ -5334,6 +5337,7 @@ static FR: &[(&str, &str)] = &[
     ("The Windows Job could not be created", "Le Job Windows n'a pas pu être créé"),
     ("The Windows Job limit could not be set", "La limite du Job Windows n'a pas pu être définie"),
     ("The Windows message loop failed", "La boucle de messages Windows a échoué"),
+    ("The Windows proxy setting names no HTTP proxy that can be used", "Le réglage de proxy de Windows n'indique aucun proxy HTTP utilisable"),
     ("The Zone.Identifier data could not be saved", "Les données Zone.Identifier n'ont pas pu être enregistrées"),
     ("The Zone.Identifier data could not be written", "Les données Zone.Identifier n'ont pas pu être écrites"),
     ("The action JSON file could not be read", "Le fichier JSON d'action n'a pas pu être lu"),
@@ -6420,7 +6424,6 @@ static DE: &[(&str, &str)] = &[
     ("Invalid executable path", "Ungültiger Pfad zur ausführbaren Datei"),
     ("Invalid file name", "Ungültiger Dateiname"),
     ("Invalid folder rule ID or host name.", "Ungültige Ordnerregel-ID oder ungültiger Hostname."),
-    ("Invalid folder rule host name", "Ungültiger Hostname für die Ordnerregel"),
     ("Invalid job ID", "Ungültige Auftrags-ID"),
     ("Invalid or excessively long URL", "Ungültige oder zu lange URL"),
     ("Invalid proxy mode.", "Ungültiger Proxy-Modus."),
@@ -6547,6 +6550,7 @@ static DE: &[(&str, &str)] = &[
     ("No active completion countdown.", "Kein aktiver Countdown bis zum Abschluss."),
     ("No active downloads.", "Keine aktiven Downloads."),
     ("No capacity for the network connection became free in time", "Für die Netzwerkverbindung wurde nicht rechtzeitig Kapazität frei"),
+    ("No connection: downloads are waiting for it to come back", "Keine Verbindung: Downloads warten, bis sie wieder da ist"),
     ("No countdown is active", "Kein Countdown ist aktiv"),
     ("No download is attached to this window.", "An dieses Fenster ist kein Download angehängt."),
     ("No downloadable media format found", "Kein herunterladbares Medienformat gefunden"),
@@ -6849,6 +6853,7 @@ static DE: &[(&str, &str)] = &[
     ("The Windows Job could not be created", "Das Windows-Job-Objekt konnte nicht erstellt werden"),
     ("The Windows Job limit could not be set", "Das Limit des Windows-Job-Objekts konnte nicht gesetzt werden"),
     ("The Windows message loop failed", "Die Windows-Nachrichtenschleife ist fehlgeschlagen"),
+    ("The Windows proxy setting names no HTTP proxy that can be used", "Die Windows-Proxyeinstellung nennt keinen verwendbaren HTTP-Proxy"),
     ("The Zone.Identifier data could not be saved", "Die Zone.Identifier-Daten konnten nicht gespeichert werden"),
     ("The Zone.Identifier data could not be written", "Die Zone.Identifier-Daten konnten nicht geschrieben werden"),
     ("The action JSON file could not be read", "Die Aktions-JSON-Datei konnte nicht gelesen werden"),
@@ -7935,7 +7940,6 @@ static ID: &[(&str, &str)] = &[
     ("Invalid executable path", "Jalur executable tidak valid"),
     ("Invalid file name", "Nama file tidak valid"),
     ("Invalid folder rule ID or host name.", "ID atau nama host aturan folder tidak valid."),
-    ("Invalid folder rule host name", "Nama host aturan folder tidak valid"),
     ("Invalid job ID", "ID tugas tidak valid"),
     ("Invalid or excessively long URL", "URL tidak valid atau terlalu panjang"),
     ("Invalid proxy mode.", "Mode proxy tidak valid."),
@@ -8062,6 +8066,7 @@ static ID: &[(&str, &str)] = &[
     ("No active completion countdown.", "Tidak ada hitung mundur penyelesaian yang aktif."),
     ("No active downloads.", "Tidak ada unduhan aktif."),
     ("No capacity for the network connection became free in time", "Tidak ada kapasitas koneksi jaringan yang tersedia tepat waktu"),
+    ("No connection: downloads are waiting for it to come back", "Tidak ada koneksi: unduhan menunggu koneksi kembali"),
     ("No countdown is active", "Tidak ada hitung mundur yang aktif"),
     ("No download is attached to this window.", "Tidak ada unduhan yang terhubung ke jendela ini."),
     ("No downloadable media format found", "Tidak ada format media yang dapat diunduh ditemukan"),
@@ -8364,6 +8369,7 @@ static ID: &[(&str, &str)] = &[
     ("The Windows Job could not be created", "Windows Job tidak dapat dibuat"),
     ("The Windows Job limit could not be set", "Batas Windows Job tidak dapat ditetapkan"),
     ("The Windows message loop failed", "Loop pesan Windows gagal"),
+    ("The Windows proxy setting names no HTTP proxy that can be used", "Setelan proxy Windows tidak menyebutkan proxy HTTP yang dapat digunakan"),
     ("The Zone.Identifier data could not be saved", "Data Zone.Identifier tidak dapat disimpan"),
     ("The Zone.Identifier data could not be written", "Data Zone.Identifier tidak dapat ditulis"),
     ("The action JSON file could not be read", "File JSON tindakan tidak dapat dibaca"),
@@ -9450,7 +9456,6 @@ static RO: &[(&str, &str)] = &[
     ("Invalid executable path", "Cale de executabil invalidă"),
     ("Invalid file name", "Nume de fișier invalid"),
     ("Invalid folder rule ID or host name.", "ID de regulă de dosar sau nume de gazdă invalid."),
-    ("Invalid folder rule host name", "Nume de gazdă al regulii de dosar invalid"),
     ("Invalid job ID", "ID de activitate invalid"),
     ("Invalid or excessively long URL", "URL invalid sau excesiv de lung"),
     ("Invalid proxy mode.", "Mod proxy invalid."),
@@ -9577,6 +9582,7 @@ static RO: &[(&str, &str)] = &[
     ("No active completion countdown.", "Nu există o numărătoare inversă de finalizare activă."),
     ("No active downloads.", "Nu există descărcări active."),
     ("No capacity for the network connection became free in time", "Nu s-a eliberat la timp nicio capacitate pentru conexiunea de rețea"),
+    ("No connection: downloads are waiting for it to come back", "Fără conexiune: descărcările așteaptă revenirea ei"),
     ("No countdown is active", "Nu este activă nicio numărătoare inversă"),
     ("No download is attached to this window.", "Nicio descărcare nu este asociată acestei ferestre."),
     ("No downloadable media format found", "Nu s-a găsit niciun format media descărcabil"),
@@ -9879,6 +9885,7 @@ static RO: &[(&str, &str)] = &[
     ("The Windows Job could not be created", "Obiectul Windows Job nu a putut fi creat"),
     ("The Windows Job limit could not be set", "Limita Windows Job nu a putut fi setată"),
     ("The Windows message loop failed", "Bucla de mesaje Windows a eșuat"),
+    ("The Windows proxy setting names no HTTP proxy that can be used", "Setarea de proxy din Windows nu indică niciun proxy HTTP utilizabil"),
     ("The Zone.Identifier data could not be saved", "Datele Zone.Identifier nu au putut fi salvate"),
     ("The Zone.Identifier data could not be written", "Datele Zone.Identifier nu au putut fi scrise"),
     ("The action JSON file could not be read", "Fișierul JSON de acțiune nu a putut fi citit"),
@@ -10965,7 +10972,6 @@ static ZH: &[(&str, &str)] = &[
     ("Invalid executable path", "无效的可执行文件路径"),
     ("Invalid file name", "无效的文件名"),
     ("Invalid folder rule ID or host name.", "无效的文件夹规则 ID 或主机名。"),
-    ("Invalid folder rule host name", "无效的文件夹规则主机名"),
     ("Invalid job ID", "无效的任务 ID"),
     ("Invalid or excessively long URL", "URL 无效或过长"),
     ("Invalid proxy mode.", "无效的代理模式。"),
@@ -11092,6 +11098,7 @@ static ZH: &[(&str, &str)] = &[
     ("No active completion countdown.", "没有正在进行的完成倒计时。"),
     ("No active downloads.", "没有正在进行的下载。"),
     ("No capacity for the network connection became free in time", "网络连接容量未能及时释放"),
+    ("No connection: downloads are waiting for it to come back", "无网络连接：下载正在等待连接恢复"),
     ("No countdown is active", "没有活动的倒计时"),
     ("No download is attached to this window.", "此窗口未关联任何下载。"),
     ("No downloadable media format found", "未找到可下载的媒体格式"),
@@ -11394,6 +11401,7 @@ static ZH: &[(&str, &str)] = &[
     ("The Windows Job could not be created", "无法创建 Windows 作业"),
     ("The Windows Job limit could not be set", "无法设置 Windows 作业限制"),
     ("The Windows message loop failed", "Windows 消息循环失败"),
+    ("The Windows proxy setting names no HTTP proxy that can be used", "Windows 代理设置中没有可用的 HTTP 代理"),
     ("The Zone.Identifier data could not be saved", "无法保存 Zone.Identifier 数据"),
     ("The Zone.Identifier data could not be written", "无法写入 Zone.Identifier 数据"),
     ("The action JSON file could not be read", "无法读取操作 JSON 文件"),
@@ -12191,6 +12199,9 @@ macro_rules! __ui_template_ar {
     ("1 address exported: {0}") => {
         "تم تصدير عنوان واحد: {0}"
     };
+    ("A batch pattern can hold at most {limit} ranges. Write square brackets that belong to a file name as %5B and %5D.") => {
+        "يمكن أن يحتوي النمط الدفعي على {limit} نطاقات كحد أقصى. اكتب الأقواس المربعة التي تنتمي إلى اسم الملف على شكل %5B و%5D."
+    };
     ("A fragment was skipped; unfinished files discarded: {0} ({1:.1} MB). The stream restarts (attempt {2}, connections: {3}).") => {
         "تم تخطي مقطع؛ الملفات غير المكتملة المتجاهلة: {0} ({1:.1} MB). يُعاد بدء البث (المحاولة {2}، الاتصالات: {3})."
     };
@@ -12358,6 +12369,9 @@ macro_rules! __ui_template_ar {
     };
     ("Not enough free space: {0} MiB needed, {1} MiB available. The downloaded parts were kept.") => {
         "المساحة الحرة غير كافية: المطلوب {0} MiB، والمتاح {1} MiB. تم الاحتفاظ بالأجزاء المُنزَّلة."
+    };
+    ("Not enough space on the destination disk: {0} MiB needed, {1} MiB free, and running downloads will use {2} MiB of it. Free some space or let them finish, then resume.") => {
+        "المساحة غير كافية على القرص المستهدف: المطلوب {0} MiB، والمتاح {1} MiB، وستستخدم التنزيلات الجارية {2} MiB منها. حرّر بعض المساحة أو انتظر انتهاءها ثم استأنف."
     };
     ("Not enough space on the destination disk: {0} MiB needed, {1} MiB free. Free some space and resume.") => {
         "المساحة غير كافية على القرص المستهدف: المطلوب {0} MiB، والمتاح {1} MiB. حرّر بعض المساحة ثم استأنف."
@@ -12563,6 +12577,9 @@ macro_rules! __ui_template_ar {
     ("The download database could not be read; the damaged file was kept as {0} and an empty queue was opened.") => {
         "تعذّرت قراءة قاعدة بيانات التنزيلات؛ تم حفظ الملف التالف باسم {0} وفتح قائمة انتظار فارغة."
     };
+    ("The download database was damaged; the records that could be read were kept and the damaged file was saved as {0}. Check the list and the settings.") => {
+        "كانت قاعدة بيانات التنزيلات تالفة؛ تم الاحتفاظ بالسجلات التي أمكنت قراءتها وحفظ الملف التالف باسم {0}. تحقق من القائمة والإعدادات."
+    };
     ("The download file could not be created: {0}") => {
         "تعذّر إنشاء ملف التنزيل: {0}"
     };
@@ -12683,6 +12700,9 @@ macro_rules! __ui_template_ar {
     ("The owner of the process serving the SSDownload local pipe could not be verified; nothing was sent ({error:#})") => {
         "تعذّر التحقق من مالك العملية التي تخدم الأنبوب المحلي لـ SSDownload؛ لم يُرسل شيء ({error:#})"
     };
+    ("The password of these site logins could not be decrypted: {hosts}. Enter it again under Site logins.") => {
+        "تعذّر فك تشفير كلمة مرور تسجيلات الدخول إلى هذه المواقع: {hosts}. أدخلها مجددًا ضمن تسجيلات دخول المواقع."
+    };
     ("The path to open is invalid: {plain}") => {
         "مسار الفتح غير صالح: {plain}"
     };
@@ -12703,9 +12723,6 @@ macro_rules! __ui_template_ar {
     };
     ("The quarantine folder could not be created: {0}") => {
         "تعذّر إنشاء مجلد العزل: {0}"
-    };
-    ("The queue could not be saved: {error}") => {
-        "تعذّر حفظ قائمة الانتظار: {error}"
     };
     ("The queue could not be saved: {error}. Downloads were stopped.") => {
         "تعذّر حفظ قائمة الانتظار: {error}. توقّفت التنزيلات."
@@ -13060,6 +13077,9 @@ macro_rules! __ui_template_es {
     ("1 address exported: {0}") => {
         "1 dirección exportada: {0}"
     };
+    ("A batch pattern can hold at most {limit} ranges. Write square brackets that belong to a file name as %5B and %5D.") => {
+        "Un patrón por lotes puede contener como máximo {limit} intervalos. Escriba los corchetes que pertenecen al nombre de un archivo como %5B y %5D."
+    };
     ("A fragment was skipped; unfinished files discarded: {0} ({1:.1} MB). The stream restarts (attempt {2}, connections: {3}).") => {
         "Se omitió un fragmento; archivos incompletos descartados: {0} ({1:.1} MB). El flujo se reinicia (intento {2}, conexiones: {3})."
     };
@@ -13227,6 +13247,9 @@ macro_rules! __ui_template_es {
     };
     ("Not enough free space: {0} MiB needed, {1} MiB available. The downloaded parts were kept.") => {
         "Espacio libre insuficiente: se necesitan {0} MiB y hay {1} MiB disponibles. Se conservaron las partes descargadas."
+    };
+    ("Not enough space on the destination disk: {0} MiB needed, {1} MiB free, and running downloads will use {2} MiB of it. Free some space or let them finish, then resume.") => {
+        "No hay espacio suficiente en el disco de destino: se necesitan {0} MiB y hay {1} MiB libres, de los que las descargas en curso usarán {2} MiB. Libere espacio o espere a que terminen y reanude."
     };
     ("Not enough space on the destination disk: {0} MiB needed, {1} MiB free. Free some space and resume.") => {
         "No hay espacio suficiente en el disco de destino: se necesitan {0} MiB y hay {1} MiB libres. Liberar espacio y reanudar."
@@ -13432,6 +13455,9 @@ macro_rules! __ui_template_es {
     ("The download database could not be read; the damaged file was kept as {0} and an empty queue was opened.") => {
         "No se pudo leer la base de datos de descargas; el archivo dañado se conservó como {0} y se abrió una cola vacía."
     };
+    ("The download database was damaged; the records that could be read were kept and the damaged file was saved as {0}. Check the list and the settings.") => {
+        "La base de datos de descargas estaba dañada; se conservaron los registros que se pudieron leer y el archivo dañado se guardó como {0}. Revise la lista y la configuración."
+    };
     ("The download file could not be created: {0}") => {
         "No se pudo crear el archivo de descarga: {0}"
     };
@@ -13552,6 +13578,9 @@ macro_rules! __ui_template_es {
     ("The owner of the process serving the SSDownload local pipe could not be verified; nothing was sent ({error:#})") => {
         "No se pudo verificar el propietario del proceso que atiende el named pipe local de SSDownload; no se envió nada ({error:#})"
     };
+    ("The password of these site logins could not be decrypted: {hosts}. Enter it again under Site logins.") => {
+        "No se pudo descifrar la contraseña de estos inicios de sesión de sitios: {hosts}. Introdúzcala de nuevo en Inicios de sesión en sitios."
+    };
     ("The path to open is invalid: {plain}") => {
         "La ruta que se va a abrir no es válida: {plain}"
     };
@@ -13572,9 +13601,6 @@ macro_rules! __ui_template_es {
     };
     ("The quarantine folder could not be created: {0}") => {
         "No se pudo crear la carpeta de cuarentena: {0}"
-    };
-    ("The queue could not be saved: {error}") => {
-        "No se pudo guardar la cola: {error}"
     };
     ("The queue could not be saved: {error}. Downloads were stopped.") => {
         "No se pudo guardar la cola: {error}. Se detuvieron las descargas."
@@ -13929,6 +13955,9 @@ macro_rules! __ui_template_pt {
     ("1 address exported: {0}") => {
         "1 endereço exportado: {0}"
     };
+    ("A batch pattern can hold at most {limit} ranges. Write square brackets that belong to a file name as %5B and %5D.") => {
+        "Um padrão de lote pode conter no máximo {limit} intervalos. Escreva os colchetes que pertencem ao nome de um arquivo como %5B e %5D."
+    };
     ("A fragment was skipped; unfinished files discarded: {0} ({1:.1} MB). The stream restarts (attempt {2}, connections: {3}).") => {
         "Um segmento foi ignorado; arquivos inacabados descartados: {0} ({1:.1} MB). O fluxo reinicia (tentativa {2}, conexões: {3})."
     };
@@ -14096,6 +14125,9 @@ macro_rules! __ui_template_pt {
     };
     ("Not enough free space: {0} MiB needed, {1} MiB available. The downloaded parts were kept.") => {
         "Espaço livre insuficiente: {0} MiB necessários, {1} MiB disponíveis. As partes baixadas foram mantidas."
+    };
+    ("Not enough space on the destination disk: {0} MiB needed, {1} MiB free, and running downloads will use {2} MiB of it. Free some space or let them finish, then resume.") => {
+        "Espaço insuficiente no disco de destino: {0} MiB necessários, {1} MiB livres, dos quais os downloads em andamento usarão {2} MiB. Libere espaço ou espere que terminem e retome."
     };
     ("Not enough space on the destination disk: {0} MiB needed, {1} MiB free. Free some space and resume.") => {
         "Espaço insuficiente no disco de destino: {0} MiB necessários, {1} MiB livres. Libere espaço e retome."
@@ -14301,6 +14333,9 @@ macro_rules! __ui_template_pt {
     ("The download database could not be read; the damaged file was kept as {0} and an empty queue was opened.") => {
         "Não foi possível ler o banco de dados de downloads; o arquivo danificado foi mantido como {0} e uma fila vazia foi aberta."
     };
+    ("The download database was damaged; the records that could be read were kept and the damaged file was saved as {0}. Check the list and the settings.") => {
+        "O banco de dados de downloads estava danificado; os registros que puderam ser lidos foram mantidos e o arquivo danificado foi salvo como {0}. Verifique a lista e as configurações."
+    };
     ("The download file could not be created: {0}") => {
         "Não foi possível criar o arquivo de download: {0}"
     };
@@ -14421,6 +14456,9 @@ macro_rules! __ui_template_pt {
     ("The owner of the process serving the SSDownload local pipe could not be verified; nothing was sent ({error:#})") => {
         "Não foi possível verificar o dono do processo que atende o pipe local do SSDownload; nada foi enviado ({error:#})"
     };
+    ("The password of these site logins could not be decrypted: {hosts}. Enter it again under Site logins.") => {
+        "Não foi possível descriptografar a senha destes logins de sites: {hosts}. Digite-a novamente em Logins de sites."
+    };
     ("The path to open is invalid: {plain}") => {
         "O caminho a abrir é inválido: {plain}"
     };
@@ -14441,9 +14479,6 @@ macro_rules! __ui_template_pt {
     };
     ("The quarantine folder could not be created: {0}") => {
         "Não foi possível criar a pasta de quarentena: {0}"
-    };
-    ("The queue could not be saved: {error}") => {
-        "Não foi possível salvar a fila: {error}"
     };
     ("The queue could not be saved: {error}. Downloads were stopped.") => {
         "Não foi possível salvar a fila: {error}. Os downloads foram interrompidos."
@@ -14798,6 +14833,9 @@ macro_rules! __ui_template_fr {
     ("1 address exported: {0}") => {
         "1 adresse exportée : {0}"
     };
+    ("A batch pattern can hold at most {limit} ranges. Write square brackets that belong to a file name as %5B and %5D.") => {
+        "Un motif de lot peut contenir au plus {limit} plages. Écrivez les crochets qui font partie d'un nom de fichier sous la forme %5B et %5D."
+    };
     ("A fragment was skipped; unfinished files discarded: {0} ({1:.1} MB). The stream restarts (attempt {2}, connections: {3}).") => {
         "Un fragment a été ignoré ; fichiers inachevés supprimés : {0} ({1:.1} MB). Le flux redémarre (tentative {2}, connexions : {3})."
     };
@@ -14965,6 +15003,9 @@ macro_rules! __ui_template_fr {
     };
     ("Not enough free space: {0} MiB needed, {1} MiB available. The downloaded parts were kept.") => {
         "Espace libre insuffisant : {0} MiB requis, {1} MiB disponibles. Les parties téléchargées ont été conservées."
+    };
+    ("Not enough space on the destination disk: {0} MiB needed, {1} MiB free, and running downloads will use {2} MiB of it. Free some space or let them finish, then resume.") => {
+        "Espace insuffisant sur le disque de destination : {0} MiB requis, {1} MiB disponibles, dont {2} MiB seront utilisés par les téléchargements en cours. Libérez de l'espace ou attendez qu'ils se terminent, puis reprenez."
     };
     ("Not enough space on the destination disk: {0} MiB needed, {1} MiB free. Free some space and resume.") => {
         "Espace insuffisant sur le disque de destination : {0} MiB requis, {1} MiB disponibles. Libérez de l'espace puis reprenez."
@@ -15170,6 +15211,9 @@ macro_rules! __ui_template_fr {
     ("The download database could not be read; the damaged file was kept as {0} and an empty queue was opened.") => {
         "La base de données des téléchargements n'a pas pu être lue ; le fichier endommagé a été conservé sous le nom {0} et une file d'attente vide a été ouverte."
     };
+    ("The download database was damaged; the records that could be read were kept and the damaged file was saved as {0}. Check the list and the settings.") => {
+        "La base de données des téléchargements était endommagée ; les enregistrements lisibles ont été conservés et le fichier endommagé a été enregistré sous le nom {0}. Vérifiez la liste et les paramètres."
+    };
     ("The download file could not be created: {0}") => {
         "Le fichier de téléchargement n'a pas pu être créé : {0}"
     };
@@ -15290,6 +15334,9 @@ macro_rules! __ui_template_fr {
     ("The owner of the process serving the SSDownload local pipe could not be verified; nothing was sent ({error:#})") => {
         "Le propriétaire du processus qui sert le tube local SSDownload n'a pas pu être vérifié ; rien n'a été envoyé ({error:#})"
     };
+    ("The password of these site logins could not be decrypted: {hosts}. Enter it again under Site logins.") => {
+        "Le mot de passe de ces identifiants de sites n'a pas pu être déchiffré : {hosts}. Saisissez-le à nouveau dans Identifiants de connexion aux sites."
+    };
     ("The path to open is invalid: {plain}") => {
         "Le chemin à ouvrir est invalide : {plain}"
     };
@@ -15310,9 +15357,6 @@ macro_rules! __ui_template_fr {
     };
     ("The quarantine folder could not be created: {0}") => {
         "Le dossier de quarantaine n'a pas pu être créé : {0}"
-    };
-    ("The queue could not be saved: {error}") => {
-        "La file d'attente n'a pas pu être enregistrée : {error}"
     };
     ("The queue could not be saved: {error}. Downloads were stopped.") => {
         "La file d'attente n'a pas pu être enregistrée : {error}. Les téléchargements ont été arrêtés."
@@ -15667,6 +15711,9 @@ macro_rules! __ui_template_de {
     ("1 address exported: {0}") => {
         "1 Adresse exportiert: {0}"
     };
+    ("A batch pattern can hold at most {limit} ranges. Write square brackets that belong to a file name as %5B and %5D.") => {
+        "Ein Stapel-Muster kann höchstens {limit} Bereiche enthalten. Schreiben Sie eckige Klammern, die zu einem Dateinamen gehören, als %5B und %5D."
+    };
     ("A fragment was skipped; unfinished files discarded: {0} ({1:.1} MB). The stream restarts (attempt {2}, connections: {3}).") => {
         "Ein Fragment wurde übersprungen; verworfene unvollständige Dateien: {0} ({1:.1} MB). Der Stream startet neu (Versuch {2}, Verbindungen: {3})."
     };
@@ -15834,6 +15881,9 @@ macro_rules! __ui_template_de {
     };
     ("Not enough free space: {0} MiB needed, {1} MiB available. The downloaded parts were kept.") => {
         "Nicht genug freier Speicherplatz: {0} MiB benötigt, {1} MiB verfügbar. Die heruntergeladenen Teile wurden behalten."
+    };
+    ("Not enough space on the destination disk: {0} MiB needed, {1} MiB free, and running downloads will use {2} MiB of it. Free some space or let them finish, then resume.") => {
+        "Auf dem Zieldatenträger ist nicht genug Platz: {0} MiB benötigt, {1} MiB frei, davon brauchen laufende Downloads noch {2} MiB. Geben Sie Speicherplatz frei oder warten Sie, bis sie fertig sind, und setzen Sie den Download dann fort."
     };
     ("Not enough space on the destination disk: {0} MiB needed, {1} MiB free. Free some space and resume.") => {
         "Auf dem Zieldatenträger ist nicht genug Platz: {0} MiB benötigt, {1} MiB frei. Geben Sie Speicherplatz frei und setzen Sie den Download fort."
@@ -16039,6 +16089,9 @@ macro_rules! __ui_template_de {
     ("The download database could not be read; the damaged file was kept as {0} and an empty queue was opened.") => {
         "Die Download-Datenbank konnte nicht gelesen werden; die beschädigte Datei wurde als {0} behalten und eine leere Warteschlange geöffnet."
     };
+    ("The download database was damaged; the records that could be read were kept and the damaged file was saved as {0}. Check the list and the settings.") => {
+        "Die Download-Datenbank war beschädigt; die lesbaren Einträge wurden behalten und die beschädigte Datei wurde als {0} gespeichert. Prüfen Sie die Liste und die Einstellungen."
+    };
     ("The download file could not be created: {0}") => {
         "Die Download-Datei konnte nicht erstellt werden: {0}"
     };
@@ -16159,6 +16212,9 @@ macro_rules! __ui_template_de {
     ("The owner of the process serving the SSDownload local pipe could not be verified; nothing was sent ({error:#})") => {
         "Der Eigentümer des Prozesses, der die lokale Pipe von SSDownload bedient, konnte nicht geprüft werden; es wurde nichts gesendet ({error:#})"
     };
+    ("The password of these site logins could not be decrypted: {hosts}. Enter it again under Site logins.") => {
+        "Das Passwort dieser Website-Anmeldungen konnte nicht entschlüsselt werden: {hosts}. Geben Sie es unter Website-Anmeldungen erneut ein."
+    };
     ("The path to open is invalid: {plain}") => {
         "Der zu öffnende Pfad ist ungültig: {plain}"
     };
@@ -16179,9 +16235,6 @@ macro_rules! __ui_template_de {
     };
     ("The quarantine folder could not be created: {0}") => {
         "Der Quarantäne-Ordner konnte nicht erstellt werden: {0}"
-    };
-    ("The queue could not be saved: {error}") => {
-        "Die Warteschlange konnte nicht gespeichert werden: {error}"
     };
     ("The queue could not be saved: {error}. Downloads were stopped.") => {
         "Die Warteschlange konnte nicht gespeichert werden: {error}. Downloads wurden gestoppt."
@@ -16536,6 +16589,9 @@ macro_rules! __ui_template_id {
     ("1 address exported: {0}") => {
         "1 alamat diekspor: {0}"
     };
+    ("A batch pattern can hold at most {limit} ranges. Write square brackets that belong to a file name as %5B and %5D.") => {
+        "Pola massal dapat memuat paling banyak {limit} rentang. Tulis tanda kurung siku yang merupakan bagian dari nama file sebagai %5B dan %5D."
+    };
     ("A fragment was skipped; unfinished files discarded: {0} ({1:.1} MB). The stream restarts (attempt {2}, connections: {3}).") => {
         "Sebuah fragmen dilewati; file yang belum selesai dibuang: {0} ({1:.1} MB). Aliran dimulai ulang (percobaan {2}, koneksi: {3})."
     };
@@ -16703,6 +16759,9 @@ macro_rules! __ui_template_id {
     };
     ("Not enough free space: {0} MiB needed, {1} MiB available. The downloaded parts were kept.") => {
         "Ruang kosong tidak cukup: {0} MiB diperlukan, {1} MiB tersedia. Bagian yang diunduh dipertahankan."
+    };
+    ("Not enough space on the destination disk: {0} MiB needed, {1} MiB free, and running downloads will use {2} MiB of it. Free some space or let them finish, then resume.") => {
+        "Ruang di disk tujuan tidak cukup: {0} MiB diperlukan, {1} MiB kosong, dan unduhan yang berjalan akan memakai {2} MiB di antaranya. Kosongkan sebagian ruang atau tunggu sampai selesai, lalu lanjutkan."
     };
     ("Not enough space on the destination disk: {0} MiB needed, {1} MiB free. Free some space and resume.") => {
         "Ruang di disk tujuan tidak cukup: {0} MiB diperlukan, {1} MiB kosong. Kosongkan sebagian ruang lalu lanjutkan."
@@ -16908,6 +16967,9 @@ macro_rules! __ui_template_id {
     ("The download database could not be read; the damaged file was kept as {0} and an empty queue was opened.") => {
         "Basis data unduhan tidak dapat dibaca; file yang rusak disimpan sebagai {0} dan antrean kosong dibuka."
     };
+    ("The download database was damaged; the records that could be read were kept and the damaged file was saved as {0}. Check the list and the settings.") => {
+        "Basis data unduhan rusak; catatan yang masih dapat dibaca dipertahankan dan file yang rusak disimpan sebagai {0}. Periksa daftar dan pengaturannya."
+    };
     ("The download file could not be created: {0}") => {
         "File unduhan tidak dapat dibuat: {0}"
     };
@@ -17028,6 +17090,9 @@ macro_rules! __ui_template_id {
     ("The owner of the process serving the SSDownload local pipe could not be verified; nothing was sent ({error:#})") => {
         "Pemilik proses yang melayani pipa lokal SSDownload tidak dapat diverifikasi; tidak ada yang dikirim ({error:#})"
     };
+    ("The password of these site logins could not be decrypted: {hosts}. Enter it again under Site logins.") => {
+        "Kata sandi login situs berikut tidak dapat didekripsi: {hosts}. Masukkan lagi di Login situs."
+    };
     ("The path to open is invalid: {plain}") => {
         "Jalur yang akan dibuka tidak valid: {plain}"
     };
@@ -17048,9 +17113,6 @@ macro_rules! __ui_template_id {
     };
     ("The quarantine folder could not be created: {0}") => {
         "Folder karantina tidak dapat dibuat: {0}"
-    };
-    ("The queue could not be saved: {error}") => {
-        "Antrean tidak dapat disimpan: {error}"
     };
     ("The queue could not be saved: {error}. Downloads were stopped.") => {
         "Antrean tidak dapat disimpan: {error}. Unduhan dihentikan."
@@ -17405,6 +17467,9 @@ macro_rules! __ui_template_ro {
     ("1 address exported: {0}") => {
         "1 adresă exportată: {0}"
     };
+    ("A batch pattern can hold at most {limit} ranges. Write square brackets that belong to a file name as %5B and %5D.") => {
+        "Un model de lot poate conține cel mult {limit} intervale. Scrieți parantezele drepte care fac parte dintr-un nume de fișier ca %5B și %5D."
+    };
     ("A fragment was skipped; unfinished files discarded: {0} ({1:.1} MB). The stream restarts (attempt {2}, connections: {3}).") => {
         "Un fragment a fost omis; fișierele neterminate au fost eliminate: {0} ({1:.1} MB). Fluxul repornește (încercarea {2}, conexiuni: {3})."
     };
@@ -17572,6 +17637,9 @@ macro_rules! __ui_template_ro {
     };
     ("Not enough free space: {0} MiB needed, {1} MiB available. The downloaded parts were kept.") => {
         "Spațiu liber insuficient: sunt necesare {0} MiB, sunt disponibili {1} MiB. Părțile descărcate au fost păstrate."
+    };
+    ("Not enough space on the destination disk: {0} MiB needed, {1} MiB free, and running downloads will use {2} MiB of it. Free some space or let them finish, then resume.") => {
+        "Spațiu insuficient pe discul destinație: sunt necesare {0} MiB, sunt liberi {1} MiB, din care descărcările în curs vor folosi {2} MiB. Eliberați spațiu sau așteptați să se termine, apoi reluați."
     };
     ("Not enough space on the destination disk: {0} MiB needed, {1} MiB free. Free some space and resume.") => {
         "Spațiu insuficient pe discul destinație: sunt necesare {0} MiB, sunt liberi {1} MiB. Eliberați spațiu și reluați."
@@ -17777,6 +17845,9 @@ macro_rules! __ui_template_ro {
     ("The download database could not be read; the damaged file was kept as {0} and an empty queue was opened.") => {
         "Baza de date a descărcărilor nu a putut fi citită; fișierul deteriorat a fost păstrat ca {0} și a fost deschisă o coadă goală."
     };
+    ("The download database was damaged; the records that could be read were kept and the damaged file was saved as {0}. Check the list and the settings.") => {
+        "Baza de date a descărcărilor era deteriorată; înregistrările care au putut fi citite au fost păstrate, iar fișierul deteriorat a fost salvat ca {0}. Verificați lista și setările."
+    };
     ("The download file could not be created: {0}") => {
         "Fișierul de descărcare nu a putut fi creat: {0}"
     };
@@ -17897,6 +17968,9 @@ macro_rules! __ui_template_ro {
     ("The owner of the process serving the SSDownload local pipe could not be verified; nothing was sent ({error:#})") => {
         "Proprietarul procesului care deservește conducta locală SSDownload nu a putut fi verificat; nu s-a trimis nimic ({error:#})"
     };
+    ("The password of these site logins could not be decrypted: {hosts}. Enter it again under Site logins.") => {
+        "Parola acestor autentificări pe site-uri nu a putut fi decriptată: {hosts}. Introduceți-o din nou în Autentificări pe site."
+    };
     ("The path to open is invalid: {plain}") => {
         "Calea de deschis este invalidă: {plain}"
     };
@@ -17917,9 +17991,6 @@ macro_rules! __ui_template_ro {
     };
     ("The quarantine folder could not be created: {0}") => {
         "Dosarul de carantină nu a putut fi creat: {0}"
-    };
-    ("The queue could not be saved: {error}") => {
-        "Coada nu a putut fi salvată: {error}"
     };
     ("The queue could not be saved: {error}. Downloads were stopped.") => {
         "Coada nu a putut fi salvată: {error}. Descărcările au fost oprite."
@@ -18274,6 +18345,9 @@ macro_rules! __ui_template_zh {
     ("1 address exported: {0}") => {
         "已导出 1 个地址：{0}"
     };
+    ("A batch pattern can hold at most {limit} ranges. Write square brackets that belong to a file name as %5B and %5D.") => {
+        "批量模式最多可包含 {limit} 个范围。属于文件名的方括号请写成 %5B 和 %5D。"
+    };
     ("A fragment was skipped; unfinished files discarded: {0} ({1:.1} MB). The stream restarts (attempt {2}, connections: {3}).") => {
         "已跳过某个分片；已丢弃未完成的文件：{0}（{1:.1} MB）。流将重新开始（尝试 {2}，连接数：{3}）。"
     };
@@ -18441,6 +18515,9 @@ macro_rules! __ui_template_zh {
     };
     ("Not enough free space: {0} MiB needed, {1} MiB available. The downloaded parts were kept.") => {
         "可用空间不足：需要 {0} MiB，可用 {1} MiB。已保留下载的部分。"
+    };
+    ("Not enough space on the destination disk: {0} MiB needed, {1} MiB free, and running downloads will use {2} MiB of it. Free some space or let them finish, then resume.") => {
+        "目标磁盘空间不足：需要 {0} MiB，可用 {1} MiB，其中 {2} MiB 将由正在进行的下载使用。请释放空间或等待它们完成后再继续。"
     };
     ("Not enough space on the destination disk: {0} MiB needed, {1} MiB free. Free some space and resume.") => {
         "目标磁盘空间不足：需要 {0} MiB，可用 {1} MiB。请释放空间后继续。"
@@ -18646,6 +18723,9 @@ macro_rules! __ui_template_zh {
     ("The download database could not be read; the damaged file was kept as {0} and an empty queue was opened.") => {
         "无法读取下载数据库；损坏的文件已保留为 {0}，并已打开空队列。"
     };
+    ("The download database was damaged; the records that could be read were kept and the damaged file was saved as {0}. Check the list and the settings.") => {
+        "下载数据库已损坏；能够读取的记录已保留，损坏的文件已保存为 {0}。请检查列表和设置。"
+    };
     ("The download file could not be created: {0}") => {
         "无法创建下载文件：{0}"
     };
@@ -18766,6 +18846,9 @@ macro_rules! __ui_template_zh {
     ("The owner of the process serving the SSDownload local pipe could not be verified; nothing was sent ({error:#})") => {
         "无法验证为 SSDownload 本地管道提供服务的进程所有者；未发送任何内容 ({error:#})"
     };
+    ("The password of these site logins could not be decrypted: {hosts}. Enter it again under Site logins.") => {
+        "无法解密以下网站登录的密码：{hosts}。请在网站登录中重新输入。"
+    };
     ("The path to open is invalid: {plain}") => {
         "要打开的路径无效：{plain}"
     };
@@ -18786,9 +18869,6 @@ macro_rules! __ui_template_zh {
     };
     ("The quarantine folder could not be created: {0}") => {
         "无法创建隔离文件夹：{0}"
-    };
-    ("The queue could not be saved: {error}") => {
-        "无法保存队列：{error}"
     };
     ("The queue could not be saved: {error}. Downloads were stopped.") => {
         "无法保存队列：{error}。下载已停止。"

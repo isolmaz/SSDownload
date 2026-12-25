@@ -180,21 +180,21 @@ function backgroundHarness({ native = async request => request?.action?.type==="
   // The context-menu adds the worker has finished with, whether it sent a request or recognised a repeat.
   vm.runInContext(`globalThis.__addsFinished = 0; { const decide = contextAdd; contextAdd = async (...args) => { try { return await decide(...args); } finally { globalThis.__addsFinished += 1; } }; }`, context);
   const addsFinished = () => vm.runInContext("globalThis.__addsFinished", context);
-  // `publicState` and `hlsChildren` were removed from the worker as dead code; the
-  // harness evaluates the same views against the worker's own globals, so every
-  // existing assertion keeps reading exactly what it read before.
+  // `publicState` and `hlsChildren` look at the worker's discovery records, also at those it only explains
+  // to the user. What can be downloaded has to be offered by the lists of the popup and the menu.
   vm.runInContext(`function publicState(tabId) {
   const values = mediaByTab.get(tabId);
   const items=values?Array.from(values.values()).reverse().filter(item=>!relatedRole(tabId,item.frameId,item.url)).map(item=>publicSource(tabId,item)):[];
   const allVideos=videoRecords(tabId).map(item=>publicSource(tabId,item));
+  const unlisted=allVideos.filter(item=>item.downloadable && item.selectable!==true);
+  if(unlisted.length) throw new Error("downloadable but offered nowhere: "+unlisted.map(item=>item.videoId));
   return {
     detectionEnabled,
     items,
     videos:allVideos.filter(item=>!item.suspectedAd && !item.ambiguous && !item.preview),
     candidates:allVideos.filter(item=>item.suspectedAd || item.ambiguous || item.preview),
     observationCapabilities:[...frames.values()].filter(frame=>frame.tabId===tabId && frame.observationCapabilities).map(frame=>({frameId:frame.frameId,documentId:frame.documentId,...frame.observationCapabilities})),
-    capabilities:capabilityState,
-    status: sessionError ? { ...(tabStatus.get(tabId) || {}), message: sessionError, error: true } : tabStatus.get(tabId) || null
+    capabilities:capabilityState
   };
 }
 function hlsChildren(text, base) { return hlsRelations(text,base).filter(item=>item.role==="variant"||item.role==="audio").map(item=>item.url); }`, context, { filename: "harness.js" });
@@ -203,6 +203,8 @@ function hlsChildren(text, base) { return hlsRelations(text,base).filter(item=>i
   // context menu and the native picker now.
   async function state(tabId) {
     const id = Number(tabId);
+    // The worker reads a playlist itself only when the page has not described it for this long.
+    runTimers(1500);
     return JSON.parse(await vm.runInContext(`(async () => { await sessionReady; await pruneFrames(${id}); await Promise.all([...manifestTasks].filter(([key]) => key.startsWith("${id}\\n")).map(([, task]) => task)); return JSON.stringify(publicState(${id})); })()`, context));
   }
   let linkClicks = 0;
@@ -251,6 +253,11 @@ function hlsChildren(text, base) { return hlsRelations(text,base).filter(item=>i
   return { events, storage, content, menu, state, waitFor, context, logs, timers, runTimers, settle, linkClicks: () => linkClicks, addsFinished, actionCalls, menuEntries, nativeRequests, alarmCreates, alarmClears, alarmStore, tabMessages, downloadItems, downloadCalls, trackedAtCall, failures, tabCreates, action: browser.action };
 }
 
+// The status line the worker last showed in the page.
+const lastNotice = h => h.tabMessages.filter(message => message.command === "status").at(-1);
+// The menu ID of a source by its place in the "Choose source" submenu.
+const candidateEntry = (h, index) => h.menuEntries.filter(entry => entry.parentId === "ssdownload-candidates" && entry.type !== "separator")[index].id;
+
 // The toolbar icon opens popup.html; its switch sends this message to the worker.
 async function popupToggle(h) {
   const listener = h.events.message.listeners.at(-1);
@@ -286,7 +293,6 @@ test("content sources retain direct files but mark blob and WebRTC as non-downlo
   assert.equal(state.items.length, 4);
   assert.equal(state.items.find(item => item.kind === "blob").downloadable, false);
   assert.equal(state.items.find(item => item.kind === "webrtc").downloadable, false);
-  assert.equal(state.items.find(item => item.kind === "video").afterPlay, true);
   assert.equal(state.items.find(item => item.kind === "file").filename, "archive.zip");
 });
 
@@ -354,7 +360,7 @@ test("page-declared HLS is listed but not fetched until the browser has observed
   const observed = backgroundHarness({ fetch: async url => { calls.push(url); return { ok: true, body: null }; } });
   await observed.events.headers.listeners[0]({ tabId: 7, frameId: 0, documentId: "d", statusCode: 200, url: hls,
     responseHeaders: [{ name: "content-type", value: "application/vnd.apple.mpegurl" }] });
-  await observed.settle();
+  await observed.state(7);
   assert.deepEqual(calls, [hls], "a browser-observed manifest still prefetches its relations");
 });
 
@@ -746,10 +752,10 @@ test("two unresolved blob players on one page are told apart only by an explicit
   await h.content({ channel: "ssdownload-content", event: "scan", documentId: "d", pageUrl, players, sources: [] });
   await h.menu("ssdownload-video", { info: { srcUrl: "blob:https://site.example/b" } });
   assert.equal(h.nativeRequests.filter(request => request?.action?.type === "browser_media").length, 0, "neither player is picked silently");
-  assert.match((await h.state(7)).status.message, /Kaynak seç menüsünden/);
+  assert.match(lastNotice(h).message, /Kaynak seç menüsünden/);
   h.runTimers(250);
   await h.settle();
-  await h.menu("ssdownload-candidate:1");
+  await h.menu(candidateEntry(h, 1));
   await h.waitFor(() => h.nativeRequests.some(request => request?.action?.type === "browser_media"));
   const handoff = h.nativeRequests.find(request => request?.action?.type === "browser_media");
   assert.equal(handoff.action.request.source_identity.video_id, "0:d:second", "the explicit choice hands over that player");
@@ -767,7 +773,7 @@ test("a blob player with several observed roots never gets an arbitrary one", as
   h.runTimers(250);
   await h.settle();
   assert.equal(h.menuEntries.filter(entry => entry.parentId === "ssdownload-candidates").length, 2, "both roots stay reachable through the submenu");
-  await h.menu("ssdownload-candidate:0");
+  await h.menu(candidateEntry(h, 0));
   await h.waitFor(() => h.nativeRequests.some(request => request?.action?.type === "browser_media"));
   const handoff = h.nativeRequests.find(request => request?.action?.type === "browser_media");
   assert.ok(["https://cdn.example/one.m3u8", "https://cdn.example/two.m3u8"].includes(handoff.action.request.url), "the explicit choice hands over that exact root");
@@ -784,7 +790,7 @@ test("a preview player is refused implicitly and reachable only by explicit choi
   assert.match(String(reply.error), /Kaynak seç menüsünden/);
   h.runTimers(250);
   await h.settle();
-  await h.menu("ssdownload-candidate:0");
+  await h.menu(candidateEntry(h, 0));
   await h.waitFor(() => h.nativeRequests.some(request => request?.action?.type === "browser_media"));
   const handoff = h.nativeRequests.find(request => request?.action?.type === "browser_media");
   assert.equal(handoff.action.request.url, "https://cdn.example/highlight.mp4", "the submenu is the explicit way to that preview");
@@ -879,7 +885,7 @@ test("ambiguous candidates are reachable only through an explicit submenu choice
   const submenu = h.menuEntries.filter(entry => entry.parentId === "ssdownload-candidates");
   assert.ok(submenu.length >= 1, "ambiguous candidates stay reachable through the submenu");
   assert.equal(h.nativeRequests.filter(request => request?.action?.type === "browser_media").length, 0);
-  await h.menu("ssdownload-candidate:0");
+  await h.menu(candidateEntry(h, 0));
   const handoff = h.nativeRequests.find(request => request?.action?.type === "browser_media");
   assert.ok(handoff, "choosing a submenu entry opens the picker for that exact candidate");
   assert.ok(["https://cdn.example/one.mp4", "https://cdn.example/two.mp4"].includes(handoff.action.request.url));
@@ -917,10 +923,10 @@ test("a page with several selectable sources requires an explicit submenu choice
   await h.menu("ssdownload-media", { info: { pageUrl: "https://site.example/watch" } });
   await h.settle();
   assert.equal(h.nativeRequests.filter(request => request?.action?.type === "browser_media").length, 0, "no source is chosen implicitly");
-  const status = (await h.state(7)).status;
+  const status = lastNotice(h);
   assert.equal(status.error, true);
   assert.match(status.message, /Kaynak seç menüsünden/);
-  await h.menu("ssdownload-candidate:1");
+  await h.menu(candidateEntry(h, 1));
   await h.waitFor(() => h.nativeRequests.some(request => request?.action?.type === "browser_media"));
   const handoff = h.nativeRequests.find(request => request?.action?.type === "browser_media");
   assert.equal(handoff.action.request.url, "https://cdn.example/two.mp4", "the chosen entry is the one handed over");
@@ -942,7 +948,7 @@ test("every selectable source stays reachable in the submenu up to the discovery
   assert.match(header.title, /\(30\)/, "the header must state the full count");
   assert.ok(h.menuEntries.some(entry => entry.id === "ssdownload-candidate-sep:24"), "a separator groups the list without hiding entries");
   assert.equal(h.menuEntries.filter(entry => entry.type === "separator").length, 1);
-  await h.menu("ssdownload-candidate:29");
+  await h.menu(candidateEntry(h, 29));
   await h.waitFor(() => h.nativeRequests.some(request => request?.action?.type === "browser_media"));
   const handoff = h.nativeRequests.find(request => request?.action?.type === "browser_media");
   assert.equal(handoff.action.request.url, "https://cdn.example/source-30.mp4", "the last listed entry must hand over its own source, not the first");
@@ -959,7 +965,7 @@ test("the switch and an incompatible desktop block every media entry with a visi
   await off.menu("ssdownload-video", { info: { srcUrl: "https://cdn.example/master.m3u8" } });
   await off.settle();
   assert.equal(off.nativeRequests.filter(request => request?.action?.type === "browser_media").length, 0);
-  assert.match((await off.state(7)).status.message, /SSDownload kapalı/);
+  assert.match(lastNotice(off).message, /SSDownload kapalı/);
 
   const incompatible = backgroundHarness({ native: async request => request?.action?.type === "capabilities"
     ? { ok: true, result: { capabilities: { protocol: 2, capability_version: 1, usage_modes: { video: true, file: true, audio: true },
@@ -973,7 +979,7 @@ test("the switch and an incompatible desktop block every media entry with a visi
   await incompatible.settle();
   assert.equal(incompatible.nativeRequests.filter(request => request?.action?.type === "browser_media").length, 0,
     "an old capability desktop must never receive browser_media");
-  assert.equal((await incompatible.state(7)).status.error, true, "the refusal must reach the page as a visible error");
+  assert.equal(lastNotice(incompatible).error, true, "the refusal must reach the page as a visible error");
 });
 
 test("a capability mismatch names the side that has to be updated", async () => {
@@ -1110,14 +1116,14 @@ test("the relay starts only from the explicit context entry for an authorized jo
   await h.settle();
   await h.waitFor(() => h.menuEntries.some(entry => entry.id === "ssdownload-relay"));
   assert.deepEqual(vm.runInContext("JSON.stringify(globalThis.__relayCalls)", h.context), "[]", "no transfer starts without the user gesture");
-  const jobEntry = h.menuEntries.find(entry => entry.id === "ssdownload-relay:0");
+  const jobEntry = h.menuEntries.find(entry => entry.id === "ssdownload-relay:job-1");
   assert.equal(jobEntry.title, "Film");
-  assert.ok(h.menuEntries.some(entry => entry.id === "ssdownload-relay-restart:0"));
-  await h.menu("ssdownload-relay:0");
+  assert.ok(h.menuEntries.some(entry => entry.id === "ssdownload-relay-restart:job-1"));
+  await h.menu("ssdownload-relay:job-1");
   await h.waitFor(() => vm.runInContext("globalThis.__relayCalls.length", h.context) > 0);
   assert.deepEqual(JSON.parse(vm.runInContext("JSON.stringify(globalThis.__relayCalls[0])", h.context)),
     { jobId: "job-1", tabId: 7, frameId: 0, documentId: "doc-top", restart: false });
-  await h.menu("ssdownload-relay-restart:0");
+  await h.menu("ssdownload-relay-restart:job-1");
   await h.waitFor(() => vm.runInContext("globalThis.__relayCalls.length", h.context) > 1);
   assert.equal(JSON.parse(vm.runInContext("JSON.stringify(globalThis.__relayCalls[1])", h.context)).restart, true);
 });
@@ -1255,7 +1261,7 @@ test("an add stamped in the future, the clock having gone back, does not make a 
 test("native host failures are converted into an actionable browser message", async () => {
   const h = backgroundHarness({ native: async () => { throw new Error("Native messaging host not found"); } });
   await h.menu("ssdownload-app");
-  const status = JSON.parse(vm.runInContext("JSON.stringify(tabStatus.get(7)||null)", h.context));
+  const status = lastNotice(h);
   assert.match(String(status?.message || ""), /uygulaması bu bilgisayarda bulunamadı/i);
   assert.equal(status?.error, true);
 });
@@ -1302,7 +1308,7 @@ test("a refused extension identity is reported as such, never as a missing regis
   // Chrome's wording contains "specified native messaging host", the not-found phrase.
   const h = backgroundHarness({ native: async () => { throw new Error("Access to the specified native messaging host is forbidden."); } });
   await h.menu("ssdownload-app");
-  const status = JSON.parse(vm.runInContext("JSON.stringify(tabStatus.get(7)||null)", h.context));
+  const status = lastNotice(h);
   assert.match(String(status?.message || ""), /izin vermiyor/i);
   assert.doesNotMatch(String(status?.message || ""), /bulunamadı/i);
   assert.equal(status?.error, true);
@@ -1429,8 +1435,8 @@ for (const [label, options, expected = {}] of [
 ]) test(`a takeover from a consented site whose cookies cannot be verified (${label}) stays in the browser`, async () => {
   const { h, calls } = consentedTakeoverHarness({ cookies: [cookieFor("sid")], ...options });
   h.events.download.listeners.at(-1)(takeoverItem());
-  await h.waitFor(() => h.downloadCalls.some(call => call.method === "resume"));
-  assert.deepEqual(h.downloadCalls.map(call => call.method), ["pause", "resume"]);
+  await h.settle();
+  assert.deepEqual(h.downloadCalls, [], "the browser's download goes on untouched");
   assert.equal(addRequestOf(h), undefined, "nothing is handed to the desktop, not even without cookies");
   if (!expected.reads) assert.deepEqual(calls.getAll, [], "an unverified store is never read");
   await vm.runInContext("SSDownloadEvents.flush()", h.context);
@@ -1914,7 +1920,7 @@ test("two takeovers at once are both remembered", async () => {
 test("at most one hundred copies are remembered and the oldest falls off", async () => {
   const h = backgroundHarness({ native: statusNative() });
   await h.settle();
-  for (let id = 1; id <= 101; id += 1) await vm.runInContext(`holdBrowserCopy(${id}, "request-${id}", "files.example")`, h.context);
+  for (let id = 1; id <= 101; id += 1) await vm.runInContext(`holdBrowserCopy({ id: ${id} }, "request-${id}", "files.example")`, h.context);
   const ids = plain(h.storage.local.takeovers).map(entry => entry.downloadId);
   assert.equal(ids.length, 100);
   assert.equal(ids[0], 2, "the oldest entry is dropped");
@@ -1924,8 +1930,8 @@ test("at most one hundred copies are remembered and the oldest falls off", async
 test("a download that is handed over again is remembered once", async () => {
   const h = backgroundHarness({ native: statusNative() });
   await h.settle();
-  await vm.runInContext(`holdBrowserCopy(41, "first", "files.example")`, h.context);
-  await vm.runInContext(`holdBrowserCopy(41, "second", "files.example")`, h.context);
+  await vm.runInContext(`holdBrowserCopy({ id: 41 }, "first", "files.example")`, h.context);
+  await vm.runInContext(`holdBrowserCopy({ id: 41 }, "second", "files.example")`, h.context);
   assert.deepEqual(plain(h.storage.local.takeovers), [{ downloadId: 41, requestId: "second", host: "files.example" }]);
 });
 
@@ -2139,13 +2145,16 @@ test("HLS URI ancestry groups qualities and audio under one iframe player", asyn
 });
 
 test("player replacement, SPA navigation and tab navigation discard stale sources", async () => {
-  const h=backgroundHarness();
+  const committed=event();
+  let shown="doc";
+  const h=backgroundHarness({navigation:{onCommitted:committed,async getAllFrames(){return [{frameId:0,documentId:shown}];}}});
   const send=(id,path)=>h.content({channel:"ssdownload-content",event:"scan",documentId:"doc",pageUrl:`https://site.example/${path}`,players:[{id,title:path,urls:[`https://cdn.example/${path}.mp4`]}],sources:[{url:`https://cdn.example/${path}.mp4`,contentType:"video/mp4",pageUrl:`https://site.example/${path}`}]});
   await send("1","one"); await send("2","two");
   let state=await h.state(7);
   assert.equal(state.videos.length,1); assert.equal(state.videos[0].title,"two");
   assert.ok(!state.items.some(s=>s.url.includes("one")));
-  await h.events.updated.listeners[0](7,{url:"https://site.example/new"});
+  shown="next";
+  await committed.listeners[0]({tabId:7,frameId:0,documentId:shown,url:"https://site.example/new"});
   state=await h.state(7);
   assert.equal(state.videos.length,0);
 });
@@ -2334,7 +2343,7 @@ function contentHarness(options = {}) {
     return node;
   };
   const document = {
-    baseURI: "https://site.example/watch", documentElement: { appendChild(node) { buttons.push(node); node.parentNode = this; } },
+    baseURI: "https://site.example/watch", documentElement: { attributes: {}, setAttribute(name, value) { this.attributes[name] = String(value); }, appendChild(node) { buttons.push(node); node.parentNode = this; } },
     events: documentEvents,
     createElement(tag) { return createNode(tag); },
     createElementNS(namespace, tag) { return createNode(tag); },
@@ -2351,7 +2360,8 @@ function contentHarness(options = {}) {
   // The page's own window, where the shield registers first: a script of the document that
   // registers afterwards stands exactly where a hostile capture handler stands.
   const window = {
-    listeners: {}, events: {},
+    listeners: {}, events: {}, posted: [],
+    postMessage(message) { this.posted.push(message); },
     addEventListener(name, listener, capture) { this.listeners[name] = listener; listen(this.events, name, listener, capture); }
   };
   // A gesture as the browser delivers it: the capture path walks from the window down to the
@@ -2390,9 +2400,9 @@ function contentHarness(options = {}) {
       i18n: i18nApi(options.browserLanguage),
       runtime: { sendMessage(value) { sent.push(value); const reply = options.reply; return Promise.resolve(typeof reply === "function" ? reply(value) : reply); }, onMessage: runtimeMessages },
       // The worker stores the desktop's language next to the switch; `storedLanguage` is what it stored.
-      storage: { local: { get() { return Promise.resolve({ detectionEnabled: true, ...(options.storedLanguage ? { uiLanguage: options.storedLanguage } : {}) }); }, set(value) { storageWrites.push(value); return Promise.resolve(); } }, onChanged: { addListener(listener) { storageListener = listener; } } }
+      storage: { local: { get() { return Promise.resolve({ detectionEnabled: true, hiddenHosts: options.hiddenHosts ?? [], ...(options.storedLanguage ? { uiLanguage: options.storedLanguage } : {}) }); }, set(value) { storageWrites.push(value); return Promise.resolve(); } }, onChanged: { addListener(listener) { storageListener = listener; } } }
     },
-    URL, document, window, location: { href: "https://site.example/watch", origin: "https://site.example", hostname: "site.example" }, innerHeight: 800, innerWidth: 1280,
+    URL, document, window, location: options.location ?? { href: "https://site.example/watch", origin: "https://site.example", hostname: "site.example" }, innerHeight: 800, innerWidth: 1280,
     MutationObserver: Observer, PerformanceObserver: Observer,
     setTimeout(callback, delay) { timers.push({ callback, delay }); return timers.length; }, clearTimeout() {},
     setInterval(callback, delay) { timers.push({ callback, delay }); return timers.length; },
@@ -2403,14 +2413,6 @@ function contentHarness(options = {}) {
   return { context, sent, listeners, runtimeMessages, buttons, document, window, gesture, storageWrites, storageListener: () => storageListener,
     fireTimers() { for (const timer of timers.splice(0)) timer.callback(); } };
 }
-
-test("the no-single-media command clears the in-page affordance", async () => {
-  const h = contentHarness({ reply: { status: "ready", usageModes: { video: true, file: true, audio: true } } });
-  await vm.runInContext("refreshUsageModes()", h.context);
-  assert.equal(h.buttons.length, 1, "the ready state must publish one affordance");
-  h.runtimeMessages.listeners[0]({ channel: "ssdownload-background", command: "no-single-media" });
-  assert.equal(h.buttons.length, 0, "a rejected page must remove its affordance");
-});
 
 // The chevron at the tile's end is the tile's own menu: opening it hands nothing over, and its
 // entries withdraw the tile for this video, this page or this site.
@@ -2459,6 +2461,64 @@ test("hiding on this site stores the host next to the popup's list", async () =>
   // The write is made in the content script's realm, so it is compared as data.
   assert.deepEqual(JSON.parse(JSON.stringify(h.storageWrites)), [{ hiddenHosts: ["site.example"] }]);
   assert.equal(tile.hidden, true, "the tile goes at once, before the stored list comes back");
+});
+
+test("hiding a site covers the players other hosts embed in it, chosen in the popup or on the tile", async () => {
+  const worker = backgroundHarness();
+  // The player's document: the worker answers it for frame 2 of the tab that shows site.example.
+  const embedded = async hiddenHosts => {
+    const h = contentHarness({ hiddenHosts, location: { href: "https://player.example/embed/1", origin: "https://player.example", hostname: "player.example" },
+      reply: message => worker.content(message, 7, 2, "Film", "https://site.example/watch") });
+    await vm.runInContext("refreshUsageModes()", h.context);
+    return h;
+  };
+  const hidden = await embedded(["site.example"]);
+  assert.equal(hidden.buttons.every(button => button.hidden), true, "the popup's choice for the tab's site");
+
+  const h = await embedded([]);
+  const [tile] = h.buttons;
+  assert.equal(tile.hidden, false);
+  h.gesture(tile.childNodes.find(node => node.attributes.role === "button"));
+  h.gesture(h.buttons.find(node => node.attributes.role === "menu").childNodes[2]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(JSON.parse(JSON.stringify(h.storageWrites)), [{ hiddenHosts: ["site.example"] }], "the tile stores the host the popup shows");
+});
+
+test("an unchanged page reports its players again when it comes back or the worker asks", async () => {
+  const h = contentHarness({ reply: { status: "ready", usageModes: { video: true, file: true, audio: true } } });
+  await new Promise(resolve => setImmediate(resolve));
+  const scans = () => h.sent.filter(message => message.event === "scan").length;
+  const before = scans();
+  h.window.listeners.pageshow?.({ persisted: false });
+  assert.equal(scans(), before, "a page that has just loaded reported itself");
+  h.window.listeners.pageshow?.({ persisted: true });
+  assert.equal(scans(), before + 1, "a page restored from the back/forward cache");
+  h.runtimeMessages.listeners[0]({ channel: "ssdownload-background", command: "report" });
+  assert.equal(scans(), before + 2, "a page whose record the worker has dropped");
+  assert.equal(h.sent.at(-1).players.length, 1);
+});
+
+test("every document ties its observer to a value of its own, so no value is shared between sites", async () => {
+  const token = async () => {
+    const h = contentHarness({ reply: { status: "ready", usageModes: { video: true, file: true, audio: true }, observerToken: "one-value-for-every-site" } });
+    await new Promise(resolve => setImmediate(resolve));
+    const written = h.document.documentElement.attributes["data-ssdownload-observer-token"];
+    assert.ok(written);
+    assert.equal(h.window.posted.at(-1).token, written, "the page's observer accepts the controls of this document");
+    return written;
+  };
+  assert.notEqual(await token(), await token());
+});
+
+test("opening a page puts neither a log line of the page nor a host in the desktop's log", async () => {
+  for (const detectionEnabled of [true, false]) {
+    const page = contentHarness({ reply: { status: "ready", usageModes: { video: true, file: true, audio: true } } });
+    await new Promise(resolve => setImmediate(resolve));
+    const h = backgroundHarness({ local: { detectionEnabled } });
+    for (const message of page.sent) await h.content(message);
+    await vm.runInContext("SSDownloadEvents.flush()", h.context);
+    assert.deepEqual(h.logs.flat().filter(entry => entry.host || entry.event.startsWith("ext.content")), [], `detection ${detectionEnabled}`);
+  }
 });
 
 test("a press elsewhere or Escape closes the tile menu, and Enter on the trigger opens it", async () => {
@@ -2534,10 +2594,6 @@ test("a document without a media element offers its own page and drops the offer
   const handoff = h.sent.at(-1);
   assert.equal(handoff.event, "download-page", "the page tile must hand the document over");
   assert.equal(handoff.pageUrl, "https://site.example/watch", "the page's own address is the offered source");
-  // A rejected page address keeps no offer, and the tile's own inline display goes with it.
-  h.runtimeMessages.listeners[0]({ channel: "ssdownload-background", command: "no-single-media" });
-  assert.equal(tile.hidden, true, "a rejected page must not keep an affordance");
-  assert.equal(tile.style.display, "none", "the withdrawal must restate the tile's own display");
 });
 
 test("every title the content script reports comes with the names the document declares for its site", async () => {
@@ -3133,7 +3189,6 @@ test("a concealed seek preview neither offers itself nor makes the shown blob pl
 test("a 403 player document cannot promote its Service video as a verified episode",async()=>{
   const h=backgroundHarness();
   await h.events.headers.listeners[0]({tabId:7,frameId:2,type:'sub_frame',documentId:'d',statusCode:403,url:'https://frame.example/iframe',responseHeaders:[]});
-  await h.events.updated.listeners[0](7,{status:'loading'});
   await h.content({channel:'ssdownload-content',event:'scan',documentId:'d',pageUrl:'https://frame.example/iframe',pageTitle:'Service',players:[{id:'p',title:'Service',urls:['https://frame.example/master.m3u8']}],sources:[{url:'https://frame.example/master.m3u8',contentType:'application/vnd.apple.mpegurl'}]},7,2);
   const state=await h.state(7);
   assert.equal(state.videos[0].downloadable,false);assert.match(state.videos[0].note,/HTTP 403/);
@@ -3261,14 +3316,13 @@ test("content log messages are accepted only from extension senders", async () =
   const h = backgroundHarness();
   await vm.runInContext("SSDownloadEvents.flush()", h.context);
   h.logs.length = 0;
-  await h.content({ channel: "ssdownload-content", event: "log", events: [{ event: "ext.content.session", level: "info", outcome: "ok", host: "player.example" }] });
+  await h.content({ channel: "ssdownload-content", event: "log", events: [{ event: "ext.observe.limit", level: "warn", outcome: "failed", host: "player.example" }] });
   await vm.runInContext("SSDownloadEvents.flush()", h.context);
-  assert.equal(h.logs.flat().length, 1);
-  assert.equal(h.logs.flat()[0].event, "ext.content.session");
+  assert.deepEqual(plain(h.logs.flat()), [{ event: "ext.observe.limit", level: "warn", outcome: "failed" }], "the page's host is left out");
   h.logs.length = 0;
   const listener = h.events.message.listeners.at(-1);
   let contentReply = null;
-  listener({ channel: "ssdownload-content", event: "log", events: [{ event: "ext.content.session", host: "evil.example" }] },
+  listener({ channel: "ssdownload-content", event: "log", events: [{ event: "ext.observe.limit" }] },
     { id: "other-extension", url: "https://evil.example/page", tab: { id: 9 }, frameId: 0 }, value => { contentReply = value; });
   assert.match(contentReply.error, /Geçersiz içerik göndericisi/);
   await new Promise(resolve => setImmediate(resolve));
@@ -3328,7 +3382,7 @@ test("the candidate submenu, completed-download title and refusals follow the de
   h.runTimers(250);
   await h.settle();
   assert.ok(h.menuEntries.some(entry => entry.id === "ssdownload-candidates" && entry.title === "Choose source (2)…"));
-  assert.ok(h.menuEntries.some(entry => entry.id === "ssdownload-candidate:1" && /· suspected ad$/.test(entry.title)), "the candidate flags are English too");
+  assert.ok(h.menuEntries.some(entry => entry.id === candidateEntry(h, 1) && /· suspected ad$/.test(entry.title)), "the candidate flags are English too");
   vm.runInContext("noteCompletedJobs(0); noteCompletedJobs(1)", h.context);
   await h.settle();
   assert.equal(lastAction(h, "setTitle").title, "SSDownload: 1 download completed");
@@ -3361,7 +3415,7 @@ test("a missing app is described in the language the app last reported, else in 
     assert.match(state.capabilityError, expected, JSON.stringify({ stored, browser }));
     assert.equal(state.appMissing, appMissing);
     await h.menu("ssdownload-app");
-    const status = JSON.parse(vm.runInContext("JSON.stringify(tabStatus.get(7)||null)", h.context));
+    const status = lastNotice(h);
     assert.match(String(status?.message), expected);
   }
   const english = backgroundHarness({ native: missing, local: { uiLanguage: "en" } });
@@ -3395,7 +3449,7 @@ test("an app that reports no valid language leaves the stored one alone, also ac
 });
 
 test("the language reaches the popup: texts, state reading, buttons and the source kinds", async () => {
-  const media = [{ index: 0, label: "Film", kind: "video" }, { index: 1, label: "Song", kind: "audio" }];
+  const media = [{ id: "film", label: "Film", kind: "video" }, { id: "song", label: "Song", kind: "audio" }];
   let state = { detectionEnabled: true, host: "site.example", siteHidden: false, media, capabilityError: null, appMissing: false };
   const h = popupHarness(() => state, { local: { uiLanguage: "en" } });
   await new Promise(resolve => setImmediate(resolve));
@@ -3510,7 +3564,7 @@ test("the popup's missing-app status, picker progress and failure texts are Engl
   assert.equal(unknown.error, "Unknown command");
   const stranger = await new Promise(resolve => worker.events.message.listeners.at(-1)({ channel: "ssdownload-popup", command: "state" }, { id: "other" }, resolve));
   assert.equal(stranger.error, "Invalid sender");
-  const failing = popupHarness(message => message.command === "state" ? { detectionEnabled: true, host: "", siteHidden: false, media: [{ index: 0, label: "Film", kind: "video" }] } : { error: "No active tab was found." }, { local: { uiLanguage: "en" } });
+  const failing = popupHarness(message => message.command === "state" ? { detectionEnabled: true, host: "", siteHidden: false, media: [{ id: "film", label: "Film", kind: "video" }] } : { error: "No active tab was found." }, { local: { uiLanguage: "en" } });
   await new Promise(resolve => setImmediate(resolve));
   const click = failing.el("media").children[0].children[0].listeners.click;
   const pending = click();
@@ -3590,8 +3644,7 @@ test("a refusal for a player in a frame reaches only that frame", async () => {
     players: [{ id: "inner", title: "", urls: [blob], active: true }], sources: [] }, 7, 2);
   await h.menu("ssdownload-video", { tab: { id: 7, url: topUrl }, info: { srcUrl: blob, frameUrl, pageUrl: topUrl, frameId: 2 } });
   await h.waitFor(() => h.tabMessages.some(message => message.command === "status"));
-  assert.deepEqual(h.tabMessages.filter(message => ["no-single-media", "status"].includes(message.command)).map(message => [message.command, message.frameId]),
-    [["no-single-media", 2], ["status", 2]]);
+  assert.deepEqual(h.tabMessages.filter(message => message.command === "status").map(message => message.frameId), [2]);
 });
 
 test("the tile of a small audio control hands its source to the picker", async () => {

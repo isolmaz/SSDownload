@@ -3,12 +3,27 @@ use crate::{
     secure,
 };
 use anyhow::{Context, Result};
-use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
-use std::{collections::HashMap, path::Path};
+use rusqlite::{
+    params, params_from_iter, types::Value, Connection, OptionalExtension, TransactionBehavior,
+};
+use std::{
+    collections::{BTreeMap, HashMap},
+    path::{Path, PathBuf},
+};
 
 /// Schema generation written to `PRAGMA user_version`. A database from a newer
 /// generation is refused instead of being rewritten by an older build.
 const SCHEMA_VERSION: i64 = 1;
+
+/// Every table and its columns, as `initialize` creates them.
+const TABLES: [(&str, &str); 3] = [
+    ("jobs", "id, payload, created_at"),
+    ("settings", "singleton, payload"),
+    ("quarantine", "id, payload, reason, quarantined_at"),
+];
+
+/// The rows read from each table of `TABLES`, by row id.
+type Rows = Vec<BTreeMap<i64, Vec<Value>>>;
 
 /// SQLite is owned by the engine actor. Keeping the connection on that one thread
 /// makes every state transition and its durable representation ordered.
@@ -23,34 +38,123 @@ pub(crate) struct Store {
 pub(crate) type HeldRecord = (JobState, String, Option<String>);
 
 impl Store {
-    /// Opens the database. A file SQLite reports as not a database or malformed is moved
-    /// aside as `*.corrupt-<timestamp>` and a fresh one is created, with a warning; every
-    /// other failure (busy, disk full, a newer schema) is returned untouched.
+    /// Opens the database. A file SQLite reports as not a database or malformed, when it is
+    /// opened or when its records are read, is moved aside as `*.corrupt-<timestamp>` and a new
+    /// one takes its place with the records that could still be read, with a warning; every
+    /// other failure (busy, disk full, a newer schema) is returned and the file stays.
     pub(crate) fn open(path: &Path) -> Result<Self> {
-        match Self::initialize(path) {
-            Err(error) if is_corrupt_database(&error) => {
-                let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S");
-                let mut moved = path.as_os_str().to_os_string();
-                moved.push(format!(".corrupt-{stamp}"));
-                let moved = std::path::PathBuf::from(moved);
-                std::fs::rename(path, &moved).with_context(|| {
-                    crate::i18n::ui_format!(
-                        "Bozuk veritabanı kenara alınamadı: {0}",
-                        "The damaged database could not be moved aside: {0}",
-                        path.display()
-                    )
-                })?;
-                for suffix in ["-wal", "-shm"] {
-                    let mut side = path.as_os_str().to_os_string();
-                    side.push(suffix);
-                    let _ = std::fs::remove_file(side);
-                }
-                let mut store = Self::initialize(path)?;
-                store.warnings.push(crate::i18n::ui_format!("İndirme veritabanı okunamadı; bozuk dosya {0} olarak saklandı ve boş bir kuyruk açıldı.", "The download database could not be read; the damaged file was kept as {0} and an empty queue was opened.", moved.display()));
-                Ok(store)
-            }
-            other => other,
+        let readable = match Self::initialize(path) {
+            Ok(store) => match store.read_through() {
+                Ok(()) => return Ok(store),
+                Err(error) if is_corrupt_database(&error) => store.readable_rows(),
+                Err(error) => return Err(error),
+            },
+            Err(error) if is_corrupt_database(&error) => Rows::new(),
+            Err(error) => return Err(error),
+        };
+        Self::replace_damaged(path, &readable)
+    }
+
+    /// Reads every record in the order the loads and saves use, so that a damaged page shows
+    /// before anything depends on it.
+    fn read_through(&self) -> Result<()> {
+        for query in [
+            "SELECT id, payload FROM jobs ORDER BY created_at, id",
+            "SELECT id FROM jobs ORDER BY id",
+            "SELECT payload FROM settings",
+            "SELECT id, payload FROM quarantine",
+        ] {
+            let mut statement = self.connection.prepare(query)?;
+            let mut rows = statement.query([])?;
+            while rows.next()?.is_some() {}
         }
+        Ok(())
+    }
+
+    /// The rows of a damaged database that can still be read. Each table is read from both
+    /// ends: a damaged page ends a scan, and the other one reaches the rows behind the page.
+    fn readable_rows(&self) -> Rows {
+        TABLES
+            .iter()
+            .map(|(table, columns)| {
+                let mut found = BTreeMap::new();
+                for order in ["ASC", "DESC"] {
+                    let query = format!(
+                        "SELECT rowid, {columns} FROM {table} NOT INDEXED ORDER BY rowid {order}"
+                    );
+                    let Ok(mut statement) = self.connection.prepare(&query) else {
+                        continue;
+                    };
+                    let width = statement.column_count();
+                    let Ok(mut rows) = statement.query([]) else {
+                        continue;
+                    };
+                    while let Ok(Some(row)) = rows.next() {
+                        let values = (1..width)
+                            .map(|column| row.get::<_, Value>(column))
+                            .collect::<rusqlite::Result<Vec<_>>>();
+                        if let (Ok(rowid), Ok(values)) = (row.get::<_, i64>(0), values) {
+                            found.entry(rowid).or_insert(values);
+                        }
+                    }
+                }
+                found
+            })
+            .collect()
+    }
+
+    /// Puts a new database with `rows` in the place of the damaged one, which is kept. The new
+    /// one is complete before the damaged one is moved, so a failure leaves the profile as it is.
+    fn replace_damaged(path: &Path, rows: &[BTreeMap<i64, Vec<Value>>]) -> Result<Self> {
+        let fresh = with_suffix(path, ".rebuild");
+        for suffix in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(with_suffix(&fresh, suffix));
+        }
+        let mut store = Self::initialize(&fresh)?;
+        let tx = store.connection.transaction()?;
+        for ((table, columns), rows) in TABLES.iter().zip(rows) {
+            let values = vec!["?"; columns.split(',').count()].join(", ");
+            let mut statement = tx.prepare(&format!(
+                "INSERT OR IGNORE INTO {table}({columns}) VALUES({values})"
+            ))?;
+            for row in rows.values() {
+                statement.execute(params_from_iter(row))?;
+            }
+        }
+        tx.commit()?;
+        // Without a write-ahead log the file alone is the whole database.
+        store
+            .connection
+            .pragma_update(None, "journal_mode", "DELETE")?;
+        drop(store);
+
+        let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S");
+        let moved = with_suffix(path, &format!(".corrupt-{stamp}"));
+        let move_aside = |from: &Path, to: &Path| {
+            std::fs::rename(from, to).with_context(|| {
+                crate::i18n::ui_format!(
+                    "Bozuk veritabanı kenara alınamadı: {0}",
+                    "The damaged database could not be moved aside: {0}",
+                    from.display()
+                )
+            })
+        };
+        move_aside(path, &moved)?;
+        // SQLite would replay a log that is left behind into the new database.
+        for suffix in ["-wal", "-shm"] {
+            let side = with_suffix(path, suffix);
+            if side.exists() {
+                move_aside(&side, &with_suffix(&moved, suffix))?;
+            }
+        }
+        std::fs::rename(&fresh, path)?;
+        let mut store = Self::initialize(path)?;
+        store.warnings.push(if rows.iter().all(BTreeMap::is_empty) {
+            crate::i18n::ui_format!("İndirme veritabanı okunamadı; bozuk dosya {0} olarak saklandı ve boş bir kuyruk açıldı.", "The download database could not be read; the damaged file was kept as {0} and an empty queue was opened.", moved.display())
+        } else {
+            crate::i18n::ui_format!("İndirme veritabanı hasarlıydı; okunabilen kayıtlar korundu ve hasarlı dosya {0} olarak saklandı. Listeyi ve ayarları denetleyin.", "The download database was damaged; the records that could be read were kept and the damaged file was saved as {0}. Check the list and the settings.", moved.display())
+        });
+        Ok(store)
     }
 
     fn initialize(path: &Path) -> Result<Self> {
@@ -424,6 +528,12 @@ impl Store {
     }
 }
 
+fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut value = path.as_os_str().to_os_string();
+    value.push(suffix);
+    PathBuf::from(value)
+}
+
 /// The warning after `restored` (at least one) quarantined job records were read again.
 fn restored_records_text(restored: usize) -> String {
     if restored == 1 {
@@ -480,7 +590,7 @@ fn decode_job(payload: &str) -> Result<Job> {
 mod tests {
     use super::*;
     use crate::model::{AddRequest, JobState};
-    use std::{fs, path::PathBuf};
+    use std::fs;
     use uuid::Uuid;
 
     fn scratch() -> PathBuf {
@@ -587,6 +697,72 @@ mod tests {
         store
             .save_job(&job(Uuid::new_v4().to_string(), JobState::Queued))
             .unwrap();
+        drop(store);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_database_with_a_damaged_page_opens_with_the_records_that_can_still_be_read() {
+        let root = scratch();
+        let path = root.join("queue.sqlite3");
+        let jobs = (0..60)
+            .map(|index| Job {
+                created_at: index,
+                ..job(Uuid::new_v4().to_string(), JobState::Queued)
+            })
+            .collect::<Vec<_>>();
+        let mut store = Store::open(&path).unwrap();
+        store.save_jobs(&jobs).unwrap();
+        let settings = Settings {
+            download_dir: PathBuf::from(r"D:\kept"),
+            ..Settings::default()
+        };
+        store.save_settings(&settings).unwrap();
+        drop(store);
+
+        // The start of the page that holds one job's row is overwritten; the header and the
+        // schema stay sound. 13 is the type of a page that holds the rows of a table.
+        let mut bytes = fs::read(&path).unwrap();
+        let page_size = usize::from(u16::from_be_bytes([bytes[16], bytes[17]]));
+        let lost = jobs[30].id.as_bytes();
+        let page = bytes
+            .chunks(page_size)
+            .position(|page| page[0] == 13 && page.windows(lost.len()).any(|text| text == lost))
+            .expect("the page of the job's row");
+        bytes[page * page_size..][..64].fill(0x5a);
+        fs::write(&path, &bytes).unwrap();
+
+        let mut store = Store::open(&path).unwrap();
+        let kept = store
+            .load_jobs()
+            .unwrap()
+            .into_iter()
+            .map(|job| job.id)
+            .collect::<Vec<_>>();
+        assert!(kept.contains(&jobs[0].id) && kept.contains(&jobs[59].id));
+        assert!(!kept.contains(&jobs[30].id));
+        assert!(kept.len() >= 40, "{} of 60 jobs were kept", kept.len());
+        assert_eq!(
+            store.load_settings().unwrap().unwrap().download_dir,
+            settings.download_dir
+        );
+        assert_eq!(store.warnings.len(), 1, "{:?}", store.warnings);
+        assert!(fs::read_dir(&root)
+            .unwrap()
+            .filter_map(|entry| entry.ok())
+            .any(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("queue.sqlite3.corrupt-")
+            }));
+        store.save_job(&jobs[0]).unwrap();
+        drop(store);
+
+        // The next start finds a sound database.
+        let mut store = Store::open(&path).unwrap();
+        assert_eq!(store.load_jobs().unwrap().len(), kept.len());
+        assert!(store.warnings.is_empty());
         drop(store);
         fs::remove_dir_all(root).unwrap();
     }

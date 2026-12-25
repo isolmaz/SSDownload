@@ -10,8 +10,9 @@
 // queued (the oldest is dropped when full), a native request carries at most 20
 // events or 8 KB of JSON, and the queue flushes when it reaches 20 events or 5 s
 // after the first queued event, whichever comes first. A failed or unavailable
-// transport never throws into the caller and is retried at most once before the
-// batch is dropped silently: logging must never disturb a download.
+// transport never throws into the caller and is retried at most once, a desktop that
+// is not running not at all, before the batch is dropped silently: logging must never
+// disturb a download.
 //
 // Load order: after `codes.js`, before `background.js` (service-worker.js) and the
 // relay workers. `connect` supplies the transport; without one events are dropped,
@@ -134,6 +135,8 @@
       try {
         const response = await transport(batch.slice());
         if (!response || response.ok !== false) return true;
+        // Each attempt starts a native host process, and a closed desktop stays closed.
+        if (globalThis.SSDownloadErrorCodes?.splitCode?.(response.message)?.code === "SSD-BRG-005") return false;
       } catch (_) {
         /* A dead native host is retried once, then the batch is dropped. */
       }

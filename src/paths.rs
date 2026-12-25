@@ -7,6 +7,11 @@ use std::sync::OnceLock;
 /// profile never writes into the default location.
 static ACTIVE_BASE: OnceLock<PathBuf> = OnceLock::new();
 
+/// The profile directory of this process.
+pub(crate) fn active_base() -> Option<&'static Path> {
+    ACTIVE_BASE.get().map(PathBuf::as_path)
+}
+
 /// The queue database file name inside the profile directory.
 pub(crate) const DATABASE_FILE: &str = "queue.sqlite3";
 
@@ -99,7 +104,7 @@ fn cookie_jar_base(active: Option<&Path>) -> PathBuf {
 
 /// Cookie jars passed to child processes rest in a profile subdirectory, created on demand.
 pub fn cookie_jar_dir() -> Result<PathBuf> {
-    let dir = cookie_jar_base(ACTIVE_BASE.get().map(PathBuf::as_path)).join("cookie-jar");
+    let dir = cookie_jar_base(active_base()).join("cookie-jar");
     std::fs::create_dir_all(&dir).context(crate::i18n::ui(
         "Çerez klasörü oluşturulamadı",
         "The cookie folder could not be created",
