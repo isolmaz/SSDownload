@@ -959,6 +959,42 @@ pub(super) unsafe fn create_kind_controls(dlg: &mut DialogUi) {
                     .position(|item| *item == mode)
                     .unwrap_or(0) as i32,
             );
+            f.takeover_types_label = dialog_label(
+                dlg.hwnd,
+                dlg.font,
+                crate::i18n::ui("Devralınacak dosya türleri:", "File types to take over:"),
+                0,
+            );
+            f.takeover_types = dialog_edit(dlg.hwnd, dlg.font, S_TAKEOVER_TYPES, false, false);
+            set_text(f.takeover_types, &f.value.takeover_extensions.join(" "));
+            let default_types = dialog_button(
+                dlg.hwnd,
+                dlg.font,
+                crate::i18n::ui("Varsayılan", "Default"),
+                S_TAKEOVER_DEFAULT,
+                false,
+            );
+            f.takeover_sites_label = dialog_label(
+                dlg.hwnd,
+                dlg.font,
+                crate::i18n::ui("Tarayıcıya bırakılacak siteler:", "Sites left to the browser:"),
+                0,
+            );
+            f.takeover_sites = dialog_edit(dlg.hwnd, dlg.font, S_TAKEOVER_SITES, false, false);
+            set_text(f.takeover_sites, &f.value.takeover_excluded_hosts.join(" "));
+            // The takeover and its two lists are the last rows of the Behaviour page. A field's
+            // label stays in front of it: screen readers name the field by it.
+            tab_order(
+                f.history,
+                &[
+                    f.takeover,
+                    f.takeover_types_label,
+                    f.takeover_types,
+                    default_types,
+                    f.takeover_sites_label,
+                    f.takeover_sites,
+                ],
+            );
             dialog_button(
                 dlg.hwnd,
                 dlg.font,

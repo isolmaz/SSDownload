@@ -25,6 +25,14 @@ pub const ONBOARDING_VERSION: u32 = 1;
 /// Generation of the default settings values a stored profile has been brought to.
 const DEFAULTS_VERSION: u32 = 1;
 pub const DEFAULT_QUEUE_ID: &str = "default";
+/// The file types the extension hands over unless the user lists others. The extension has the
+/// same list for an app that sends none (`TAKEOVER_EXTENSIONS` in `background.js`).
+pub const TAKEOVER_EXTENSIONS: &[&str] = &[
+    "7z", "aac", "apk", "avi", "bin", "bz2", "cab", "deb", "dmg", "doc", "docx", "epub", "exe",
+    "flac", "gz", "img", "iso", "jar", "m4a", "mkv", "mov", "mp3", "mp4", "msi", "msix", "ogg",
+    "pdf", "pkg", "ppt", "pptx", "rar", "rpm", "tar", "tgz", "torrent", "wav", "webm", "xls",
+    "xlsx", "xz", "zip", "zst",
+];
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
@@ -693,6 +701,10 @@ pub struct Settings {
     pub completion_sound: bool,
     /// The extension hands ordinary browser downloads over to SSDownload.
     pub browser_takeover: bool,
+    /// The file types it hands over, without the dot.
+    pub takeover_extensions: Vec<String>,
+    /// Host names, each with its subdomains, whose downloads stay in the browser.
+    pub takeover_excluded_hosts: Vec<String>,
     /// Completed jobs older than this many days leave the list (files stay); 0 = never.
     pub history_days: u32,
     /// Double-click on a completed row: `open` the file or show it in its `folder`.
@@ -819,6 +831,11 @@ impl Default for Settings {
             keep_awake: true,
             completion_sound: true,
             browser_takeover: false,
+            takeover_extensions: TAKEOVER_EXTENSIONS
+                .iter()
+                .map(|extension| (*extension).to_owned())
+                .collect(),
+            takeover_excluded_hosts: Vec::new(),
             history_days: 0,
             double_click: "open".into(),
             completion_card: true,
@@ -985,6 +1002,12 @@ pub struct Capabilities {
     /// Whether the extension hands ordinary browser downloads over to the desktop.
     #[serde(default)]
     pub browser_takeover: bool,
+    /// The file types the takeover covers, in lower case, and the hosts it leaves out, in their
+    /// canonical ASCII form. Absent from an app that predates them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub takeover_extensions: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub takeover_excluded_hosts: Option<Vec<String>>,
     /// The app answers `add_status`, so the extension can keep its own copy of a download until
     /// the app has received the file. Absent from an app that predates the action.
     #[serde(default)]
@@ -1305,6 +1328,21 @@ mod tests {
             ..settings
         };
         crate::validation::validate_settings(&valid).unwrap();
+    }
+
+    /// The extension falls back to its own list with an app that sends none, so the default has
+    /// to be that list, also in a profile that was saved without one.
+    #[test]
+    fn the_default_takeover_types_are_the_ones_built_into_the_extension() {
+        let script = include_str!("../browser/chromium/background.js");
+        let (_, list) = script
+            .split_once("const TAKEOVER_EXTENSIONS = new Set(")
+            .unwrap();
+        let (list, _) = list.split_once(')').unwrap();
+        let built_in: Vec<String> = serde_json::from_str(list).unwrap();
+        let old: super::Settings = serde_json::from_str(r#"{"browser_takeover":true}"#).unwrap();
+        assert_eq!(old.takeover_extensions, built_in);
+        assert!(old.takeover_excluded_hosts.is_empty());
     }
 
     #[test]

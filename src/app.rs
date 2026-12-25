@@ -554,6 +554,22 @@ impl App {
                             .collect(),
                         site_entries: snapshot.settings.site_entries,
                         browser_takeover: snapshot.settings.browser_takeover,
+                        takeover_extensions: Some(
+                            snapshot
+                                .settings
+                                .takeover_extensions
+                                .iter()
+                                .map(|extension| extension.to_ascii_lowercase())
+                                .collect(),
+                        ),
+                        takeover_excluded_hosts: Some(
+                            snapshot
+                                .settings
+                                .takeover_excluded_hosts
+                                .iter()
+                                .filter_map(|host| crate::network::canonical_host_name(host))
+                                .collect(),
+                        ),
                         add_status: true,
                         completed_jobs: snapshot
                             .jobs
@@ -2656,6 +2672,42 @@ mod tests {
         assert_eq!(
             (capabilities.protocol, capabilities.capability_version),
             (2, 3)
+        );
+        app.shutdown();
+        cleanup(root);
+    }
+
+    #[test]
+    fn capabilities_hand_the_takeover_lists_over_in_the_form_the_extension_compares() {
+        let (app, root) = isolated_app();
+        let capabilities = || {
+            let result = app.dispatch_result(Action::Capabilities).unwrap();
+            serde_json::to_value(result.capabilities.unwrap()).unwrap()
+        };
+        let defaults = capabilities();
+        assert_eq!(
+            defaults["takeover_extensions"],
+            serde_json::json!(TAKEOVER_EXTENSIONS)
+        );
+        assert_eq!(
+            defaults["takeover_excluded_hosts"],
+            serde_json::json!([]),
+            "an empty list still tells the extension to drop the one it kept"
+        );
+
+        let mut settings = app.snapshot().settings;
+        settings.takeover_extensions = vec!["ZIP".into(), "ts".into()];
+        settings.takeover_excluded_hosts =
+            ["Bank.Example.", "b\u{fc}cher.example", "[::1]"].map(str::to_owned).into();
+        app.dispatch(Action::SetSettings { settings }).unwrap();
+        let changed = capabilities();
+        assert_eq!(
+            changed["takeover_extensions"],
+            serde_json::json!(["zip", "ts"])
+        );
+        assert_eq!(
+            changed["takeover_excluded_hosts"],
+            serde_json::json!(["bank.example", "xn--bcher-kva.example", "::1"])
         );
         app.shutdown();
         cleanup(root);

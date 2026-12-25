@@ -148,7 +148,8 @@ async function openBrowser({ firefox = false, running = true, language = "en", f
   const failures = { takeoverStore: false };
   let focusedWindow = 1, documents = 0, requests = 0, cookiesGranted = false, events = null;
   // The desktop's answers; a test replaces one to make it refuse, fail or finish a job.
-  const desktop = { running, refreshJobs: [], add: () => ({ ok: true, message: "OK" }), media: () => ({ ok: true, message: "OK" }),
+  // `capabilities` is what it reports beside the fields every app since 1.6.1 has.
+  const desktop = { running, capabilities: {}, refreshJobs: [], add: () => ({ ok: true, message: "OK" }), media: () => ({ ok: true, message: "OK" }),
     status: () => ({ found: true, state: "queued", received: false }) };
 
   function addTab({ id, url, title = "", active = true, windowId = 1, incognito = false, cookieStoreId, frames = [] }) {
@@ -183,7 +184,7 @@ async function openBrowser({ firefox = false, running = true, language = "en", f
     switch (action.type) {
       case "capabilities": return { ok: true, result: { capabilities: { protocol: 2, capability_version: 3, site_entries: true, browser_takeover: true,
         add_status: true, usage_modes: { video: true, file: true, audio: true }, language, onboarding_version: 1, settings_revision: 1,
-        source_refresh_jobs: desktop.refreshJobs } } };
+        source_refresh_jobs: desktop.refreshJobs, ...desktop.capabilities } } };
       case "add": return desktop.add(action.request);
       case "browser_media": return desktop.media(action.request);
       case "add_status": return { ok: true, message: "OK", result: { add_status: action.request_ids.map(id => ({ request_id: id, ...desktop.status(id) })) } };

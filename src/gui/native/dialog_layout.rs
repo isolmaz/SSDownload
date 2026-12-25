@@ -691,13 +691,12 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
                 network,
             );
             put(f.speed_kib, network, field_x, limit_y + step, small, line);
-            // Davranış: switches, then the two labelled rows.
+            // Davranış: switches, the two labelled rows, then the browser takeover with its lists.
             let behaviour = dlg.tab.get() == 3 && !simple;
             for (i, control) in [
                 f.keep_awake,
                 f.sound,
                 f.completion_card,
-                f.takeover,
                 f.metered,
                 f.battery_saver,
                 f.hotkey,
@@ -714,7 +713,7 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
                     line,
                 );
             }
-            let choice_y = cy + check_step * 7;
+            let choice_y = cy + check_step * 6;
             place_static(
                 &labels,
                 22,
@@ -747,6 +746,47 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
                 cx + hx(304),
                 choice_y + step,
                 small,
+                line,
+            );
+            let takeover_y = choice_y + step * 2;
+            put(f.takeover, behaviour, cx, takeover_y, cw, line);
+            let types_y = takeover_y + check_step;
+            let default_types = GetDlgItem(dlg.hwnd, S_TAKEOVER_DEFAULT);
+            let default_pad = s(if look { 32 } else { BUTTON_TEXT_PADDING });
+            let default_w = hx(88).max(text_width(default_types) + default_pad);
+            let sites_label_w = text_width(f.takeover_sites_label);
+            let lists_label_w = text_width(f.takeover_types_label).max(sites_label_w) + s(8);
+            let lists_x = cx + lists_label_w;
+            for (label, control, y, width) in [
+                (
+                    f.takeover_types_label,
+                    f.takeover_types,
+                    types_y,
+                    cw - lists_label_w - gap - default_w,
+                ),
+                (
+                    f.takeover_sites_label,
+                    f.takeover_sites,
+                    types_y + step,
+                    cw - lists_label_w,
+                ),
+            ] {
+                put(
+                    label,
+                    behaviour,
+                    cx,
+                    y + label_dy,
+                    lists_label_w - s(4),
+                    label_h,
+                );
+                put(control, behaviour, lists_x, y, width, line);
+            }
+            put(
+                default_types,
+                behaviour,
+                cx + cw - default_w,
+                types_y,
+                default_w,
                 line,
             );
 

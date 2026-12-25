@@ -7900,6 +7900,9 @@ const S_THEME: i32 = 2142;
 /// The entries of the colour mode box on the Genel page, in the order it lists them.
 const COLOR_MODES: [ColorMode; 3] = [ColorMode::Light, ColorMode::Dark, ColorMode::System];
 const S_BAR: i32 = 2143;
+const S_TAKEOVER_TYPES: i32 = 2144;
+const S_TAKEOVER_DEFAULT: i32 = 2145;
+const S_TAKEOVER_SITES: i32 = 2146;
 const SP_EDIT: i32 = 2701;
 const RN_EDIT: i32 = 2703;
 const RN_OK: i32 = 2704;
@@ -8045,6 +8048,10 @@ struct SettingsFields {
     keep_awake: HWND,
     sound: HWND,
     takeover: HWND,
+    takeover_types: HWND,
+    takeover_types_label: HWND,
+    takeover_sites: HWND,
+    takeover_sites_label: HWND,
     completion_card: HWND,
     metered: HWND,
     battery_saver: HWND,
@@ -9111,6 +9118,10 @@ fn settings_fields(value: Settings) -> SettingsFields {
         keep_awake: null_mut(),
         sound: null_mut(),
         takeover: null_mut(),
+        takeover_types: null_mut(),
+        takeover_types_label: null_mut(),
+        takeover_sites: null_mut(),
+        takeover_sites_label: null_mut(),
         completion_card: null_mut(),
         metered: null_mut(),
         battery_saver: null_mut(),

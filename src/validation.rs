@@ -189,6 +189,58 @@ pub fn validate_relay_events(events: &[crate::model::RelayEvent]) -> Result<()> 
     Ok(())
 }
 
+/// Most entries each list of the browser takeover may hold; the extension reads no more.
+const MAX_TAKEOVER_ENTRIES: usize = 256;
+fn validate_takeover_count(entries: &[String]) -> Result<()> {
+    if entries.len() > MAX_TAKEOVER_ENTRIES {
+        bail!(
+            "{}",
+            crate::i18n::ui(
+                "Listede en fazla 256 öğe olabilir.",
+                "A list can hold at most 256 entries."
+            )
+        );
+    }
+    Ok(())
+}
+/// The extension reads the last ending of a file name, so a type holds no dot.
+pub(crate) fn validate_takeover_extensions(extensions: &[String]) -> Result<()> {
+    validate_takeover_count(extensions)?;
+    let valid = |extension: &String| {
+        (1..=8).contains(&extension.len())
+            && extension.bytes().all(|byte| byte.is_ascii_alphanumeric())
+    };
+    if extensions.is_empty() || !extensions.iter().all(valid) {
+        bail!(
+            "{}",
+            crate::i18n::ui(
+                "En az bir dosya türü girin; her tür noktasız 1–8 harf veya rakamdır (örn. zip).",
+                "Enter at least one file type; each is 1–8 letters or digits without a dot (e.g. zip)."
+            )
+        );
+    }
+    Ok(())
+}
+pub(crate) fn validate_takeover_hosts(hosts: &[String]) -> Result<()> {
+    validate_takeover_count(hosts)?;
+    for host in hosts {
+        if host.len() > 253
+            || host.contains('*')
+            || crate::network::canonical_host_name(host).is_none()
+        {
+            bail!(
+                "{}",
+                crate::i18n::ui_format!(
+                    "\"{0}\" bir site adı değil. Yalnız sunucu adını girin (örn. example.com).",
+                    "\"{0}\" is not a site name. Enter only the host name (e.g. example.com).",
+                    host
+                )
+            );
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn validate_settings(settings: &Settings) -> Result<()> {
     if !matches!(settings.last_video_container.as_str(), "mp4" | "mkv")
         || settings
@@ -297,6 +349,8 @@ pub(crate) fn validate_settings(settings: &Settings) -> Result<()> {
         }
     }
     validate_transfer_options(settings)?;
+    validate_takeover_extensions(&settings.takeover_extensions)?;
+    validate_takeover_hosts(&settings.takeover_excluded_hosts)?;
     if settings.folder_rules.len() > 256 {
         bail!(
             "{}",
@@ -1098,6 +1152,33 @@ mod tests {
                 .collect(),
             ..Settings::default()
         }
+    }
+
+    #[test]
+    fn the_takeover_lists_hold_plain_file_types_and_host_names() {
+        let accepted = |types: &[&str], hosts: &[&str]| {
+            let owned = |list: &[&str]| list.iter().map(|entry| (*entry).to_owned()).collect();
+            validate_settings(&Settings {
+                download_dir: std::env::temp_dir(),
+                takeover_extensions: owned(types),
+                takeover_excluded_hosts: owned(hosts),
+                ..Settings::default()
+            })
+            .is_ok()
+        };
+        assert!(accepted(&["zip", "7z", "torrent"], &[]));
+        assert!(accepted(
+            &["zip"],
+            &["bank.example", "b\u{fc}cher.example", "192.0.2.1", "[::1]"]
+        ));
+        assert!(!accepted(&[], &[]), "a takeover of nothing is switched off");
+        for wrong in ["", ".zip", "tar.gz", "zip zip", "ninechars", "\u{fc}"] {
+            assert!(!accepted(&["zip", wrong], &[]), "{wrong:?}");
+        }
+        for wrong in ["", "https://bank.example", "bank.example/a", "*.bank.example", "a b"] {
+            assert!(!accepted(&["zip"], &[wrong]), "{wrong:?}");
+        }
+        assert!(!accepted(&["zip"], &["bank.example"; 257]));
     }
 
     #[test]

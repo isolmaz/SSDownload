@@ -2824,7 +2824,7 @@ fn add_inputs(f: &AddFields) -> [HWND; 6] {
     ]
 }
 
-pub(super) fn settings_inputs(f: &SettingsFields) -> [HWND; 16] {
+pub(super) fn settings_inputs(f: &SettingsFields) -> [HWND; 18] {
     [
         f.dir,
         f.max_active,
@@ -2842,6 +2842,8 @@ pub(super) fn settings_inputs(f: &SettingsFields) -> [HWND; 16] {
         f.speed_end,
         f.speed_kib,
         f.history,
+        f.takeover_types,
+        f.takeover_sites,
     ]
 }
 
@@ -2922,12 +2924,14 @@ unsafe fn modern_form(kind: &DialogKind) -> ModernForm {
                 ID_SETTINGS_REOPEN_WIZARD,
                 ID_SETTINGS_CHECK_UPDATES,
                 ID_SETTINGS_INSTALL_EXTENSION,
+                S_TAKEOVER_DEFAULT,
             ],
             primary: S_OK,
             card_buttons: &[
                 S_BROWSE,
                 ID_SETTINGS_CHECK_UPDATES,
                 ID_SETTINGS_INSTALL_EXTENSION,
+                S_TAKEOVER_DEFAULT,
             ],
             hint: f.theme_note,
         },

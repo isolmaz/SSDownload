@@ -858,6 +858,10 @@ pub(super) unsafe fn dialog_command(dlg: &mut DialogUi, id: i32, _code: u16) {
             ID_SETTINGS_CHECK_UPDATES => {
                 crate::update::check_now(dlg.app.clone());
             }
+            S_TAKEOVER_DEFAULT => set_text(
+                f.takeover_types,
+                &crate::model::TAKEOVER_EXTENSIONS.join(" "),
+            ),
             ID_SETTINGS_INSTALL_EXTENSION => {
                 let spawned = std::thread::Builder::new()
                     .name("extension-install".into())
@@ -1595,6 +1599,19 @@ fn merge_dialog_settings(
     Ok(serde_json::from_value(merged)?)
 }
 
+/// The entries of a list typed in one field, separated by spaces, commas or semicolons. A leading
+/// "." or "*." is how some write a file type or a site with its subdomains.
+fn list_entries(text: &str) -> Vec<String> {
+    let mut entries: Vec<String> = Vec::new();
+    for entry in text.split(|c: char| c.is_whitespace() || matches!(c, ',' | ';')) {
+        let entry = entry.trim_start_matches(['*', '.']).to_lowercase();
+        if !entry.is_empty() && !entries.contains(&entry) {
+            entries.push(entry);
+        }
+    }
+    entries
+}
+
 pub(super) unsafe fn collect_settings(
     f: &SettingsFields,
 ) -> std::result::Result<Settings, (String, HWND)> {
@@ -1795,6 +1812,12 @@ pub(super) unsafe fn collect_settings(
     value.keep_awake = check(f.keep_awake);
     value.completion_sound = check(f.sound);
     value.browser_takeover = check(f.takeover);
+    value.takeover_extensions = list_entries(&text(f.takeover_types));
+    crate::validation::validate_takeover_extensions(&value.takeover_extensions)
+        .map_err(|error| (error.to_string(), f.takeover_types))?;
+    value.takeover_excluded_hosts = list_entries(&text(f.takeover_sites));
+    crate::validation::validate_takeover_hosts(&value.takeover_excluded_hosts)
+        .map_err(|error| (error.to_string(), f.takeover_sites))?;
     value.completion_card = check(f.completion_card);
     value.pause_on_metered = check(f.metered);
     value.pause_on_battery_saver = check(f.battery_saver);
