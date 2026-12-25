@@ -1812,7 +1812,13 @@ fn media_publication_moves_only_the_final_file_out_of_private_workspace() {
     fs::write(&staged, b"test media").unwrap();
 
     let published = plan
-        .publish(&output, false, &HashSet::new(), Some(&staged))
+        .publish(
+            &output,
+            false,
+            &HashSet::new(),
+            &Default::default(),
+            Some(&staged),
+        )
         .unwrap();
 
     assert_eq!(published, root.join("chosen-name.mp4"));
@@ -1849,6 +1855,7 @@ fn a_download_without_a_name_is_saved_under_its_title_and_never_over_a_file() {
             &published_output(output, &request, &info),
             false,
             &HashSet::new(),
+            &Default::default(),
             Some(&staged),
         )
         .unwrap()
@@ -2115,7 +2122,13 @@ fn published_name_keeps_dots_that_belong_to_the_title() {
     let staged = plan.workspace.join("media.mkv");
     fs::write(&staged, b"test media").unwrap();
     let published = plan
-        .publish(&output, false, &HashSet::new(), Some(&staged))
+        .publish(
+            &output,
+            false,
+            &HashSet::new(),
+            &Default::default(),
+            Some(&staged),
+        )
         .unwrap();
     assert_eq!(published, root.join("Python 3.12 guide.mkv"));
     fs::remove_dir_all(root).unwrap();
@@ -2142,7 +2155,9 @@ fn a_published_playlist_item_never_keeps_a_bidirectional_control_from_its_title(
         plain.canonicalize().unwrap(),
     ]);
 
-    let published = plan.publish(&output, true, &completed, None).unwrap();
+    let published = plan
+        .publish(&output, true, &completed, &Default::default(), None)
+        .unwrap();
 
     let mut names = fs::read_dir(&published)
         .unwrap()
@@ -2236,7 +2251,9 @@ fn incomplete_playlist_cannot_be_published() {
     };
     let plan = OutputPlan::new(&output, &request, None).unwrap();
 
-    assert!(plan.publish(&output, true, &HashSet::new(), None).is_err());
+    assert!(plan
+        .publish(&output, true, &HashSet::new(), &Default::default(), None)
+        .is_err());
     assert!(!output.with_extension("").exists());
     assert!(plan.workspace.exists());
     remove_workspace(&plan.workspace, &plan.owner).unwrap();
@@ -5671,6 +5688,11 @@ impl ScriptedStream {
     }
 
     fn run_with(&self, control: &TransferControl) -> anyhow::Error {
+        self.outcome(control)
+            .expect_err("every scripted run ends with an error")
+    }
+
+    fn outcome(&self, control: &TransferControl) -> Result<TransferResult> {
         download_with(
             |_| Ok(self.scripted.tools.clone()),
             &self.request,
@@ -5680,7 +5702,6 @@ impl ScriptedStream {
             &mut |_| {},
             "job-1",
         )
-        .expect_err("every scripted run ends with an error")
     }
 }
 
@@ -6139,30 +6160,68 @@ fn the_files_of_an_item_follow_it_to_its_new_number() {
     );
 }
 
-/// Version 1.12.1 left what it had recorded without a record of it. By now the address gives a
-/// finished playlist.
+/// YouTube calls a stream `post_live` from its end until the site has processed it.
 #[test]
-fn an_unfinished_file_of_an_earlier_version_is_not_deleted_for_a_new_download() {
-    for was_live in [true, false] {
+fn a_stream_that_has_ended_is_downloaded_like_any_other_video() {
+    let video = |status: &str| {
+        serde_json::json!({
+            "id": "1", "title": "Match", "duration": 7200.0, "live_status": status,
+            "formats": [{"format_id": "18", "url": "https://site.example/v", "ext": "mp4",
+                "vcodec": "avc1", "acodec": "mp4a"}]
+        })
+    };
+    for (status, live) in [
+        ("is_live", true),
+        ("is_upcoming", true),
+        ("post_live", false),
+    ] {
+        let info = media_info_from_json(&video(status)).unwrap();
+        assert_eq!(info.is_live, live, "{status}");
+    }
+    // What the site offers until then can be shorter than the stream was.
+    let ended = media_info_from_json(&video("post_live")).unwrap();
+    assert_eq!(ended.duration, None);
+    let list = serde_json::json!({"entries": [video("is_live"), video("post_live")]});
+    let run = LiveRun::new(&MediaInfo::default(), false, &list, true);
+    assert_eq!(run.entries, BTreeSet::from(["001".to_owned()]));
+}
+
+/// What a recording holds that no tool of a scripted job can read. It is longer than a header.
+fn unreadable_recording() -> String {
+    "recorded".repeat(10_000)
+}
+
+/// Version 1.12.1 left an unfinished file without a record of what it is. By now the address gives a
+/// finished playlist. Only a job that recorded a live stream can have left a recording.
+#[test]
+fn an_unfinished_file_of_an_earlier_version_is_kept_where_it_can_be_a_recording() {
+    let start = |was_live: bool| {
         let stream = ScriptedStream::new(8, "", &["rem"]);
         let output = stream.scripted.root.join("film");
         let plan = OutputPlan::new(&output, &stream.request, None).unwrap();
-        fs::write(plan.workspace.join("media.mp4.part"), "recorded").unwrap();
+        fs::write(
+            plan.workspace.join("media.mp4.part"),
+            unreadable_recording(),
+        )
+        .unwrap();
         let control = TransferControl::default();
         if was_live {
             control.mark_live();
         }
+        (stream.outcome(&control), stream)
+    };
 
-        stream.run_with(&control);
+    let (recording, stream) = start(true);
+    let recording = recording.unwrap_or_else(|error| panic!("{error:#}"));
+    let published = fs::read_to_string(&recording.path).unwrap();
+    assert!(published == unreadable_recording());
+    assert!(recording.warning.is_some());
+    assert_eq!(stream.scripted.calls().len(), 1);
 
-        assert_eq!(stream.scripted.calls().len(), 1, "live: {was_live}");
-        let kept = fs::read_dir(&plan.workspace)
-            .unwrap()
-            .map(|entry| entry.unwrap().path())
-            .find(|path| path.to_string_lossy().ends_with("media.mp4.part"))
-            .unwrap_or_else(|| panic!("live: {was_live}: the file is gone"));
-        assert_eq!(fs::read_to_string(kept).unwrap(), "recorded");
-    }
+    // The file is an ordinary download, which begins again.
+    let (download, stream) = start(false);
+    assert!(download.is_err(), "the scripted download fails");
+    assert_eq!(stream.scripted.calls().len(), 2);
 }
 
 /// The addresses of a recorded source expire in the middle of the download.
@@ -6242,7 +6301,8 @@ fn a_file_the_tools_could_not_check_is_not_called_bad() {
 }
 
 /// The recording of one run is copied and then written to the finished file. What FFmpeg says and
-/// how much of the four seconds it writes decide whether the recording may be deleted.
+/// how much of the four seconds it writes decide whether the recording may be deleted; otherwise it
+/// is published as it was recorded.
 #[test]
 fn a_recording_is_deleted_only_for_a_copy_that_holds_all_of_it() {
     let refused = "[in#0/mpegts] Error during demuxing: Permission denied";
@@ -6288,9 +6348,134 @@ fn a_recording_is_deleted_only_for_a_copy_that_holds_all_of_it() {
         };
         let run = LiveRun::new(&MediaInfo::default(), false, &Value::Null, false);
 
-        let outcome = join_recording(&job, &plan, &run, &mut HashSet::new(), &mut None);
+        let mut files = HashSet::new();
+        join_recording(&job, &plan, &run, &mut files, &mut None).unwrap();
 
-        assert_eq!(outcome.is_ok(), joined, "{said}, {copied}: {outcome:?}");
         assert_eq!(recording.exists(), !joined, "{said}, {copied}");
+        let published = files.iter().next().unwrap().extension().unwrap();
+        let expected = if joined { "mp4" } else { "part" };
+        assert_eq!(published, expected, "{said}, {copied}");
     }
+}
+
+/// A playlist whose second entry is a channel, on tools that answer with `answers`, and the work
+/// folder an interrupted recording of the channel left.
+fn recorded_playlist(answers: &[String]) -> (ScriptedTools, AddRequest, PathBuf) {
+    let scripted = ScriptedTools::new(answers);
+    let entries = [1, 2].map(|number| {
+        json!({
+            "id": format!("entry-{number}"), "title": "Entry", "extractor_key": "Site",
+            "is_live": number == 2,
+            "formats": [{
+                "format_id": "18", "ext": "mp4", "protocol": "https",
+                "url": "https://media.example/film.mp4", "vcodec": "avc1", "acodec": "mp4a",
+            }],
+        })
+    });
+    let list = json!({
+        "_type": "playlist", "id": "list", "title": "List", "extractor_key": "Site",
+        "webpage_url": FRAME, "entries": entries,
+    });
+    fs::write(scripted.root.join("analysis.json"), list.to_string()).unwrap();
+    let request = AddRequest {
+        url: FRAME.into(),
+        kind: DownloadKind::Video,
+        playlist: true,
+        ..AddRequest::default()
+    };
+    let output = scripted.root.join("list");
+    let plan = OutputPlan::new(&output, &request, None).unwrap();
+    LiveRun::new(&MediaInfo::default(), false, &list, true)
+        .start(&plan.workspace, true)
+        .unwrap();
+    let recorded = plan.workspace.join("002 - Entry.mp4.part");
+    fs::write(recorded, unreadable_recording()).unwrap();
+    (scripted, request, output)
+}
+
+fn start_scripted(
+    (scripted, request, output): &(ScriptedTools, AddRequest, PathBuf),
+) -> Result<TransferResult> {
+    download_with(
+        |_| Ok(scripted.tools.clone()),
+        request,
+        output,
+        &TransferControl::default(),
+        &NetworkGovernor::new(2),
+        &mut |_| {},
+        "job-1",
+    )
+}
+
+#[test]
+fn a_playlist_whose_page_is_gone_is_published_with_its_recordings() {
+    let answer = |error: &str| format!(">&2 echo ERROR: {error}\r\nexit /b 1\r\n");
+    let gone = answer("[site] list: Unable to download webpage: HTTP Error 404: Not Found");
+    let job = recorded_playlist(&vec![gone; 12]);
+
+    let result = start_scripted(&job).unwrap_or_else(|error| panic!("{error:#}"));
+
+    let names = file_names(&result.path).unwrap();
+    assert_eq!(names, ["002 - Entry.mp4"]);
+    let recorded = fs::read_to_string(result.path.join(&names[0])).unwrap();
+    assert!(recorded == unreadable_recording());
+    assert!(result.warning.is_some());
+
+    // Without a connection nothing is known of the page, and the next start asks it again.
+    let offline = answer("[site] list: Unable to download webpage: Failed to resolve host name");
+    let job = recorded_playlist(&vec![offline; 12]);
+    assert!(start_scripted(&job).is_err());
+}
+
+/// An item was added in front of the others after the analysis: the tool numbers the entries by its
+/// own look at the list.
+#[test]
+fn a_playlist_that_changed_since_its_analysis_is_analysed_again() {
+    let run = |id: &str| {
+        format!(
+            "echo SSDOWNLOAD_ENTRY\t001\t\"Site\"\t\"{id}\"\r\n\
+             >&2 echo ERROR: the tool was ended\r\nexit /b 1\r\n"
+        )
+    };
+    let started = |ids: &[&str]| {
+        let runs = ids.iter().flat_map(|id| [analysis_answer(), run(id)]);
+        let job = recorded_playlist(&runs.collect::<Vec<_>>());
+        let _ = start_scripted(&job);
+        job.0.calls().len()
+    };
+    assert_eq!(started(&["entry-0", "entry-1"]), 4);
+    assert_eq!(started(&["entry-1", "entry-1"]), 2);
+    // A list that never stays the same is downloaded as it comes.
+    assert_eq!(started(&["entry-0"; 6]), 8);
+}
+
+/// A publication that was cut off has moved the first part of a recording.
+#[test]
+fn a_recording_whose_publication_was_cut_off_loses_no_part() {
+    let folder = crate::test_http::TempDir::new("recording-parts");
+    let output = folder.0.join("channel");
+    let plan = OutputPlan::new(&output, &hls_request(), None).unwrap();
+    let run = LiveRun::new(&MediaInfo::default(), false, &Value::Null, false);
+    run.start(&plan.workspace, false).unwrap();
+    let ready = plan.workspace.join(READY_DIR);
+    fs::create_dir(&ready).unwrap();
+    fs::write(ready.join("channel - part 1.mp4"), "first").unwrap();
+    let earlier = LiveRun::earlier(&output, false, false).unwrap();
+    assert!(earlier.is_some(), "the recording is not found");
+    let left = plan.workspace.join("recording-002-now-media.mp4.part");
+    fs::write(&left, "second").unwrap();
+    let left = left.canonicalize().unwrap();
+    let names = [(left.clone(), "channel - part 1.mp4".to_owned())].into();
+
+    let published = plan
+        .publish(&output, true, &HashSet::from([left]), &names, None)
+        .unwrap();
+
+    let mut contents = file_names(&published)
+        .unwrap()
+        .iter()
+        .map(|name| fs::read_to_string(published.join(name)).unwrap())
+        .collect::<Vec<_>>();
+    contents.sort();
+    assert_eq!(contents, ["first", "second"]);
 }

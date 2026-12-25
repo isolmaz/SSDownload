@@ -6486,15 +6486,11 @@ unsafe fn pause_resume_selected(ui: &MainUi) {
     }
     ui.commands.send(batch);
 }
-unsafe fn remove_selected(ui: &MainUi) {
-    let snapshot = ui.app.snapshot();
-    let mut targets = selected_in(ui, &snapshot);
-    targets.retain(|job| job.remove_requested.is_none());
-    let Some(first) = targets.first() else {
-        return;
-    };
-    let (body, title) = if targets.len() == 1 {
-        let name = first.name.as_str();
+/// What the user is asked before `targets` are removed from the queue, and the title of the
+/// question. The work files of an unfinished job go with it whatever the answer is.
+fn removal_question(targets: &[&Job]) -> (String, &'static str) {
+    let (mut body, title) = if let [job] = targets {
+        let name = job.name.as_str();
         (
             crate::i18n::ui_format!("\"{name}\" kuyruktan kaldırılsın mı?\n\nEvet: indirilen/parça dosyasını da sil\nHayır: dosyayı diskte bırak\nİptal: işlem yapma", "Remove \"{name}\" from the queue?\n\nYes: also delete the downloaded/partial file\nNo: keep the file on disk\nCancel: do nothing", name = name),
             crate::i18n::ui("İndirmeyi kaldır", "Remove download"),
@@ -6505,6 +6501,23 @@ unsafe fn remove_selected(ui: &MainUi) {
             crate::i18n::ui("İndirmeleri kaldır", "Remove downloads"),
         )
     };
+    if targets.iter().any(|job| job.state != JobState::Completed) {
+        body.push_str("\n\n");
+        body.push_str(crate::i18n::ui(
+            "Bitmemiş indirmeler ve kayıtlar her iki durumda da silinir. Bir kaydı saklamak için önce onu bitirin.",
+            "Unfinished downloads and recordings are deleted in either case. To keep a recording, finish it first.",
+        ));
+    }
+    (body, title)
+}
+unsafe fn remove_selected(ui: &MainUi) {
+    let snapshot = ui.app.snapshot();
+    let mut targets = selected_in(ui, &snapshot);
+    targets.retain(|job| job.remove_requested.is_none());
+    if targets.is_empty() {
+        return;
+    }
+    let (body, title) = removal_question(&targets);
     let answer = message(
         ui.hwnd,
         &body,

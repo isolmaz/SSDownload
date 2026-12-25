@@ -49,7 +49,7 @@ pub(super) fn entry_ids(inspection: &Value) -> EntryIds {
 }
 
 /// The number of the entry a file of the work folder belongs to, one that is set aside too.
-fn number_of(name: &str) -> &str {
+pub(super) fn number_of(name: &str) -> &str {
     entry_of(set_aside_name(name).map_or(name, |(_, _, original)| original))
 }
 
@@ -68,7 +68,7 @@ fn with_number(name: &str, number: &str) -> String {
 /// longer listed gives way to the one that has its number and goes behind the last one.
 pub(super) fn follow_entries(workspace: &Path, listed: &Entries, now: &EntryIds) -> Result<()> {
     let record = Numbers::read(workspace);
-    finish_moves(workspace, record.generation)?;
+    finish_moves(workspace)?;
     let numbers = listed.keys().chain(record.ids.keys());
     let numbers = numbers.filter_map(|number| number.parse::<u64>().ok());
     let mut last = numbers.max().unwrap_or(0);
@@ -115,13 +115,14 @@ pub(super) fn follow_entries(workspace: &Path, listed: &Entries, now: &EntryIds)
         &workspace.join(NUMBERS_FILE),
         &serde_json::to_vec(&Numbers { generation, ids })?,
     )?;
-    finish_moves(workspace, generation)
+    finish_moves(workspace)
 }
 
 /// Ends a change of numbers: forwards where the new numbers are the recorded ones, and backwards
 /// where it was cut off before that. No file is in the way of another, because every file that
 /// changes its number has been moved out of the way before the first one gets its new name.
-fn finish_moves(workspace: &Path, generation: u64) -> Result<()> {
+pub(super) fn finish_moves(workspace: &Path) -> Result<()> {
+    let generation = Numbers::read(workspace).generation;
     for name in file_names(workspace)? {
         let moving = name.strip_prefix(MOVING_PREFIX);
         let Some((begun, moving)) = moving.and_then(|moving| moving.split_once('-')) else {
@@ -232,6 +233,17 @@ pub(super) fn connection_failed(error: &str) -> bool {
         status.starts_with('4') && !status.starts_with("408") && !status.starts_with("429")
     });
     !refused && (network_media_failure(error) || lower.contains("connection"))
+}
+
+/// Whether the analysis failed because of what the source answered, and not because it could not be
+/// reached or because of this computer.
+pub(super) fn source_refuses(error: &anyhow::Error) -> bool {
+    use crate::error_codes::{MED_001, MED_002, MED_003, MED_004, MED_006, MED_007, MED_008};
+    const ANSWERS: [crate::error_codes::Code; 7] = [
+        MED_001, MED_002, MED_003, MED_004, MED_006, MED_007, MED_008,
+    ];
+    crate::error_codes::code_of(error).is_some_and(|code| ANSWERS.contains(&code))
+        && !connection_failed(&format!("{error:#}"))
 }
 
 /// The entries `numbers` as the user counts them, with the reasons where there is one for each.

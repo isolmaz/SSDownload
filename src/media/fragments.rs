@@ -18,6 +18,7 @@ const RECORD_FILE: &str = ".fragments";
 /// the download needs on the disk beside its `.part`.
 const CHECK_INTERVAL: Duration = Duration::from_secs(2);
 const FRAGMENT_MARK: &str = ".part-Frag";
+const UNFINISHED: &str = " (unfinished)";
 
 /// The last fragment a stream's `.part` holds and where that fragment ends.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -97,36 +98,44 @@ fn appended_until(
     reached
 }
 
-/// Fails where the work folder holds an unfinished file that a new download would delete although
-/// it can be a live recording: one that neither the tool's index nor its fragments explain, in a
-/// folder of a version that kept no record of fragments.
-pub(super) fn keep_unexplained_part(workspace: &Path) -> Result<()> {
+/// Whether the tool's own downloader writes `stream`: beside the file it keeps an index and the
+/// fragments. FFmpeg, which records a live stream, leaves neither.
+pub(super) fn comes_in_fragments(names: &[String], stream: &str) -> bool {
+    let rests = names.iter().filter_map(|name| name.strip_prefix(stream));
+    let mut rests = rests.filter(|rest| *rest == ".ytdl" || rest.starts_with(FRAGMENT_MARK));
+    rests.next().is_some()
+}
+
+/// Puts the unfinished files of a playlist that can be live recordings of an earlier version among
+/// the finished ones, because a new download would delete them: such a version kept no record of
+/// fragments, and nothing beside the file explains it.
+pub(super) fn keep_unexplained_parts(workspace: &Path) -> Result<()> {
     if workspace.join(RECORD_FILE).exists() {
         return Ok(());
     }
     let names = file_names(workspace)?;
-    let unexplained = names.iter().find(|name| {
+    let ready = workspace.join(READY_DIR);
+    for name in &names {
         let path = workspace.join(name);
         let Some(stream) = name.strip_suffix(".part").filter(|_| !is_set_aside(&path)) else {
-            return false;
+            continue;
         };
-        let explains = |other: &String| {
-            let rest = other.strip_prefix(stream);
-            rest.is_some_and(|rest| rest == ".ytdl" || rest.starts_with(FRAGMENT_MARK))
-        };
-        !stream.starts_with("media.native-")
-            && !stream.contains(FRAGMENT_MARK)
-            && !names.iter().any(explains)
-            && fs::metadata(&path).is_ok_and(|part| part.len() > 0)
-    });
-    if let Some(name) = unexplained {
-        bail!(crate::i18n::ui_format!(
-            "Bu yarım dosya önceki bir sürümün canlı kaydı olabilir, bu yüzden silinmedi: {0}. Gerekiyorsa kopyalayın, sonra indirmeyi baştan başlatın.",
-            "This unfinished file can be a live recording of an earlier version, so it was not deleted: {0}. Copy it if you need it, then restart the download from the beginning.",
-            workspace.join(name).display()
-        ));
+        let explained = stream.contains(FRAGMENT_MARK) || comes_in_fragments(&names, stream);
+        if explained || path_bytes(&path)? == 0 {
+            continue;
+        }
+        let (stem, end) = stream.rsplit_once('.').unwrap_or((stream, "mp4"));
+        fs::create_dir_all(&ready)?;
+        fs::rename(&path, ready.join(format!("{stem}{UNFINISHED}.{end}")))?;
     }
     Ok(())
+}
+
+/// The files `keep_unexplained_parts` has kept.
+pub(super) fn kept_parts(workspace: &Path) -> Vec<String> {
+    let mut names = file_names(&workspace.join(READY_DIR)).unwrap_or_default();
+    names.retain(|name| name.contains(UNFINISHED));
+    names
 }
 
 impl FragmentRecord {
@@ -241,9 +250,6 @@ impl FragmentRecord {
     /// no recorded point is of use. `fragmented` says whether the streams of the job come in
     /// fragments, which a `.part` alone does not show. Returns the discarded files and bytes.
     pub(super) fn settle(&mut self, continues: bool, fragmented: bool) -> Result<(usize, u64)> {
-        if fragmented {
-            keep_unexplained_part(&self.workspace)?;
-        }
         let mut unfinished = self.streams.keys().cloned().collect::<BTreeSet<_>>();
         let mut fragments = Vec::new();
         for entry in fs::read_dir(&self.workspace)? {
@@ -495,15 +501,36 @@ mod tests {
     }
 
     #[test]
-    fn a_file_that_can_be_a_recording_is_not_discarded() {
-        // FFmpeg, which records a live stream, leaves no index.
+    fn a_partial_file_without_fragments_starts_over_among_streams_in_fragments() {
+        // The sound of the video came in one piece and was not finished.
         let folder = folder(&[FIRST, SECOND], &[]);
 
-        let settled = FragmentRecord::open(&folder.0, false).settle(true, true);
+        let discarded = FragmentRecord::open(&folder.0, false).settle(true, true);
 
-        let error = settled.unwrap_err().to_string();
-        assert!(error.contains("media.mp4.part"), "{error}");
-        assert_eq!(names(&folder), ["media.mp4.part"]);
+        assert_eq!(discarded.unwrap().0, 1);
+        assert_eq!(names(&folder), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_file_of_a_playlist_that_can_be_a_recording_is_kept_among_the_finished_ones() {
+        let folder = TempDir::new("fragments");
+        for (name, content) in [
+            ("001 - Clip.mp4.part", "fragments"),
+            ("001 - Clip.mp4.ytdl", "the index of the tool"),
+            ("002 - Channel.mp4.part", "recorded"),
+        ] {
+            fs::write(folder.0.join(name), content).unwrap();
+        }
+
+        keep_unexplained_parts(&folder.0).unwrap();
+        FragmentRecord::open(&folder.0, false)
+            .settle(false, true)
+            .unwrap();
+
+        let kept = kept_parts(&folder.0);
+        assert_eq!(kept, ["002 - Channel (unfinished).mp4"]);
+        let kept = folder.0.join(READY_DIR).join(&kept[0]);
+        assert_eq!(fs::read_to_string(kept).unwrap(), "recorded");
     }
 
     #[test]

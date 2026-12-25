@@ -228,6 +228,8 @@ pub(super) struct RunningDownload {
     pub(super) postprocess_stall_limit: Duration,
     /// The record of what the tool's unfinished streams hold.
     pub(super) fragments: Option<FragmentRecord>,
+    /// The playlist entries that the numbers in the names of the files stand for.
+    pub(super) entries: EntryIds,
     // Drops after the owned process job and child so its loopback sockets remain
     // governed until every owned descendant has stopped.
     pub(super) _proxy: Option<ExternalProxy>,
@@ -350,6 +352,7 @@ impl RunningDownload {
             stall_limit: STALL_LIMIT,
             postprocess_stall_limit: POSTPROCESS_STALL_LIMIT,
             fragments: None,
+            entries: EntryIds::new(),
             _proxy: proxy,
         })
     }
@@ -760,8 +763,23 @@ pub(super) enum MonitorOutcome {
     Cancelled,
     /// A live recording was ended by the user to keep what it has recorded.
     Finished,
+    /// The playlist has changed since its analysis: another entry has one of the numbers.
+    Relisted,
     Exited(ExitStatus),
 }
+/// Whether the tool's line `<number>\t<extractor>\t<id>` names another entry than the one that has
+/// the number in `entries`.
+fn is_another_entry(entries: &EntryIds, line: &str) -> bool {
+    let mut fields = line.splitn(3, '\t');
+    let expected = fields.next().and_then(|number| entries.get(number));
+    let mut text = || serde_json::from_str::<String>(fields.next()?).ok();
+    let (site, id) = (text(), text());
+    match (expected, site.zip(id)) {
+        (Some(expected), Some((site, id))) => *expected != format!("{site} {id}"),
+        _ => false,
+    }
+}
+
 pub(super) fn monitor_download(
     running: &mut RunningDownload,
     control: &TransferControl,
@@ -781,7 +799,17 @@ pub(super) fn monitor_download(
     // A live recording's size comes from the recording gauge alone; the tool's own counter
     // covers one stream and would alternate with it.
     let is_live = live.is_some();
-    let ignored = move |line: &str| is_live && line.starts_with(PROGRESS_PREFIX);
+    // The tool lists a playlist anew, and what it writes under a number is taken for the entry
+    // that had it in the analysis.
+    let entries = std::mem::take(&mut running.entries);
+    let relisted = std::cell::Cell::new(false);
+    let ignored = |line: &str| {
+        if let Some(entry) = line.strip_prefix(ENTRY_PREFIX) {
+            relisted.set(relisted.get() || is_another_entry(&entries, entry));
+            return true;
+        }
+        is_live && line.starts_with(PROGRESS_PREFIX)
+    };
     loop {
         let mut active = false;
         while let Ok(line) = running.lines.try_recv() {
@@ -801,6 +829,10 @@ pub(super) fn monitor_download(
         }
         if active {
             activity.touch();
+        }
+        if relisted.get() {
+            running.terminate();
+            return Ok(MonitorOutcome::Relisted);
         }
         if let Some(update) = gauge.repeat(Instant::now()) {
             progress(update);
@@ -882,7 +914,10 @@ pub(super) fn monitor_download(
             if running.overflow.load(std::sync::atomic::Ordering::Acquire) {
                 bail!(crate::i18n::ui("Medya çıktı kuyruğu sınırı aşıldı; eksik playlist yayınlanmadı", "The media output queue limit was exceeded; the incomplete playlist was not published"))
             }
-            return Ok(MonitorOutcome::Exited(status));
+            return Ok(match relisted.get() {
+                true => MonitorOutcome::Relisted,
+                false => MonitorOutcome::Exited(status),
+            });
         }
         match running.lines.recv_timeout(Duration::from_millis(100)) {
             Ok(line) => {

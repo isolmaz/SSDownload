@@ -156,7 +156,6 @@
   "Cancel countdown": "Anulați",
   "Cancel refresh and pause": "Anulați reîmprospătarea și puneți pe pauză",
   "Cancel the download": "Anulați descărcarea",
-  "Cancel the download \"{name}\"?\n\nFragment files are deleted; finished output is kept.": "Anulați descărcarea „{name}”?\n\nFișierele fragment sunt șterse; rezultatul finalizat este păstrat.",
   "Cancellable countdown (seconds):": "Numărătoare inversă anulabilă (secunde):",
   "Cancellation requested.": "Anulare solicitată.",
   "Cancelled": "Anulat",
@@ -1863,6 +1862,13 @@
   "this file type cannot hold them": "acest tip de fișier nu le acceptă",
   "{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.": "Descărcările {kind} sunt dezactivate pentru modul dvs. de utilizare. Activați-le în Setări > Mod de utilizare.",
   "The folder of the download cannot be reached now; its files stay where they are": "Dosarul descărcării nu poate fi accesat acum; fișierele ei rămân la locul lor",
-  "This unfinished file can be a live recording of an earlier version, so it was not deleted: {0}. Copy it if you need it, then restart the download from the beginning.": "Acest fișier neterminat poate fi o înregistrare live a unei versiuni anterioare, așa că nu a fost șters: {0}. Copiați-l dacă aveți nevoie de el, apoi reporniți descărcarea de la început.",
-  "The file could not be checked because of a problem on this computer: {0}": "Fișierul nu a putut fi verificat din cauza unei probleme pe acest computer: {0}"
+  "The file could not be checked because of a problem on this computer: {0}": "Fișierul nu a putut fi verificat din cauza unei probleme pe acest computer: {0}",
+  "The stream ended while this download was stopped; the file holds what was recorded until then": "Transmisia s-a încheiat în timp ce această descărcare era oprită; fișierul conține ce s-a înregistrat până atunci",
+  "These unfinished files can be live recordings of an earlier version and were saved as they are: {0}": "Aceste fișiere neterminate pot fi înregistrări live ale unei versiuni anterioare și au fost salvate așa cum sunt: {0}",
+  "The recording could not be joined into one file; it was saved in {0} files": "Înregistrarea nu a putut fi unită într-un singur fișier; a fost salvată în {0} fișiere",
+  "Short pieces of the recording that could not be read were left out: {0}": "Fragmentele scurte ale înregistrării care nu au putut fi citite au fost omise: {0}",
+  "The recording did not pass the check; parts of it can be damaged or missing: {0}": "Înregistrarea nu a trecut verificarea; părți din ea pot fi deteriorate sau pot lipsi: {0}",
+  "Parts of the recording that could not be processed were saved as they were recorded, without a check: {0}": "Părțile înregistrării care nu au putut fi procesate au fost salvate așa cum au fost înregistrate, fără verificare: {0}",
+  "Unfinished downloads and recordings are deleted in either case. To keep a recording, finish it first.": "Descărcările și înregistrările neterminate sunt șterse în ambele cazuri. Pentru a păstra o înregistrare, încheiați-o mai întâi.",
+  "Cancel the download \"{name}\"?\n\nUnfinished files are deleted, recordings included; finished output is kept.": "Anulați descărcarea „{name}”?\n\nFișierele neterminate sunt șterse, inclusiv înregistrările; rezultatul finalizat este păstrat."
 }

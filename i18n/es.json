@@ -136,7 +136,6 @@
   "Cancel countdown": "Cancelar cuenta atrás",
   "Cancel refresh and pause": "Cancelar actualización y pausar",
   "Cancel the download": "Cancelar la descarga",
-  "Cancel the download \"{name}\"?\n\nFragment files are deleted; finished output is kept.": "¿Cancelar la descarga «{name}»?\n\nSe eliminan los archivos de fragmentos; el resultado terminado se conserva.",
   "Cancellable countdown (seconds):": "Cuenta atrás cancelable (segundos):",
   "Cancellation requested.": "Cancelación solicitada.",
   "Cancelled": "Cancelada",
@@ -1863,6 +1862,13 @@
   "this file type cannot hold them": "este tipo de archivo no los admite",
   "{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.": "Las descargas de {kind} están desactivadas para el modo de uso actual. Se pueden activar en Configuración > Modo de uso.",
   "The folder of the download cannot be reached now; its files stay where they are": "Ahora no se puede acceder a la carpeta de la descarga; sus archivos siguen en su sitio",
-  "This unfinished file can be a live recording of an earlier version, so it was not deleted: {0}. Copy it if you need it, then restart the download from the beginning.": "Este archivo sin terminar puede ser una grabación en directo de una versión anterior, por lo que no se eliminó: {0}. Cópielo si lo necesita y luego reinicie la descarga desde el principio.",
-  "The file could not be checked because of a problem on this computer: {0}": "No se pudo comprobar el archivo por un problema en este equipo: {0}"
+  "The file could not be checked because of a problem on this computer: {0}": "No se pudo comprobar el archivo por un problema en este equipo: {0}",
+  "The stream ended while this download was stopped; the file holds what was recorded until then": "La emisión terminó mientras esta descarga estaba detenida; el archivo contiene lo grabado hasta entonces",
+  "These unfinished files can be live recordings of an earlier version and were saved as they are: {0}": "Estos archivos sin terminar pueden ser grabaciones en directo de una versión anterior y se guardaron tal como están: {0}",
+  "The recording could not be joined into one file; it was saved in {0} files": "La grabación no se pudo unir en un solo archivo; se guardó en {0} archivos",
+  "Short pieces of the recording that could not be read were left out: {0}": "Se omitieron fragmentos cortos de la grabación que no se pudieron leer: {0}",
+  "The recording did not pass the check; parts of it can be damaged or missing: {0}": "La grabación no superó la comprobación; puede haber partes dañadas o ausentes: {0}",
+  "Parts of the recording that could not be processed were saved as they were recorded, without a check: {0}": "Las partes de la grabación que no se pudieron procesar se guardaron tal como se grabaron, sin comprobación: {0}",
+  "Unfinished downloads and recordings are deleted in either case. To keep a recording, finish it first.": "Las descargas y grabaciones sin terminar se eliminan en ambos casos. Para conservar una grabación, termínela primero.",
+  "Cancel the download \"{name}\"?\n\nUnfinished files are deleted, recordings included; finished output is kept.": "¿Cancelar la descarga «{name}»?\n\nSe eliminan los archivos sin terminar, incluidas las grabaciones; el resultado terminado se conserva."
 }

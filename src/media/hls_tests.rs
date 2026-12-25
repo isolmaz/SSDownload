@@ -363,9 +363,8 @@ impl Fixture {
             .unwrap();
         let value: Value = serde_json::from_slice(&probe.stdout).unwrap();
         let streams = value["streams"].as_array().unwrap();
-        assert_eq!(streams.len(), 2, "{value}");
         let stream = streams.iter().find(|stream| stream["codec_type"] == kind);
-        stream.unwrap()["duration"]
+        stream.unwrap_or_else(|| panic!("no {kind}: {value}"))["duration"]
             .as_str()
             .unwrap()
             .parse()
@@ -2872,7 +2871,7 @@ fn recorded_segments(fixture: &Fixture, range: std::ops::Range<usize>) -> Vec<u8
 }
 
 /// Neither an error of the disk nor another program that holds a file ends FFmpeg with an error:
-/// it writes what it could read. The recording stays as it is until all of it can be read.
+/// it writes what it could read. A run stays as it was recorded until all of it can be read.
 #[test]
 #[ignore = "needs the installed media tools; run explicitly"]
 fn a_recording_is_joined_only_from_all_that_was_recorded() {
@@ -2899,7 +2898,7 @@ fn a_recording_is_joined_only_from_all_that_was_recorded() {
     fs::write(part(1), &recorded).unwrap();
     fs::write(part(2), &recorded).unwrap();
     let tools = tools::verified_toolchain(&fixture.paths, &TransferControl::default()).unwrap();
-    let join = || -> Result<f64> {
+    let join = || {
         let job = MediaJob {
             request: &request,
             output: &output,
@@ -2910,8 +2909,15 @@ fn a_recording_is_joined_only_from_all_that_was_recorded() {
         };
         let run = LiveRun::new(&MediaInfo::default(), false, &Value::Null, false);
         let (mut files, mut last) = (HashSet::new(), None);
-        join_recording(&job, &plan, &run, &mut files, &mut last)?;
-        Ok(fixture.stream_seconds(&last.expect("a joined file"), "video"))
+        let recording = join_recording(&job, &plan, &run, &mut files, &mut last).unwrap();
+        let names = recording.names.into_values().collect::<Vec<_>>();
+        let last = last.expect("a file");
+        (names, last)
+    };
+    let is_whole = |(names, file): (Vec<String>, PathBuf)| {
+        assert_eq!(names, Vec::<String>::new());
+        let seconds = fixture.stream_seconds(&file, "video");
+        assert!(seconds >= 116.0, "{seconds}");
     };
 
     // Nothing else can read a locked range, as if the disk had lost it.
@@ -2919,10 +2925,14 @@ fn a_recording_is_joined_only_from_all_that_was_recorded() {
     let from = u32::try_from(recorded.len() * 2 / 5).unwrap();
     let handle = locked.as_raw_handle();
     assert_ne!(unsafe { LockFile(handle, from, 0, 4096, 0) }, 0);
-    assert!(join().is_err());
+    assert_eq!(
+        join().0,
+        ["media - part 1.mp4", "media - part 2.ts"],
+        "the run that cannot be read is left as it is"
+    );
     assert_eq!(fs::metadata(part(2)).unwrap().len(), recorded.len() as u64);
     drop(locked);
-    assert!(join().unwrap() >= 116.0);
+    is_whole(join());
 
     let copy = plan.workspace.join("recording-002-now-media.cut.mkv");
     let held = fs::OpenOptions::new()
@@ -2930,9 +2940,195 @@ fn a_recording_is_joined_only_from_all_that_was_recorded() {
         .share_mode(0)
         .open(copy)
         .unwrap();
-    assert!(join().is_err());
+    assert_eq!(join().0, ["media - part 1.mp4", "media - part 2.mkv"]);
     drop(held);
-    assert!(join().unwrap() >= 116.0);
+    is_whole(join());
+}
+
+/// What FFmpeg makes of `input` with `args`.
+fn converted(fixture: &Fixture, input: &[u8], args: &[&str]) -> Vec<u8> {
+    let [from, to] = ["convert.in", "convert.out"].map(|name| fixture.folder.join(name));
+    fs::write(&from, input).unwrap();
+    let tools = tools::verified_toolchain(&fixture.paths, &TransferControl::default()).unwrap();
+    let result = std::process::Command::new(&tools.ffmpeg)
+        .args(["-y", "-v", "error", "-i"])
+        .arg(&from)
+        .args(args)
+        .arg(&to)
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&result.stderr);
+    assert!(result.status.success(), "{said}");
+    fs::read(to).unwrap()
+}
+
+/// Lets a job whose stream has ended publish the recorded `files`.
+fn publish_recorded(fixture: &Fixture, files: &[(&str, &[u8])]) -> TransferResult {
+    let request = AddRequest {
+        url: fixture.master.clone(),
+        kind: DownloadKind::Video,
+        container: Some("mp4".into()),
+        expected_audio: Some(true),
+        ..AddRequest::default()
+    };
+    let output = fixture.folder.join("channel");
+    let plan = OutputPlan::new(&output, &request, None).unwrap();
+    LiveRun::new(&MediaInfo::default(), false, &Value::Null, false)
+        .start(&plan.workspace, false)
+        .unwrap();
+    for (name, content) in files {
+        fs::write(plan.workspace.join(name), content).unwrap();
+    }
+    download(
+        &fixture.paths,
+        &request,
+        &output,
+        &TransferControl::default(),
+        &NetworkGovernor::new(2),
+        &mut |_| {},
+        "recorded",
+    )
+    .unwrap_or_else(|error| panic!("{error:#}"))
+}
+
+fn muxed_fixture() -> Fixture {
+    Fixture::new(Source {
+        video_seconds: 60,
+        muxed: true,
+        ..Source::default()
+    })
+}
+
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn a_run_that_ended_in_its_first_moments_does_not_hold_up_the_recording() {
+    let fixture = muxed_fixture();
+    let sound = [
+        &["-map", "0:a", "-c", "copy", "-bsf:a", "aac_adtstoasc"][..],
+        &["-movflags", "+empty_moov+frag_keyframe", "-f", "mp4"],
+    ]
+    .concat();
+    let mut header = converted(&fixture, &recorded_segments(&fixture, 0..1), &sound);
+    let content = header.windows(4).position(|name| name == b"moof").unwrap();
+    header.truncate(content - 4);
+    let start = &recorded_segments(&fixture, 10..11)[..32 << 10];
+
+    let result = publish_recorded(
+        &fixture,
+        &[
+            (
+                "recording-001-now-media.mp4.part",
+                &recorded_segments(&fixture, 0..10),
+            ),
+            ("recording-002-now-media.mp4.part", &header),
+            ("recording-003-now-media.mp4.part", start),
+            (
+                "recording-004-now-media.mp4.part",
+                &recorded_segments(&fixture, 12..20),
+            ),
+        ],
+    );
+
+    assert_eq!(result.path.extension().unwrap(), "mp4");
+    let seconds = fixture.stream_seconds(&result.path, "video");
+    assert!(seconds >= 33.0, "{seconds}");
+}
+
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn runs_that_do_not_fit_into_one_file_are_published_as_parts() {
+    let fixture = muxed_fixture();
+    let sound = converted(
+        &fixture,
+        &recorded_segments(&fixture, 10..15),
+        &["-map", "0:a", "-c", "copy", "-f", "mpegts"],
+    );
+    let damaged = vec![0x55; 3 << 19];
+
+    let result = publish_recorded(
+        &fixture,
+        &[
+            (
+                "recording-001-now-media.mp4.part",
+                &recorded_segments(&fixture, 0..5),
+            ),
+            (
+                "recording-002-now-media.mp4.part",
+                &recorded_segments(&fixture, 5..10),
+            ),
+            ("recording-003-now-media.mp4.part", &sound),
+            (
+                "recording-004-now-media.mp4.part",
+                &recorded_segments(&fixture, 15..20),
+            ),
+            ("recording-005-now-media.mp4.part", &damaged),
+        ],
+    );
+
+    let names = file_names(&result.path).unwrap();
+    let expected = [1, 2, 3, 4].map(|number| format!("channel - part {number}.mp4"));
+    assert_eq!(names, expected);
+    let seconds =
+        |index: usize, kind| fixture.stream_seconds(&result.path.join(&names[index]), kind);
+    assert!(seconds(0, "video") >= 18.0);
+    assert!(seconds(1, "audio") >= 8.0);
+    assert!(seconds(2, "video") >= 8.0);
+    assert_eq!(fs::read(result.path.join(&names[3])).unwrap(), damaged);
+    let warning = result.warning.unwrap();
+    assert!(warning.contains(&names[3]), "{warning}");
+}
+
+/// The recorder lost the sound: the check misses it, and nothing brings it back.
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn a_recording_that_does_not_pass_the_check_is_published_with_a_warning() {
+    let fixture = muxed_fixture();
+    let silent = converted(
+        &fixture,
+        &recorded_segments(&fixture, 0..10),
+        &["-map", "0:v", "-c", "copy", "-f", "mpegts"],
+    );
+
+    let result = publish_recorded(&fixture, &[("recording-001-now-media.mp4.part", &silent)]);
+
+    assert!(fixture.stream_seconds(&result.path, "video") >= 18.0);
+    let warning = result.warning.unwrap();
+    assert!(warning.contains("denetimi geçemedi"), "{warning}");
+}
+
+/// Picture and sound were recorded apart, and the sound stopped early, in the middle of a frame.
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn a_recording_is_as_long_as_its_longest_stream() {
+    let fixture = muxed_fixture();
+    // The header of a fragmented file needs what only a finished one knows of the sound.
+    let whole = ["-c", "copy", "-bsf:a", "aac_adtstoasc", "-f", "mp4"];
+    let whole = converted(&fixture, &recorded_segments(&fixture, 0..20), &whole);
+    let fragmented = |stream| {
+        let args = [
+            &["-map", stream, "-c", "copy", "-frag_duration", "1000000"][..],
+            &["-movflags", "+empty_moov+frag_keyframe", "-f", "mp4"],
+        ];
+        converted(&fixture, &whole, &args.concat())
+    };
+    let (picture, sound) = (fragmented("0:v"), fragmented("0:a"));
+
+    let result = publish_recorded(
+        &fixture,
+        &[
+            ("recording-001-now-media.f1.mp4.part", &picture),
+            (
+                "recording-001-now-media.f2.m4a.part",
+                &sound[..sound.len() * 2 / 5 + 7],
+            ),
+            ("recording-002-now-media.f1.mp4.part", &picture),
+            ("recording-002-now-media.f2.m4a.part", &sound),
+        ],
+    );
+
+    let video = fixture.stream_seconds(&result.path, "video");
+    let audio = fixture.stream_seconds(&result.path, "audio");
+    assert!(video >= 76.0 && audio >= 76.0, "{video} s and {audio} s");
 }
 
 /// Version 1.12.1 was stopped in a recording, and the stream has ended since then.
@@ -2961,6 +3157,9 @@ fn a_recording_an_earlier_version_left_is_published() {
 
     let seconds = fixture.stream_seconds(&result.path, "video");
     assert!((27.0..=30.5).contains(&seconds), "{seconds}");
+    let mut missed_end = Reconnects::default();
+    missed_end.ended_unseen = true;
+    assert_eq!(result.warning, Some(missed_end.warnings().concat()));
 }
 
 /// The first item is a video and the second one a channel that is off the air when the paused job

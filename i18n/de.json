@@ -136,7 +136,6 @@
   "Cancel countdown": "Countdown stoppen",
   "Cancel refresh and pause": "Aktualisierung abbrechen und pausieren",
   "Cancel the download": "Download abbrechen",
-  "Cancel the download \"{name}\"?\n\nFragment files are deleted; finished output is kept.": "Download „{name}“ abbrechen?\n\nFragmentdateien werden gelöscht; die fertige Ausgabe bleibt erhalten.",
   "Cancellable countdown (seconds):": "Abbrechbarer Countdown (Sekunden):",
   "Cancellation requested.": "Abbruch angefordert.",
   "Cancelled": "Abgebrochen",
@@ -1863,6 +1862,13 @@
   "this file type cannot hold them": "dieser Dateityp kann sie nicht aufnehmen",
   "{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.": "{kind}-Downloads sind für Ihren Verwendungszweck deaktiviert. Aktivieren Sie sie unter Einstellungen > Verwendungszweck.",
   "The folder of the download cannot be reached now; its files stay where they are": "Der Ordner des Downloads ist jetzt nicht erreichbar; seine Dateien bleiben an ihrem Ort",
-  "This unfinished file can be a live recording of an earlier version, so it was not deleted: {0}. Copy it if you need it, then restart the download from the beginning.": "Diese unfertige Datei kann eine Live-Aufnahme einer früheren Version sein und wurde deshalb nicht gelöscht: {0}. Kopieren Sie sie, falls Sie sie brauchen, und starten Sie den Download dann von vorn.",
-  "The file could not be checked because of a problem on this computer: {0}": "Die Datei konnte wegen eines Problems auf diesem Computer nicht geprüft werden: {0}"
+  "The file could not be checked because of a problem on this computer: {0}": "Die Datei konnte wegen eines Problems auf diesem Computer nicht geprüft werden: {0}",
+  "The stream ended while this download was stopped; the file holds what was recorded until then": "Der Stream endete, während dieser Download angehalten war; die Datei enthält, was bis dahin aufgenommen wurde",
+  "These unfinished files can be live recordings of an earlier version and were saved as they are: {0}": "Diese unfertigen Dateien können Live-Aufnahmen einer früheren Version sein und wurden unverändert gespeichert: {0}",
+  "The recording could not be joined into one file; it was saved in {0} files": "Die Aufnahme konnte nicht zu einer Datei zusammengefügt werden; sie wurde in {0} Dateien gespeichert",
+  "Short pieces of the recording that could not be read were left out: {0}": "Kurze Stücke der Aufnahme, die nicht gelesen werden konnten, wurden ausgelassen: {0}",
+  "The recording did not pass the check; parts of it can be damaged or missing: {0}": "Die Aufnahme hat die Prüfung nicht bestanden; Teile davon können beschädigt sein oder fehlen: {0}",
+  "Parts of the recording that could not be processed were saved as they were recorded, without a check: {0}": "Teile der Aufnahme, die nicht verarbeitet werden konnten, wurden so gespeichert, wie sie aufgenommen wurden, ohne Prüfung: {0}",
+  "Unfinished downloads and recordings are deleted in either case. To keep a recording, finish it first.": "Unfertige Downloads und Aufnahmen werden in beiden Fällen gelöscht. Um eine Aufnahme zu behalten, beenden Sie sie zuerst.",
+  "Cancel the download \"{name}\"?\n\nUnfinished files are deleted, recordings included; finished output is kept.": "Download „{name}“ abbrechen?\n\nUnfertige Dateien werden gelöscht, auch Aufnahmen; die fertige Ausgabe bleibt erhalten."
 }

@@ -156,7 +156,6 @@
   "Cancel countdown": "Batal mundur",
   "Cancel refresh and pause": "Batalkan penyegaran dan jeda",
   "Cancel the download": "Batalkan unduhan",
-  "Cancel the download \"{name}\"?\n\nFragment files are deleted; finished output is kept.": "Batalkan unduhan \"{name}\"?\n\nFile fragmen dihapus; keluaran yang selesai dipertahankan.",
   "Cancellable countdown (seconds):": "Hitung mundur yang dapat dibatalkan (detik):",
   "Cancellation requested.": "Pembatalan diminta.",
   "Cancelled": "Dibatalkan",
@@ -1863,6 +1862,13 @@
   "this file type cannot hold them": "jenis file ini tidak dapat menyimpannya",
   "{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.": "Unduhan {kind} dinonaktifkan untuk mode penggunaan Anda. Aktifkan di Pengaturan > Mode penggunaan.",
   "The folder of the download cannot be reached now; its files stay where they are": "Folder unduhan tidak dapat dijangkau sekarang; file-filenya tetap di tempatnya",
-  "This unfinished file can be a live recording of an earlier version, so it was not deleted: {0}. Copy it if you need it, then restart the download from the beginning.": "File yang belum selesai ini bisa jadi rekaman siaran langsung dari versi sebelumnya, jadi tidak dihapus: {0}. Salin jika Anda memerlukannya, lalu mulai ulang unduhan dari awal.",
-  "The file could not be checked because of a problem on this computer: {0}": "File tidak dapat diperiksa karena ada masalah di komputer ini: {0}"
+  "The file could not be checked because of a problem on this computer: {0}": "File tidak dapat diperiksa karena ada masalah di komputer ini: {0}",
+  "The stream ended while this download was stopped; the file holds what was recorded until then": "Siaran berakhir saat unduhan ini berhenti; file berisi rekaman hingga saat itu",
+  "These unfinished files can be live recordings of an earlier version and were saved as they are: {0}": "File yang belum selesai ini bisa jadi rekaman siaran langsung dari versi sebelumnya dan disimpan apa adanya: {0}",
+  "The recording could not be joined into one file; it was saved in {0} files": "Rekaman tidak dapat digabungkan menjadi satu file; rekaman disimpan dalam {0} file",
+  "Short pieces of the recording that could not be read were left out: {0}": "Potongan pendek rekaman yang tidak dapat dibaca tidak disertakan: {0}",
+  "The recording did not pass the check; parts of it can be damaged or missing: {0}": "Rekaman tidak lolos pemeriksaan; sebagian isinya mungkin rusak atau hilang: {0}",
+  "Parts of the recording that could not be processed were saved as they were recorded, without a check: {0}": "Bagian rekaman yang tidak dapat diproses disimpan sebagaimana direkam, tanpa pemeriksaan: {0}",
+  "Unfinished downloads and recordings are deleted in either case. To keep a recording, finish it first.": "Unduhan dan rekaman yang belum selesai dihapus dalam kedua kasus. Untuk menyimpan rekaman, selesaikan dahulu.",
+  "Cancel the download \"{name}\"?\n\nUnfinished files are deleted, recordings included; finished output is kept.": "Batalkan unduhan \"{name}\"?\n\nFile yang belum selesai dihapus, termasuk rekaman; keluaran yang selesai dipertahankan."
 }
