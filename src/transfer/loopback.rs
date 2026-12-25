@@ -4,8 +4,8 @@
 use super::*;
 use crate::test_http::{
     file_sha256, pattern, pattern_sha256, repr_digest_header, Config, CutBody, Document, EtagKind,
-    Logged, RangeSupport, Redirect, RetryAfter, Scripted, Sequence, Server, Signing, TempDir,
-    Validity,
+    Limit, Logged, RangeSupport, Redirect, RequestLimit, RetryAfter, Scripted, Sequence, Server,
+    Signing, TempDir, Validity,
 };
 
 const MIB: u64 = 1024 * 1024;
@@ -1177,17 +1177,15 @@ fn every_report_of_a_download_names_its_phase() {
         assert!(
             names
                 .iter()
-                .all(|name| ["downloading", "completing"].contains(name)),
+                .all(|name| ["downloading", "completing", "verifying"].contains(name)),
             "{connections} connection(s): {names:?}"
         );
-        // The last report of a download over several connections says that it completes; a single
-        // connection reports it is downloading until it is done.
-        let last = if connections == 1 {
-            "downloading"
-        } else {
-            "completing"
-        };
-        assert_eq!(names.last(), Some(&last), "{connections} connection(s)");
+        // A digest of a file of this size is looked up before it is published.
+        assert_eq!(
+            names.last(),
+            Some(&"verifying"),
+            "{connections} connection(s)"
+        );
     }
 }
 
@@ -2307,7 +2305,7 @@ fn a_transport_error_stays_a_transport_error_when_the_record_cannot_be_written()
 }
 
 #[test]
-fn a_restart_that_cannot_delete_the_partial_file_fails_with_what_kept_it() {
+fn a_restart_that_cannot_replace_the_partial_file_fails_with_what_kept_it() {
     let size = 64 * 1024;
     let server = Server::start(Config {
         size,
@@ -2329,6 +2327,8 @@ fn a_restart_that_cannot_delete_the_partial_file_fails_with_what_kept_it() {
     drop(held);
     assert!(!preserves_partial(&error), "{error:#}");
     assert!(crate::engine::retryable_error(&error), "{error:#}");
+    let part = part_path(&output).display().to_string();
+    assert!(format!("{error:#}").contains(&part), "{error:#}");
 }
 
 #[test]
@@ -3060,7 +3060,8 @@ fn a_worker_that_has_closed_its_socket_waits_for_a_new_connection_before_it_take
 #[test]
 fn a_lease_with_less_to_come_than_two_minimum_pieces_is_left_to_its_worker() {
     // Two leases of 4 MiB less one byte. The second is slow, so the worker of the first is idle
-    // for a second, while the second has one byte less to come than the least that is cut.
+    // for a second, while the second has one byte less to come than the least that is cut from a
+    // lease which ends within seconds.
     let size = 8 * MIB - 2;
     let lease = size / 2;
     let server = Server::start(Config {
@@ -5569,8 +5570,8 @@ fn a_fresh_target_on_another_host_gets_a_new_handle_and_not_the_site_login_of_th
 fn a_renewal_does_not_stall_the_download_while_another_job_takes_the_slot_it_gave_up() {
     // The original address is on a slow host of its own and the signed addresses are on the
     // host that another job also downloads from, under a limit of two connections per host. The
-    // refused worker frees its slot and the other job takes it; the download must not wait for
-    // that job to end.
+    // other job takes the first slot that a worker gives up, for the other job or to ask for a
+    // new address; the download must not wait for that job to end.
     let size = 40 * MIB + 123;
     let target = Server::start(Config {
         size,
@@ -6140,7 +6141,9 @@ fn a_restart_between_the_first_mismatch_and_the_second_download_allows_no_third(
     .unwrap_err();
     assert!(!is_trf_003(&error), "{error:#}");
     assert_eq!(heads(&server), 1);
-    assert!(!part_path(&output).exists() && !state_path(&output).exists());
+    // The file stays until the second download brings its bytes, but nothing continues it.
+    assert!(part_path(&output).exists());
+    assert_eq!(retained_bytes(&output), Some(0));
     let record = digest::retry_record(&state_path(&output));
     assert_eq!(
         digest::first_download(&record),
@@ -6909,7 +6912,9 @@ fn a_digest_file_is_read_only_from_a_200_answer() {
 #[test]
 fn a_digest_lookup_that_outlasts_its_limit_is_dropped_and_the_file_published_unverified() {
     let size = 2 * MIB + 11;
-    let server = slow_lookups(size, Duration::from_secs(5));
+    // A lookup without a limit would take as long as the server does.
+    let delay = Duration::from_secs(60);
+    let server = slow_lookups(size, delay);
     forget_verified();
     let started = Instant::now();
     let (result, directory) =
@@ -6917,7 +6922,7 @@ fn a_digest_lookup_that_outlasts_its_limit_is_dropped_and_the_file_published_unv
     let waited = started.elapsed();
     assert_published(result, &directory, 1, size);
     assert_eq!(verified_by(), []);
-    assert!(waited < Duration::from_secs(3), "{waited:?}");
+    assert!(waited < delay, "{waited:?}");
 }
 
 #[test]
@@ -6925,14 +6930,11 @@ fn a_lookup_limit_under_a_millisecond_sends_no_lookup() {
     let size = 2 * MIB + 11;
     let server = slow_lookups(size, Duration::from_secs(5));
     forget_verified();
-    let started = Instant::now();
     let (result, directory) =
         with_lookup_limit(Duration::from_micros(999), || fetch_payload(&server, 1));
-    let waited = started.elapsed();
     assert_published(result, &directory, 1, size);
     assert_eq!(verified_by(), []);
     assert_eq!(lookup_paths(&server), Vec::<String>::new());
-    assert!(waited < Duration::from_secs(3), "{waited:?}");
 }
 
 #[test]
@@ -7035,6 +7037,887 @@ fn a_download_whose_host_has_no_free_connection_for_a_lookup_is_published_unveri
     // The lookup gives up after its limit of 1 s; the default is 15 s and the slots are free again
     // after 60 s.
     assert!(waited < Duration::from_secs(10), "{waited:?}");
+}
+
+/// A page a site shows to a visitor whose session has ended.
+fn sign_in_page() -> Document {
+    Document {
+        path: "/login".into(),
+        status: 200,
+        headers: vec!["Content-Type: text/html".into()],
+        body: b"<!doctype html><title>Sign in</title>".to_vec(),
+        unframed: false,
+    }
+}
+
+#[test]
+fn an_address_that_stops_answering_leaves_the_recorded_ranges_for_a_renewed_one() {
+    // The address answers the two requests of the probe and the first two ranges. A server says
+    // in many ways that an address is no longer good, and none of them speaks of the bytes.
+    for status in [302, 400, 402, 403, 409, 451] {
+        let server = Server::start(Config {
+            size: SIGNED_SIZE,
+            throttle: Some(SIGNED_RATE),
+            expiry: Some(status),
+            documents: vec![sign_in_page()],
+            ..Config::default()
+        });
+        checkpoint_every(Duration::from_millis(100), u64::MAX);
+        let directory = TempDir::new("expired-direct");
+        let output = directory.0.join("payload.bin");
+        let control = TransferControl::default();
+        let error = fetch(
+            &file_request(server.url("/direct?exp=99999999999999&n=0&max=4")),
+            &output,
+            &control,
+            2,
+            2,
+            &mut |_| {},
+        )
+        .unwrap_err();
+        assert_eq!(http_status(&error), Some(u32::from(status)), "{error:#}");
+        assert!(!control.restarted(), "{status}: the download started over");
+        // The engine asks for a new address when the partial file is kept for one.
+        assert!(preserves_partial(&error), "{status}: {error:#}");
+        let claimed = claimed_bytes(&output, &pattern(1, SIGNED_SIZE));
+        assert!(claimed >= 8 * MIB, "{status}: only {claimed} bytes stayed");
+    }
+}
+
+#[test]
+fn a_signed_address_that_expires_with_any_client_error_or_redirect_is_renewed() {
+    let expected = pattern(1, SIGNED_SIZE);
+    for status in [302, 400] {
+        // The first address serves the probe's two requests and the first two ranges.
+        let server = signed_source(SIGNED_SIZE, SIGNED_RATE, status, expiring_after(4));
+        let directory = TempDir::new("signed-other-status");
+        let output = directory.0.join("payload.bin");
+        let control = TransferControl::default();
+        let result = fetch(
+            &file_request(server.url("/file")),
+            &output,
+            &control,
+            2,
+            2,
+            &mut |_| {},
+        )
+        .unwrap_or_else(|error| panic!("{status}: {error:#}"));
+        assert_file_is(&result.path, &expected, &status.to_string());
+        assert!(!control.restarted(), "{status}: the download started over");
+        server.wait_idle();
+        let log = server.log();
+        assert_eq!(requests_for_the_source(&log), 2, "{status}: {log:?}");
+        assert_served_tiles(&log, SIGNED_SIZE);
+    }
+}
+
+#[test]
+fn a_refused_resume_over_one_connection_keeps_the_partial_file() {
+    let size = 3 * MIB + 5;
+    // The first attempt sends a HEAD and a GET, which is cut; the second one a HEAD and the GET
+    // that is refused.
+    let server = Server::start(Config {
+        size,
+        cut_body: Some(CutBody {
+            after_bytes: MIB,
+            responses: 1,
+        }),
+        statuses: vec![(3, 400)],
+        ..Config::default()
+    });
+    let directory = TempDir::new("refused-resume");
+    let output = directory.0.join("payload.bin");
+    let control = TransferControl::default();
+    let attempt = || fetch(&request_for(&server), &output, &control, 1, 1, &mut |_| {});
+    attempt().unwrap_err();
+    let kept = retained_bytes(&output).unwrap();
+    assert!(kept > 0);
+
+    let error = attempt().unwrap_err();
+    assert_eq!(http_status(&error), Some(400), "{error:#}");
+    assert_eq!(retained_bytes(&output), Some(kept));
+    assert!(!control.restarted());
+
+    let result = attempt().unwrap_or_else(|error| panic!("{error:#}"));
+    assert_file_is(&result.path, &pattern(1, size), "refused resume");
+    assert_eq!(
+        ranged_gets(&server.log(), size),
+        [(kept, size), (kept, size)]
+    );
+}
+
+#[test]
+fn a_restart_that_the_source_refuses_keeps_the_earlier_partial_file() {
+    let size = 3 * MIB + 5;
+    // Nothing identifies the file, so the second attempt starts over, and its only GET is refused.
+    let server = Server::start(Config {
+        size,
+        etag: EtagKind::Absent,
+        last_modified: false,
+        cut_body: Some(CutBody {
+            after_bytes: MIB,
+            responses: 1,
+        }),
+        statuses: vec![(3, 403)],
+        ..Config::default()
+    });
+    let directory = TempDir::new("refused-restart");
+    let output = directory.0.join("payload.bin");
+    let attempt = || {
+        let control = TransferControl::default();
+        fetch(&request_for(&server), &output, &control, 1, 1, &mut |_| {})
+    };
+    attempt().unwrap_err();
+    let kept = retained_bytes(&output).unwrap();
+    assert!(kept > 0);
+
+    let error = attempt().unwrap_err();
+    assert_eq!(http_status(&error), Some(403), "{error:#}");
+    assert_eq!(retained_bytes(&output), Some(kept));
+    assert!(fs::read(part_path(&output)).unwrap() == pattern(1, size)[..kept as usize]);
+
+    // The next one replaces it by the whole file.
+    let result = attempt().unwrap_or_else(|error| panic!("{error:#}"));
+    assert_file_is(&result.path, &pattern(1, size), "refused restart");
+    assert_eq!(left_in(&directory), ["payload.bin"]);
+}
+
+#[test]
+fn a_file_that_misses_a_stale_digest_is_kept_when_its_source_refuses_to_send_it_again() {
+    let size = 3 * MIB + 5;
+    // The address works once: the HEAD and the GET of the second download are refused.
+    let server = Server::start(Config {
+        size,
+        extra_headers: vec![repr_digest_header(2, size)],
+        statuses: vec![(2, 403), (3, 403)],
+        ..Config::default()
+    });
+    forget_verified();
+    let (result, directory) = fetch_payload(&server, 1);
+    let result = result.unwrap_or_else(|error| panic!("{error:#}"));
+    assert_eq!(file_sha256(&result.path), pattern_sha256(1, size));
+    assert_eq!(left_in(&directory), ["payload.bin"]);
+    let warning = result.warning.expect("the job gets a note");
+    assert!(warning.contains("SHA-256"), "{warning}");
+    assert_eq!(verified_by(), []);
+}
+
+#[test]
+fn a_head_that_is_refused_with_any_status_is_followed_by_the_ranged_get() {
+    let size = 9 * MIB + 5;
+    for status in [400, 401, 404, 406, 410, 500, 502] {
+        let server = Server::start(Config {
+            size,
+            head_statuses: vec![Some(status)],
+            ..Config::default()
+        });
+        let (result, directory) = fetch_payload(&server, 2);
+        assert_published(result, &directory, 1, size);
+        assert_eq!(heads(&server), 1, "{status}");
+    }
+}
+
+#[test]
+fn a_server_error_on_one_range_is_retried_without_ending_the_other_ranges() {
+    let size = 16 * MIB + 5;
+    for status in [408, 500, 502] {
+        // The HEAD, the range probe and two ranges, the second of which fails.
+        let server = Server::start(Config {
+            size,
+            throttle: Some(16 * MIB),
+            statuses: vec![(3, status)],
+            ..Config::default()
+        });
+        let (result, directory) = fetch_payload(&server, 2);
+        assert_published(result, &directory, 1, size);
+        assert_eq!(heads(&server), 1, "{status}: the attempt ended");
+        assert!(server.log().iter().any(|entry| entry.status == status));
+    }
+}
+
+#[test]
+fn a_server_that_answers_every_range_with_an_error_ends_the_attempt_soon() {
+    // The HEAD and the range probe are answered and every later request fails. The file has more
+    // ranges than an attempt may try before it gives up.
+    let server = Server::start(Config {
+        size: 64 * MIB,
+        statuses: (2..100).map(|index| (index, 502)).collect(),
+        ..Config::default()
+    });
+    let (result, _directory) = fetch_payload(&server, 2);
+    let error = result.unwrap_err();
+    assert_eq!(http_status(&error), Some(502), "{error:#}");
+    assert!(crate::engine::retryable_error(&error), "{error:#}");
+    let log = server.log();
+    let failed = log.iter().filter(|entry| entry.status == 502).count();
+    assert_eq!(failed, usize::from(MAX_RANGE_ATTEMPTS), "{log:?}");
+}
+
+#[test]
+fn a_partial_answer_without_a_length_that_is_cut_off_is_retried() {
+    let size = 24 * MIB;
+    let server = Server::start(Config {
+        size,
+        partial_unframed: true,
+        cut_body: Some(CutBody {
+            after_bytes: 3 * MIB,
+            responses: 1,
+        }),
+        ..Config::default()
+    });
+    let (result, directory) = fetch_payload(&server, 2);
+    assert_published(result, &directory, 1, size);
+    assert_eq!(heads(&server), 1, "the attempt ended");
+}
+
+#[test]
+fn a_long_retry_after_ends_the_attempt_instead_of_holding_its_place() {
+    let wait = Duration::from_secs(30);
+    // The empty 200 answers the HEAD; the GET is refused.
+    let server = Server::start(Config {
+        size: MIB,
+        scripted: vec![
+            Scripted {
+                status: 200,
+                retry_after: None,
+            },
+            Scripted {
+                status: 429,
+                retry_after: Some(RetryAfter::Seconds(wait.as_secs())),
+            },
+        ],
+        ..Config::default()
+    });
+    let started = Instant::now();
+    let (result, _directory) = fetch_payload(&server, 1);
+    let error = result.unwrap_err();
+    assert!(started.elapsed() < wait, "the wait was sat out");
+    assert_eq!(http_status(&error), Some(429), "{error:#}");
+    assert_eq!(retry_after(&error), Some(wait));
+    assert!(crate::engine::retryable_error(&error), "{error:#}");
+}
+
+#[test]
+fn a_long_retry_after_on_one_range_lets_the_others_end_and_then_ends_the_attempt() {
+    let size = 24 * MIB;
+    // The HEAD, the range probe and two ranges are admitted; the third range has to wait.
+    let window = Duration::from_secs(30);
+    let server = Server::start(Config {
+        size,
+        throttle: Some(16 * MIB),
+        limit: Some(RequestLimit {
+            kind: Limit::FixedWindow {
+                requests: 4,
+                window,
+            },
+            status: 429,
+            retry_after: true,
+        }),
+        ..Config::default()
+    });
+    let directory = TempDir::new("long-retry-after");
+    let output = directory.0.join("payload.bin");
+    let error = fetch(
+        &request_for(&server),
+        &output,
+        &TransferControl::default(),
+        2,
+        2,
+        &mut |_| {},
+    )
+    .unwrap_err();
+    assert_eq!(http_status(&error), Some(429), "{error:#}");
+    let left = retry_after(&error).expect("the delay is passed on");
+    assert!(
+        left > Duration::from_secs(10) && left < window,
+        "{left:?} of {window:?}"
+    );
+    assert_eq!(retained_bytes(&output), Some(16 * MIB));
+}
+
+/// A server that answers more than four requests at once with 403.
+fn at_most_four_at_once() -> Option<RequestLimit> {
+    Some(RequestLimit {
+        kind: Limit::InFlight { requests: 4 },
+        status: 403,
+        retry_after: false,
+    })
+}
+
+#[test]
+fn connections_that_a_server_refuses_beyond_its_limit_are_given_up() {
+    let size = 64 * MIB;
+    let server = Server::start(Config {
+        size,
+        throttle: Some(8 * MIB),
+        limit: at_most_four_at_once(),
+        ..Config::default()
+    });
+    let (result, directory) = fetch_payload(&server, 8);
+    assert_published(result, &directory, 1, size);
+    let log = server.log();
+    assert_eq!(heads(&server), 1, "the attempt ended: {log:?}");
+    assert!(log.iter().any(|entry| entry.status == 403), "{log:?}");
+}
+
+#[test]
+fn a_signed_address_is_renewed_after_its_server_refused_connections_beyond_its_limit() {
+    // Four requests are answered at once, so a fifth connection is refused and the source cannot
+    // be asked either. The first address then expires after its probe and eight ranges.
+    let size = 128 * MIB;
+    let server = Server::start(Config {
+        size,
+        throttle: Some(16 * MIB),
+        limit: at_most_four_at_once(),
+        signing: Some(Signing {
+            from: "/file".into(),
+            origin: String::new(),
+            validity: vec![valid_for(10), valid_for(usize::MAX)],
+        }),
+        expiry: Some(410),
+        ..Config::default()
+    });
+    let directory = TempDir::new("signed-limited");
+    let output = directory.0.join("payload.bin");
+    let result = fetch(
+        &file_request(server.url("/file")),
+        &output,
+        &TransferControl::default(),
+        8,
+        8,
+        &mut |_| {},
+    )
+    .unwrap_or_else(|error| panic!("{error:#}"));
+    assert_eq!(file_sha256(&result.path), pattern_sha256(1, size));
+    let log = server.log();
+    for (status, address) in [(403, 0), (410, 0), (206, 1)] {
+        assert!(
+            data_gets(&log)
+                .any(|entry| entry.status == status && address_of(entry) == Some(address)),
+            "address {address} never answered {status}: {log:?}"
+        );
+    }
+}
+
+#[test]
+fn a_second_download_from_a_server_gets_a_connection_while_the_first_one_runs() {
+    let size = 96 * MIB;
+    let large = Server::start(Config {
+        size,
+        throttle: Some(4 * MIB),
+        ..Config::default()
+    });
+    // Another port of the same host, which shares its connections.
+    let small = Server::start(Config {
+        size: 64 * 1024,
+        ..Config::default()
+    });
+    let network = NetworkGovernor::new(4);
+    let directory = TempDir::new("shared-host");
+    let received = AtomicU64::new(0);
+    let (first_tx, first_rx) = mpsc::channel();
+    let control = TransferControl::default();
+    let received_meanwhile = thread::scope(|scope| {
+        scope.spawn(|| {
+            let _ = download(
+                &file_request(large.url("/large.bin")),
+                &directory.0.join("large.bin"),
+                &control,
+                &network,
+                4,
+                None,
+                &mut |progress| {
+                    received.store(progress.downloaded, Ordering::Release);
+                    if progress.downloaded > 0 {
+                        let _ = first_tx.send(());
+                    }
+                },
+            );
+        });
+        first_rx
+            .recv_timeout(HANG_GUARD)
+            .expect("the download reported no bytes");
+        let result = download(
+            &file_request(small.url("/small.bin")),
+            &directory.0.join("small.bin"),
+            &TransferControl::default(),
+            &network,
+            1,
+            None,
+            &mut |_| {},
+        );
+        let received = received.load(Ordering::Acquire);
+        control.cancel();
+        result.unwrap_or_else(|error| panic!("{error:#}"));
+        received
+    });
+    assert!(
+        received_meanwhile < size * 3 / 4,
+        "the small file waited for {received_meanwhile} of {size} bytes of the large one"
+    );
+}
+
+#[test]
+fn a_connection_that_has_shown_its_rate_gets_longer_ranges() {
+    let size = 128 * MIB;
+    let server = Server::start(Config {
+        size,
+        throttle: Some(32 * MIB),
+        ..Config::default()
+    });
+    let (result, directory) = fetch_payload(&server, 2);
+    assert_published(result, &directory, 1, size);
+    let ranges = ranged_gets(&server.log(), size);
+    let longest = ranges.iter().map(|(start, end)| end - start).max().unwrap();
+    assert!(longest > 16 * MIB, "{ranges:?}");
+}
+
+#[test]
+fn a_range_that_keeps_arriving_between_its_failures_is_not_given_up() {
+    // Two ranges of 8 MiB, the second of which breaks off three times after 2 MiB.
+    let size = 16 * MIB;
+    let server = Server::start(Config {
+        size,
+        cut_body: Some(CutBody {
+            after_bytes: 2 * MIB + 1,
+            responses: 3,
+        }),
+        cut_from: 8 * MIB,
+        ..Config::default()
+    });
+    let (result, directory) = fetch_payload(&server, 2);
+    assert_published(result, &directory, 1, size);
+    assert_eq!(heads(&server), 1, "the attempt ended");
+}
+
+#[test]
+fn a_slow_last_connection_does_not_hold_up_the_end_of_the_download() {
+    // Two ranges of 3 MiB. The connection of the second would need 48 seconds for its own; its
+    // back half is below the size that is cut from a lease of any speed.
+    let size = 6 * MIB;
+    let server = Server::start(Config {
+        size,
+        slow_connection: Some((0, 64 * 1024)),
+        ..Config::default()
+    });
+    forget_writes();
+    let started = Instant::now();
+    let (result, directory) = fetch_payload(&server, 2);
+    let elapsed = started.elapsed();
+    assert_published(result, &directory, 1, size);
+    assert_written_once(&writes(), &[], size);
+    assert!(elapsed < Duration::from_secs(24), "{elapsed:?}");
+}
+
+/// Downloads `payload.bin` over `connections` connections and pauses once every byte is in.
+fn paused_when_whole(server: &Server, connections: u8, size: u64) -> TempDir {
+    let directory = TempDir::new("whole");
+    let control = TransferControl::default();
+    let error = fetch(
+        &request_for(server),
+        &directory.0.join("payload.bin"),
+        &control,
+        connections,
+        connections,
+        &mut |progress| {
+            if progress.downloaded == size {
+                control.pause();
+            }
+        },
+    )
+    .unwrap_err();
+    assert!(control.is_paused(), "{error:#}");
+    directory
+}
+
+#[test]
+fn a_file_that_is_whole_on_disk_is_finished_when_its_address_has_died() {
+    for (connections, size) in [(1, 3 * MIB + 5), (4, 9 * MIB + 5)] {
+        // Only the answers to a GET name the file.
+        let server = Server::start(Config {
+            size,
+            head_bare: true,
+            content_disposition: Some("attachment; filename=\"named.bin\"".into()),
+            extra_headers: vec![repr_digest_header(1, size)],
+            ..Config::default()
+        });
+        let request = request_for(&server);
+        let directory = paused_when_whole(&server, connections, size);
+        drop(server);
+
+        forget_verified();
+        let mut shown = Vec::new();
+        let result = fetch(
+            &request,
+            &directory.0.join("payload.bin"),
+            &TransferControl::default(),
+            connections,
+            connections,
+            &mut |progress| shown.push(progress.ranges),
+        )
+        .unwrap_or_else(|error| panic!("{connections}: {error:#}"));
+        assert_eq!(file_sha256(&result.path), pattern_sha256(1, size));
+        assert_eq!(left_in(&directory), ["named.bin"], "{connections}");
+        assert_eq!(verified_by(), [digest::Source::ReprDigest], "{connections}");
+        // The check goes on showing the ranges of a file that came in over ranges.
+        let whole = [(0, size)];
+        let ranges = (connections > 1).then_some(&whole[..]);
+        assert!(!shown.is_empty(), "{connections}");
+        assert!(
+            shown.iter().all(|shown| shown.as_deref() == ranges),
+            "{connections}: {shown:?}"
+        );
+    }
+}
+
+#[test]
+fn a_whole_file_that_nothing_identifies_is_not_downloaded_again() {
+    let size = 3 * MIB + 5;
+    let server = Server::start(Config {
+        size,
+        etag: EtagKind::Absent,
+        last_modified: false,
+        ..Config::default()
+    });
+    let directory = paused_when_whole(&server, 1, size);
+    let result = fetch(
+        &request_for(&server),
+        &directory.0.join("payload.bin"),
+        &TransferControl::default(),
+        1,
+        1,
+        &mut |_| {},
+    );
+    assert_published(result, &directory, 1, size);
+    assert_eq!(data_gets(&server.log()).count(), 1);
+}
+
+#[test]
+fn a_pause_right_after_the_last_byte_keeps_what_the_answer_said_of_the_file() {
+    // The speed limit is applied after a write, so a pause can come when the last byte is in and
+    // the transfer has not ended. Only the GET names the file and states its digest.
+    let size = 40_000;
+    let server = Server::start(Config {
+        size,
+        head_bare: true,
+        content_disposition: Some("attachment; filename=\"named.bin\"".into()),
+        extra_headers: vec![repr_digest_header(1, size)],
+        ..Config::default()
+    });
+    let directory = TempDir::new("paused-at-the-end");
+    let output = directory.0.join("payload.bin");
+    let control = TransferControl::default();
+    control.set_speed_limit(10_000);
+    let ended = AtomicBool::new(false);
+    thread::scope(|scope| {
+        scope.spawn(|| {
+            let part = part_path(&output);
+            while !ended.load(Ordering::Acquire) {
+                if fs::metadata(&part).is_ok_and(|meta| meta.len() == size) {
+                    control.pause();
+                    break;
+                }
+                thread::sleep(Duration::from_millis(5));
+            }
+        });
+        let result = fetch(&request_for(&server), &output, &control, 1, 1, &mut |_| {});
+        ended.store(true, Ordering::Release);
+        result.unwrap_err()
+    });
+
+    forget_verified();
+    let result = fetch(
+        &request_for(&server),
+        &output,
+        &TransferControl::default(),
+        1,
+        1,
+        &mut |_| {},
+    )
+    .unwrap_or_else(|error| panic!("{error:#}"));
+    assert_eq!(file_sha256(&result.path), pattern_sha256(1, size));
+    assert_eq!(left_in(&directory), ["named.bin"]);
+    assert_eq!(verified_by(), [digest::Source::ReprDigest]);
+}
+
+#[test]
+fn a_download_over_several_connections_uses_what_only_the_delivering_answers_say() {
+    let size = 24 * MIB + 5;
+    let config = Config {
+        size,
+        throttle: Some(16 * MIB),
+        head_bare: true,
+        content_disposition: Some("attachment; filename=\"named.bin\"".into()),
+        extra_headers: vec![repr_digest_header(1, size)],
+        ..Config::default()
+    };
+    let server = Server::start(config);
+    let directory = TempDir::new("segmented-name");
+    let output = directory.0.join("payload.bin");
+    // The second attempt goes on with the ranges of the first, and its HEAD says nothing.
+    let control = TransferControl::default();
+    fetch(
+        &request_for(&server),
+        &output,
+        &control,
+        2,
+        2,
+        &mut |progress| {
+            if progress.downloaded > 0 {
+                control.pause();
+            }
+        },
+    )
+    .unwrap_err();
+    assert!(retained_bytes(&output).unwrap() > 0);
+
+    forget_verified();
+    let result = fetch(
+        &request_for(&server),
+        &output,
+        &TransferControl::default(),
+        2,
+        2,
+        &mut |_| {},
+    )
+    .unwrap_or_else(|error| panic!("{error:#}"));
+    assert_eq!(file_sha256(&result.path), pattern_sha256(1, size));
+    assert_eq!(left_in(&directory), ["named.bin"]);
+    assert_eq!(verified_by(), [digest::Source::ReprDigest]);
+}
+
+#[test]
+fn header_values_that_are_not_utf8_or_are_percent_encoded_are_read() {
+    let size = 1000;
+    for (sent, saved) in [
+        ("\u{dc}bung.pdf", "\u{dc}bung.pdf"),
+        ("My%20File.pdf", "My File.pdf"),
+        ("100%.pdf", "100%.pdf"),
+    ] {
+        let server = Server::start(Config {
+            size,
+            latin1_headers: true,
+            content_disposition: Some(format!("attachment; filename=\"{sent}\"")),
+            ..Config::default()
+        });
+        let (result, directory) = fetch_payload(&server, 1);
+        result.unwrap_or_else(|error| panic!("{sent}: {error:#}"));
+        assert_eq!(left_in(&directory), [saved]);
+    }
+
+    // The bytes of an address are asked for as they were sent.
+    let server = Server::start(Config {
+        size,
+        latin1_headers: true,
+        documents: vec![Document {
+            path: "/payload.bin".into(),
+            status: 302,
+            headers: vec!["Location: /dosya/\u{e7}izim.bin".into()],
+            body: Vec::new(),
+            unframed: false,
+        }],
+        ..Config::default()
+    });
+    let (result, _directory) = fetch_payload(&server, 1);
+    result.unwrap_or_else(|error| panic!("{error:#}"));
+    assert!(
+        server
+            .log()
+            .iter()
+            .any(|entry| entry.method == "GET" && entry.path == "/dosya/%E7izim.bin"),
+        "{:?}",
+        server.log()
+    );
+}
+
+#[test]
+fn an_empty_etag_does_not_prove_that_a_file_is_the_same() {
+    let size = 3 * MIB + 5;
+    for etag in ["ETag: ", "ETag: \"\""] {
+        let server = Server::start(Config {
+            size,
+            etag: EtagKind::Absent,
+            last_modified: false,
+            extra_headers: vec![etag.into()],
+            ignore_if_range: true,
+            cut_body: Some(CutBody {
+                after_bytes: MIB,
+                responses: 1,
+            }),
+            ..Config::default()
+        });
+        let directory = TempDir::new("empty-etag");
+        let output = directory.0.join("payload.bin");
+        let attempt = || {
+            let control = TransferControl::default();
+            fetch(&request_for(&server), &output, &control, 1, 1, &mut |_| {})
+        };
+        attempt().unwrap_err();
+        assert!(retained_bytes(&output).unwrap() > 0);
+
+        server.switch_version_now();
+        assert_published(attempt(), &directory, 2, size);
+    }
+}
+
+#[test]
+fn an_auto_job_for_a_playlist_with_an_audio_type_goes_to_the_media_pipeline() {
+    for content_type in ["audio/mpegurl", "audio/x-mpegurl; charset=utf-8"] {
+        let server = Server::start(Config {
+            size: 100,
+            content_type: Some(content_type.into()),
+            ..Config::default()
+        });
+        let (media, _) = prepare_auto(
+            &AddRequest {
+                url: server.url("/listen"),
+                ..Default::default()
+            },
+            &TransferControl::default(),
+            &NetworkGovernor::new(2),
+        )
+        .unwrap();
+        assert!(media, "{content_type}");
+    }
+}
+
+#[test]
+fn a_file_that_is_checked_says_so() {
+    let size = 5 * MIB + 5;
+    let server = Server::start(Config {
+        size,
+        ..Config::default()
+    });
+    for connections in [1, 2] {
+        let mut request = request_for(&server);
+        request.checksum = Some(pattern_sha256(1, size));
+        let directory = TempDir::new("verifying");
+        let mut events = Vec::new();
+        fetch(
+            &request,
+            &directory.0.join("payload.bin"),
+            &TransferControl::default(),
+            connections,
+            connections,
+            &mut |event| events.push(event),
+        )
+        .unwrap();
+        let checking = events
+            .iter()
+            .position(|event| event.phase_name == "verifying")
+            .expect("the check is not reported");
+        // The bytes stay in while they are read, and nothing goes back to downloading.
+        for event in &events[checking..] {
+            assert!(event.processing, "{event:?}");
+            assert_eq!((event.downloaded, event.total), (size, Some(size)));
+        }
+    }
+}
+
+fn free_space(directory: &Path) -> u64 {
+    let path = crate::winpath::wide_long(directory);
+    let mut free = 0u64;
+    let done = unsafe {
+        windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(
+            path.as_ptr(),
+            &mut free,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    assert_ne!(done, 0);
+    free
+}
+
+const GIB: u64 = 1024 * MIB;
+
+#[test]
+fn a_file_that_does_not_fit_is_refused_before_its_first_byte_is_written() {
+    let directory = TempDir::new("no-room");
+    let output = directory.0.join("payload.bin");
+    let server = Server::start(Config {
+        size: free_space(&directory.0) + 64 * GIB,
+        ranges: RangeSupport::Ignore,
+        throttle: Some(4 * MIB),
+        ..Config::default()
+    });
+    // A download that starts is paused, so that it does not fill the disk.
+    let control = TransferControl::default();
+    let error = fetch(
+        &request_for(&server),
+        &output,
+        &control,
+        1,
+        1,
+        &mut |progress| {
+            if progress.downloaded > 0 {
+                control.pause();
+            }
+        },
+    )
+    .unwrap_err();
+    assert!(!control.is_paused(), "the download started: {error:#}");
+    assert_eq!(fs::metadata(part_path(&output)).unwrap().len(), 0);
+}
+
+#[test]
+fn what_a_part_file_occupies_is_not_asked_of_the_disk_again() {
+    // A volume without sparse files gives the part file all of its size when it is created. Here
+    // 2 GiB of it are allocated, and the rest of the file fits only when those are counted.
+    let directory = TempDir::new("allocated-part");
+    let output = directory.0.join("payload.bin");
+    let part = File::create(part_path(&output)).unwrap();
+    part.set_len(2 * GIB).unwrap();
+    mark_sparse(&part);
+    let size = free_space(&directory.0) + GIB;
+    part.set_len(size).unwrap();
+    drop(part);
+    let server = Server::start(Config {
+        size,
+        throttle: Some(4 * MIB),
+        ..Config::default()
+    });
+    fs::write(
+        state_path(&output),
+        previous_release_state(&server, size, true, "[]"),
+    )
+    .unwrap();
+
+    let control = TransferControl::default();
+    let error = fetch(
+        &request_for(&server),
+        &output,
+        &control,
+        2,
+        2,
+        &mut |progress| {
+            if progress.downloaded > 0 {
+                control.pause();
+            }
+        },
+    )
+    .unwrap_err();
+    assert!(control.is_paused(), "the download never started: {error:#}");
+}
+
+#[test]
+fn a_file_downloaded_over_several_connections_is_not_left_sparse() {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_SPARSE_FILE: u32 = 0x200;
+    let size = 9 * MIB + 5;
+    let server = Server::start(Config {
+        size,
+        ..Config::default()
+    });
+    let (result, _directory) = fetch_payload(&server, 4);
+    let attributes = fs::metadata(result.unwrap().path)
+        .unwrap()
+        .file_attributes();
+    assert_eq!(
+        attributes & FILE_ATTRIBUTE_SPARSE_FILE,
+        0,
+        "{attributes:#x}"
+    );
 }
 
 const BENCH_SIZE: u64 = 128 * MIB;

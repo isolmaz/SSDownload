@@ -153,7 +153,6 @@
   "Browser transfer progress cannot go backwards or exceed the total.": "Progresul transferului din browser nu poate scădea sau depăși totalul.",
   "Browser transfer sender process is invalid": "Procesul expeditor al transferului din browser este invalid",
   "Browser transfer stopped at the queue quota, time, or concurrency limit": "Transferul din browser s-a oprit la cota cozii, la limita de timp sau la limita de concurență",
-  "Byte range incomplete: {0}/{1}": "Interval de octeți incomplet: {0}/{1}",
   "Cancel": "Anulați",
   "Cancel countdown": "Anulați",
   "Cancel refresh and pause": "Anulați reîmprospătarea și puneți pe pauză",
@@ -754,7 +753,6 @@
   "Search": "Căutați",
   "Search downloads": "Căutați descărcări",
   "Search:": "Căutare:",
-  "Segment {0} of the {1} stream failed after {attempts} attempts: {reason}": "Segmentul {0} al fluxului {1} a eșuat după {attempts} încercări: {reason}",
   "Select &all\tCtrl+A": "Select&ați tot\tCtrl+A",
   "Select a completion action": "Selectați o acțiune la finalizare",
   "Select a download job. Press Ctrl+N to add a URL or drag a link onto the window.": "Selectați o activitate de descărcare. Apăsați Ctrl+N pentru a adăuga un URL sau trageți un link pe fereastră.",
@@ -1806,5 +1804,15 @@
   "The settings JSON file could not be read": "Fișierul JSON de setări nu a putut fi citit",
   "{option} is for one download; add the addresses one at a time.": "{option} este pentru o singură descărcare; adaugă adresele pe rând.",
   "Unknown setting: {key}": "Setare necunoscută: {key}",
-  "{option} has to be given with the command it belongs to, for example --add.": "{option} trebuie dat împreună cu comanda de care ține, de exemplu --add."
+  "{option} has to be given with the command it belongs to, for example --add.": "{option} trebuie dat împreună cu comanda de care ține, de exemplu --add.",
+  "Verifying: {0}%": "Se verifică: {0}%",
+  "The file was saved, but it does not match the SHA-256 digest its source publishes; the source refused a second download to check it": "Fișierul a fost salvat, dar nu corespunde rezumatului SHA-256 publicat de sursă; sursa a refuzat o a doua descărcare pentru verificare",
+  "Segment {0} of the {1} stream failed (attempts: {2})": "Segmentul {0} al fluxului {1} a eșuat (încercări: {2})",
+  "The source's playlist uses variables in its addresses (EXT-X-DEFINE), which is not supported": "Lista de redare a sursei folosește variabile în adresele sale (EXT-X-DEFINE), ceea ce nu este acceptat",
+  "The source lists parts of this quality as missing; choose another quality": "Sursa indică lipsa unor părți din această calitate; alegeți altă calitate",
+  "Media verification: the video is {0} pixels high, the source announced {1}": "Verificare media: videoclipul are înălțimea de {0} pixeli, sursa anunța {1}",
+  "Media verification: the video has {0:.2} frames per second, the source announced {1:.2}": "Verificare media: videoclipul are {0:.2} cadre pe secundă, sursa anunța {1:.2}",
+  "Media verification: the {0} stream has nothing from {1} to {2}, although the source lists segments for that time (missing fragment).": "Verificare media: fluxul {0} nu conține nimic de la {1} la {2}, deși sursa enumeră segmente pentru acel interval (fragment lipsă).",
+  "Media verification: the {0} stream has nothing from {1} to {2}; the source may lack that part too": "Verificare media: fluxul {0} nu conține nimic de la {1} la {2}; este posibil ca partea aceea să lipsească și din sursă",
+  "Media verification: the source gives its segment lengths in whole seconds and the file is shorter than their sum; a missing part could not be ruled out": "Verificare media: sursa dă lungimea segmentelor în secunde întregi, iar fișierul este mai scurt decât suma lor; lipsa unei părți nu a putut fi exclusă"
 }

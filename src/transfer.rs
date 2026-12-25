@@ -24,8 +24,31 @@ use url::Url;
 
 const MAX_REDIRECTS: usize = 5;
 const MIN_SEGMENT_SIZE: u64 = 2 * 1024 * 1024;
+/// The largest range for a worker whose rate is unknown.
 const MAX_SEGMENT_SIZE: u64 = 8 * 1024 * 1024;
+/// The largest range for any worker.
+const MAX_LEASE_SIZE: u64 = 1024 * 1024 * 1024;
+/// How long a range is meant to keep a worker whose rate is known. Every range costs a round
+/// trip in which its connection carries nothing, and a longer range holds the connection longer
+/// when another download waits for it.
+const LEASE_SECONDS: u64 = 5;
 const MIN_SPLIT_INTERVAL: Duration = Duration::from_millis(25);
+/// The smallest piece that is cut off a slow lease, and the time the cut has to save when the
+/// piece is smaller than `MIN_SEGMENT_SIZE`.
+const MIN_TAIL_PIECE: u64 = 16 * 1024;
+const LEAST_TAIL_GAIN: Duration = Duration::from_secs(5);
+/// How long a worker waits for a connection slot while another worker of the download has one.
+const CONNECTION_WAIT: Duration = Duration::from_secs(2);
+/// How often such a worker looks at whether the download has ended.
+const CONNECTION_POLL: Duration = Duration::from_millis(200);
+/// How long another download has to wait before one that holds no more than its share of the
+/// connections to the server gives one up too. It is longer than `CONNECTION_WAIT`, so two
+/// downloads that each have their share do not take connections from each other.
+const STARVED_AFTER: Duration = Duration::from_secs(3);
+/// How long after giving up a connection, or getting none, a download asks for one more, and the
+/// least time between two connections given up or added.
+const REGAIN_AFTER: Duration = Duration::from_secs(5);
+const CONNECTION_STEP: Duration = Duration::from_millis(500);
 const MAX_RANGE_ATTEMPTS: u8 = 3;
 const RANGE_WORKER_IDLE_TIMEOUT: Duration = Duration::from_millis(200);
 /// The most ranges a progress report lists; the narrowest gaps close first beyond it.
@@ -46,9 +69,9 @@ const MIN_RATE_SAMPLE: Duration = Duration::from_millis(250);
 const RENEWAL_POLL: Duration = Duration::from_millis(100);
 const IO_BUFFER: usize = 1024 * 1024;
 const STATE_VERSION: u8 = 3;
-// A lease is shorter than `MAX_SEGMENT_SIZE + MIN_SEGMENT_SIZE`, and an `Allowance` counts the
+// A lease is shorter than `MAX_LEASE_SIZE + MIN_SEGMENT_SIZE`, and an `Allowance` counts the
 // bytes of a lease in 32 bits.
-const _: () = assert!(MAX_SEGMENT_SIZE + MIN_SEGMENT_SIZE <= u32::MAX as u64);
+const _: () = assert!(MAX_LEASE_SIZE + MIN_SEGMENT_SIZE <= u32::MAX as u64);
 
 /// When written data is made durable and the resume state is updated: after `interval`, or
 /// once `bytes` are waiting, whichever comes first. A crash or power loss costs about that
@@ -481,17 +504,26 @@ struct ResumeState {
     /// resume point is the length of the part file. Earlier releases ignore the field.
     #[serde(skip_serializing_if = "Option::is_none")]
     synced: Option<u64>,
-    /// One-connection transfers whose body has arrived whole: the SHA-256 (hex) that the answer
-    /// which delivered it published in `Repr-Digest`. A resumed attempt that finds the body
-    /// complete sends no request, so this is the only digest of the answer it can check.
+    /// The SHA-256 (hex) that the source published in `Repr-Digest`: for a one-connection
+    /// transfer the answer which delivered the body, once that has arrived whole, and for a
+    /// segmented one the answers before the first range. An attempt that finds the whole file on
+    /// disk sends no request, so this is the only such digest it can check.
     #[serde(skip_serializing_if = "Option::is_none")]
     repr_digest: Option<String>,
-    /// One-connection transfers whose body has arrived whole: the name that the answer which
-    /// delivered it gave the file (`answer_name`), which can come from its `Content-Disposition`
-    /// or from the address it redirected to. A resumed attempt that finds the body complete
-    /// sends no request, so it publishes the file under this name.
+    /// The name that those answers gave the file (`answer_name`), which can come from a
+    /// `Content-Disposition` or from the address they redirected to. An attempt that finds the
+    /// whole file on disk sends no request, so it publishes the file under this name.
     #[serde(skip_serializing_if = "Option::is_none")]
     name: Option<String>,
+    /// `repr_digest` and `name` hold what the source said, so that the file can be finished from
+    /// the record alone once every byte is in (`recorded_whole`). Records of earlier releases
+    /// lack it: they can miss a name or a digest that the source gave.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    finishable: bool,
+    /// The whole file is on disk and does not match the digest its source publishes. It is
+    /// downloaded again from the beginning and stays until the bytes of that download arrive.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    mismatched: bool,
 }
 
 impl Default for ResumeState {
@@ -509,6 +541,8 @@ impl Default for ResumeState {
             synced: None,
             repr_digest: None,
             name: None,
+            finishable: false,
+            mismatched: false,
         }
     }
 }
@@ -617,8 +651,36 @@ impl std::fmt::Display for HttpStatusError {
 
 impl std::error::Error for HttpStatusError {}
 
+/// The address that a kept partial file came from answers with a failure by which it is no
+/// longer valid (`lost_to_expiry`). The partial file stays, and a renewed source that proves the
+/// identity continues it. It reads and is classified as the status it carries.
+#[derive(Debug)]
+struct ExpiredAddressError(HttpStatusError);
+
+impl std::fmt::Display for ExpiredAddressError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(&self.0, formatter)
+    }
+}
+
+impl std::error::Error for ExpiredAddressError {}
+
+/// `error` as an `ExpiredAddressError` when it is an expiry and `output` keeps bytes.
+fn expired_with_partial(error: anyhow::Error, output: &Path) -> anyhow::Error {
+    match http_status(&error) {
+        Some(status)
+            if lost_to_expiry(&error)
+                && retained_bytes(output).is_some_and(|retained| retained > 0) =>
+        {
+            anyhow!(ExpiredAddressError(HttpStatusError { status }))
+        }
+        _ => error,
+    }
+}
+
 /// Partial data whose source identity is unproven or changed. `download_http` and
-/// `download_ftp` discard it and restart from zero. The error reaches the engine only when
+/// `download_ftp` restart from zero, and the data goes when the first byte of the new transfer
+/// comes. The error reaches the engine only when
 /// the transfer was stopped or the restarted attempt fails the same way; the engine treats it
 /// as a source-renewal candidate, and a renewed source that proves the identity re-binds the
 /// kept data.
@@ -659,9 +721,9 @@ fn ranges_ignored(error: &anyhow::Error) -> bool {
     })
 }
 
-/// A file of this many bytes did not match the digest its source publishes, the bytes were
-/// discarded and the one re-download of the job is now used up: `download` fetches the file
-/// again from the beginning. It is the only error of a first pass that asks for another pass; a
+/// A file of this many bytes did not match the digest its source publishes and the one
+/// re-download of the job is now used up: `download` fetches the file again from the beginning
+/// (`download_again`). It is the only error of a first pass that asks for another pass; a
 /// pass whose record says the re-download is used up publishes the file when its bytes are the
 /// first pass's and ends with `SSD-TRF-003` otherwise.
 #[derive(Debug)]
@@ -688,6 +750,11 @@ pub(crate) fn http_status(error: &anyhow::Error) -> Option<u32> {
                 cause
                     .downcast_ref::<RetryableStatusError>()
                     .map(|value| value.status)
+            })
+            .or_else(|| {
+                cause
+                    .downcast_ref::<ExpiredAddressError>()
+                    .map(|value| value.0.status)
             })
     })
 }
@@ -860,13 +927,22 @@ pub(crate) fn shown_error(error: &anyhow::Error) -> String {
 
 /// Whether the chain carries a kept partial file awaiting a proven source.
 pub(crate) fn preserves_partial(error: &anyhow::Error) -> bool {
+    disproves_partial(error)
+        || error
+            .chain()
+            .any(|cause| cause.downcast_ref::<ExpiredAddressError>().is_some())
+}
+
+/// Whether the chain says that the kept partial file cannot be continued from this source.
+fn disproves_partial(error: &anyhow::Error) -> bool {
     error
         .chain()
         .any(|cause| cause.downcast_ref::<PreservedPartialError>().is_some())
 }
 
 /// The bytes of `output` that a later attempt builds on: the ranges the resume state records
-/// for a segmented download, the recorded length of the part file for a sequential one. Bytes
+/// for a segmented download, the recorded length of the part file for a sequential one, none of
+/// a file that is downloaded again because it did not match its digest. Bytes
 /// that were received but the state does not record are not counted. `None` while the record
 /// exists but cannot be read, or the folder that holds the download cannot be found (a drive or
 /// share that is gone), when the amount is unknown.
@@ -876,6 +952,7 @@ pub(crate) fn retained_bytes(output: &Path) -> Option<u64> {
         return None;
     }
     match read_state(&path) {
+        Some(state) if state.mismatched => Some(0),
         Some(state) if state.segmented => {
             Some(state.completed.iter().map(|range| range.len()).sum())
         }
@@ -885,6 +962,38 @@ pub(crate) fn retained_bytes(output: &Path) -> Option<u64> {
         )),
         None => output.parent().is_some_and(Path::is_dir).then_some(0),
     }
+}
+
+/// The record of `output` and the size of the file, when the record vouches for every byte of it:
+/// all of them are on disk, the source has said what it says of the file, and the checksum that
+/// the request asks for is the recorded one. Such a file is finished without its source.
+fn recorded_whole(request: &AddRequest, output: &Path) -> Option<(ResumeState, u64)> {
+    let state = read_state(&state_path(output))?;
+    let total = state.total.filter(|&total| total > 0)?;
+    let on_disk = fs::metadata(part_path(output)).ok()?.len();
+    (state.version == STATE_VERSION
+        && state.finishable
+        && recorded_length(&state) == total
+        && on_disk >= total
+        && state.checksum == normalized_checksum(request.checksum.as_deref()))
+    .then_some((state, total))
+}
+
+/// How many bytes `state` records as written and flushed.
+fn recorded_length(state: &ResumeState) -> u64 {
+    if state.segmented {
+        state.completed.iter().map(|range| range.len()).sum()
+    } else {
+        state.synced.unwrap_or(0)
+    }
+}
+
+/// Whether an Auto job is finished as a file without asking its source: an earlier attempt took
+/// it for a file and left all of it on disk (`recorded_whole`), and the request still leaves the
+/// kind of download open. Only a direct download writes such a record.
+pub(crate) fn holds_whole_file(request: &AddRequest, output: &Path) -> bool {
+    validate_source_url(&request.url).is_ok_and(|url| auto_route(request, &url) != Some(true))
+        && recorded_whole(request, output).is_some()
 }
 
 /// The length of the part file that a one-connection transfer continues from: the flushed
@@ -982,6 +1091,14 @@ impl SequentialSink {
         Ok(())
     }
 
+    /// Drops the bytes of an earlier transfer from the part file, for a transfer from the
+    /// beginning that has written nothing yet. The record goes first, so that none claims a byte
+    /// that is gone.
+    fn replace(&mut self, state: ResumeState) -> Result<()> {
+        self.adopt(state)?;
+        Ok(self.file.set_len(0)?)
+    }
+
     fn record_of(&self, written: u64) -> ResumeState {
         ResumeState {
             synced: Some(self.start + written),
@@ -1028,22 +1145,21 @@ impl SequentialSink {
         self.record(record)
     }
 
-    fn record_complete(&mut self, repr_digest: Option<String>, name: Option<String>) -> Result<()> {
+    /// Like `checkpoint`, for a body that has arrived whole, with what its answer says of it.
+    fn record_complete(
+        &mut self,
+        repr_digest: Option<String>,
+        name: Option<String>,
+        record: Record,
+    ) -> Result<()> {
         if let Some(ended) = self.cycle.wait() {
             self.absorb(ended);
         }
-        let total = Some(self.start + self.written);
-        if self.written == self.recorded
-            && self.state.total == total
-            && self.state.repr_digest == repr_digest
-            && self.state.name == name
-        {
-            return Ok(());
-        }
-        self.state.total = total;
+        self.state.total = Some(self.start + self.written);
         self.state.repr_digest = repr_digest;
         self.state.name = name;
-        self.record(Record::Attempted)
+        self.state.finishable = true;
+        self.record(record)
     }
 
     fn record(&mut self, record: Record) -> Result<()> {
@@ -1301,50 +1417,148 @@ pub(crate) fn download(
         );
     }
 
-    if url.scheme() == "ftp" {
-        download_ftp(request, output, url, control, network, progress)
-    } else {
-        let again = url.clone();
-        match download_http_from(
+    let first = match recorded_whole(request, output) {
+        Some((state, total)) if state.mismatched => Err(anyhow!(DigestRetry(total))),
+        Some((state, total)) => {
+            finish_recorded(request, output, state, total, control, network, progress)
+        }
+        None if url.scheme() == "ftp" => {
+            download_ftp(request, output, url.clone(), control, network, progress)
+        }
+        None => download_http_from(
+            request,
+            url.clone(),
+            output,
+            control,
+            network,
+            connections,
+            prepared,
+            false,
+            progress,
+        ),
+    };
+    match first {
+        Err(error) if error.is::<DigestRetry>() => download_again(
             request,
             url,
             output,
             control,
             network,
             connections,
-            prepared,
+            &error,
             progress,
-        ) {
-            Err(error) => match error.downcast_ref::<DigestRetry>().map(|retry| retry.0) {
-                Some(bytes) => {
-                    control.mark_restarted();
-                    progress(TransferProgress {
-                        ranges: None,
-                        resumable: None,
-                        processing: false,
-                        downloaded: 0,
-                        total: Some(bytes),
-                        speed: 0,
-                        eta: None,
-                        phase_name: "restarting",
-                        phase: error.to_string(),
-                    });
-                    download_http_from(
-                        request,
-                        again,
-                        output,
-                        control,
-                        network,
-                        connections,
-                        None,
-                        progress,
-                    )
-                }
-                None => Err(error),
-            },
-            done => done,
-        }
+        ),
+        done => done,
     }
+    .map_err(|error| expired_with_partial(error, output))
+}
+
+/// Finishes a file that is on disk whole (`recorded_whole`) from its record.
+fn finish_recorded(
+    request: &AddRequest,
+    output: &Path,
+    state: ResumeState,
+    total: u64,
+    control: &TransferControl,
+    network: &NetworkGovernor,
+    progress: &mut dyn FnMut(TransferProgress),
+) -> Result<TransferResult> {
+    let part = part_path(output);
+    settle_part(&part, total)?;
+    finalize_http(
+        request,
+        state.repr_digest,
+        network,
+        &final_name(request, output, state.name),
+        &part,
+        &state_path(output),
+        total,
+        control,
+        &mut checks_of_whole(state.segmented, total, progress),
+    )
+}
+
+/// Makes the one re-download that a file gets when it does not match the digest its source
+/// publishes (`mismatch`). The file stays on disk until the bytes of the new download arrive. When
+/// the source refuses to send it again, as an address that works once does, the file is kept with
+/// a warning, as it would be with no digest at all.
+#[allow(clippy::too_many_arguments)]
+fn download_again(
+    request: &AddRequest,
+    url: Url,
+    output: &Path,
+    control: &TransferControl,
+    network: &NetworkGovernor,
+    connections: u8,
+    mismatch: &anyhow::Error,
+    progress: &mut dyn FnMut(TransferProgress),
+) -> Result<TransferResult> {
+    let total = mismatch.downcast_ref::<DigestRetry>().map(|retry| retry.0);
+    announce_restart(total, mismatch.to_string(), control, progress);
+    let result = download_http_from(
+        request,
+        url,
+        output,
+        control,
+        network,
+        connections,
+        None,
+        true,
+        progress,
+    );
+    let refused = result.as_ref().is_err_and(refused_for_good);
+    let kept = recorded_whole(request, output).filter(|(state, _)| refused && state.mismatched);
+    let Some((state, total)) = kept else {
+        return result;
+    };
+    crate::logging::record(
+        crate::logging::Event::warn("transfer.digest_mismatch_unconfirmed")
+            .outcome(crate::logging::Outcome::Partial),
+    );
+    let mut result = publish_part(
+        &final_name(request, output, state.name),
+        &part_path(output),
+        &state_path(output),
+        total,
+        control,
+    )?;
+    result.warning = Some(
+        crate::i18n::ui(
+            "Dosya kaydedildi, ancak kaynağın yayımladığı SHA-256 özetiyle eşleşmiyor; kaynak, denetlemek için ikinci bir indirmeyi reddetti",
+            "The file was saved, but it does not match the SHA-256 digest its source publishes; the source refused a second download to check it",
+        )
+        .into(),
+    );
+    Ok(result)
+}
+
+/// Whether the source refused a request in a way that asking again does not change: a client
+/// error other than a timeout or a limit, or a web page in place of the file.
+fn refused_for_good(error: &anyhow::Error) -> bool {
+    http_status(error)
+        .is_some_and(|status| (400..500).contains(&status) && !matches!(status, 408 | 429))
+        || crate::error_codes::code_of(error) == Some(crate::error_codes::NET_004)
+}
+
+/// Reports that the transfer starts over from byte zero.
+fn announce_restart(
+    total: Option<u64>,
+    phase: String,
+    control: &TransferControl,
+    progress: &mut dyn FnMut(TransferProgress),
+) {
+    control.mark_restarted();
+    progress(TransferProgress {
+        ranges: None,
+        resumable: None,
+        processing: false,
+        downloaded: 0,
+        total,
+        speed: 0,
+        eta: None,
+        phase_name: "restarting",
+        phase,
+    });
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1356,6 +1570,7 @@ fn download_http_from(
     network: &NetworkGovernor,
     connections: u8,
     prepared: Option<RemoteInfo>,
+    restart: bool,
     progress: &mut dyn FnMut(TransferProgress),
 ) -> Result<TransferResult> {
     let mut remote = prepared
@@ -1378,13 +1593,17 @@ fn download_http_from(
         control,
         network,
         connections.clamp(1, 16),
+        restart,
         progress,
     )
 }
 
 /// Resumes retained work only when the server proves the file is unchanged. When it cannot
-/// (no validators, a changed resource, a Range request answered with a full body) the
-/// partial is discarded and the download restarts from zero, so two versions are never mixed.
+/// (no validators, a changed resource, a Range request answered with a full body), and with
+/// `restart`, the download starts from zero, so two versions are never mixed. The retained bytes
+/// go when the first byte of the new transfer comes: a source that refuses to send the file from
+/// the beginning costs nothing.
+#[allow(clippy::too_many_arguments)]
 fn download_http(
     request: &AddRequest,
     output: &Path,
@@ -1392,6 +1611,7 @@ fn download_http(
     control: &TransferControl,
     network: &NetworkGovernor,
     connections: u8,
+    restart: bool,
     progress: &mut dyn FnMut(TransferProgress),
 ) -> Result<TransferResult> {
     match download_http_resuming(
@@ -1402,11 +1622,11 @@ fn download_http(
         network,
         connections,
         false,
+        restart,
         progress,
     ) {
-        Err(error) if preserves_partial(&error) && !control.stop_requested() => {
-            let ranges_ignored = ranges_ignored(&error);
-            restart_from_zero(output, remote.total, control, progress)?;
+        Err(error) if disproves_partial(&error) && !control.stop_requested() => {
+            announce_restart(remote.total, unproven_source(), control, progress);
             download_http_resuming(
                 request,
                 output,
@@ -1414,7 +1634,8 @@ fn download_http(
                 control,
                 network,
                 connections,
-                ranges_ignored,
+                ranges_ignored(&error),
+                true,
                 progress,
             )
         }
@@ -1422,35 +1643,12 @@ fn download_http(
     }
 }
 
-/// Drops every retained part of `output` and reports that the transfer starts over from byte zero.
-fn restart_from_zero(
-    output: &Path,
-    total: Option<u64>,
-    control: &TransferControl,
-    progress: &mut dyn FnMut(TransferProgress),
-) -> Result<()> {
-    remove_unless_missing(&part_path(output))?;
-    remove_unless_missing(&state_path(output))?;
-    for index in 0..16 {
-        remove_unless_missing(&segment_path(output, index))?;
-    }
-    control.mark_restarted();
-    progress(TransferProgress {
-        ranges: None,
-        resumable: None,
-        processing: false,
-        downloaded: 0,
-        total,
-        speed: 0,
-        eta: None,
-        phase_name: "restarting",
-        phase: crate::i18n::ui(
-            "Kaynak kimliği kanıtlanamadı; baştan başlıyor",
-            "The source identity could not be proven; restarting from the beginning",
-        )
-        .into(),
-    });
-    Ok(())
+fn unproven_source() -> String {
+    crate::i18n::ui(
+        "Kaynak kimliği kanıtlanamadı; baştan başlıyor",
+        "The source identity could not be proven; restarting from the beginning",
+    )
+    .into()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1462,9 +1660,15 @@ fn download_http_resuming(
     network: &NetworkGovernor,
     connections: u8,
     ranges_ignored: bool,
+    restart: bool,
     progress: &mut dyn FnMut(TransferProgress),
 ) -> Result<TransferResult> {
-    let existing_state = read_state(&state_path(output));
+    // A restart takes nothing from what an earlier transfer left.
+    let existing_state = if restart {
+        None
+    } else {
+        read_state(&state_path(output))
+    };
     let probe = remote.clone();
     // Retained bytes are bound to the record written with them, not to what the advisory probe
     // reports now: the ranged requests below send the record's validator in `If-Range` and
@@ -1494,8 +1698,10 @@ fn download_http_resuming(
 
     // With nothing on disk there is no identity to protect: the ranged probe, not the advisory
     // HEAD, describes the file that the following requests fetch.
-    let fresh =
-        existing_state.is_none() && !part_path(output).exists() && !legacy_segments_exist(output);
+    let fresh = restart
+        || (existing_state.is_none()
+            && !part_path(output).exists()
+            && !legacy_segments_exist(output));
     let sequential_resume = existing_state.as_ref().is_some_and(|state| {
         state.version == STATE_VERSION && !state.segmented && part_path(output).exists()
     });
@@ -1560,6 +1766,7 @@ fn download_http_resuming(
                         .as_deref()
                         .and_then(digest::repr_sha256)
                         .or(remote.repr_digest.take());
+                    remote.filename = headers.filename.or(remote.filename.take());
                     segment_count = segment_count_for(&remote);
                     stable = has_resume_identity(&remote, request.checksum.as_deref());
                 }
@@ -1591,6 +1798,7 @@ fn download_http_resuming(
             control,
             network,
             segment_count,
+            restart,
             progress,
         ) {
             Ok(result) => return Ok(result),
@@ -1651,13 +1859,15 @@ fn download_http_resuming(
         }
     }
 
-    if empty_dynamic_allocation {
-        return download_http_single(
-            request, output, &remote, control, network, progress, false, resumable,
-        );
-    }
     download_http_single(
-        request, output, &remote, control, network, progress, true, resumable,
+        request,
+        output,
+        &remote,
+        control,
+        network,
+        progress,
+        !restart && !empty_dynamic_allocation,
+        resumable,
     )
 }
 
@@ -1669,36 +1879,23 @@ fn download_http_single(
     control: &TransferControl,
     network: &NetworkGovernor,
     progress: &mut dyn FnMut(TransferProgress),
-    permit_resume: bool,
+    // Continue what an earlier transfer left; without it the transfer starts from byte zero.
+    resume: bool,
     range_support: Option<bool>,
 ) -> Result<TransferResult> {
     let part = part_path(output);
     let state_path = state_path(output);
-    let previous = read_state(&state_path);
     let part_bytes = fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
-    let restart_empty_dynamic = !permit_resume
-        && remote.total == Some(part_bytes)
-        && previous.as_ref().is_some_and(|state| {
-            state.version == STATE_VERSION
-                && state.segmented
-                && state.completed.is_empty()
-                && state_matches(
-                    state,
-                    remote,
-                    true,
-                    state.connections,
-                    normalized_checksum(request.checksum.as_deref()).as_deref(),
-                )
-        });
-    let offset = if restart_empty_dynamic {
-        0
-    } else {
-        previous
+    let (previous, offset) = if resume {
+        let previous = read_state(&state_path);
+        let offset = previous
             .as_ref()
-            .map_or(part_bytes, |state| resume_point(state, part_bytes))
+            .map_or(part_bytes, |state| resume_point(state, part_bytes));
+        (previous, offset)
+    } else {
+        (None, 0)
     };
-    let resumable = permit_resume
-        && offset > 0
+    let resumable = offset > 0
         && previous
             .as_ref()
             .map(|state| {
@@ -1732,10 +1929,10 @@ fn download_http_single(
         let finished = previous.unwrap_or_default();
         return finalize_http(
             request,
-            remote,
-            finished.repr_digest,
+            finished.repr_digest.or_else(|| remote.repr_digest.clone()),
             network,
             &final_name(
+                request,
                 output,
                 finished
                     .name
@@ -1745,25 +1942,16 @@ fn download_http_single(
             &state_path,
             offset,
             control,
+            progress,
         );
-    }
-    if restart_empty_dynamic {
-        let file = OpenOptions::new()
-            .write(true)
-            .open(&part)
-            .with_context(|| {
-                crate::i18n::ui_format!(
-                    "Geçici dosya açılamadı: {0}",
-                    "The temporary file could not be opened: {0}",
-                    part.display()
-                )
-            })?;
-        file.set_len(0)?;
-        file.sync_all()?;
     }
 
     let state = single_state(request, remote, offset);
-    write_state(&state_path, &state)?;
+    // Bytes that this transfer does not continue stay, with their record, until its own first
+    // byte comes (`http_to_file`).
+    if offset > 0 || part_bytes == 0 {
+        write_state(&state_path, &state)?;
+    }
     // Whether the next attempt keeps the bytes that `state` describes: it reads the
     // source's identity back from the state and applies the resume rule to it. A resumed
     // request that is answered at all continues where the part file ends.
@@ -1840,12 +2028,14 @@ fn download_http_single(
                     asked.refuse_page = !is_html_name(output);
                     continue;
                 }
+                // The parts of a much older release are of no use beside the whole file.
+                cleanup_legacy_segments(output);
                 return finalize_http(
                     request,
-                    remote,
-                    headers.repr_digest.as_deref().and_then(digest::repr_sha256),
+                    published_digest(&headers, remote),
                     network,
                     &final_name(
+                        request,
                         output,
                         answer_name(request, remote, Some(&headers), &current),
                     ),
@@ -1853,6 +2043,7 @@ fn download_http_single(
                     &state_path,
                     offset.saturating_add(written),
                     control,
+                    progress,
                 );
             }
             Err(
@@ -1868,7 +2059,9 @@ fn download_http_single(
             Err(AttemptFailure::RetryableStatus {
                 status,
                 retry_after,
-            }) if retries + 1 < MAX_RANGE_ATTEMPTS => {
+            }) if retries + 1 < MAX_RANGE_ATTEMPTS
+                && retry_after.unwrap_or_default() <= LONGEST_WAIT_IN_PLACE =>
+            {
                 let delay = retry_after.unwrap_or_else(|| range_retry_delay(retries));
                 progress(TransferProgress {
                     ranges: None,
@@ -1997,10 +2190,12 @@ fn http_to_file(
             )
         })
         .map_err(AttemptFailure::Other)?;
-    if offset == 0 {
-        file.set_len(0)
-            .map_err(|e| AttemptFailure::Other(e.into()))?;
-    }
+    let replaces = offset == 0
+        && file
+            .metadata()
+            .map_err(|e| AttemptFailure::Other(e.into()))?
+            .len()
+            > 0;
     file.seek(SeekFrom::Start(offset))
         .map_err(|e| AttemptFailure::Other(e.into()))?;
     let mut sink = SequentialSink::new(
@@ -2015,8 +2210,7 @@ fn http_to_file(
     let response = Rc::new(RefCell::new(ResponseHeaders::default()));
     let callback_response = response.clone();
     let write_response = response.clone();
-    let io_error = Rc::new(RefCell::new(None::<std::io::Error>));
-    let write_error = io_error.clone();
+    let write_error = RefCell::new(None::<anyhow::Error>);
     let started = Instant::now();
     let mut last_report = Instant::now();
     let mut last_bytes = offset;
@@ -2025,22 +2219,29 @@ fn http_to_file(
 
     // Writes bytes of the body to the part file; `false` when that failed.
     let mut write_data = |data: &[u8]| {
-        if sink.written == 0 && matches!(expected, ExpectedResponse::Full) {
-            // The state has to describe the bytes before the first one is written.
-            let adopted = adopt_full_response(remote, &write_response.borrow());
-            let state = single_state(request, &adopted, 0);
-            if adopted.etag != remote.etag
-                || adopted.last_modified != remote.last_modified
-                || adopted.total != remote.total
-            {
-                if let Err(error) = sink.adopt(state.clone()) {
-                    *write_error.borrow_mut() = Some(std::io::Error::other(error));
-                    return false;
+        let written = (|| -> Result<()> {
+            if sink.written == 0 {
+                if let Some(total) = expected_total(expected, &write_response.borrow(), remote) {
+                    require_room(path, total, offset)?;
+                }
+                if matches!(expected, ExpectedResponse::Full) {
+                    // The state has to describe the bytes before the first one is written.
+                    let adopted = adopt_full_response(remote, &write_response.borrow());
+                    let state = single_state(request, &adopted, 0);
+                    if replaces {
+                        sink.replace(state.clone()).context(unwritable_file())?;
+                    } else if adopted.etag != remote.etag
+                        || adopted.last_modified != remote.last_modified
+                        || adopted.total != remote.total
+                    {
+                        sink.adopt(state.clone()).context(unwritable_file())?;
+                    }
+                    settled(&state);
                 }
             }
-            settled(&state);
-        }
-        if let Err(error) = sink.write(data) {
+            sink.write(data).context(unwritable_file())
+        })();
+        if let Err(error) = written {
             *write_error.borrow_mut() = Some(error);
             return false;
         }
@@ -2110,15 +2311,29 @@ fn http_to_file(
             .map_err(anyhow::Error::from)?;
         transfer.perform()
     };
-    if perform_result.is_ok() && !control.stop_requested() {
+    if perform_result.is_ok() {
         if let Some(rest) = gate.finish() {
             write_data(&rest);
         }
     }
 
     let headers = response.borrow().clone();
+    let repr_digest = published_digest(&headers, remote);
+    let name = answer_name(request, remote, Some(&headers), url);
     if control.stop_requested() {
-        sink.checkpoint(Record::Required).map_err(|error| {
+        // The stop can come when the last byte is in: the speed limit is applied after a write.
+        let whole = sink.written > 0
+            && response_allows_remote_body(&headers, expected, remote)
+            && match expected_total(expected, &headers, remote) {
+                Some(total) => offset + sink.written == total,
+                None => perform_result.is_ok() && !close_delimited(&headers),
+            };
+        if whole {
+            sink.record_complete(repr_digest, name, Record::Required)
+        } else {
+            sink.checkpoint(Record::Required)
+        }
+        .map_err(|error| {
             AttemptFailure::Other(error.context(crate::i18n::ui(
                 "Duraklatılan kısmi dosya diske yazılamadı",
                 "The paused partial file could not be written to disk",
@@ -2126,13 +2341,8 @@ fn http_to_file(
         })?;
         return Err(AttemptFailure::Interrupted);
     }
-    if let Some(error) = io_error.borrow_mut().take() {
-        return Err(AttemptFailure::Other(anyhow!(error).context(
-            crate::i18n::ui(
-                "Dosyaya yazılamadı; disk dolu veya erişim engellendi",
-                "The file could not be written; the disk is full or access was denied",
-            ),
-        )));
+    if let Some(error) = write_error.borrow_mut().take() {
+        return Err(AttemptFailure::Other(error));
     }
     if is_redirect(headers.status) {
         return Ok((headers, 0));
@@ -2143,13 +2353,6 @@ fn http_to_file(
             status: headers.status,
             retry_after: headers.retry_after,
         });
-    }
-    if matches!(headers.status, 401 | 403 | 404 | 408 | 410)
-        || is_transient_server_error(headers.status)
-    {
-        return Err(AttemptFailure::Other(anyhow!(HttpStatusError {
-            status: headers.status
-        })));
     }
     if headers.status == 0 {
         return match perform_result {
@@ -2168,6 +2371,15 @@ fn http_to_file(
     }
     if page_refused(&headers, remote) || gate.page {
         return Err(AttemptFailure::Other(page_instead_of_file()));
+    }
+    let failed = match expected {
+        ExpectedResponse::Full => !(200..300).contains(&headers.status),
+        ExpectedResponse::Range { .. } => !concerns_range(headers.status),
+    };
+    if failed {
+        return Err(AttemptFailure::Other(anyhow!(HttpStatusError {
+            status: headers.status
+        })));
     }
     if identity_changed(&headers, expected, remote) {
         return Err(AttemptFailure::ResourceChanged);
@@ -2219,14 +2431,21 @@ fn http_to_file(
             )
         )));
     }
-    let repr_digest = headers.repr_digest.as_deref().and_then(digest::repr_sha256);
-    let name = answer_name(request, remote, Some(&headers), url);
-    sink.record_complete(repr_digest, name).map_err(|error| {
-        AttemptFailure::Other(error.context(crate::i18n::ui(
-            "Geçici dosya yazılamadı",
-            "The temporary file could not be written",
-        )))
-    })?;
+    let replaced = if replaces && written == 0 {
+        // The file is empty, so no byte has taken the place of the earlier ones.
+        let adopted = adopt_full_response(remote, &headers);
+        sink.replace(single_state(request, &adopted, 0))
+    } else {
+        Ok(())
+    };
+    replaced
+        .and_then(|()| sink.record_complete(repr_digest, name, Record::Attempted))
+        .map_err(|error| {
+            AttemptFailure::Other(error.context(crate::i18n::ui(
+                "Geçici dosya yazılamadı",
+                "The temporary file could not be written",
+            )))
+        })?;
     let elapsed = started.elapsed().as_secs_f64().max(0.001);
     let speed = (written as f64 / elapsed) as u64;
     progress(TransferProgress {
@@ -2241,6 +2460,49 @@ fn http_to_file(
         phase: crate::i18n::ui("İndiriliyor", "Downloading").into(),
     });
     Ok((headers, written))
+}
+
+fn unwritable_file() -> &'static str {
+    crate::i18n::ui(
+        "Dosyaya yazılamadı; disk dolu veya erişim engellendi",
+        "The file could not be written; the disk is full or access was denied",
+    )
+}
+
+/// Fails when the rest of a file of `total` bytes does not fit on the disk. What `part` occupies
+/// is not needed again: the first `kept` bytes of it are written, and a volume without sparse
+/// files gives it all of its size at once.
+fn require_room(part: &Path, total: u64, kept: u64) -> Result<()> {
+    match total.saturating_sub(allocated_bytes(part).max(kept)) {
+        0 => Ok(()),
+        needed => crate::output::require_space(part, needed),
+    }
+}
+
+/// The disk space that the file at `path` occupies; 0 when it is missing.
+fn allocated_bytes(path: &Path) -> u64 {
+    use windows_sys::Win32::Storage::FileSystem::{GetCompressedFileSizeW, INVALID_FILE_SIZE};
+    let path = crate::winpath::wide_long(path);
+    let mut high = 0u32;
+    let low = unsafe { GetCompressedFileSizeW(path.as_ptr(), &mut high) };
+    if low == INVALID_FILE_SIZE && std::io::Error::last_os_error().raw_os_error() != Some(0) {
+        return 0;
+    }
+    (u64::from(high) << 32) | u64::from(low)
+}
+
+/// The disk space that the unfinished file of `output` occupies already.
+pub(crate) fn allocated_part(output: &Path) -> u64 {
+    allocated_bytes(&part_path(output))
+}
+
+/// The digest that the answer which delivered the file publishes, or else the probe's.
+fn published_digest(headers: &ResponseHeaders, remote: &RemoteInfo) -> Option<String> {
+    headers
+        .repr_digest
+        .as_deref()
+        .and_then(digest::repr_sha256)
+        .or_else(|| remote.repr_digest.clone())
 }
 
 fn short_body_as_partial_file(
@@ -2264,6 +2526,8 @@ enum RangeCommand {
     /// A range for the worker, and the moment the scheduler handed it over, from which the wait
     /// for its first byte counts.
     Download(RangeWork, Instant),
+    /// Close the connection kept for the next range, so that its slot is free.
+    Release,
     Stop,
 }
 
@@ -2271,7 +2535,7 @@ enum RangeEvent {
     Complete {
         worker: usize,
         work: RangeWork,
-        result: std::result::Result<(), AttemptFailure>,
+        result: std::result::Result<(), RangeFailure>,
     },
 }
 
@@ -2317,7 +2581,8 @@ impl Standing {
     /// The size to cut the lease to so that its back half goes to another worker. `None` when
     /// that half would be smaller than `MIN_SEGMENT_SIZE`, the smallest piece the scheduler
     /// cuts from a range that no worker has taken (`range_can_split`): a request for less is
-    /// not worth its round trip, and the worker that keeps the front keeps at least as much.
+    /// worth its round trip only when the lease is slow (`Checkpoints::split`). The worker that
+    /// keeps the front keeps at least as much.
     fn cut_size(self) -> Option<u64> {
         let back = self.back();
         (back >= MIN_SEGMENT_SIZE).then(|| self.size - back)
@@ -2607,6 +2872,24 @@ impl Checkpoints {
         self.allowances[worker].clone()
     }
 
+    /// The size of the next range for `worker`: what it fetches in `LEASE_SECONDS` at the rate of
+    /// its last range, up to `share`, its part of the bytes that no worker has taken. It is never
+    /// below `first`, the size for a worker whose rate is unknown.
+    fn lease_size(&self, worker: usize, first: u64, share: u64) -> u64 {
+        self.deliveries[worker].map_or(first, |delivery| {
+            delivery
+                .rate
+                .saturating_mul(LEASE_SECONDS)
+                .min(share)
+                .clamp(first, MAX_LEASE_SIZE)
+        })
+    }
+
+    /// Bytes that `worker` has written of its lease, or of its last one.
+    fn delivered(&self, worker: usize) -> u64 {
+        self.written[worker].load(Ordering::Acquire)
+    }
+
     fn assign(&mut self, worker: usize, work: RangeWork, now: Instant) {
         // The worker is idle, so nothing writes its counter or claims from its allowance while
         // they are reset.
@@ -2630,9 +2913,11 @@ impl Checkpoints {
     /// has had since its first byte. An idle worker that finished its last range
     /// `RANGE_WORKER_IDLE_TIMEOUT` ago or earlier has closed its socket and has to open a
     /// connection for the half, so it waits at least as long as the request of the latest range
-    /// that opened one took. Of the leases that qualify, the one with the most bytes still to
-    /// come is cut; none is when none has at least twice `MIN_SEGMENT_SIZE` to come, or no idle
-    /// worker has finished a range of that size yet, and `idle` is left as it is. The lease
+    /// that opened one took. A half smaller than `MIN_SEGMENT_SIZE` is cut only when the idle
+    /// worker is expected to have it `LEAST_TAIL_GAIN` sooner, so that a slow connection does not
+    /// hold up the end of the download. Of the leases that qualify, the one with the most bytes
+    /// still to come is cut; none is when none qualifies, or no idle worker has finished a range
+    /// of `MIN_SEGMENT_SIZE` yet, and `idle` is left as it is. The lease
     /// keeps the front: its worker writes no byte beyond the cut, however many are already in
     /// flight, and the cut is never before the last byte it has claimed.
     fn split(&mut self, idle: &mut Vec<usize>, now: Instant) -> Option<(usize, RangeWork)> {
@@ -2657,13 +2942,23 @@ impl Checkpoints {
                 .filter_map(|(worker, lease)| {
                     let lease = lease.as_ref()?;
                     let seen = self.allowances[worker].view();
-                    let size = seen.cut_size()?;
+                    let (size, least_gain) = match seen.cut_size() {
+                        Some(size) => (size, Duration::ZERO),
+                        None if seen.back() >= MIN_TAIL_PIECE => {
+                            (seen.size - seen.back(), LEAST_TAIL_GAIN)
+                        }
+                        None => return None,
+                    };
                     let wait = self.allowances[worker].first_byte_wait()?;
                     let flowed = lease.flowing(wait, now);
                     if flowed < MIN_RATE_SAMPLE {
                         return None;
                     }
                     let rate = bytes_per_second(seen.claimed, flowed)?;
+                    let delivery = Delivery {
+                        wait: delivery.wait.saturating_add(least_gain),
+                        ..delivery
+                    };
                     delivery
                         .gets_the_back_half_sooner(seen, rate)
                         .then_some((worker, seen, size))
@@ -2922,6 +3217,14 @@ fn shown_ranges(mut ranges: Vec<ByteRange>) -> Arc<[(u64, u64)]> {
         .collect()
 }
 
+/// Whether a download that has `held` connections to a server gives one up for another download
+/// that has been waiting for one for `waited`. It does down to half of the `limit`, and to a
+/// single connection when the other still waits after `STARVED_AFTER`, because then more than two
+/// downloads share the server.
+fn hands_a_connection_over(held: usize, limit: u8, waited: Duration) -> bool {
+    held > usize::from(limit.max(1)).div_ceil(2) || (held > 1 && waited >= STARVED_AFTER)
+}
+
 /// Writes all of `data` at `offset` without relying on the file position.
 fn write_all_at(file: &File, mut data: &[u8], mut offset: u64) -> std::io::Result<()> {
     use std::os::windows::fs::FileExt;
@@ -2936,6 +3239,7 @@ fn write_all_at(file: &File, mut data: &[u8], mut offset: u64) -> std::io::Resul
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn download_segmented(
     request: &AddRequest,
     output: &Path,
@@ -2943,6 +3247,7 @@ fn download_segmented(
     control: &TransferControl,
     network: &NetworkGovernor,
     count: u8,
+    restart: bool,
     progress: &mut dyn FnMut(TransferProgress),
 ) -> std::result::Result<TransferResult, AttemptFailure> {
     // This is the connection allocation granted by the engine. Dynamic workers
@@ -2956,26 +3261,37 @@ fn download_segmented(
     })?;
     let part = part_path(output);
     let state_path = state_path(output);
-    let mut state = prepare_dynamic_state(request, output, remote, total, count)?;
+    let mut state = prepare_dynamic_state(request, output, remote, total, count, restart)?;
     let completed = normalize_completed(&state.completed, total)?;
     state.completed = completed.clone();
+    let repr_digest = state
+        .repr_digest
+        .take()
+        .or_else(|| remote.repr_digest.clone());
+    let name = state
+        .name
+        .take()
+        .or_else(|| answer_name(request, remote, None, &remote.url));
+    state.repr_digest.clone_from(&repr_digest);
+    state.name.clone_from(&name);
+    state.finishable = true;
     write_state(&state_path, &state).map_err(AttemptFailure::Other)?;
 
+    let final_output = final_name(request, output, name);
     let mut pending = missing_ranges(total, &completed);
     let baseline = completed.iter().map(|range| range.len()).sum::<u64>();
-    crate::output::require_space(output, total.saturating_sub(baseline))
-        .map_err(AttemptFailure::Other)?;
+    require_room(&part, total, baseline).map_err(AttemptFailure::Other)?;
     if baseline == total {
         return finalize_http(
             request,
-            remote,
-            None,
+            repr_digest,
             network,
-            &final_name(output, answer_name(request, remote, None, &remote.url)),
+            &final_output,
             &part,
             &state_path,
             total,
             control,
+            &mut checks_of_whole(true, total, progress),
         )
         .map_err(AttemptFailure::Other);
     }
@@ -3018,6 +3334,7 @@ fn download_segmented(
     // Ranges handed to workers and not yet reported complete; the speed limit is split
     // among them rather than among the planned connections.
     let busy = Arc::new(AtomicUsize::new(0));
+    let queued = Arc::new(AtomicUsize::new(0));
     let mut senders = Vec::with_capacity(worker_count);
     let mut handles = Vec::with_capacity(worker_count);
     let writes = Writes::current();
@@ -3040,6 +3357,7 @@ fn download_segmented(
         let control = control.clone();
         let abort = abort.clone();
         let busy = busy.clone();
+        let queued = queued.clone();
         let writes = writes.clone();
         let target = target.clone();
         let network = NetworkGovernor::clone(network);
@@ -3057,6 +3375,7 @@ fn download_segmented(
                 control: &control,
                 abort: &abort,
                 busy: &busy,
+                queued: &queued,
                 writes: &writes,
             };
             loop {
@@ -3071,8 +3390,13 @@ fn download_segmented(
                     }
                     Err(mpsc::RecvTimeoutError::Disconnected) => break,
                 };
-                let RangeCommand::Download(work, handed) = command else {
-                    break;
+                let (work, handed) = match command {
+                    RangeCommand::Download(work, handed) => (work, handed),
+                    RangeCommand::Release => {
+                        drop(downloader.easy.take());
+                        continue;
+                    }
+                    RangeCommand::Stop => break,
                 };
                 #[cfg(test)]
                 thread::sleep(start_delay);
@@ -3096,9 +3420,22 @@ fn download_segmented(
     let mut idle = (0..worker_count).rev().collect::<Vec<_>>();
     let mut active = 0usize;
     let mut effective_workers = worker_count;
+    // What `effective_workers` can grow back to: fewer than were granted once the server has
+    // refused connections beyond a number.
+    let mut most_workers = worker_count;
     let mut retry_not_before = Instant::now();
+    // The status of the latest answer that asked to wait.
+    let mut postponed_by = 0u32;
+    // Server errors in a row without a byte in between, and the bytes that were in at the last.
+    let mut server_errors = 0u8;
+    let mut downloaded_at_error = baseline;
     let mut last_split: Option<Instant> = None;
     let mut successful_since_failure = 0usize;
+    // Since when another download has been waiting for a connection to the server.
+    let mut contended_since: Option<Instant> = None;
+    // When a connection was last handed over to another download, and when to ask for one more.
+    let mut handed_over: Option<Instant> = None;
+    let mut regain_at: Option<Instant> = None;
     let mut last_time = Instant::now();
     let mut last_downloaded = baseline;
     // The ranges of the last report, which a retry notice shows again.
@@ -3109,6 +3446,17 @@ fn download_segmented(
         }
 
         let now = Instant::now();
+        // A worker of this download that waits for a slot counts in the governor like any other,
+        // so while one does, nothing shows whether another download waits too.
+        let alone = queued.load(Ordering::Acquire) == 0;
+        let contended = alone
+            && crate::network::canonical_host(&target.current().0)
+                .is_ok_and(|host| network.host_has_waiters(&host));
+        contended_since = contended.then(|| contended_since.unwrap_or(now));
+        if alone && !contended && regain_at.is_some_and(|at| now >= at) {
+            effective_workers = (effective_workers + 1).min(most_workers);
+            regain_at = (effective_workers < most_workers).then(|| now + CONNECTION_STEP);
+        }
         while active < effective_workers && !idle.is_empty() {
             if now < retry_not_before {
                 break;
@@ -3128,19 +3476,27 @@ fn download_segmented(
                 last_split = Some(Instant::now());
                 taken
             } else {
+                let worker = *idle.last().expect("idle worker disappeared");
+                let left = pending.iter().map(|work| work.range.len()).sum::<u64>();
+                let share = left / (2 * worker_count as u64);
+                let size = ledger.lease_size(worker, lease_size, share);
                 let needs_split = pending
                     .iter()
                     .map(|work| work.range.len())
                     .max()
-                    .is_some_and(|length| range_can_split(length, lease_size));
-                if needs_split && split_recently {
+                    .is_some_and(|length| range_can_split(length, size));
+                // The connections are opened one after another, so that a server which limits
+                // them shows it before all of them have asked. A worker that has finished a
+                // range has its connection.
+                if needs_split && split_recently && ledger.idle_since[worker].is_none() {
                     break;
                 }
-                let work = take_largest_range(&mut pending, lease_size);
+                let work = take_largest_range(&mut pending, size);
                 if needs_split {
                     last_split = Some(Instant::now());
                 }
-                (idle.pop().expect("idle worker disappeared"), work)
+                idle.pop();
+                (worker, work)
             };
             ledger.assign(worker, work, now);
             busy.fetch_add(1, Ordering::AcqRel);
@@ -3168,6 +3524,12 @@ fn download_segmented(
             .map(|last| MIN_SPLIT_INTERVAL.saturating_sub(now.duration_since(last)))
             .unwrap_or(Duration::ZERO);
         let retry_wait = retry_not_before.saturating_duration_since(now);
+        if active == 0 && retry_wait > LONGEST_WAIT_IN_PLACE {
+            break Err(AttemptFailure::RetryableStatus {
+                status: postponed_by,
+                retry_after: Some(retry_wait),
+            });
+        }
         // With no range left to hand out, the next cut of a running lease is what an idle worker
         // waits for, and only the split interval can hold it back.
         let can_dispatch = active < effective_workers
@@ -3186,26 +3548,91 @@ fn download_segmented(
                 work,
                 result,
             }) => {
+                let held = active;
                 active = active.saturating_sub(1);
                 busy.fetch_sub(1, Ordering::AcqRel);
                 idle.push(worker);
+                // A range that kept arriving until it broke is not one that cannot be fetched, so
+                // its failures are not added up, however long the ranges are.
+                let attempts = if ledger.delivered(worker) >= MIN_SEGMENT_SIZE {
+                    1
+                } else {
+                    work.attempts + 1
+                };
+                // A server that is down fails every range alike, and the next range handed out is
+                // seldom the one that failed. Its errors count together, so that the attempt does
+                // not go through all the ranges before it ends.
+                let failures = match &result {
+                    Err(RangeFailure::Attempt(AttemptFailure::RetryableStatus {
+                        status, ..
+                    })) if !matches!(status, 429 | 503) => {
+                        let downloaded = ledger.downloaded();
+                        if downloaded > downloaded_at_error {
+                            downloaded_at_error = downloaded;
+                            server_errors = 0;
+                        }
+                        server_errors += 1;
+                        attempts.max(server_errors)
+                    }
+                    _ => attempts,
+                };
                 match result {
                     Ok(()) => {
-                        ledger.finish(worker, Instant::now());
-                        successful_since_failure += 1;
-                        if effective_workers < worker_count
-                            && successful_since_failure >= effective_workers.max(1) * 2
-                        {
-                            effective_workers += 1;
-                            successful_since_failure = 0;
+                        let now = Instant::now();
+                        ledger.finish(worker, now);
+                        let waited = contended_since
+                            .filter(|_| {
+                                handed_over.is_none_or(|last| {
+                                    now.saturating_duration_since(last) >= CONNECTION_STEP
+                                })
+                            })
+                            .map(|since| now.saturating_duration_since(since));
+                        if waited.is_some_and(|waited| {
+                            hands_a_connection_over(held, network.per_host_limit(), waited)
+                        }) {
+                            effective_workers = effective_workers.min(held - 1);
+                            handed_over = Some(now);
+                            regain_at = Some(now + REGAIN_AFTER);
+                            // The next range goes to a worker that still has its connection.
+                            idle.pop();
+                            idle.insert(0, worker);
+                            let _ = senders[worker].send(RangeCommand::Release);
+                        } else if regain_at.is_none() {
+                            successful_since_failure += 1;
+                            if effective_workers < most_workers
+                                && successful_since_failure >= effective_workers.max(1) * 2
+                            {
+                                effective_workers += 1;
+                                successful_since_failure = 0;
+                            }
                         }
                     }
-                    Err(AttemptFailure::RetryableStatus {
+                    // The other ranges flow, so the address is good and the server refuses only
+                    // this many connections. The range waits until one of them has ended; when
+                    // none is left, the refusal is meant for the address.
+                    Err(RangeFailure::Refused(_)) if active > 0 => {
+                        pending.extend(ledger.abandon(worker).map(|range| RangeWork {
+                            range,
+                            attempts: work.attempts,
+                        }));
+                        most_workers = active;
+                        effective_workers = effective_workers.min(most_workers);
+                        regain_at = None;
+                    }
+                    Err(RangeFailure::NoConnection) => {
+                        pending.extend(ledger.abandon(worker).map(|range| RangeWork {
+                            range,
+                            attempts: work.attempts,
+                        }));
+                        effective_workers = effective_workers.min(active.max(1));
+                        regain_at = Some(Instant::now() + REGAIN_AFTER);
+                    }
+                    Err(RangeFailure::Attempt(AttemptFailure::RetryableStatus {
                         status,
                         retry_after,
-                    }) if work.attempts + 1 < MAX_RANGE_ATTEMPTS => {
+                    })) if failures < MAX_RANGE_ATTEMPTS => {
                         let retry_after =
-                            retry_after.unwrap_or_else(|| range_retry_delay(work.attempts));
+                            retry_after.unwrap_or_else(|| range_retry_delay(failures - 1));
                         let Some(not_before) = Instant::now().checked_add(retry_after) else {
                             break 'scheduler Err(AttemptFailure::Other(anyhow!(
                                 "{}",
@@ -3215,12 +3642,15 @@ fn download_segmented(
                                 )
                             )));
                         };
-                        pending.extend(ledger.abandon(worker).map(|range| RangeWork {
-                            range,
-                            attempts: work.attempts + 1,
-                        }));
+                        pending.extend(
+                            ledger
+                                .abandon(worker)
+                                .map(|range| RangeWork { range, attempts }),
+                        );
                         effective_workers = (effective_workers / 2).max(1);
+                        regain_at = None;
                         successful_since_failure = 0;
+                        postponed_by = status;
                         retry_not_before = retry_not_before.max(not_before);
                         progress(TransferProgress {
                             ranges: last_ranges.clone(),
@@ -3240,10 +3670,10 @@ fn download_segmented(
                             ),
                         });
                     }
-                    Err(AttemptFailure::RetryableTransport(_error))
-                        if work.attempts + 1 < MAX_RANGE_ATTEMPTS =>
+                    Err(RangeFailure::Attempt(AttemptFailure::RetryableTransport(_error)))
+                        if attempts < MAX_RANGE_ATTEMPTS =>
                     {
-                        let retry_after = range_retry_delay(work.attempts);
+                        let retry_after = range_retry_delay(attempts - 1);
                         let Some(not_before) = Instant::now().checked_add(retry_after) else {
                             break 'scheduler Err(AttemptFailure::Other(anyhow!(
                                 "{}",
@@ -3253,11 +3683,13 @@ fn download_segmented(
                                 )
                             )));
                         };
-                        pending.extend(ledger.abandon(worker).map(|range| RangeWork {
-                            range,
-                            attempts: work.attempts + 1,
-                        }));
+                        pending.extend(
+                            ledger
+                                .abandon(worker)
+                                .map(|range| RangeWork { range, attempts }),
+                        );
                         effective_workers = (effective_workers / 2).max(1);
+                        regain_at = None;
                         successful_since_failure = 0;
                         retry_not_before = retry_not_before.max(not_before);
                         progress(TransferProgress {
@@ -3277,10 +3709,11 @@ fn download_segmented(
                             ),
                         });
                     }
-                    Err(AttemptFailure::RetryableTransport(error)) => {
-                        break 'scheduler Err(AttemptFailure::Other(error))
-                    }
-                    Err(error) => break Err(error),
+                    Err(
+                        RangeFailure::Attempt(AttemptFailure::RetryableTransport(error))
+                        | RangeFailure::Refused(error),
+                    ) => break 'scheduler Err(AttemptFailure::Other(error)),
+                    Err(RangeFailure::Attempt(failure)) => break Err(failure),
                 }
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
@@ -3407,22 +3840,22 @@ fn download_segmented(
     cleanup_legacy_segments(output);
     finalize_http(
         request,
-        remote,
-        None,
+        repr_digest,
         network,
-        &final_name(output, answer_name(request, remote, None, &remote.url)),
+        &final_output,
         &part,
         &state_path,
         total,
         control,
+        &mut checks_of_whole(true, total, progress),
     )
     .map_err(AttemptFailure::Other)
 }
 
 /// The address that the requests of a segmented download go to. When it was reached through the
 /// redirects of the address the download was asked for, it can expire (a signed storage address,
-/// for example); a worker whose request it refused with 401, 403 or 410 asks `renew` for a fresh
-/// one, which is what asking the original address again yields.
+/// for example); a worker whose request it refused like that (`lost_to_expiry`) asks `renew` for a
+/// fresh one, which is what asking the original address again yields.
 struct Target {
     /// The address the download was asked for; `None` when the download goes to it directly.
     original: Option<Url>,
@@ -3437,8 +3870,8 @@ struct TargetState {
     url: Url,
     /// How many times the target has been renewed.
     generation: u32,
-    /// Renewing failed or was refused, so the refusals that follow stand as they are.
-    spent: bool,
+    /// When renewing failed or was refused; the refusals that follow stand as they are.
+    spent: Option<Instant>,
     /// A worker is asking the original address; the lock is not held meanwhile.
     renewing: bool,
 }
@@ -3450,7 +3883,7 @@ impl Target {
             state: Mutex::new(TargetState {
                 url,
                 generation: 0,
-                spent: false,
+                spent: None,
                 renewing: false,
             }),
             renewed: Condvar::new(),
@@ -3471,9 +3904,16 @@ impl Target {
         (state.url.clone(), state.generation)
     }
 
-    /// Notes that a byte of generation `generation` has been written.
-    fn note_delivery(&self, generation: u32) {
+    /// Notes that a byte of generation `generation` has been written, which a request sent at
+    /// `asked` brought. An address that answers a request sent after its renewal failed had not
+    /// expired, the refusal was one of the moment (a limit on connections), so it can be renewed
+    /// when it does expire.
+    fn note_delivery(&self, generation: u32, asked: Instant) {
         self.delivered.fetch_max(generation + 1, Ordering::AcqRel);
+        let mut state = self.lock();
+        if state.generation == generation && state.spent.is_some_and(|spent| spent < asked) {
+            state.spent = None;
+        }
     }
 
     /// Whether the worker whose request to generation `failed` was refused should send it again.
@@ -3481,8 +3921,8 @@ impl Target {
     /// with `follow`, without the lock, and the others wait for its result, giving up when
     /// `stopped` says so: the first generation is renewed on its first refusal, a later one only
     /// after a byte was written from it, so a source whose fresh addresses are refused at once
-    /// ends the transfer with the refusal. A failed renewal is final. The caller holds no
-    /// connection while it waits.
+    /// ends the transfer with the refusal. A failed renewal is final unless the address delivers
+    /// again (`note_delivery`). The caller holds no connection while it waits.
     fn renew(
         &self,
         failed: u32,
@@ -3497,7 +3937,7 @@ impl Target {
             if state.generation != failed {
                 return true;
             }
-            if state.spent || stopped() {
+            if state.spent.is_some() || stopped() {
                 return false;
             }
             if !state.renewing {
@@ -3510,7 +3950,7 @@ impl Target {
                 .0;
         }
         if failed > 0 && self.delivered.load(Ordering::Acquire) <= failed {
-            state.spent = true;
+            state.spent = Some(Instant::now());
             return false;
         }
         state.renewing = true;
@@ -3524,7 +3964,7 @@ impl Target {
                 state.url = url.clone();
                 state.generation += 1;
             }
-            None => state.spent = true,
+            None => state.spent = Some(Instant::now()),
         }
         drop(state);
         drop(ending);
@@ -3541,7 +3981,7 @@ impl Drop for RenewalEnd<'_> {
         let mut state = self.0.lock();
         state.renewing = false;
         if thread::panicking() {
-            state.spent = true;
+            state.spent = Some(Instant::now());
         }
         drop(state);
         self.0.renewed.notify_all();
@@ -3564,7 +4004,26 @@ struct DynamicRangeWorker<'a> {
     control: &'a TransferControl,
     abort: &'a AtomicBool,
     busy: &'a AtomicUsize,
+    /// How many of the busy workers wait for a connection slot.
+    queued: &'a AtomicUsize,
     writes: &'a Writes,
+}
+
+/// Why a worker gave a range back.
+#[derive(Debug)]
+enum RangeFailure {
+    Attempt(AttemptFailure),
+    /// The address answered 403 and could not be renewed. A server that limits the connections
+    /// of a client answers those beyond its limit like that too.
+    Refused(anyhow::Error),
+    /// No connection slot came free while other workers of the download have theirs.
+    NoConnection,
+}
+
+impl From<AttemptFailure> for RangeFailure {
+    fn from(value: AttemptFailure) -> Self {
+        Self::Attempt(value)
+    }
 }
 
 impl DynamicRangeWorker<'_> {
@@ -3572,12 +4031,13 @@ impl DynamicRangeWorker<'_> {
         &mut self,
         range: ByteRange,
         handed: Instant,
-    ) -> std::result::Result<(), AttemptFailure> {
+    ) -> std::result::Result<(), RangeFailure> {
         loop {
             let (url, generation) = self.target.current();
+            self.connect(&url, generation)?;
             let error = match self.request_range(range, &url, generation, handed) {
                 Err(AttemptFailure::Other(error)) if lost_to_expiry(&error) => error,
-                other => return other,
+                other => return other.map_err(RangeFailure::Attempt),
             };
             // The refused handle holds a connection slot that asking the original address may
             // need.
@@ -3591,10 +4051,60 @@ impl DynamicRangeWorker<'_> {
             );
             if !renewed {
                 return Err(if control.stop_requested() {
-                    AttemptFailure::Interrupted
+                    AttemptFailure::Interrupted.into()
+                } else if http_status(&error) == Some(403) {
+                    RangeFailure::Refused(error)
                 } else {
-                    AttemptFailure::Other(error)
+                    AttemptFailure::Other(error).into()
                 });
+            }
+        }
+    }
+
+    /// Gets a handle for the target of `generation`, which holds a connection slot. A worker
+    /// that has none waits for one, but not longer than `CONNECTION_WAIT` while another worker
+    /// has one: that worker can then fetch the range this one holds.
+    fn connect(&mut self, url: &Url, generation: u32) -> std::result::Result<(), RangeFailure> {
+        if self.easy_generation != generation {
+            self.easy = None;
+            self.easy_generation = generation;
+        }
+        if self.easy.is_some() {
+            return Ok(());
+        }
+        self.queued.fetch_add(1, Ordering::AcqRel);
+        let connected = self.wait_for_connection(url);
+        self.queued.fetch_sub(1, Ordering::AcqRel);
+        self.easy = Some(connected?);
+        Ok(())
+    }
+
+    fn wait_for_connection(&self, url: &Url) -> std::result::Result<GovernedEasy, RangeFailure> {
+        let started = Instant::now();
+        loop {
+            if self.abort.load(Ordering::Acquire) {
+                return Err(AttemptFailure::Interrupted.into());
+            }
+            let deadline = Instant::now() + CONNECTION_POLL;
+            match self
+                .network
+                .easy_for_url_before(url, self.control, deadline)
+            {
+                Ok(easy) => return Ok(easy),
+                Err(_) if self.control.stop_requested() => {
+                    return Err(AttemptFailure::Interrupted.into());
+                }
+                Err(error) if Instant::now() < deadline => {
+                    return Err(AttemptFailure::Other(error).into());
+                }
+                Err(_) => {}
+            }
+            let connected = self
+                .busy
+                .load(Ordering::Acquire)
+                .saturating_sub(self.queued.load(Ordering::Acquire));
+            if connected > 0 && started.elapsed() >= CONNECTION_WAIT {
+                return Err(RangeFailure::NoConnection);
             }
         }
     }
@@ -3615,17 +4125,6 @@ impl DynamicRangeWorker<'_> {
         let abort = self.abort;
         if abort.load(Ordering::Acquire) {
             return Err(AttemptFailure::Interrupted);
-        }
-        if self.easy_generation != generation {
-            self.easy = None;
-            self.easy_generation = generation;
-        }
-        if self.easy.is_none() {
-            let easy = self
-                .network
-                .easy_for_url(url, self.control)
-                .map_err(AttemptFailure::Other)?;
-            self.easy = Some(easy);
         }
         let easy = self.easy.as_mut().expect("range worker handle missing");
         let request = self.request;
@@ -3649,7 +4148,8 @@ impl DynamicRangeWorker<'_> {
         )?)
         .map_err(anyhow::Error::from)?;
 
-        let sent = handed.elapsed();
+        let asked = Instant::now();
+        let sent = asked.saturating_duration_since(handed);
         let response = Rc::new(RefCell::new(ResponseHeaders::default()));
         let callback_response = response.clone();
         let write_response = response.clone();
@@ -3701,7 +4201,7 @@ impl DynamicRangeWorker<'_> {
                         }
                         writes.note(range.start + written, allowed as u64);
                         if written == 0 {
-                            target.note_delivery(generation);
+                            target.note_delivery(generation, asked);
                         }
                         written += allowed as u64;
                         counter.store(written, Ordering::Release);
@@ -3751,12 +4251,11 @@ impl DynamicRangeWorker<'_> {
                 retry_after: headers.retry_after,
             });
         }
-        if matches!(headers.status, 401 | 403 | 404 | 408 | 410)
-            || is_transient_server_error(headers.status)
-        {
-            return Err(AttemptFailure::Other(anyhow!(HttpStatusError {
-                status: headers.status
-            })));
+        if headers.status == 408 || is_transient_server_error(headers.status) {
+            return Err(AttemptFailure::RetryableStatus {
+                status: headers.status,
+                retry_after: None,
+            });
         }
         if headers.status == 0 {
             return match perform_result {
@@ -3776,43 +4275,37 @@ impl DynamicRangeWorker<'_> {
         if ranged_page_refused(request, &headers, remote) {
             return Err(AttemptFailure::Other(page_instead_of_file()));
         }
+        if !concerns_range(headers.status) {
+            return Err(AttemptFailure::Other(anyhow!(HttpStatusError {
+                status: headers.status
+            })));
+        }
         if identity_changed(&headers, expected, remote) {
             return Err(AttemptFailure::ResourceChanged);
         }
         if !response_allows_body(&headers, expected) {
             return Err(range_refusal(&headers));
         }
-        // The scheduler may have cut the lease short of the range that was requested.
+        // The scheduler may have cut the lease short of the range that was requested. The write
+        // callback ends the transfer when data arrives beyond a cut, and the progress callback
+        // when none is left before it; either completes the lease once every byte up to the cut
+        // is written.
         let size = allowance.view().size;
-        if let Err(error) = perform_result {
-            // The write callback ends the transfer when data arrives beyond a cut, and the
-            // progress callback when none is left before it; either completes the lease once
-            // every byte up to the cut is written.
-            if size == range.len() || written != size {
-                return Err(AttemptFailure::RetryableTransport(
-                    governed_transport_error(
-                        easy,
-                        error,
-                        crate::i18n::ui(
-                            "Ağ aktarımı tamamlanamadı",
-                            "The network transfer did not complete",
-                        ),
-                    ),
-                ));
-            }
+        if size < range.len() && written == size {
+            return Ok(());
         }
-        if written != size {
-            return Err(AttemptFailure::Other(anyhow!(
-                "{}",
-                crate::i18n::ui_format!(
-                    "Byte aralığı eksik kaldı: {0}/{1}",
-                    "Byte range incomplete: {0}/{1}",
-                    written,
-                    size
-                )
-            )));
-        }
-        Ok(())
+        // A body whose length the answer does not state ends without an error wherever the
+        // connection closes.
+        short_body_as_partial_file(perform_result, written, Some(size)).map_err(|error| {
+            AttemptFailure::RetryableTransport(governed_transport_error(
+                easy,
+                error,
+                crate::i18n::ui(
+                    "Ağ aktarımı tamamlanamadı",
+                    "The network transfer did not complete",
+                ),
+            ))
+        })
     }
 }
 
@@ -3822,11 +4315,12 @@ fn prepare_dynamic_state(
     remote: &RemoteInfo,
     total: u64,
     connections: u8,
+    restart: bool,
 ) -> std::result::Result<ResumeState, AttemptFailure> {
     let part = part_path(output);
     let state_path = state_path(output);
     let checksum = normalized_checksum(request.checksum.as_deref());
-    let previous = read_state(&state_path);
+    let previous = read_state(&state_path).filter(|_| !restart);
     if let Some(state) = previous {
         if state.version == STATE_VERSION {
             if !state_matches(&state, remote, true, connections, checksum.as_deref()) {
@@ -3852,7 +4346,7 @@ fn prepare_dynamic_state(
         }
         return Err(AttemptFailure::ResourceChanged);
     }
-    if part.exists() || legacy_segments_exist(output) {
+    if !restart && (part.exists() || legacy_segments_exist(output)) {
         if let Some(error) = unreadable_state(&state_path) {
             return Err(AttemptFailure::Other(error));
         }
@@ -3861,9 +4355,21 @@ fn prepare_dynamic_state(
             "The partial files have no state record, so their identity cannot be proven; the next attempt restarts the download from the beginning",
         ))));
     }
-    crate::output::require_space(output, total).map_err(AttemptFailure::Other)?;
+    require_room(&part, total, 0).map_err(AttemptFailure::Other)?;
+    let state = ResumeState {
+        version: STATE_VERSION,
+        url: source_url_digest(&remote.url),
+        etag: remote.etag.clone(),
+        last_modified: remote.last_modified.clone(),
+        total: Some(total),
+        segmented: true,
+        connections,
+        checksum,
+        ..ResumeState::default()
+    };
     let file = OpenOptions::new()
-        .create_new(true)
+        .create(true)
+        .truncate(false)
         .write(true)
         .open(&part)
         .with_context(|| {
@@ -3874,6 +4380,14 @@ fn prepare_dynamic_state(
             )
         })
         .map_err(AttemptFailure::Other)?;
+    if restart {
+        // The source has answered a ranged request for this file, so the bytes of the earlier
+        // transfer go; the record first, so that none claims a byte that is gone.
+        write_state(&state_path, &state).map_err(AttemptFailure::Other)?;
+        file.set_len(0)
+            .map_err(|error| AttemptFailure::Other(error.into()))?;
+        cleanup_legacy_segments(output);
+    }
     mark_sparse(&file);
     file.set_len(total).map_err(|error| {
         AttemptFailure::Other(anyhow!(error).context(crate::i18n::ui(
@@ -3883,35 +4397,28 @@ fn prepare_dynamic_state(
     })?;
     file.sync_all()
         .map_err(|error| AttemptFailure::Other(error.into()))?;
-    Ok(ResumeState {
-        version: STATE_VERSION,
-        url: source_url_digest(&remote.url),
-        etag: remote.etag.clone(),
-        last_modified: remote.last_modified.clone(),
-        total: Some(total),
-        segmented: true,
-        connections,
-        checksum,
-        completed: Vec::new(),
-        synced: None,
-        repr_digest: None,
-        name: None,
-    })
+    Ok(state)
 }
 
 /// Marks a range file sparse before it is extended, so unwritten ranges occupy no disk
 /// space and a write far into the file does not make NTFS zero-fill everything before it.
 /// Volumes without sparse support (FAT32, exFAT) keep the plain allocation.
 fn mark_sparse(file: &File) {
+    set_sparse(file, true);
+}
+
+fn set_sparse(file: &File, sparse: bool) {
     use std::os::windows::io::AsRawHandle;
     const FSCTL_SET_SPARSE: u32 = 0x0009_00C4;
+    // The input is a `FILE_SET_SPARSE_BUFFER`, a single BOOLEAN.
+    let wanted = u8::from(sparse);
     let mut returned = 0u32;
     unsafe {
         windows_sys::Win32::System::IO::DeviceIoControl(
             file.as_raw_handle(),
             FSCTL_SET_SPARSE,
-            std::ptr::null(),
-            0,
+            std::ptr::from_ref(&wanted).cast(),
+            1,
             std::ptr::null_mut(),
             0,
             &mut returned,
@@ -4046,9 +4553,7 @@ fn migrate_v2_state(
         connections,
         checksum,
         completed: normalize_completed(&completed, total)?,
-        synced: None,
-        repr_digest: None,
-        name: None,
+        ..ResumeState::default()
     };
     write_state(&state_path(output), &state).map_err(AttemptFailure::Other)?;
     cleanup_legacy_segments(output);
@@ -4163,10 +4668,10 @@ fn download_ftp(
     progress: &mut dyn FnMut(TransferProgress),
 ) -> Result<TransferResult> {
     let remote = probe_ftp(request, url, control, network)?;
-    match download_ftp_resuming(request, output, &remote, control, network, progress) {
-        Err(error) if preserves_partial(&error) && !control.stop_requested() => {
-            restart_from_zero(output, remote.total, control, progress)?;
-            download_ftp_resuming(request, output, &remote, control, network, progress)
+    match download_ftp_resuming(request, output, &remote, control, network, false, progress) {
+        Err(error) if disproves_partial(&error) && !control.stop_requested() => {
+            announce_restart(remote.total, unproven_source(), control, progress);
+            download_ftp_resuming(request, output, &remote, control, network, true, progress)
         }
         other => other,
     }
@@ -4174,22 +4679,29 @@ fn download_ftp(
 
 /// Resumes a retained part only when the server's size and modification time match the
 /// recorded state. Anything else (no `MDTM` or `SIZE`, a changed file, a server that refuses
-/// `REST`) is an unproven partial that `download_ftp` replaces with a fresh download.
+/// `REST`) is an unproven partial that `download_ftp` replaces with a fresh download: with
+/// `restart` the transfer starts from byte zero, and the partial goes when its first byte comes.
 fn download_ftp_resuming(
     request: &AddRequest,
     output: &Path,
     remote: &RemoteInfo,
     control: &TransferControl,
     network: &NetworkGovernor,
+    restart: bool,
     progress: &mut dyn FnMut(TransferProgress),
 ) -> Result<TransferResult> {
     let part = part_path(output);
     let state_path = state_path(output);
-    let previous = read_state(&state_path);
     let part_bytes = fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
-    let offset = previous
-        .as_ref()
-        .map_or(part_bytes, |state| resume_point(state, part_bytes));
+    let (previous, offset) = if restart {
+        (None, 0)
+    } else {
+        let previous = read_state(&state_path);
+        let offset = previous
+            .as_ref()
+            .map_or(part_bytes, |state| resume_point(state, part_bytes));
+        (previous, offset)
+    };
     let may_resume = offset > 0
         && previous
             .as_ref()
@@ -4221,7 +4733,11 @@ fn download_ftp_resuming(
             offset,
             control,
             request.checksum.as_deref(),
+            progress,
         );
+    }
+    if let Some(total) = remote.total {
+        require_room(&part, total, offset)?;
     }
     let record = ResumeState {
         version: STATE_VERSION,
@@ -4232,12 +4748,13 @@ fn download_ftp_resuming(
         segmented: false,
         connections: 1,
         checksum: normalized_checksum(request.checksum.as_deref()),
-        completed: Vec::new(),
         synced: Some(offset),
-        repr_digest: None,
-        name: None,
+        ..ResumeState::default()
     };
-    write_state(&state_path, &record)?;
+    let replaces = offset == 0 && part_bytes > 0;
+    if !replaces {
+        write_state(&state_path, &record)?;
+    }
 
     let mut easy = network.ftp_easy(&remote.url, control)?;
     configure_easy(&mut easy, &remote.url)?;
@@ -4254,18 +4771,21 @@ fn download_ftp_resuming(
         .create(true)
         .truncate(false)
         .write(true)
-        .open(&part)?;
-    if offset == 0 {
-        file.set_len(0)?;
-    }
+        .open(&part)
+        .with_context(|| {
+            crate::i18n::ui_format!(
+                "Geçici dosya açılamadı: {0}",
+                "The temporary file could not be opened: {0}",
+                part.display()
+            )
+        })?;
     file.seek(SeekFrom::Start(offset))?;
-    let mut sink = SequentialSink::new(file, &part, &state_path, record, offset)?;
+    let mut sink = SequentialSink::new(file, &part, &state_path, record.clone(), offset)?;
     let mut last = Instant::now();
     let mut last_bytes = offset;
     let mut throttle_started = Instant::now();
     let mut throttle_cost = 0u64;
-    let io_error = Rc::new(RefCell::new(None::<std::io::Error>));
-    let write_error = io_error.clone();
+    let mut write_error = None::<anyhow::Error>;
     easy.progress(true)?;
     let result = {
         let mut transfer = easy.transfer();
@@ -4273,8 +4793,13 @@ fn download_ftp_resuming(
             if control.stop_requested() {
                 return Ok(0);
             }
-            if let Err(error) = sink.write(data) {
-                *write_error.borrow_mut() = Some(error);
+            let replaced = if replaces && sink.written == 0 {
+                sink.replace(record.clone())
+            } else {
+                Ok(())
+            };
+            if let Err(error) = replaced.and_then(|()| Ok(sink.write(data)?)) {
+                write_error = Some(error.context(unwritable_file()));
                 return Ok(0);
             }
             throttle(
@@ -4308,8 +4833,15 @@ fn download_ftp_resuming(
         transfer.progress_function(|_, _, _, _| !control.stop_requested())?;
         transfer.perform()
     };
+    let bytes = offset + sink.written;
     if control.stop_requested() {
-        sink.checkpoint(Record::Required).context(crate::i18n::ui(
+        // The stop can come when the last byte is in: the speed limit is applied after a write.
+        if remote.total == Some(bytes) {
+            sink.record_complete(None, None, Record::Required)
+        } else {
+            sink.checkpoint(Record::Required)
+        }
+        .context(crate::i18n::ui(
             "Duraklatılan FTP dosyası diske yazılamadı",
             "The paused FTP file could not be written to disk",
         ))?;
@@ -4318,11 +4850,8 @@ fn download_ftp_resuming(
             crate::i18n::ui("İndirme durduruldu", "Download stopped",)
         );
     }
-    if let Some(error) = io_error.borrow_mut().take() {
-        return Err(anyhow!(error).context(crate::i18n::ui(
-            "Dosyaya yazılamadı; disk dolu veya erişim engellendi",
-            "The file could not be written; the disk is full or access was denied",
-        )));
+    if let Some(error) = write_error {
+        return Err(error);
     }
     if let Err(error) = result {
         if offset > 0 && error.code() == curl_sys::CURLE_FTP_COULDNT_USE_REST {
@@ -4344,13 +4873,27 @@ fn download_ftp_resuming(
             ),
         ));
     }
-    sink.checkpoint(Record::Attempted).context(crate::i18n::ui(
-        "Kısmi dosya diske yazılamadı",
-        "The partial file could not be written to disk",
-    ))?;
-    let bytes = offset + sink.written;
+    let whole = remote.total.is_none_or(|total| total == bytes);
+    let replaced = if whole && replaces && sink.written == 0 {
+        // The file is empty, so no byte has taken the place of the earlier ones.
+        sink.replace(record)
+    } else {
+        Ok(())
+    };
+    replaced
+        .and_then(|()| {
+            if whole {
+                sink.record_complete(None, None, Record::Attempted)
+            } else {
+                sink.checkpoint(Record::Attempted)
+            }
+        })
+        .context(crate::i18n::ui(
+            "Kısmi dosya diske yazılamadı",
+            "The partial file could not be written to disk",
+        ))?;
     if let Some(total) = remote.total {
-        if bytes != total {
+        if !whole {
             bail!(
                 "{}",
                 crate::i18n::ui_format!(
@@ -4370,6 +4913,7 @@ fn download_ftp_resuming(
         bytes,
         control,
         request.checksum.as_deref(),
+        progress,
     )
 }
 
@@ -4472,7 +5016,9 @@ fn probe_http(
             redirects += 1;
             continue;
         }
-        if !use_get && matches!(headers.status, 403 | 405 | 501) {
+        // A server that has no answer to a `HEAD` can refuse it with any status, so only the `GET`
+        // shows whether it has the file. A request for fewer requests is honoured at once.
+        if !use_get && headers.status >= 300 && !matches!(headers.status, 429 | 503) {
             use_get = true;
             continue;
         }
@@ -4660,13 +5206,19 @@ fn verify_range_support(
     )
 }
 
-/// Whether the request failed because the address it went to is no longer valid.
+/// Whether a request to an address that gave a part of the file failed because the address is no
+/// longer valid. Servers say that with many statuses: a signed address that expired answers 400,
+/// 403 or 410, and one whose session ended 401 or a redirect to a sign-in page. A missing file,
+/// a refused range and a temporary refusal are not this.
 fn lost_to_expiry(error: &anyhow::Error) -> bool {
-    http_status(error).is_some_and(|status| matches!(status, 401 | 403 | 410))
+    http_status(error).is_some_and(|status| {
+        (300..500).contains(&status) && !matches!(status, 404 | 408 | 416 | 429)
+    })
 }
 
-/// Requests `original` once more after `failed`, an address that its redirects led to, answered
-/// 401, 403 or 410, and returns the fresh address its redirects lead to now. The fresh address is
+/// Requests `original` once more after `failed`, an address that its redirects led to, stopped
+/// answering for the file (`lost_to_expiry`), and returns the fresh address its redirects lead to
+/// now. The fresh address is
 /// used only if it is not less secure than `failed` and a ranged request with `If-Range` shows it
 /// to be the file that `record` describes: an equal strong ETag, or an equal `Last-Modified` with
 /// the recorded size. Any failure, a page, or another identity gives `None`.
@@ -4836,10 +5388,29 @@ pub(crate) fn header_is_safe_across_origin(name: &str, same_origin: bool) -> boo
     same_origin || matches!(name, "accept" | "accept-language" | "user-agent")
 }
 
+/// A header line as text. A line that is not UTF-8 is read as ISO-8859-1, one character per byte,
+/// except that an address keeps such bytes as percent escapes: it has to be asked for with the
+/// very bytes the server sent.
+fn header_text(line: &[u8]) -> Cow<'_, str> {
+    if let Ok(text) = std::str::from_utf8(line) {
+        return Cow::Borrowed(text);
+    }
+    let address = line
+        .get(..9)
+        .is_some_and(|name| name.eq_ignore_ascii_case(b"location:"));
+    let mut text = String::with_capacity(line.len() * 2);
+    for &byte in line {
+        if address && !byte.is_ascii() {
+            text.push_str(&format!("%{byte:02X}"));
+        } else {
+            text.push(char::from(byte));
+        }
+    }
+    Cow::Owned(text)
+}
+
 fn parse_header_line(headers: &mut ResponseHeaders, bytes: &[u8]) {
-    let Ok(line) = std::str::from_utf8(bytes) else {
-        return;
-    };
+    let line = header_text(bytes);
     let trimmed = line.trim_end_matches(['\r', '\n']);
     if trimmed.starts_with("HTTP/") {
         *headers = ResponseHeaders::default();
@@ -4859,10 +5430,12 @@ fn parse_header_line(headers: &mut ResponseHeaders, bytes: &[u8]) {
         return;
     };
     let value = value.trim();
+    // An empty validator says nothing about the file, like a missing one.
+    let validator = || (!value.is_empty()).then(|| value.to_owned());
     match name.trim().to_ascii_lowercase().as_str() {
         "location" => headers.location = Some(value.into()),
-        "etag" => headers.etag = Some(value.into()),
-        "last-modified" => headers.last_modified = Some(value.into()),
+        "etag" => headers.etag = validator(),
+        "last-modified" => headers.last_modified = validator(),
         "content-disposition" => {
             headers.filename = disposition_name(value);
             headers.attachment = value
@@ -4899,6 +5472,11 @@ fn parse_header_line(headers: &mut ResponseHeaders, bytes: &[u8]) {
 /// Longest server-requested pause honoured before a retry; a larger `Retry-After` is
 /// clamped so a server cannot park a job indefinitely.
 const MAX_RETRY_AFTER: Duration = Duration::from_secs(3600);
+
+/// The longest wait before a retry that an attempt sits out itself. An attempt that waits holds
+/// its place among the running downloads, so after a longer `Retry-After` it ends and the engine
+/// starts the next one when the delay has passed.
+const LONGEST_WAIT_IN_PLACE: Duration = Duration::from_secs(10);
 
 pub(crate) fn parse_retry_after(value: &str) -> Option<Duration> {
     let delay = if let Ok(seconds) = value.trim().parse::<u64>() {
@@ -5109,6 +5687,13 @@ fn expected_total(
     }
 }
 
+/// Whether the status of an answer to a ranged request speaks of the range or of the file it is
+/// from: a 206 or a 200 delivers one, a 416 refuses the range, and a server that does not
+/// implement ranges may answer 501. Any other status says nothing about the bytes on disk.
+fn concerns_range(status: u32) -> bool {
+    matches!(status, 200 | 206 | 416 | 501)
+}
+
 /// Why a ranged request that did not conflict with the stored validators got no usable
 /// partial answer: a 200 means the server does not honour ranges.
 fn range_refusal(headers: &ResponseHeaders) -> AttemptFailure {
@@ -5129,10 +5714,8 @@ fn single_state(request: &AddRequest, remote: &RemoteInfo, synced: u64) -> Resum
         segmented: false,
         connections: 1,
         checksum: normalized_checksum(request.checksum.as_deref()),
-        completed: Vec::new(),
         synced: Some(synced),
-        repr_digest: None,
-        name: None,
+        ..ResumeState::default()
     }
 }
 
@@ -5299,8 +5882,9 @@ fn finalize_part(
     bytes: u64,
     control: &TransferControl,
     checksum: Option<&str>,
+    progress: &mut dyn FnMut(TransferProgress),
 ) -> Result<TransferResult> {
-    verify_checksum(part, checksum, control).inspect_err(|error| {
+    verify_checksum(part, bytes, checksum, control, progress).inspect_err(|error| {
         // The part holds exactly the bytes that failed; keeping it would make every retry
         // verify the same bytes again instead of downloading them anew.
         if crate::error_codes::code_of(error) == Some(crate::error_codes::TRF_003) {
@@ -5312,22 +5896,22 @@ fn finalize_part(
 }
 
 /// Finishes an HTTP download. A SHA-256 the user gave decides alone and nothing else is
-/// requested. Without one, the digest that the source publishes does: the `Repr-Digest` of the
-/// response that delivered the bytes or, failing that, a file next to the address the download
-/// was given. With no digest the file is published as it is, without reading it again. A file
-/// that does not match the digest is downloaded once more; if that gives the same bytes the file
-/// is published with a warning, and if it gives other bytes the job fails.
+/// requested. Without one, the digest that the source publishes does: `header`, the
+/// `Repr-Digest` of the response that delivered the bytes, or failing that a file next to the
+/// address the download was given. With no digest the file is published as it is, without reading
+/// it again. A file that does not match the digest is downloaded once more; if that gives the
+/// same bytes the file is published with a warning, and if it gives other bytes the job fails.
 #[allow(clippy::too_many_arguments)]
 fn finalize_http(
     request: &AddRequest,
-    remote: &RemoteInfo,
-    response_digest: Option<String>,
+    header: Option<String>,
     network: &NetworkGovernor,
     output: &Path,
     part: &Path,
     state: &Path,
     bytes: u64,
     control: &TransferControl,
+    progress: &mut dyn FnMut(TransferProgress),
 ) -> Result<TransferResult> {
     if request
         .checksum
@@ -5341,13 +5925,16 @@ fn finalize_http(
             bytes,
             control,
             request.checksum.as_deref(),
+            progress,
         );
     }
-    let header = response_digest.or_else(|| remote.repr_digest.clone());
+    if header.is_some() || bytes >= digest::MIN_LOOKUP_BYTES {
+        progress(verifying(bytes, 0));
+    }
     let Some(published) = digest::published(request, header, bytes, control, network) else {
-        return finalize_part(output, part, state, bytes, control, None);
+        return publish_part(output, part, state, bytes, control);
     };
-    let actual = sha256_of(part, control)?;
+    let actual = sha256_of(part, bytes, control, progress)?;
     if actual.eq_ignore_ascii_case(&published.sha256) {
         note_verified(published.source);
         crate::logging::record(
@@ -5385,12 +5972,13 @@ fn finalize_http(
     ))
 }
 
-/// Discards bytes with the SHA-256 `actual` that do not match the digest their source publishes.
-/// The first mismatch of a job grants one fetch from the beginning; the grant, with the SHA-256
-/// of these bytes, is recorded durably before they are discarded, so no restart can grant
+/// Rejects bytes with the SHA-256 `actual` that do not match the digest their source publishes.
+/// The first mismatch of a job grants one fetch from the beginning. The bytes are marked in their
+/// record first, so that no later attempt takes them for the bytes of that fetch, and stay until
+/// it brings its own; the grant, with their SHA-256, is recorded durably, so no restart can grant
 /// another. A mismatch with the grant used up, whose bytes differ from the first download's,
-/// ends the job with `SSD-TRF-003` and clears the record, so that retrying the failed job starts
-/// anew.
+/// discards them, ends the job with `SSD-TRF-003` and clears the record, so that retrying the
+/// failed job starts anew.
 fn digest_mismatch(
     source: digest::Source,
     part: &Path,
@@ -5400,9 +5988,12 @@ fn digest_mismatch(
 ) -> anyhow::Error {
     let record = digest::retry_record(state);
     let used = record.exists();
+    let kept = !used && mark_mismatched(state, bytes);
     let granted = digest::grant_retry(&record, actual);
-    remove_if_exists(part);
-    remove_if_exists(state);
+    if !(kept && granted) {
+        remove_if_exists(part);
+        remove_if_exists(state);
+    }
     crate::logging::record(
         crate::logging::Event::warn("transfer.digest_mismatch")
             .outcome(if granted {
@@ -5432,6 +6023,21 @@ fn digest_mismatch(
     crate::error_codes::coded(crate::error_codes::TRF_003, message)
 }
 
+/// Notes in the record at `state` that the whole file beside it, `bytes` long, does not match its
+/// digest. `false` when the record does not vouch for all of the file or cannot be written.
+fn mark_mismatched(state: &Path, bytes: u64) -> bool {
+    read_state(state)
+        .filter(|record| recorded_length(record) == bytes)
+        .is_some_and(|record| {
+            let marked = ResumeState {
+                finishable: true,
+                mismatched: true,
+                ..record
+            };
+            write_state(state, &marked).is_ok()
+        })
+}
+
 fn publish_part(
     output: &Path,
     part: &Path,
@@ -5445,7 +6051,12 @@ fn publish_part(
             crate::i18n::ui("İndirme durduruldu", "Download stopped",)
         )
     }
-    OpenOptions::new().write(true).open(part)?.sync_all()?;
+    let file = OpenOptions::new().write(true).open(part)?;
+    // The whole file is written, so it has no holes, and Windows can refuse to mount a disc image
+    // that is marked sparse.
+    set_sparse(&file, false);
+    file.sync_all()?;
+    drop(file);
     let actual = crate::output::publish(part, output)?;
     remove_if_exists(state);
     remove_if_exists(&digest::retry_record(state));
@@ -5464,7 +6075,49 @@ fn note_verified(source: digest::Source) {
 #[cfg(not(test))]
 fn note_verified(_source: digest::Source) {}
 
-fn verify_checksum(path: &Path, checksum: Option<&str>, control: &TransferControl) -> Result<()> {
+/// Reports that the whole file, `bytes` long, is being checked and that `checked` bytes of it
+/// have been.
+fn verifying(bytes: u64, checked: u64) -> TransferProgress {
+    TransferProgress {
+        ranges: None,
+        resumable: Some(true),
+        processing: true,
+        downloaded: bytes,
+        total: Some(bytes),
+        speed: 0,
+        eta: None,
+        phase_name: "verifying",
+        phase: crate::i18n::ui_format!(
+            "Doğrulanıyor: %{0}",
+            "Verifying: {0}%",
+            checked.saturating_mul(100) / bytes.max(1)
+        ),
+    }
+}
+
+/// `progress` for the checks of a file of `total` bytes that is whole on disk. When it came in over
+/// ranged connections (`ranged`), the reports go on showing its ranges.
+fn checks_of_whole<'a>(
+    ranged: bool,
+    total: u64,
+    progress: &'a mut dyn FnMut(TransferProgress),
+) -> impl FnMut(TransferProgress) + 'a {
+    let ranges: Option<Arc<[(u64, u64)]>> = ranged.then(|| Arc::from([(0, total)]));
+    move |value| {
+        progress(TransferProgress {
+            ranges: ranges.clone(),
+            ..value
+        })
+    }
+}
+
+fn verify_checksum(
+    path: &Path,
+    bytes: u64,
+    checksum: Option<&str>,
+    control: &TransferControl,
+    progress: &mut dyn FnMut(TransferProgress),
+) -> Result<()> {
     let Some(value) = checksum.map(str::trim).filter(|v| !v.is_empty()) else {
         return Ok(());
     };
@@ -5478,7 +6131,7 @@ fn verify_checksum(path: &Path, checksum: Option<&str>, control: &TransferContro
             )
         );
     }
-    let actual = sha256_of(path, control)?;
+    let actual = sha256_of(path, bytes, control, progress)?;
     if !actual.eq_ignore_ascii_case(expected) {
         crate::bail_code!(
             crate::error_codes::TRF_003,
@@ -5492,11 +6145,20 @@ fn verify_checksum(path: &Path, checksum: Option<&str>, control: &TransferContro
     Ok(())
 }
 
-/// The SHA-256 of the file at `path` as lower-case hex; a stop request ends the reading.
-fn sha256_of(path: &Path, control: &TransferControl) -> Result<String> {
+/// The SHA-256 of the file at `path`, `bytes` long, as lower-case hex; a stop request ends the
+/// reading.
+fn sha256_of(
+    path: &Path,
+    bytes: u64,
+    control: &TransferControl,
+    progress: &mut dyn FnMut(TransferProgress),
+) -> Result<String> {
     let mut file = File::open(path)?;
     let mut digest = Sha256::new();
     let mut buffer = vec![0u8; IO_BUFFER];
+    let mut checked = 0u64;
+    let mut last_report = Instant::now();
+    progress(verifying(bytes, checked));
     loop {
         if control.stop_requested() {
             bail!(
@@ -5509,6 +6171,11 @@ fn sha256_of(path: &Path, control: &TransferControl) -> Result<String> {
             break;
         }
         digest.update(&buffer[..read]);
+        checked += read as u64;
+        if last_report.elapsed() >= Duration::from_millis(200) {
+            progress(verifying(bytes, checked));
+            last_report = Instant::now();
+        }
     }
     Ok(hex::encode(digest.finalize()))
 }
@@ -5529,12 +6196,6 @@ fn append_suffix(path: &Path, suffix: &str) -> PathBuf {
 }
 fn remove_if_exists(path: &Path) {
     let _ = fs::remove_file(path);
-}
-fn remove_unless_missing(path: &Path) -> std::io::Result<()> {
-    match fs::remove_file(path) {
-        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
-        _ => Ok(()),
-    }
 }
 
 pub(crate) fn redirected_url(current: &Url, location: Option<&str>) -> Result<Url> {
@@ -5594,8 +6255,10 @@ fn is_redirect(status: u32) -> bool {
 pub(crate) fn is_transient_server_error(status: u32) -> bool {
     (500..=599).contains(&status) && status != 501
 }
+/// An empty tag is the same for every file, so it identifies none.
 fn is_strong_etag(value: &str) -> bool {
-    !value.trim_start().starts_with("W/")
+    let value = value.trim();
+    !value.starts_with("W/") && !matches!(value, "" | "\"\"")
 }
 fn range_validator(remote: &RemoteInfo) -> Option<&str> {
     remote
@@ -5633,6 +6296,8 @@ fn is_media_content_type(value: &str) -> bool {
             | "application/xhtml+xml"
             | "application/vnd.apple.mpegurl"
             | "application/x-mpegurl"
+            | "audio/mpegurl"
+            | "audio/x-mpegurl"
             | "application/dash+xml"
     )
 }
@@ -5963,9 +6628,9 @@ fn answer_name(
 }
 
 /// The path a finished download is published at: `output` renamed to `name` (`answer_name`),
-/// and without a name `output`, the name the job was added with.
-fn final_name(output: &Path, name: Option<String>) -> PathBuf {
-    name.map_or_else(
+/// and without a name, or when the user chose one, `output`, the name the job was added with.
+fn final_name(request: &AddRequest, output: &Path, name: Option<String>) -> PathBuf {
+    name.filter(|_| request.filename.is_none()).map_or_else(
         || output.to_owned(),
         |name| output.with_file_name(crate::engine::safe_filename(&name, "download")),
     )
@@ -6101,6 +6766,8 @@ fn disposition_name(value: &str) -> Option<String> {
                 name.push(ch);
                 escape = false;
             }
+            // Some servers send the plain name percent-encoded, and browsers decode it.
+            let name = percent_decode_utf8(&name).unwrap_or(name);
             if !name.is_empty() {
                 plain = Some(name);
             }
@@ -6617,6 +7284,8 @@ mod tests {
             synced: None,
             repr_digest: None,
             name: None,
+            finishable: false,
+            mismatched: false,
         };
         assert!(!state_matches(
             &state,
@@ -7240,11 +7909,14 @@ mod tests {
         let (part, state) = (part_path(&output), state_path(&output));
         let control = TransferControl::default();
         let code = |error: &anyhow::Error| crate::error_codes::code_of(error);
+        let finalize = |checksum: &str| {
+            let checksum = Some(checksum);
+            finalize_part(&output, &part, &state, 7, &control, checksum, &mut |_| {})
+        };
 
         fs::write(&part, b"payload").unwrap();
         fs::write(&state, b"{}").unwrap();
-        let error =
-            finalize_part(&output, &part, &state, 7, &control, Some(&"0".repeat(64))).unwrap_err();
+        let error = finalize(&"0".repeat(64)).unwrap_err();
         assert_eq!(code(&error), Some(crate::error_codes::TRF_003), "{error:#}");
         assert!(!part.exists() && !state.exists());
         assert!(!output.exists());
@@ -7253,8 +7925,7 @@ mod tests {
         // A checksum that is not a digest says nothing about the downloaded bytes.
         fs::write(&part, b"payload").unwrap();
         fs::write(&state, b"{}").unwrap();
-        let error =
-            finalize_part(&output, &part, &state, 7, &control, Some("not-a-digest")).unwrap_err();
+        let error = finalize("not-a-digest").unwrap_err();
         assert_ne!(code(&error), Some(crate::error_codes::TRF_003), "{error:#}");
         assert!(part.exists() && state.exists());
         assert!(!output.exists());
@@ -7304,6 +7975,8 @@ mod tests {
             synced: None,
             repr_digest: None,
             name: None,
+            finishable: false,
+            mismatched: false,
         };
         write_state(&state_path(&output), &old_state).unwrap();
         let before = fs::read(state_path(&output)).unwrap();
@@ -8477,6 +9150,8 @@ mod tests {
             synced: None,
             repr_digest: None,
             name: None,
+            finishable: false,
+            mismatched: false,
         }
     }
 
@@ -8847,6 +9522,8 @@ mod tests {
         resume: bool,
         /// Ends the first transfer after this many bytes.
         cut_first_transfer: Option<usize>,
+        /// What `SIZE` answers when it should differ from the length of the file.
+        reported_size: Option<u64>,
     }
 
     /// A scripted FTP server on loopback: anonymous login, passive transfers, and the
@@ -8870,6 +9547,7 @@ mod tests {
                 behavior.modification_time,
                 behavior.resume,
                 Mutex::new(behavior.cut_first_transfer),
+                behavior.reported_size.unwrap_or(payload.len() as u64),
             ));
             let thread = {
                 let (commands, stop) = (commands.clone(), stop.clone());
@@ -8921,10 +9599,10 @@ mod tests {
     fn ftp_session(
         stream: TcpStream,
         payload: &[u8],
-        behavior: &(bool, bool, Mutex<Option<usize>>),
+        behavior: &(bool, bool, Mutex<Option<usize>>, u64),
         commands: &Mutex<Vec<String>>,
     ) {
-        let (modification_time, resume, cut_first_transfer) = behavior;
+        let (modification_time, resume, cut_first_transfer, reported_size) = behavior;
         stream
             .set_read_timeout(Some(Duration::from_secs(10)))
             .unwrap();
@@ -8951,7 +9629,7 @@ mod tests {
                 "CWD" => send("250 directory changed"),
                 "TYPE" => send("200 type set"),
                 "MDTM" if *modification_time => send("213 20260101000000"),
-                "SIZE" => send(&format!("213 {}", payload.len())),
+                "SIZE" => send(&format!("213 {reported_size}")),
                 "REST" if *resume => {
                     rest = argument.parse().unwrap();
                     send("350 restarting");
@@ -9005,6 +9683,80 @@ mod tests {
     }
 
     #[test]
+    fn an_ftp_file_that_does_not_fit_is_refused_before_it_is_transferred() {
+        let server = FtpFixture::start(
+            patterned(128),
+            FtpBehavior {
+                modification_time: true,
+                resume: true,
+                cut_first_transfer: None,
+                reported_size: Some(1 << 60),
+            },
+        );
+        let directory = TestDirectory::new("ftp-no-room");
+        ftp_download(&server, &directory.0.join("payload.bin")).unwrap_err();
+        assert!(
+            !server
+                .commands()
+                .iter()
+                .any(|command| command.starts_with("RETR")),
+            "{:#?}",
+            server.commands()
+        );
+    }
+
+    #[test]
+    fn an_ftp_file_that_is_whole_on_disk_is_finished_when_its_server_has_gone() {
+        let payload = patterned(128);
+        let server = FtpFixture::start(
+            payload.clone(),
+            FtpBehavior {
+                modification_time: true,
+                resume: true,
+                cut_first_transfer: None,
+                reported_size: None,
+            },
+        );
+        let directory = TestDirectory::new("ftp-whole");
+        let output = directory.0.join("payload.bin");
+        let request = AddRequest {
+            checksum: Some(hex::encode(Sha256::digest(&payload))),
+            ..local_request(server.url())
+        };
+        let attempt = |control: &TransferControl| {
+            download(
+                &request,
+                &output,
+                control,
+                &NetworkGovernor::new(16),
+                1,
+                None,
+                &mut |progress| {
+                    // The check of the finished file is what the first attempt is paused in.
+                    if progress.phase_name == "verifying" {
+                        control.pause();
+                    }
+                },
+            )
+        };
+        attempt(&TransferControl::default()).unwrap_err();
+        assert_eq!(retained_bytes(&output), Some(128));
+        drop(server);
+
+        let result = download(
+            &request,
+            &output,
+            &TransferControl::default(),
+            &NetworkGovernor::new(16),
+            1,
+            None,
+            &mut |_| {},
+        )
+        .unwrap_or_else(|error| panic!("{error:#}"));
+        assert_eq!(fs::read(result.path).unwrap(), payload);
+    }
+
+    #[test]
     fn an_ftp_partial_without_a_modification_time_restarts_from_zero() {
         let payload = patterned(128);
         let server = FtpFixture::start(
@@ -9013,6 +9765,7 @@ mod tests {
                 modification_time: false,
                 resume: true,
                 cut_first_transfer: Some(31),
+                reported_size: None,
             },
         );
         let directory = TestDirectory::new("ftp-no-mdtm");
@@ -9043,6 +9796,7 @@ mod tests {
                 modification_time: true,
                 resume: false,
                 cut_first_transfer: Some(31),
+                reported_size: None,
             },
         );
         let directory = TestDirectory::new("ftp-no-rest");
@@ -9079,6 +9833,7 @@ mod tests {
                 modification_time: true,
                 resume: true,
                 cut_first_transfer: Some(31),
+                reported_size: None,
             },
         );
         let directory = TestDirectory::new("ftp-longer-part");
@@ -9111,6 +9866,7 @@ mod tests {
                 modification_time: true,
                 resume: true,
                 cut_first_transfer: None,
+                reported_size: None,
             },
         );
         let directory = TestDirectory::new("ftp-complete");
@@ -9136,10 +9892,7 @@ mod tests {
                 segmented: false,
                 connections: 1,
                 checksum: None,
-                completed: Vec::new(),
-                synced: None,
-                repr_digest: None,
-                name: None,
+                ..ResumeState::default()
             },
         )
         .unwrap();
@@ -9322,6 +10075,7 @@ mod tests {
                 modification_time: true,
                 resume: true,
                 cut_first_transfer: Some(31),
+                reported_size: None,
             },
         );
         let directory = TestDirectory::new("held-state-ftp");
@@ -10202,14 +10956,14 @@ mod tests {
 
         // A byte from an older generation does not count for the newer one.
         let target = Target::new(Some(address("file")), address("a"));
-        target.note_delivery(0);
+        target.note_delivery(0, Instant::now());
         assert!(target.renew(0, || false, follow("a", "b")));
         assert!(!target.renew(1, || false, |_, _| panic!("renewed on an older delivery")));
 
         // A byte from the new address allows the next renewal.
         let target = Target::new(Some(address("file")), address("a"));
         assert!(target.renew(0, || false, follow("a", "b")));
-        target.note_delivery(1);
+        target.note_delivery(1, Instant::now());
         assert!(target.renew(1, || false, follow("b", "c")));
         assert_eq!(target.current(), (address("c"), 2));
         assert!(!target.renew(2, || false, |_, _| panic!("renewed without progress")));
