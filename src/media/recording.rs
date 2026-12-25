@@ -1020,7 +1020,7 @@ fn join_pieces(
         }
         seconds += piece.seconds;
     }
-    let mut timeout = copy_timeout(bytes);
+    let timeout = copy_timeout(bytes);
     let (input, keep_seconds) = match pieces {
         [piece] => (piece.path.clone(), piece.cut.then_some(piece.seconds)),
         _ => {
@@ -1030,24 +1030,31 @@ fn join_pieces(
         }
     };
     let input = std::slice::from_ref(&input);
-    let (output, args) = if job.request.kind == DownloadKind::Audio {
+    let remux = |container: &str| {
+        let output = joined.join(format!("{name}.{container}"));
+        let args = live_recording_remux_args(input, &output, container, keep_seconds);
+        write_recording(job, &args, &output, timeout).map(|()| output)
+    };
+    let output = if job.request.kind == DownloadKind::Audio {
         let codec = native_hls::audio_codec(&pieces[0].path, job.toolchain, job.control)?;
         let audio = native_hls::audio_output(audio_conversion(job.request)?, &codec);
         // An encoder runs many times faster than the sound plays.
-        timeout = timeout.max(Duration::from_secs_f64(seconds));
+        let timeout = timeout.max(Duration::from_secs_f64(seconds));
         let output = joined.join(format!("{name}.{}", audio.extension));
         let args = recording_audio_args(input, &output, audio.codec, keep_seconds);
-        (output, args)
+        write_recording(job, &args, &output, timeout)?;
+        output
     } else {
-        let container = match job.request.container.as_deref() {
-            Some("mkv") => "mkv",
-            _ => "mp4",
-        };
-        let output = joined.join(format!("{name}.{container}"));
-        let args = live_recording_remux_args(input, &output, container, keep_seconds);
-        (output, args)
+        match job.request.container.as_deref() {
+            Some("mkv") => remux("mkv")?,
+            Some(_) => remux("mp4")?,
+            // MP4 cannot hold every codec, VP8 for one, and nobody asked for it.
+            None => match remux("mp4") {
+                Err(error) if !left_to_the_next_attempt(job, &error) => remux("mkv")?,
+                written => written?,
+            },
+        }
     };
-    write_recording(job, &args, &output, timeout)?;
     let written = stream_ends(&recorded_streams(job, &output)?);
     // Where one run follows another, the time of a few packets can be lost.
     let allowed = 1.0 + 0.5 * pieces.len() as f64;

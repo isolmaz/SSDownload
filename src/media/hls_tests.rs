@@ -2972,10 +2972,18 @@ fn converted(fixture: &Fixture, input: &[u8], args: &[&str]) -> Vec<u8> {
 
 /// Lets a job whose stream has ended publish the recorded `files`.
 fn publish_recorded(fixture: &Fixture, files: &[(&str, &[u8])]) -> TransferResult {
+    publish_recorded_in(fixture, Some("mp4"), files)
+}
+
+fn publish_recorded_in(
+    fixture: &Fixture,
+    container: Option<&str>,
+    files: &[(&str, &[u8])],
+) -> TransferResult {
     let request = AddRequest {
         url: fixture.master.clone(),
         kind: DownloadKind::Video,
-        container: Some("mp4".into()),
+        container: container.map(str::to_owned),
         expected_audio: Some(true),
         ..AddRequest::default()
     };
@@ -3171,6 +3179,36 @@ fn the_first_moments_of_a_stream_that_stopped_early_stay_in_the_recording() {
 
     let audio = fixture.stream_seconds(&result.path, "audio");
     assert!((0.2..1.0).contains(&audio), "{audio} s");
+}
+
+/// MP4 takes no VP8, and the user has not asked for a container.
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn runs_in_a_codec_that_mp4_cannot_hold_become_one_file_all_the_same() {
+    let fixture = muxed_fixture();
+    let args = [
+        "-an",
+        "-c:v",
+        "libvpx",
+        "-deadline",
+        "realtime",
+        "-f",
+        "webm",
+    ];
+    let run = converted(&fixture, &recorded_segments(&fixture, 0..2), &args);
+
+    let result = publish_recorded_in(
+        &fixture,
+        None,
+        &[
+            ("recording-001-now-media.webm.part", &run),
+            ("recording-002-now-media.webm.part", &run),
+        ],
+    );
+
+    assert_eq!(result.path.extension().unwrap(), "mkv");
+    let bytes = path_bytes(&result.path).unwrap();
+    assert!(bytes > run.len() as u64 * 3 / 2, "{bytes} of {}", run.len());
 }
 
 /// What a source delivers as media can be a text that names a file elsewhere, on a share of any
