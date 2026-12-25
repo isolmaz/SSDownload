@@ -275,6 +275,12 @@ async function loadStoredSettings() {
     detectionEnabled = false;
   }
 }
+// Consent given in a private window belongs to the session store alone (see `grantSessionConsent`).
+const PRIVATE_COOKIE_STORE = isFirefoxRuntime ? "firefox-private" : "1";
+async function dropStoredPrivateConsent() {
+  const scopes = await consentScopes("local"), kept = scopes.filter(scope => scope?.storeId !== PRIVATE_COOKIE_STORE);
+  if (kept.length < scopes.length) await invoke(api.storage.local, "set", { sessionScopes: kept });
+}
 let sessionError = null;
 const sessionReady = (async () => {
   // The app's language the previous worker stored: everything below, and every worker
@@ -282,6 +288,7 @@ const sessionReady = (async () => {
   await SSDownloadI18n.load();
   refreshLanguageBoundState();
   await loadStoredSettings();
+  await dropStoredPrivateConsent();
   const saved = await invoke(api.storage.session, "get", ["discovery", "downloadTickets", "browserLaunches", "completion"]);
   for (const [key, value] of (saved.downloadTickets || [])) if(validTicket(key,value))tickets.set(key,value);
   for (const [key, value] of (saved.browserLaunches || [])) if(validLaunch(key,value))launches.set(key,value);
@@ -1081,9 +1088,10 @@ function adoptTakeoverRules(value) {
 async function broadcastCapabilities() {
   if(!api.tabs?.query || !api.tabs?.sendMessage) return;
   try {
-    const tabs=await invoke(api.tabs,"query",{});
+    const tabs=await invoke(api.tabs,"query",{}), hiddenPrivately=await hiddenHosts("session");
     for(const tab of tabs||[]) if(Number.isInteger(tab.id)) invoke(api.tabs,"sendMessage",tab.id,{channel:"ssdownload-background",command:"usage-modes",
-      status:capabilityState.status,usageModes:capabilityState.usageModes,siteEntries:capabilityState.siteEntries===true,tabHost:urlHost(tab.url),error:capabilityState.error}).catch(()=>{});
+      status:capabilityState.status,usageModes:capabilityState.usageModes,siteEntries:capabilityState.siteEntries===true,tabHost:urlHost(tab.url),
+      hiddenInPrivate:tab.incognito===true&&hiddenPrivately.includes(urlHost(tab.url)),error:capabilityState.error}).catch(()=>{});
   } catch (_) {}
 }
 async function refreshCapabilities() {
@@ -1844,7 +1852,12 @@ async function handleContentMessage(message, sender) {
   if(message.event==="usage-modes") {
     await refreshCapabilities();
     return {ok:capabilityState.status==="ready",status:capabilityState.status,usageModes:capabilityState.usageModes,
-      siteEntries:capabilityState.siteEntries===true,tabHost:urlHost(sender.tab.url),error:capabilityState.error};
+      siteEntries:capabilityState.siteEntries===true,tabHost:urlHost(sender.tab.url),
+      hiddenInPrivate:sender.tab.incognito===true&&(await hiddenHosts("session")).includes(urlHost(sender.tab.url)),error:capabilityState.error};
+  }
+  if(message.event==="hide-site") {
+    await hideSite(sender.tab,true);
+    return {ok:true};
   }
   if (!detectionEnabled) {
     if (message.event === "download-video" || message.event === "download-page") throw new Error(t("extensionOff"));
@@ -2093,8 +2106,25 @@ function isPopupSender(sender) {
   // A content script shares the extension id, so the popup is told apart by its own page address.
   return sender?.id === api.runtime.id && sender?.url === api.runtime.getURL("popup.html");
 }
-async function hiddenHosts() {
-  try { const saved = await invoke(api.storage.local, "get", { hiddenHosts: [] }); return Array.isArray(saved.hiddenHosts) ? saved.hiddenHosts : []; } catch (_) { return []; }
+// The sites that show no button. Those a private tab hides are kept in the session store: they are
+// hidden in private tabs only, until the browser closes, and never reach the disk. The pages read
+// the local list themselves; the session store is closed to them, so the worker tells them.
+async function hiddenHosts(area) {
+  try { const saved = await invoke(api.storage[area], "get", { hiddenHosts: [] }); return Array.isArray(saved.hiddenHosts) ? saved.hiddenHosts : []; } catch (_) { return []; }
+}
+async function siteHidden(tab) {
+  const host = urlHost(tab?.url);
+  return !!host && ((await hiddenHosts("local")).includes(host) || (tab.incognito === true && (await hiddenHosts("session")).includes(host)));
+}
+async function hideSite(tab, hide) {
+  const host = urlHost(tab?.url), own = tab?.incognito === true ? "session" : "local";
+  if (!host) return;
+  for (const area of hide || own === "local" ? [own] : ["session", "local"]) {
+    const hosts = await hiddenHosts(area);
+    if (hosts.includes(host) === hide) continue;
+    await invoke(api.storage[area], "set", { hiddenHosts: hide ? [...hosts, host].slice(-500) : hosts.filter(entry => entry !== host) });
+  }
+  if (own === "session") await broadcastCapabilities();
 }
 async function popupState() {
   pendingCompletions = 0;
@@ -2104,13 +2134,12 @@ async function popupState() {
   await refreshCapabilities().catch(() => {});
   const tab = await activeTab();
   if (tab) await recoverFrames(tab.id);
-  const host = safeUrl(tab?.url || "")?.hostname || "";
-  const hidden = await hiddenHosts();
+  const host = urlHost(tab?.url) || "";
   const selectable = tab ? selectableRecords(tab.id).slice(0, MAX_MEDIA_PER_TAB) : [];
   const media = selectable.map(item => ({ id: sourceId(item), label: menuCandidateLabel(item), kind: item.kind === "audio" ? "audio" : "video" }));
   const drmCue = tab ? drmCues.get(tab.id) : null;
   const drmNotice = drmCue === "license" ? t("drmCueLicense") : drmCue === "eme" ? t("drmCueEme") : null;
-  return { detectionEnabled, host, siteHidden: !!host && hidden.includes(host), media,
+  return { detectionEnabled, host, siteHidden: await siteHidden(tab), media,
     pageLinks: detectionEnabled && !!host && pageLinksOffered(),
     notice: sessionError || drmNotice,
     capabilityError: capabilityState.status === "ready" ? null : String(capabilityState.error || ""),
@@ -2123,16 +2152,7 @@ async function handlePopupMessage(message) {
   switch (message.command) {
     case "state": return popupState();
     case "set-detection": await setDetectionEnabled(message.value === true); return popupState();
-    case "hide-site": {
-      const tab = await activeTab();
-      const host = safeUrl(tab?.url || "")?.hostname || "";
-      if (host) {
-        const hosts = new Set(await hiddenHosts());
-        if (message.value === true) hosts.add(host); else hosts.delete(host);
-        await invoke(api.storage.local, "set", { hiddenHosts: [...hosts].slice(-500) });
-      }
-      return popupState();
-    }
+    case "hide-site": await hideSite(await activeTab(), message.value === true); return popupState();
     case "open-media": {
       const tab = await activeTab();
       if (!tab) throw new Error(t("popupNoActiveTab"));

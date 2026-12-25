@@ -321,6 +321,8 @@ async function openBrowser({ firefox = false, running = true, language = "en", f
       status: () => element("status").textContent,
       offersPageLinks: () => element("page-links").hidden === false,
       async pageLinks() { await element("page-links").listeners.click(); await settle(); },
+      siteHidden: () => element("hide-site").checked,
+      async hideSite(value) { await element("hide-site").listeners.change({ target: { checked: value } }); await settle(); },
       async click(index) { await buttons()[index].listeners.click(); await settle(); }
     };
   }
