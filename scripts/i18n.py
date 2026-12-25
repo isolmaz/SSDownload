@@ -472,10 +472,10 @@ def bare_texts_in(source, name):
 
 
 def bare_texts():
-    """The bare texts of every interface file; a `tests.rs` is a test module as a whole."""
+    """The bare texts of every interface file but `tests.rs` and the modules below it."""
     problems = []
     for path in sorted((SOURCE / "gui").rglob("*.rs")):
-        if path.name == "tests.rs":
+        if "tests" in (path.stem, path.parent.name):
             continue
         problems += bare_texts_in(path.read_text(encoding="utf-8"), path.relative_to(ROOT).as_posix())
     return problems

@@ -2116,6 +2116,8 @@ fn the_texts_that_state_a_count_are_worded_for_one_and_for_several_in_every_lang
     });
 }
 
+mod main_window;
+
 mod window_placement {
     use super::on_private_desktop;
     use std::cell::Cell;
@@ -2235,6 +2237,47 @@ mod window_placement {
                     );
                     ShowWindow(window, command);
                     assert!(shown.get(), "{name}: the window is shown");
+                });
+            }
+        });
+    }
+
+    /// A window procedure that answers the first move of its window by growing it, as the main
+    /// window answers `WM_DPICHANGED` when it reaches a monitor with a larger scale. The window
+    /// data is not zero until then.
+    unsafe extern "system" fn growing_proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        if msg == WM_WINDOWPOSCHANGED && GetWindowLongPtrW(hwnd, GWLP_USERDATA) != 0 {
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+            let place = &*(lparam as *const WINDOWPOS);
+            SetWindowPos(
+                hwnd,
+                null_mut(),
+                place.x,
+                place.y,
+                place.cx * 3 / 2,
+                place.cy * 3 / 2,
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+        }
+        DefWindowProcW(hwnd, msg, wparam, lparam)
+    }
+
+    #[test]
+    fn a_window_saved_on_a_monitor_of_another_scale_opens_as_large_as_it_was() {
+        on_private_desktop(|| unsafe {
+            use super::super::{placement_to_save, show_window};
+
+            for saved in [[200, 150, 900, 600, 0], [200, 150, 900, 600, 1]] {
+                with_hidden_window(growing_proc, |window| {
+                    SetWindowLongPtrW(window, GWLP_USERDATA, 1);
+                    show_window(window, &Cell::new(Some(saved)));
+                    assert_ne!(IsWindowVisible(window), 0);
+                    assert_eq!(placement_to_save(window, true), Some(saved));
                 });
             }
         });
