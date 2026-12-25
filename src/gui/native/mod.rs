@@ -2246,6 +2246,10 @@ unsafe extern "system" fn main_proc(
         }
         WM_LIST_READ => {
             let list = *Box::from_raw(lparam as *mut ListRead);
+            if ui.exiting {
+                // The window goes before anyone could answer the dialog.
+                return 0;
+            }
             if IsWindowEnabled(hwnd) == 0 {
                 // It waits for the modal dialog that has opened meanwhile.
                 ui.lists_read.push(list);

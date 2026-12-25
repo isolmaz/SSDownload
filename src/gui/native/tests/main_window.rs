@@ -629,6 +629,25 @@ fn a_list_whose_worker_panics_ends_in_a_message() {
     });
 }
 
+#[test]
+fn a_list_that_is_read_during_the_exit_opens_nothing() {
+    in_each_theme(|window| unsafe {
+        let opened = when_shown(CLASS_DIALOG, |dialog| {
+            DestroyWindow(dialog);
+        });
+        let list = ListRead {
+            title: "Import list",
+            links: Ok("https://files.example/a.zip".into()),
+        };
+        // The exit waits for the downloads to be saved, and a list can be read meanwhile.
+        post_list(window.hwnd, list);
+        begin_exit(&mut *window.raw);
+        pump_messages();
+        assert!(!opened.get(), "New download opened over a window that goes");
+        STEP.take();
+    });
+}
+
 thread_local! {
     static TEXTS: Cell<usize> = const { Cell::new(0) };
     static COUNTED_PROC: Cell<isize> = const { Cell::new(0) };
