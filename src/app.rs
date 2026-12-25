@@ -2003,7 +2003,8 @@ fn crawl_site(
                     Ok(next) if hops < MAX_CRAWL_REDIRECTS => {
                         // A hop is not a scanned page: the target takes its place.
                         pages -= 1;
-                        if let Some(host) = next.host_str() {
+                        // Only the start page tells where the site is.
+                        if let Some(host) = next.host_str().filter(|_| depth == 0) {
                             root_host = host.to_ascii_lowercase();
                         }
                         pending.push_front((next, depth, hops + 1));
@@ -2050,7 +2051,7 @@ fn crawl_site(
             }
             let same_host = target
                 .host_str()
-                .is_some_and(|host| host.eq_ignore_ascii_case(&root_host));
+                .is_some_and(|host| same_crawl_site(host, &root_host));
             if policy.same_host_only && !same_host {
                 continue;
             }
@@ -2104,8 +2105,8 @@ fn crawl_site(
 const MAX_CRAWL_REDIRECTS: u8 = 5;
 
 /// Whether two hosts are the same site for the crawler: equal, or equal once a
-/// leading `www.` is ignored, so `example.com` and `www.example.com` redirect
-/// into each other without leaving the scan's host policy.
+/// leading `www.` is ignored, so `example.com` and `www.example.com` link and
+/// redirect to each other without leaving the scan's host policy.
 fn same_crawl_site(left: &str, right: &str) -> bool {
     let strip = |host: &str| {
         host.to_ascii_lowercase()
@@ -2882,6 +2883,99 @@ mod tests {
             "{:?}",
             result.candidates
         );
+    }
+
+    /// Scans `http://localhost/start` on a server that has `pages` (path and body, or path and
+    /// `Location`), with `:0` in them for its port; libcurl leads every name below `localhost` to
+    /// this computer. Returns the paths of the candidates and of the pages it asked for.
+    fn crawl_localhost(pages: &[(&str, &str)], same_host_only: bool) -> (Vec<String>, Vec<String>) {
+        use crate::test_http::{Config, Document, Server};
+        let listener = std::net::TcpListener::bind("[::1]:0").unwrap();
+        let port = format!(":{}", listener.local_addr().unwrap().port());
+        let documents = pages.iter().map(|(path, text)| {
+            let text = text.replace(":0", &port);
+            let redirect = text.starts_with("http");
+            Document {
+                path: (*path).into(),
+                status: if redirect { 301 } else { 200 },
+                headers: redirect
+                    .then(|| format!("Location: {text}"))
+                    .into_iter()
+                    .collect(),
+                body: if redirect { Vec::new() } else { text.into() },
+                unframed: false,
+            }
+        });
+        let server = Server::start_on(
+            listener,
+            Config {
+                documents: documents.collect(),
+                ..Config::default()
+            },
+        );
+        let result = crawl_site(
+            SiteCrawlRequest {
+                url: format!("http://localhost{port}/start"),
+                request_id: None,
+                policy: Some(SiteCrawlerPolicy {
+                    same_host_only,
+                    ..SiteCrawlerPolicy::default()
+                }),
+            },
+            &Settings::default(),
+            &crate::network::NetworkGovernor::new(2),
+            &TransferControl::default(),
+        )
+        .unwrap();
+        assert_eq!(result.failed_pages, 0, "{:?}", result.last_failure);
+        let candidates = result.candidates.iter().map(|candidate| {
+            let url = url::Url::parse(&candidate.url).unwrap();
+            url.path().to_owned()
+        });
+        let asked = server.requests().into_iter().map(|request| request.path);
+        (candidates.collect(), asked.collect())
+    }
+
+    #[test]
+    fn site_crawl_takes_a_name_with_www_and_the_one_without_for_one_site() {
+        let (candidates, asked) = crawl_localhost(
+            &[
+                ("/start", "http://www.localhost:0/home"),
+                (
+                    "/home",
+                    r#"<a href="http://localhost:0/bare.zip">a</a>
+                       <a href="/own.zip">b</a>
+                       <a href="http://cdn.localhost:0/other.zip">c</a>
+                       <a href="http://localhost:0/more">d</a>"#,
+                ),
+                (
+                    "/more",
+                    r#"<a href="http://www.localhost:0/deep.zip">e</a>"#,
+                ),
+            ],
+            true,
+        );
+        assert_eq!(candidates, ["/bare.zip", "/own.zip", "/deep.zip"]);
+        assert_eq!(asked, ["/start", "/home", "/more"]);
+    }
+
+    #[test]
+    fn site_crawl_stays_on_the_start_site_when_a_page_of_it_redirects_away() {
+        let (_, asked) = crawl_localhost(
+            &[
+                ("/start", r#"<a href="/away">a</a>"#),
+                ("/away", "http://other.localhost:0/there"),
+                (
+                    "/there",
+                    r#"<a href="http://localhost:0/back">b</a>
+                       <a href="http://other.localhost:0/further">c</a>"#,
+                ),
+                ("/back", "home again"),
+                ("/further", "another site"),
+            ],
+            false,
+        );
+        assert_eq!(asked, ["/start", "/away", "/there", "/back"]);
     }
 
     #[test]
