@@ -23,14 +23,15 @@ const HEIGHT_ROUNDING: u64 = 16;
 /// dynamic range: 0 for a match, 1 within `HEIGHT_ROUNDING`, 2 for a miss, and `None` where the
 /// source or the output does not say.
 fn quality_distance(format: &MediaFormat, video: &Value) -> [Option<u8>; 3] {
-    let height = format
-        .height
-        .zip(video["height"].as_u64())
-        .map(|(named, actual)| match u64::from(named).abs_diff(actual) {
-            0 => 0,
-            1..=HEIGHT_ROUNDING => 1,
-            _ => 2,
-        });
+    let height =
+        format
+            .height
+            .zip(video["height"].as_u64())
+            .map(|(named, actual)| match u64::from(named).abs_diff(actual) {
+                0 => 0,
+                1..=HEIGHT_ROUNDING => 1,
+                _ => 2,
+            });
     // A video with a few frames missing has a lower average, and still the rate its timestamps
     // are laid out for.
     let rates = ["avg_frame_rate", "r_frame_rate"]
@@ -583,8 +584,8 @@ pub(super) fn validate_probe(
                 .map(|(start, end)| end - start)
                 .filter(usable)
                 .ok_or_else(|| anyhow!(crate::i18n::ui("Medya doğrulaması: kaynak süresi biliniyor ancak çıktı zaman damgaları okunamadı", "Media verification: the source duration is known but the output timestamps could not be read")))?;
-            let tolerance = info.duration_tolerance.unwrap_or(0.5).clamp(0.25, 10.0)
-                + info.declared_rounding;
+            let tolerance =
+                info.duration_tolerance.unwrap_or(0.5).clamp(0.25, 10.0) + info.declared_rounding;
             // The audio of a file whose audio ends before its picture is shorter than the source.
             // A source that lists only audio formats has no picture to end after.
             let audio_only = !info.formats.is_empty()
@@ -1503,7 +1504,10 @@ mod tests {
             &SourceLengths::default(),
         );
         assert_eq!(
-            decoded.iter().map(|stream| stream.index).collect::<Vec<_>>(),
+            decoded
+                .iter()
+                .map(|stream| stream.index)
+                .collect::<Vec<_>>(),
             [0]
         );
     }
@@ -1532,8 +1536,16 @@ mod tests {
         };
         // A 30 fps clip without 3 % of its frames, and one whose timestamps give no usable rate.
         let only = json!([format("1080p30", 1080, 30)]);
-        assert!(published(&only, "1080p30", video(1080, "52350/1799", "30/1")));
-        assert!(published(&only, "1080p30", video(1080, "52350/1799", "90000/1")));
+        assert!(published(
+            &only,
+            "1080p30",
+            video(1080, "52350/1799", "30/1")
+        ));
+        assert!(published(
+            &only,
+            "1080p30",
+            video(1080, "52350/1799", "90000/1")
+        ));
 
         let both = json!([
             format("720p30", 720, 30),
@@ -1544,19 +1556,28 @@ mod tests {
         assert!(!published(&both, "1080p60", video(1080, "30/1", "30/1")));
         // The rate alone does not make a 1080p output the 720p quality.
         let other_height = json!([format("720p30", 720, 30), format("1080p60", 1080, 60)]);
-        assert!(published(&other_height, "1080p60", video(1080, "30/1", "30/1")));
-        assert!(!published(&other_height, "1080p60", video(720, "30/1", "30/1")));
+        assert!(published(
+            &other_height,
+            "1080p60",
+            video(1080, "30/1", "30/1")
+        ));
+        assert!(!published(
+            &other_height,
+            "1080p60",
+            video(720, "30/1", "30/1")
+        ));
     }
 
     #[test]
     fn a_nominal_height_is_wrong_only_where_another_offered_quality_has_the_real_one() {
-        let format = |id: &str, height: u32| {
-            json!({"format_id": id, "height": height, "vcodec": "avc1.640028", "acodec": "none"})
-        };
-        let video = |height: u32| {
-            json!({"codec_type": "video", "codec_name": "h264", "height": height})
-        };
-        let formats = json!([format("480p", 480), format("720p", 720), format("1080p", 1080)]);
+        let format = |id: &str, height: u32| json!({"format_id": id, "height": height, "vcodec": "avc1.640028", "acodec": "none"});
+        let video =
+            |height: u32| json!({"codec_type": "video", "codec_name": "h264", "height": height});
+        let formats = json!([
+            format("480p", 480),
+            format("720p", 720),
+            format("1080p", 1080)
+        ]);
         // A wide film sold as 1080p.
         assert!(published(&formats, "1080p", video(800)));
         assert!(published(&formats, "1080p", video(1088)));
@@ -1598,7 +1619,11 @@ mod tests {
             format("sdr", "av01.0.08M.08", "SDR"),
             format("hdr", "av01.0.09M.10.0.110.01.01.01.0", "HDR10")
         ]);
-        assert!(published(&formats, "hdr", video("yuv420p10le", "smpte2084")));
+        assert!(published(
+            &formats,
+            "hdr",
+            video("yuv420p10le", "smpte2084")
+        ));
         // Ten-bit video without an HDR transfer, which extractors label HDR10 all the same.
         assert!(published(&formats, "hdr", video("yuv420p10le", "unknown")));
         assert!(!published(&formats, "hdr", video("yuv420p", "bt709")));

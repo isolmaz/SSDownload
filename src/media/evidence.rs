@@ -405,9 +405,8 @@ impl SegmentTimeline {
 /// The segments the pinned source lists for the selected streams, for the streams it lists with
 /// their durations.
 pub(super) fn pinned_timelines(source: &PinnedMediaSource) -> Vec<SegmentTimeline> {
-    let carries = |format: &Value, codec: &str| {
-        !stream_absent(format.get(codec).and_then(Value::as_str))
-    };
+    let carries =
+        |format: &Value, codec: &str| !stream_absent(format.get(codec).and_then(Value::as_str));
     let playlists = source.manifests.iter().filter_map(|manifest| {
         let format = object_with_url(&source.inspection, &manifest.marker)?;
         Some(SegmentTimeline {
