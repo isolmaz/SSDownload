@@ -750,8 +750,11 @@ fn is_possible_result(job: &Job, name: &str) -> bool {
             let own = own.to_string_lossy();
             let stem = result_stem(name);
             // The last dot of a title without an extension ("Talk v2.0") reads as an extension, but
-            // the container's extension is added to the whole name ("Talk v2.0.mp4").
-            stem == result_stem(&own) || stem == without_number(&own)
+            // the container's extension is added to the whole name ("Talk v2.0.mp4"), and a folder
+            // has none.
+            stem == result_stem(&own)
+                || stem == without_number(&own)
+                || without_number(name) == result_stem(&own)
         })
 }
 
@@ -762,9 +765,9 @@ fn is_possible_result(job: &Job, name: &str) -> bool {
 /// regular file of the work folder that the job's downloader can have left (`is_possible_result`)
 /// and that is not an artifact of the transfer. There is none when the folder holds anything else,
 /// a folder included, except the folder of a live recording that is saved in several files: that
-/// one cannot be downloaded again. The `browser-transfer` folder is no result: its receiver puts the file in the work
-/// folder first and verifies it after, so a file beside the folder may have failed that
-/// verification. So is a `browser-transfer-previous-<uuid>` archive: a restart archives the folder
+/// one cannot be downloaded again. The `browser-transfer` folder is no result: its receiver puts
+/// the file in the work folder first and verifies it after, so a file beside the folder may have
+/// failed that verification. So is a `browser-transfer-previous-<uuid>` archive: a restart archives the folder
 /// before it moves the earlier output into it, so a file beside an archive can be the output the
 /// restart discards. The caller has checked the folder with `prepare_work`.
 pub(crate) fn finished_result(job: &Job) -> Result<Option<TransferResult>> {
@@ -1941,21 +1944,26 @@ pub(crate) mod tests {
 
     #[test]
     fn the_finished_folder_of_a_recording_is_published_without_a_journal() {
-        let (paths, root) = fixture();
-        let (mut job, result) = stopped_before_the_journal(&root, "channel.mp4", b"");
-        job.live = true;
-        fs::remove_file(&result).unwrap();
-        let folder = result.with_extension("");
-        fs::create_dir(&folder).unwrap();
-        fs::write(folder.join("channel - part 1.mp4"), b"first").unwrap();
-        fs::write(folder.join("channel - part 2.ts"), b"second").unwrap();
+        for name in ["channel", "News 24.12.2026"] {
+            let (paths, root) = fixture();
+            let file = format!("{name}.mp4");
+            let (mut job, result) = stopped_before_the_journal(&root, &file, b"");
+            job.live = true;
+            job.request.filename = Some(file);
+            fs::remove_file(&result).unwrap();
+            let folder = result.with_file_name(name);
+            fs::create_dir(&folder).unwrap();
+            fs::write(folder.join("part 1.mp4"), b"first").unwrap();
+            fs::write(folder.join("part 2.ts"), b"second").unwrap();
 
-        let published = adopt_finished(&paths, &job).unwrap().expect("a result");
+            let published = adopt_finished(&paths, &job).unwrap();
 
-        assert_eq!(published.path, job.path.with_extension(""));
-        assert_eq!(published.bytes, 11);
-        assert!(published.path.join("channel - part 2.ts").exists());
-        fs::remove_dir_all(root).unwrap();
+            let published = published.unwrap_or_else(|| panic!("{name} is not found"));
+            assert_eq!(published.path, job.path.with_file_name(name));
+            assert_eq!(published.bytes, 11);
+            assert!(published.path.join("part 2.ts").exists());
+            fs::remove_dir_all(root).unwrap();
+        }
     }
 
     #[test]
