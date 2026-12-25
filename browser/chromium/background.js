@@ -1380,14 +1380,24 @@ async function grantSessionConsent(tabId, pageUrl, framePage = null) {
   logEvent("ext.session.consent", { level: "info", outcome: "ok", detail: "granted" });
   return { site, storeId };
 }
-async function revokeSessionConsent(tabId, pageUrl, framePage = null) {
-  const site = framePage ? siteOf(await framePage) : siteOf(pageUrl) || siteOf((await invoke(api.tabs, "get", tabId))?.url);
-  if (!site) throw new Error(t("sessionRevokeNeedsPage"));
+async function forgetConsent(site) {
   for (const area of ["local", "session"]) {
     await invoke(api.storage[area], "set", { sessionScopes: (await consentScopes(area)).filter(scope => scope?.site !== site) });
   }
+}
+async function revokeSessionConsent(tabId, pageUrl, framePage = null) {
+  const page = framePage ? await framePage : null;
+  const sites = [framePage ? siteOf(page) : siteOf(pageUrl) || siteOf((await invoke(api.tabs, "get", tabId))?.url)];
+  if (!sites[0]) throw new Error(t("sessionRevokeNeedsPage"));
+  await forgetConsent(sites[0]);
+  // The consent of the tab's page can cover the links of the frame too.
+  const covering = framePage ? siteOf(await linkConsentPage(tabId, pageUrl, page)) : sites[0];
+  if (covering !== sites[0]) {
+    await forgetConsent(covering);
+    sites.push(covering);
+  }
   logEvent("ext.session.consent", { level: "info", outcome: "ok", detail: "revoked" });
-  return { site };
+  return { site: sites.join(", ") };
 }
 // The consent scopes when the user recorded session consent for `site`, otherwise null; what
 // was allowed in an incognito tab counts only for such a tab (`tabId`).
@@ -1923,8 +1933,8 @@ api.contextMenus.onClicked.addListener((info, tab) => {
   }
   const consent = /^ssdownload-session-(grant|revoke)(?::(.+))?$/.exec(menuId);
   if (consent) {
-    const site = consent[2] || pageUrl || target;
     const framePage = consent[2] === "frame" ? clickedPage(tabId, frameId, info.frameUrl) : null;
+    const site = framePage ? pageUrl : consent[2] || pageUrl || target;
     const change = consent[1] === "grant"
       ? grantSessionConsent(tabId, site, framePage).then(result => t("sessionGranted", result.site))
       : revokeSessionConsent(tabId, site, framePage).then(result => t("sessionRevoked", result.site));
@@ -1947,7 +1957,7 @@ api.contextMenus.onClicked.addListener((info, tab) => {
   }
   if (menuId === "ssdownload-page-links") {
     // The document that was clicked: a frame's own links are the frame's.
-    const documentUrl = safeUrl(frameId ? info.frameUrl : "")?.href || pageAddress(pageUrl);
+    const documentUrl = pageAddress(frameId ? info.frameUrl : "") || pageAddress(pageUrl);
     runGuarded(tabId, "file", () => openPageLinks(tabId, frameId, documentUrl), urlHost(documentUrl), frameId).catch(() => {});
     return;
   }
