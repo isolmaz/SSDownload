@@ -1055,7 +1055,22 @@ pub(super) unsafe fn draw_dotted(dc: HDC, rect: &RECT, colour: u32) {
 pub(super) unsafe fn paint_list_cell(ui: &MainUi, draw: &NMLVCUSTOMDRAW) {
     let list = draw.nmcd.hdr.hwndFrom;
     let dc = draw.nmcd.hdc;
-    let rect = draw.nmcd.rc;
+    let mut rect = draw.nmcd.rc;
+    if draw.iSubItem == 0 {
+        // The first cell comes without the margin at the row's start, which the list has filled in
+        // the system's colours.
+        let mut row = RECT {
+            left: LVIR_BOUNDS as i32,
+            ..zeroed()
+        };
+        SendMessageW(
+            list,
+            LVM_GETITEMRECT,
+            draw.nmcd.dwItemSpec,
+            &mut row as *mut _ as LPARAM,
+        );
+        rect.left = row.left;
+    }
     let selected = draw.nmcd.uItemState & CDIS_SELECTED != 0;
     let focused = draw.nmcd.uItemState & CDIS_FOCUS != 0;
     FillRect(
@@ -1103,7 +1118,7 @@ pub(super) unsafe fn paint_list_cell(ui: &MainUi, draw: &NMLVCUSTOMDRAW) {
         },
     );
     let mut area = rect;
-    area.left += scale(6, ui.dpi);
+    area.left = draw.nmcd.rc.left + scale(6, ui.dpi);
     area.right -= scale(3, ui.dpi);
     DrawTextW(
         dc,

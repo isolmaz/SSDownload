@@ -1907,19 +1907,22 @@ fn registration_is_stale(manifests: &[PathBuf]) -> bool {
     !manifests.is_empty() && !manifests.iter().any(names_a_program)
 }
 
-/// Removes all per-user Native Messaging registrations and generated manifests.
-pub fn unregister(executable: &Path, paths: &AppPaths) -> Result<()> {
+/// Removes all per-user Native Messaging registrations and generated manifests of `executable`. A
+/// caller that names a `profile` leaves a registration for another one alone.
+pub fn unregister(executable: &Path, profile: Option<&Path>) -> Result<()> {
     std::fs::create_dir_all(manifest_root())?;
     let _lock = crate::output::OutputLock::acquire(&manifest_root().join("registration"))?;
     let root = installation_root(executable)?;
-    if registered_profile(executable)?.is_some_and(|p| p != paths.base_dir) {
-        bail!(
-            "{}",
-            ui(
-                "Bu kurulum farklı bir veri profili için kayıtlı; diğer profilin kaydı korunuyor",
-                "This installation is registered for a different data profile; the other profile's registration is kept"
+    if let Some(profile) = profile {
+        if registered_profile(executable)?.is_some_and(|p| p != profile) {
+            bail!(
+                "{}",
+                ui(
+                    "Bu kurulum farklı bir veri profili için kayıtlı; diğer profilin kaydı korunuyor",
+                    "This installation is registered for a different data profile; the other profile's registration is kept"
+                )
             )
-        )
+        }
     }
     let hkcu = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER);
     let chromium_manifest = root.join(format!("{HOST_NAME}.chromium.json"));

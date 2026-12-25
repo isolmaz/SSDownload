@@ -68,16 +68,6 @@ pub(super) fn is_safe_folder(folder: &Path) -> bool {
             .any(|part| matches!(part, std::path::Component::ParentDir))
 }
 
-fn same_folder(left: &Path, right: &Path) -> bool {
-    let key = |folder: &Path| {
-        crate::winpath::resolved(folder)
-            .unwrap_or_else(|_| folder.to_path_buf())
-            .to_string_lossy()
-            .to_lowercase()
-    };
-    key(left) == key(right)
-}
-
 /// Where the finished file `result` of `job` belongs when its final name leads to another folder
 /// than the name the download began with.
 fn folder_of_final_name(settings: &Settings, job: &Job, result: &Path) -> Option<PathBuf> {
@@ -96,7 +86,12 @@ fn folder_of_final_name(settings: &Settings, job: &Job, result: &Path) -> Option
         .filter(|name| crate::output::real_extension(Path::new(name)).is_some());
     let last = folder(given.or(result.file_name()?.to_str())?);
     let first = folder(job.path.file_name()?.to_str()?);
-    (last != first && !same_folder(job.path.parent()?, &last)).then_some(last)
+    if last == first {
+        return None;
+    }
+    // A folder that cannot be looked at now is tried, and the file stays with a note.
+    let here = crate::recovery::same_place(job.path.parent()?, &last).unwrap_or(false);
+    (!here).then_some(last)
 }
 
 /// Publishes the finished `result` of `job`, in the folder its final name leads to. When it cannot
@@ -326,11 +321,11 @@ impl Actor {
             .get(id)
             .cloned()
             .context(crate::i18n::ui("İş bulunamadı", "Job not found"))?;
-        if job
-            .path
-            .parent()
-            .is_some_and(|parent| same_folder(parent, folder))
-        {
+        let here = match job.path.parent() {
+            Some(parent) => crate::recovery::same_place(parent, folder)?,
+            None => false,
+        };
+        if here {
             job.request.directory = Some(folder.to_path_buf());
             self.store.save_job(&job)?;
             self.jobs.insert(id.into(), job);

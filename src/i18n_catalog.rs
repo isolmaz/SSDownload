@@ -42,7 +42,7 @@ static AR: &[(&str, &str)] = &[
     ("&File", "&ملف"),
     ("&Help", "&المساعدة"),
     ("&Import list...", "استيراد ال&قائمة..."),
-    ("&Install media support...", "ت&ثبيت دعم الوسائط..."),
+    ("&Install or update media support...", "ت&ثبيت دعم الوسائط أو تحديثه..."),
     ("&Keyboard shortcuts", "اختصارات &لوحة المفاتيح"),
     ("&Larger details pane", "تك&بير لوحة التفاصيل"),
     ("&Media tools...", "أدوات ال&وسائط..."),
@@ -684,7 +684,6 @@ static AR: &[(&str, &str)] = &[
     ("SSDownload setup", "إعداد SSDownload"),
     ("SSDownload update", "تحديث SSDownload"),
     ("SSDownload update error", "خطأ في تحديث SSDownload"),
-    ("Safely extracting the verified LGPL archive", "جارٍ فك ضغط أرشيف LGPL المتحقَّق منه بأمان"),
     ("Safely extracting the verified archive", "جارٍ فك ضغط الأرشيف المتحقَّق منه بأمان"),
     ("Save", "حفظ"),
     ("Save policy", "حفظ السياسة"),
@@ -913,7 +912,6 @@ static AR: &[(&str, &str)] = &[
     ("The connection timed out", "انتهت مهلة الاتصال"),
     ("The connection was reset by the peer", "أعاد الطرف الآخر ضبط الاتصال"),
     ("The converter archive could not be extracted", "تعذّر فك ضغط أرشيف المحوّل"),
-    ("The converter release does not include an upstream SHA-256 checksum file", "لا يتضمن إصدار المحوّل ملف المجموع الاختباري SHA-256 الأصلي"),
     ("The converter version information could not be retrieved", "تعذّر الحصول على معلومات إصدار المحوّل"),
     ("The converter was not found in its archive", "لم يُعثر على المحوّل في أرشيفه"),
     ("The cookie folder could not be created", "تعذّر إنشاء مجلد ملفات تعريف الارتباط"),
@@ -998,6 +996,7 @@ static AR: &[(&str, &str)] = &[
     ("The final file could not be moved", "تعذّر نقل الملف النهائي"),
     ("The final file has changed; it was not deleted", "تغيّر الملف النهائي؛ لم يُحذف"),
     ("The folder contains other files; it was kept", "يحتوي المجلد على ملفات أخرى؛ تم الاحتفاظ به"),
+    ("The folder of the download cannot be reached now; its files stay where they are", "لا يمكن الوصول إلى مجلد التنزيل الآن؛ تبقى ملفاته في مكانها"),
     ("The folder of this job cannot be changed now. If it is running, pause it first.", "لا يمكن تغيير مجلد هذه المهمة الآن. إذا كانت قيد التشغيل، فأوقفها مؤقتًا أولًا."),
     ("The folder rule destination must be a safe absolute path.", "يجب أن تكون وجهة قاعدة المجلد مسارًا مطلقًا وآمنًا."),
     ("The foreground permission could not be passed to the desktop", "تعذّر تمرير إذن النافذة الأمامية إلى سطح المكتب"),
@@ -1481,8 +1480,8 @@ static AR: &[(&str, &str)] = &[
     ("Video", "الفيديو"),
     ("Video - quality, tracks, subtitles", "الفيديو - الجودة، والمسارات، والترجمات"),
     ("Video and audio inspection is disabled for your usage purpose.", "فحص الفيديو والصوت معطّل لغرض الاستخدام الخاص بك."),
-    ("Video and audio support could not be downloaded · Tools > Install media support", "تعذّر تنزيل دعم الفيديو والصوت · الأدوات > تثبيت دعم الوسائط"),
-    ("Video and audio support could not be downloaded. Try again via Tools > Install media support.", "تعذّر تنزيل دعم الفيديو والصوت. حاول مرة أخرى عبر الأدوات > تثبيت دعم الوسائط."),
+    ("Video and audio support could not be installed or updated · Tools > Install or update media support", "تعذّر تثبيت دعم الفيديو والصوت أو تحديثه · الأدوات > تثبيت دعم الوسائط أو تحديثه"),
+    ("Video and audio support could not be installed or updated. Try again via Tools > Install or update media support.", "تعذّر تثبيت دعم الفيديو والصوت أو تحديثه. حاول مرة أخرى عبر الأدوات > تثبيت دعم الوسائط أو تحديثه."),
     ("Video and audio support is not ready yet; the app downloads the required components itself.", "دعم الفيديو والصوت غير جاهز بعد؛ يقوم التطبيق بتنزيل المكونات المطلوبة بنفسه."),
     ("Video and audio support is ready.", "دعم الفيديو والصوت جاهز."),
     ("Video download", "تنزيل فيديو"),
@@ -1599,7 +1598,7 @@ static ES: &[(&str, &str)] = &[
     ("&File", "&Archivo"),
     ("&Help", "Ay&uda"),
     ("&Import list...", "&Importar lista..."),
-    ("&Install media support...", "Instalar com&patibilidad multimedia..."),
+    ("&Install or update media support...", "Instalar o actualizar com&patibilidad multimedia..."),
     ("&Keyboard shortcuts", "Atajos de &teclado"),
     ("&Larger details pane", "&Ampliar el panel de detalles"),
     ("&Media tools...", "Herramientas &multimedia..."),
@@ -2241,7 +2240,6 @@ static ES: &[(&str, &str)] = &[
     ("SSDownload setup", "Instalación de SSDownload"),
     ("SSDownload update", "Actualización de SSDownload"),
     ("SSDownload update error", "Error de actualización de SSDownload"),
-    ("Safely extracting the verified LGPL archive", "Extrayendo de forma segura el archivo LGPL verificado"),
     ("Safely extracting the verified archive", "Extrayendo de forma segura el archivo verificado"),
     ("Save", "Guardar"),
     ("Save policy", "Guardar política"),
@@ -2470,7 +2468,6 @@ static ES: &[(&str, &str)] = &[
     ("The connection timed out", "Se agotó el tiempo de espera de la conexión"),
     ("The connection was reset by the peer", "El otro extremo ha restablecido la conexión"),
     ("The converter archive could not be extracted", "No se pudo extraer el archivo del conversor"),
-    ("The converter release does not include an upstream SHA-256 checksum file", "La versión del conversor no incluye el archivo de suma de comprobación SHA-256 del proyecto original"),
     ("The converter version information could not be retrieved", "No se pudo obtener la información de versión del conversor"),
     ("The converter was not found in its archive", "No se ha encontrado el conversor en su archivo"),
     ("The cookie folder could not be created", "No se pudo crear la carpeta de cookies"),
@@ -2555,6 +2552,7 @@ static ES: &[(&str, &str)] = &[
     ("The final file could not be moved", "No se pudo mover el archivo final"),
     ("The final file has changed; it was not deleted", "El archivo final ha cambiado; no se eliminó"),
     ("The folder contains other files; it was kept", "La carpeta contiene otros archivos; se conservó"),
+    ("The folder of the download cannot be reached now; its files stay where they are", "Ahora no se puede acceder a la carpeta de la descarga; sus archivos siguen en su sitio"),
     ("The folder of this job cannot be changed now. If it is running, pause it first.", "La carpeta de esta tarea no se puede cambiar ahora. Si está en curso, páusela primero."),
     ("The folder rule destination must be a safe absolute path.", "El destino de la regla de carpeta debe ser una ruta absoluta y segura."),
     ("The foreground permission could not be passed to the desktop", "No se pudo transferir el permiso de primer plano a la aplicación de escritorio"),
@@ -3038,8 +3036,8 @@ static ES: &[(&str, &str)] = &[
     ("Video", "Vídeo"),
     ("Video - quality, tracks, subtitles", "Vídeo - calidad, pistas, subtítulos"),
     ("Video and audio inspection is disabled for your usage purpose.", "El análisis de vídeo y audio está desactivado para el modo de uso actual."),
-    ("Video and audio support could not be downloaded · Tools > Install media support", "No se ha podido descargar la compatibilidad con vídeo y audio · Herramientas > Instalar compatibilidad multimedia"),
-    ("Video and audio support could not be downloaded. Try again via Tools > Install media support.", "No se ha podido descargar la compatibilidad con vídeo y audio. Volver a intentarlo desde Herramientas > Instalar compatibilidad multimedia."),
+    ("Video and audio support could not be installed or updated · Tools > Install or update media support", "No se ha podido instalar o actualizar la compatibilidad con vídeo y audio · Herramientas > Instalar o actualizar compatibilidad multimedia"),
+    ("Video and audio support could not be installed or updated. Try again via Tools > Install or update media support.", "No se ha podido instalar o actualizar la compatibilidad con vídeo y audio. Volver a intentarlo desde Herramientas > Instalar o actualizar compatibilidad multimedia."),
     ("Video and audio support is not ready yet; the app downloads the required components itself.", "La compatibilidad con vídeo y audio todavía no está lista; la aplicación descarga por sí misma los componentes necesarios."),
     ("Video and audio support is ready.", "La compatibilidad con vídeo y audio está lista."),
     ("Video download", "Descargar vídeo"),
@@ -3156,7 +3154,7 @@ static PT: &[(&str, &str)] = &[
     ("&File", "&Arquivo"),
     ("&Help", "Aj&uda"),
     ("&Import list...", "&Importar lista..."),
-    ("&Install media support...", "&Instalar suporte a mídia..."),
+    ("&Install or update media support...", "&Instalar ou atualizar suporte a mídia..."),
     ("&Keyboard shortcuts", "&Atalhos de teclado"),
     ("&Larger details pane", "&Aumentar o painel de detalhes"),
     ("&Media tools...", "Ferramentas de &mídia..."),
@@ -3798,7 +3796,6 @@ static PT: &[(&str, &str)] = &[
     ("SSDownload setup", "Configuração do SSDownload"),
     ("SSDownload update", "Atualização do SSDownload"),
     ("SSDownload update error", "Erro na atualização do SSDownload"),
-    ("Safely extracting the verified LGPL archive", "Extraindo com segurança o arquivo LGPL verificado"),
     ("Safely extracting the verified archive", "Extraindo com segurança o arquivo verificado"),
     ("Save", "Salvar"),
     ("Save policy", "Salvar política"),
@@ -4027,7 +4024,6 @@ static PT: &[(&str, &str)] = &[
     ("The connection timed out", "A conexão expirou"),
     ("The connection was reset by the peer", "A conexão foi redefinida pelo outro lado"),
     ("The converter archive could not be extracted", "Não foi possível extrair o arquivo do conversor"),
-    ("The converter release does not include an upstream SHA-256 checksum file", "A versão do conversor não inclui um arquivo de soma de verificação SHA-256 upstream"),
     ("The converter version information could not be retrieved", "Não foi possível obter as informações de versão do conversor"),
     ("The converter was not found in its archive", "O conversor não foi encontrado no arquivo dele"),
     ("The cookie folder could not be created", "Não foi possível criar a pasta de cookies"),
@@ -4112,6 +4108,7 @@ static PT: &[(&str, &str)] = &[
     ("The final file could not be moved", "Não foi possível mover o arquivo final"),
     ("The final file has changed; it was not deleted", "O arquivo final foi alterado; ele não foi excluído"),
     ("The folder contains other files; it was kept", "A pasta contém outros arquivos; ela foi mantida"),
+    ("The folder of the download cannot be reached now; its files stay where they are", "A pasta do download não pode ser acessada agora; os arquivos dele continuam no lugar"),
     ("The folder of this job cannot be changed now. If it is running, pause it first.", "A pasta desta tarefa não pode ser alterada agora. Se ela estiver em execução, pause-a primeiro."),
     ("The folder rule destination must be a safe absolute path.", "O destino da regra de pasta deve ser um caminho absoluto seguro."),
     ("The foreground permission could not be passed to the desktop", "Não foi possível transferir a permissão de primeiro plano para o desktop"),
@@ -4595,8 +4592,8 @@ static PT: &[(&str, &str)] = &[
     ("Video", "Vídeo"),
     ("Video - quality, tracks, subtitles", "Vídeo - qualidade, faixas, legendas"),
     ("Video and audio inspection is disabled for your usage purpose.", "A análise de vídeo e áudio está desativada para a sua finalidade de uso."),
-    ("Video and audio support could not be downloaded · Tools > Install media support", "Não foi possível baixar o suporte a vídeo e áudio · Ferramentas > Instalar suporte a mídia"),
-    ("Video and audio support could not be downloaded. Try again via Tools > Install media support.", "Não foi possível baixar o suporte a vídeo e áudio. Tente novamente por Ferramentas > Instalar suporte a mídia."),
+    ("Video and audio support could not be installed or updated · Tools > Install or update media support", "Não foi possível instalar ou atualizar o suporte a vídeo e áudio · Ferramentas > Instalar ou atualizar suporte a mídia"),
+    ("Video and audio support could not be installed or updated. Try again via Tools > Install or update media support.", "Não foi possível instalar ou atualizar o suporte a vídeo e áudio. Tente novamente por Ferramentas > Instalar ou atualizar suporte a mídia."),
     ("Video and audio support is not ready yet; the app downloads the required components itself.", "O suporte a vídeo e áudio ainda não está pronto; o aplicativo baixa os componentes necessários por conta própria."),
     ("Video and audio support is ready.", "O suporte a vídeo e áudio está pronto."),
     ("Video download", "Download de vídeo"),
@@ -4713,7 +4710,7 @@ static FR: &[(&str, &str)] = &[
     ("&File", "&Fichier"),
     ("&Help", "&Aide"),
     ("&Import list...", "&Importer la liste..."),
-    ("&Install media support...", "Installer la prise en charge des &médias..."),
+    ("&Install or update media support...", "Installer ou mettre à jour la prise en charge des &médias..."),
     ("&Keyboard shortcuts", "Raccourcis &clavier"),
     ("&Larger details pane", "&Agrandir le volet de détails"),
     ("&Media tools...", "&Outils multimédias..."),
@@ -5355,7 +5352,6 @@ static FR: &[(&str, &str)] = &[
     ("SSDownload setup", "Configuration de SSDownload"),
     ("SSDownload update", "Mise à jour de SSDownload"),
     ("SSDownload update error", "Erreur de mise à jour de SSDownload"),
-    ("Safely extracting the verified LGPL archive", "Extraction sécurisée de l'archive LGPL vérifiée"),
     ("Safely extracting the verified archive", "Extraction sécurisée de l'archive vérifiée"),
     ("Save", "Enregistrer"),
     ("Save policy", "Enregistrer"),
@@ -5584,7 +5580,6 @@ static FR: &[(&str, &str)] = &[
     ("The connection timed out", "La connexion a expiré"),
     ("The connection was reset by the peer", "La connexion a été réinitialisée par le correspondant"),
     ("The converter archive could not be extracted", "L'archive du convertisseur n'a pas pu être extraite"),
-    ("The converter release does not include an upstream SHA-256 checksum file", "La version du convertisseur ne comprend pas de fichier de somme de contrôle SHA-256 amont"),
     ("The converter version information could not be retrieved", "Les informations de version du convertisseur n'ont pas pu être récupérées"),
     ("The converter was not found in its archive", "Le convertisseur est introuvable dans son archive"),
     ("The cookie folder could not be created", "Le dossier des cookies n'a pas pu être créé"),
@@ -5669,6 +5664,7 @@ static FR: &[(&str, &str)] = &[
     ("The final file could not be moved", "Le fichier final n'a pas pu être déplacé"),
     ("The final file has changed; it was not deleted", "Le fichier final a changé ; il n'a pas été supprimé"),
     ("The folder contains other files; it was kept", "Le dossier contient d'autres fichiers ; il a été conservé"),
+    ("The folder of the download cannot be reached now; its files stay where they are", "Le dossier du téléchargement est inaccessible pour le moment ; ses fichiers restent en place"),
     ("The folder of this job cannot be changed now. If it is running, pause it first.", "Le dossier de cette tâche ne peut pas être changé maintenant. Si elle est en cours, mettez-la d'abord en pause."),
     ("The folder rule destination must be a safe absolute path.", "La destination de la règle de dossier doit être un chemin absolu sûr."),
     ("The foreground permission could not be passed to the desktop", "L'autorisation de premier plan n'a pas pu être transmise au bureau"),
@@ -6152,8 +6148,8 @@ static FR: &[(&str, &str)] = &[
     ("Video", "Vidéo"),
     ("Video - quality, tracks, subtitles", "Vidéo - qualité, pistes, sous-titres"),
     ("Video and audio inspection is disabled for your usage purpose.", "L'analyse vidéo et audio est désactivée pour votre mode d'utilisation."),
-    ("Video and audio support could not be downloaded · Tools > Install media support", "La prise en charge vidéo et audio n'a pas pu être téléchargée · Outils > Installer la prise en charge des médias"),
-    ("Video and audio support could not be downloaded. Try again via Tools > Install media support.", "La prise en charge vidéo et audio n'a pas pu être téléchargée. Réessayez via Outils > Installer la prise en charge des médias."),
+    ("Video and audio support could not be installed or updated · Tools > Install or update media support", "La prise en charge vidéo et audio n'a pas pu être installée ou mise à jour · Outils > Installer ou mettre à jour la prise en charge des médias"),
+    ("Video and audio support could not be installed or updated. Try again via Tools > Install or update media support.", "La prise en charge vidéo et audio n'a pas pu être installée ou mise à jour. Réessayez via Outils > Installer ou mettre à jour la prise en charge des médias."),
     ("Video and audio support is not ready yet; the app downloads the required components itself.", "La prise en charge vidéo et audio n'est pas encore prête ; l'application télécharge elle-même les composants nécessaires."),
     ("Video and audio support is ready.", "La prise en charge vidéo et audio est prête."),
     ("Video download", "Téléchargement vidéo"),
@@ -6270,7 +6266,7 @@ static DE: &[(&str, &str)] = &[
     ("&File", "&Datei"),
     ("&Help", "&Hilfe"),
     ("&Import list...", "Liste &importieren..."),
-    ("&Install media support...", "Medienunterstützung &installieren..."),
+    ("&Install or update media support...", "Medienunterstützung &installieren oder aktualisieren..."),
     ("&Keyboard shortcuts", "&Tastenkombinationen"),
     ("&Larger details pane", "Detailbereich &vergrößern"),
     ("&Media tools...", "&Medienwerkzeuge..."),
@@ -6912,7 +6908,6 @@ static DE: &[(&str, &str)] = &[
     ("SSDownload setup", "SSDownload-Einrichtung"),
     ("SSDownload update", "SSDownload-Update"),
     ("SSDownload update error", "SSDownload-Update-Fehler"),
-    ("Safely extracting the verified LGPL archive", "Das geprüfte LGPL-Archiv wird sicher entpackt"),
     ("Safely extracting the verified archive", "Das geprüfte Archiv wird sicher entpackt"),
     ("Save", "Speichern"),
     ("Save policy", "Richtlinie speichern"),
@@ -7141,7 +7136,6 @@ static DE: &[(&str, &str)] = &[
     ("The connection timed out", "Zeitüberschreitung bei der Verbindung"),
     ("The connection was reset by the peer", "Die Verbindung wurde von der Gegenstelle zurückgesetzt"),
     ("The converter archive could not be extracted", "Das Archiv des Konverters konnte nicht entpackt werden"),
-    ("The converter release does not include an upstream SHA-256 checksum file", "Das Release des Konverters enthält keine Upstream-SHA-256-Prüfsummendatei"),
     ("The converter version information could not be retrieved", "Die Versionsinformationen des Konverters konnten nicht abgerufen werden"),
     ("The converter was not found in its archive", "Der Konverter wurde in seinem Archiv nicht gefunden"),
     ("The cookie folder could not be created", "Der Cookie-Ordner konnte nicht erstellt werden"),
@@ -7226,6 +7220,7 @@ static DE: &[(&str, &str)] = &[
     ("The final file could not be moved", "Die endgültige Datei konnte nicht verschoben werden"),
     ("The final file has changed; it was not deleted", "Die endgültige Datei wurde geändert; sie wurde nicht gelöscht"),
     ("The folder contains other files; it was kept", "Der Ordner enthält andere Dateien; er wurde behalten"),
+    ("The folder of the download cannot be reached now; its files stay where they are", "Der Ordner des Downloads ist jetzt nicht erreichbar; seine Dateien bleiben an ihrem Ort"),
     ("The folder of this job cannot be changed now. If it is running, pause it first.", "Der Ordner dieses Auftrags kann jetzt nicht geändert werden. Falls er läuft, pausieren Sie ihn zuerst."),
     ("The folder rule destination must be a safe absolute path.", "Das Ziel der Ordnerregel muss ein sicherer, absoluter Pfad sein."),
     ("The foreground permission could not be passed to the desktop", "Die Berechtigung für den Vordergrund konnte nicht an den Desktop übergeben werden"),
@@ -7709,8 +7704,8 @@ static DE: &[(&str, &str)] = &[
     ("Video", "Video"),
     ("Video - quality, tracks, subtitles", "Video - Qualität, Spuren, Untertitel"),
     ("Video and audio inspection is disabled for your usage purpose.", "Die Video- und Audioanalyse ist für Ihren Verwendungszweck deaktiviert."),
-    ("Video and audio support could not be downloaded · Tools > Install media support", "Video- und Audiounterstützung konnte nicht heruntergeladen werden · Extras > Medienunterstützung installieren"),
-    ("Video and audio support could not be downloaded. Try again via Tools > Install media support.", "Video- und Audiounterstützung konnte nicht heruntergeladen werden. Versuchen Sie es erneut über Extras > Medienunterstützung installieren."),
+    ("Video and audio support could not be installed or updated · Tools > Install or update media support", "Video- und Audiounterstützung konnte nicht installiert oder aktualisiert werden · Extras > Medienunterstützung installieren oder aktualisieren"),
+    ("Video and audio support could not be installed or updated. Try again via Tools > Install or update media support.", "Video- und Audiounterstützung konnte nicht installiert oder aktualisiert werden. Versuchen Sie es erneut über Extras > Medienunterstützung installieren oder aktualisieren."),
     ("Video and audio support is not ready yet; the app downloads the required components itself.", "Video- und Audiounterstützung ist noch nicht bereit; die App lädt die benötigten Komponenten selbst herunter."),
     ("Video and audio support is ready.", "Video- und Audiounterstützung ist bereit."),
     ("Video download", "Video-Download"),
@@ -7827,7 +7822,7 @@ static ID: &[(&str, &str)] = &[
     ("&File", "&File"),
     ("&Help", "Bantuan (&H)"),
     ("&Import list...", "&Impor daftar..."),
-    ("&Install media support...", "Pasang dukungan media (&I)..."),
+    ("&Install or update media support...", "Pasang atau perbarui dukungan media (&I)..."),
     ("&Keyboard shortcuts", "Pintasan papan tombol (&K)"),
     ("&Larger details pane", "Panel detail lebih besar (&L)"),
     ("&Media tools...", "Alat media (&M)..."),
@@ -8469,7 +8464,6 @@ static ID: &[(&str, &str)] = &[
     ("SSDownload setup", "Penyiapan SSDownload"),
     ("SSDownload update", "Pembaruan SSDownload"),
     ("SSDownload update error", "Kesalahan pembaruan SSDownload"),
-    ("Safely extracting the verified LGPL archive", "Mengekstrak arsip LGPL terverifikasi dengan aman"),
     ("Safely extracting the verified archive", "Mengekstrak arsip terverifikasi dengan aman"),
     ("Save", "Simpan"),
     ("Save policy", "Simpan"),
@@ -8698,7 +8692,6 @@ static ID: &[(&str, &str)] = &[
     ("The connection timed out", "Koneksi habis waktu"),
     ("The connection was reset by the peer", "Koneksi direset oleh peer"),
     ("The converter archive could not be extracted", "Arsip konverter tidak dapat diekstrak"),
-    ("The converter release does not include an upstream SHA-256 checksum file", "Rilis konverter tidak menyertakan file checksum SHA-256 upstream"),
     ("The converter version information could not be retrieved", "Informasi versi konverter tidak dapat diambil"),
     ("The converter was not found in its archive", "Konverter tidak ditemukan di arsipnya"),
     ("The cookie folder could not be created", "Folder cookie tidak dapat dibuat"),
@@ -8783,6 +8776,7 @@ static ID: &[(&str, &str)] = &[
     ("The final file could not be moved", "File akhir tidak dapat dipindahkan"),
     ("The final file has changed; it was not deleted", "File akhir telah berubah; file tidak dihapus"),
     ("The folder contains other files; it was kept", "Folder berisi file lain; folder dipertahankan"),
+    ("The folder of the download cannot be reached now; its files stay where they are", "Folder unduhan tidak dapat dijangkau sekarang; file-filenya tetap di tempatnya"),
     ("The folder of this job cannot be changed now. If it is running, pause it first.", "Folder tugas ini tidak dapat diubah sekarang. Jika sedang berjalan, jeda dahulu."),
     ("The folder rule destination must be a safe absolute path.", "Tujuan aturan folder harus berupa jalur absolut yang aman."),
     ("The foreground permission could not be passed to the desktop", "Izin latar depan tidak dapat diteruskan ke desktop"),
@@ -9266,8 +9260,8 @@ static ID: &[(&str, &str)] = &[
     ("Video", "Video"),
     ("Video - quality, tracks, subtitles", "Video - kualitas, trek, subjudul"),
     ("Video and audio inspection is disabled for your usage purpose.", "Pemeriksaan video dan audio dinonaktifkan untuk tujuan penggunaan Anda."),
-    ("Video and audio support could not be downloaded · Tools > Install media support", "Dukungan video dan audio tidak dapat diunduh · Alat > Pasang dukungan media"),
-    ("Video and audio support could not be downloaded. Try again via Tools > Install media support.", "Dukungan video dan audio tidak dapat diunduh. Coba lagi melalui Alat > Pasang dukungan media."),
+    ("Video and audio support could not be installed or updated · Tools > Install or update media support", "Dukungan video dan audio tidak dapat dipasang atau diperbarui · Alat > Pasang atau perbarui dukungan media"),
+    ("Video and audio support could not be installed or updated. Try again via Tools > Install or update media support.", "Dukungan video dan audio tidak dapat dipasang atau diperbarui. Coba lagi melalui Alat > Pasang atau perbarui dukungan media."),
     ("Video and audio support is not ready yet; the app downloads the required components itself.", "Dukungan video dan audio belum siap; aplikasi mengunduh komponen yang diperlukan sendiri."),
     ("Video and audio support is ready.", "Dukungan video dan audio siap."),
     ("Video download", "Unduhan video"),
@@ -9384,7 +9378,7 @@ static RO: &[(&str, &str)] = &[
     ("&File", "&Fișier"),
     ("&Help", "Ajutor (&H)"),
     ("&Import list...", "&Importați listă..."),
-    ("&Install media support...", "&Instalați suport media..."),
+    ("&Install or update media support...", "&Instalați sau actualizați suportul media..."),
     ("&Keyboard shortcuts", "Scurtături de tastatură (&K)"),
     ("&Larger details pane", "&Lărgiți panoul de detalii"),
     ("&Media tools...", "Unelte &media..."),
@@ -10026,7 +10020,6 @@ static RO: &[(&str, &str)] = &[
     ("SSDownload setup", "Configurarea SSDownload"),
     ("SSDownload update", "Actualizare SSDownload"),
     ("SSDownload update error", "Eroare de actualizare SSDownload"),
-    ("Safely extracting the verified LGPL archive", "Se extrage în siguranță arhiva LGPL verificată"),
     ("Safely extracting the verified archive", "Se extrage în siguranță arhiva verificată"),
     ("Save", "Salvați"),
     ("Save policy", "Salvați"),
@@ -10255,7 +10248,6 @@ static RO: &[(&str, &str)] = &[
     ("The connection timed out", "Conexiunea a expirat"),
     ("The connection was reset by the peer", "Conexiunea a fost resetată de partener"),
     ("The converter archive could not be extracted", "Arhiva convertorului nu a putut fi extrasă"),
-    ("The converter release does not include an upstream SHA-256 checksum file", "Lansarea convertorului nu include un fișier de sume de control SHA-256 upstream"),
     ("The converter version information could not be retrieved", "Informațiile despre versiunea convertorului nu au putut fi obținute"),
     ("The converter was not found in its archive", "Convertorul nu a fost găsit în arhiva sa"),
     ("The cookie folder could not be created", "Dosarul de cookie-uri nu a putut fi creat"),
@@ -10340,6 +10332,7 @@ static RO: &[(&str, &str)] = &[
     ("The final file could not be moved", "Fișierul final nu a putut fi mutat"),
     ("The final file has changed; it was not deleted", "Fișierul final s-a schimbat; nu a fost șters"),
     ("The folder contains other files; it was kept", "Dosarul conține alte fișiere; a fost păstrat"),
+    ("The folder of the download cannot be reached now; its files stay where they are", "Dosarul descărcării nu poate fi accesat acum; fișierele ei rămân la locul lor"),
     ("The folder of this job cannot be changed now. If it is running, pause it first.", "Dosarul acestei sarcini nu poate fi schimbat acum. Dacă rulează, întrerupeți-o mai întâi."),
     ("The folder rule destination must be a safe absolute path.", "Destinația regulii de dosar trebuie să fie o cale absolută sigură."),
     ("The foreground permission could not be passed to the desktop", "Permisiunea de prim-plan nu a putut fi transmisă desktopului"),
@@ -10823,8 +10816,8 @@ static RO: &[(&str, &str)] = &[
     ("Video", "Video"),
     ("Video - quality, tracks, subtitles", "Video - calitate, piste, subtitrări"),
     ("Video and audio inspection is disabled for your usage purpose.", "Inspecția video și audio este dezactivată pentru scopul dvs. de utilizare."),
-    ("Video and audio support could not be downloaded · Tools > Install media support", "Suportul video și audio nu a putut fi descărcat · Unelte > Instalați suport media"),
-    ("Video and audio support could not be downloaded. Try again via Tools > Install media support.", "Suportul video și audio nu a putut fi descărcat. Încercați din nou din Unelte > Instalați suport media."),
+    ("Video and audio support could not be installed or updated · Tools > Install or update media support", "Suportul video și audio nu a putut fi instalat sau actualizat · Unelte > Instalați sau actualizați suportul media"),
+    ("Video and audio support could not be installed or updated. Try again via Tools > Install or update media support.", "Suportul video și audio nu a putut fi instalat sau actualizat. Încercați din nou din Unelte > Instalați sau actualizați suportul media."),
     ("Video and audio support is not ready yet; the app downloads the required components itself.", "Suportul video și audio nu este încă pregătit; aplicația descarcă singură componentele necesare."),
     ("Video and audio support is ready.", "Suportul video și audio este pregătit."),
     ("Video download", "Descărcare video"),
@@ -10941,7 +10934,7 @@ static ZH: &[(&str, &str)] = &[
     ("&File", "文件(&F)"),
     ("&Help", "帮助(&H)"),
     ("&Import list...", "导入列表(&I)..."),
-    ("&Install media support...", "安装媒体支持(&I)..."),
+    ("&Install or update media support...", "安装或更新媒体支持(&I)..."),
     ("&Keyboard shortcuts", "键盘快捷键(&K)"),
     ("&Larger details pane", "放大详细信息窗格(&L)"),
     ("&Media tools...", "媒体工具(&M)..."),
@@ -11583,7 +11576,6 @@ static ZH: &[(&str, &str)] = &[
     ("SSDownload setup", "SSDownload 安装"),
     ("SSDownload update", "SSDownload 更新"),
     ("SSDownload update error", "SSDownload 更新错误"),
-    ("Safely extracting the verified LGPL archive", "正在安全解压已验证的 LGPL 压缩包"),
     ("Safely extracting the verified archive", "正在安全解压已验证的压缩包"),
     ("Save", "保存"),
     ("Save policy", "保存策略"),
@@ -11812,7 +11804,6 @@ static ZH: &[(&str, &str)] = &[
     ("The connection timed out", "连接超时"),
     ("The connection was reset by the peer", "连接被对端重置"),
     ("The converter archive could not be extracted", "无法解压转换器压缩包"),
-    ("The converter release does not include an upstream SHA-256 checksum file", "转换器版本不包含上游 SHA-256 校验和文件"),
     ("The converter version information could not be retrieved", "无法获取转换器版本信息"),
     ("The converter was not found in its archive", "压缩包中未找到转换器"),
     ("The cookie folder could not be created", "无法创建 Cookie 文件夹"),
@@ -11897,6 +11888,7 @@ static ZH: &[(&str, &str)] = &[
     ("The final file could not be moved", "无法移动最终文件"),
     ("The final file has changed; it was not deleted", "最终文件已更改；未删除"),
     ("The folder contains other files; it was kept", "文件夹包含其他文件；已保留"),
+    ("The folder of the download cannot be reached now; its files stay where they are", "现在无法访问该下载的文件夹；其文件保留在原位置"),
     ("The folder of this job cannot be changed now. If it is running, pause it first.", "现在无法更改此任务的文件夹。如果任务正在运行，请先暂停。"),
     ("The folder rule destination must be a safe absolute path.", "文件夹规则目标必须是安全的绝对路径。"),
     ("The foreground permission could not be passed to the desktop", "无法将前台权限传递给桌面"),
@@ -12380,8 +12372,8 @@ static ZH: &[(&str, &str)] = &[
     ("Video", "视频"),
     ("Video - quality, tracks, subtitles", "视频 - 画质、轨道、字幕"),
     ("Video and audio inspection is disabled for your usage purpose.", "当前使用用途已禁用视频和音频检测。"),
-    ("Video and audio support could not be downloaded · Tools > Install media support", "无法下载视频和音频支持 · 工具 > 安装媒体支持"),
-    ("Video and audio support could not be downloaded. Try again via Tools > Install media support.", "无法下载视频和音频支持。请通过 工具 > 安装媒体支持 重试。"),
+    ("Video and audio support could not be installed or updated · Tools > Install or update media support", "无法安装或更新视频和音频支持 · 工具 > 安装或更新媒体支持"),
+    ("Video and audio support could not be installed or updated. Try again via Tools > Install or update media support.", "无法安装或更新视频和音频支持。请通过 工具 > 安装或更新媒体支持 重试。"),
     ("Video and audio support is not ready yet; the app downloads the required components itself.", "视频和音频支持尚未就绪；应用会自行下载所需组件。"),
     ("Video and audio support is ready.", "视频和音频支持已就绪。"),
     ("Video download", "视频下载"),
@@ -12791,9 +12783,6 @@ macro_rules! __ui_template_ar {
     ("SSDownload tour ({0}/{1})") => {
         "جولة SSDownload ({0}/{1})"
     };
-    ("SSDownload {0} is installing. The application will restart shortly. The installer file will move to the quarantine folder when the application reopens.") => {
-        "جارٍ تثبيت SSDownload {0}. سيُعاد تشغيل التطبيق قريبًا. سيُنقل ملف المثبّت إلى مجلد العزل عند إعادة فتح التطبيق."
-    };
     ("SSDownload {new} is available. You have {current}.") => {
         "SSDownload {new} متاح. لديك الإصدار {current}."
     };
@@ -12848,8 +12837,8 @@ macro_rules! __ui_template_ar {
     ("The SSDownload browser extension is older than this app (the extension speaks protocol {version}, the app {supported}). The browser updates it on its own; to update it now, turn on Developer mode on the browser's extensions page and click Update.") => {
         "إضافة SSDownload للمتصفح أقدم من هذا التطبيق (بروتوكول الإضافة: {version}، وبروتوكول التطبيق: {supported}). يحدّثها المتصفح تلقائيًا؛ ولتحديثها الآن، فعّل «وضع مطوّر البرامج» في صفحة الإضافات، ثم انقر «تحديث»."
     };
-    ("The SSDownload{version} update could not be installed; the current version was restarted.\n\nReason: {reason}\n\nYou can retry the update from the Help menu.") => {
-        "تعذّر تثبيت تحديث SSDownload{version}؛ تمت إعادة تشغيل الإصدار الحالي.\n\nالسبب: {reason}\n\nيمكنك إعادة محاولة التحديث من قائمة المساعدة."
+    ("The SSDownload{version} update could not be installed; the current version stays in use.\n\nReason: {reason}\n\nYou can retry the update from the Help menu.") => {
+        "تعذّر تثبيت تحديث SSDownload{version}؛ يبقى الإصدار الحالي قيد الاستخدام.\n\nالسبب: {reason}\n\nيمكنك إعادة محاولة التحديث من قائمة المساعدة."
     };
     ("The Windows download source mark could not be written: {0}") => {
         "تعذّرت كتابة علامة مصدر تنزيل Windows: {0}"
@@ -13337,11 +13326,14 @@ macro_rules! __ui_template_ar {
     ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
         "العناوين الموجودة بالفعل في قائمة التنزيلات: {duplicates}.\n\nهل تريد استخدام المهام الموجودة، أم تنزيل نسخ جديدة؟"
     };
+    ("{error:#} · If the site used to work, get the newest components with Tools > Install or update media support.") => {
+        "{error:#} · إذا كان الموقع يعمل سابقًا، فاحصل على أحدث المكونات عبر الأدوات > تثبيت دعم الوسائط أو تحديثه."
+    };
     ("{id}: not in the queue\r\n") => {
         "{id}: ليست في قائمة الانتظار\r\n"
     };
-    ("{kind} downloads are disabled for your usage purpose. Enable them in Settings > Usage purpose.") => {
-        "تنزيلات {kind} معطّلة لغرض الاستخدام الخاص بك. فعّلها من الإعدادات > غرض الاستخدام."
+    ("{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.") => {
+        "تنزيلات {kind} معطّلة في وضع الاستخدام لديك. فعّلها من الإعدادات > وضع الاستخدام."
     };
     ("{label} HTTPS download failed") => {
         "{label}: فشل التنزيل عبر HTTPS"
@@ -13735,9 +13727,6 @@ macro_rules! __ui_template_es {
     ("SSDownload tour ({0}/{1})") => {
         "Recorrido de SSDownload ({0}/{1})"
     };
-    ("SSDownload {0} is installing. The application will restart shortly. The installer file will move to the quarantine folder when the application reopens.") => {
-        "Se está instalando SSDownload {0}. La aplicación se reiniciará en breve. El archivo del instalador se moverá a la carpeta de cuarentena cuando la aplicación se vuelva a abrir."
-    };
     ("SSDownload {new} is available. You have {current}.") => {
         "SSDownload {new} está disponible. Tiene la versión {current}."
     };
@@ -13792,8 +13781,8 @@ macro_rules! __ui_template_es {
     ("The SSDownload browser extension is older than this app (the extension speaks protocol {version}, the app {supported}). The browser updates it on its own; to update it now, turn on Developer mode on the browser's extensions page and click Update.") => {
         "La extensión del navegador SSDownload es más antigua que esta aplicación (la extensión usa el protocolo {version}, la aplicación {supported}). El navegador la actualiza por sí mismo; para actualizarla ahora, activar el Modo de desarrollador en la página de extensiones del navegador y hacer clic en Actualizar."
     };
-    ("The SSDownload{version} update could not be installed; the current version was restarted.\n\nReason: {reason}\n\nYou can retry the update from the Help menu.") => {
-        "No se pudo instalar la actualización de SSDownload{version}; se reinició la versión actual.\n\nMotivo: {reason}\n\nSe puede reintentar la actualización desde el menú Ayuda."
+    ("The SSDownload{version} update could not be installed; the current version stays in use.\n\nReason: {reason}\n\nYou can retry the update from the Help menu.") => {
+        "No se pudo instalar la actualización de SSDownload{version}; la versión actual sigue en uso.\n\nMotivo: {reason}\n\nSe puede reintentar la actualización desde el menú Ayuda."
     };
     ("The Windows download source mark could not be written: {0}") => {
         "No se pudo escribir la marca de origen de descarga de Windows: {0}"
@@ -14281,10 +14270,13 @@ macro_rules! __ui_template_es {
     ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
         "{duplicates} direcciones ya están en la lista de descargas.\n\n¿Usar las tareas existentes o descargar copias nuevas?"
     };
+    ("{error:#} · If the site used to work, get the newest components with Tools > Install or update media support.") => {
+        "{error:#} · Si el sitio funcionaba antes, obtenga los componentes más recientes desde Herramientas > Instalar o actualizar compatibilidad multimedia."
+    };
     ("{id}: not in the queue\r\n") => {
         "{id}: no está en la cola\r\n"
     };
-    ("{kind} downloads are disabled for your usage purpose. Enable them in Settings > Usage purpose.") => {
+    ("{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.") => {
         "Las descargas de {kind} están desactivadas para el modo de uso actual. Se pueden activar en Configuración > Modo de uso."
     };
     ("{label} HTTPS download failed") => {
@@ -14679,9 +14671,6 @@ macro_rules! __ui_template_pt {
     ("SSDownload tour ({0}/{1})") => {
         "Tour do SSDownload ({0}/{1})"
     };
-    ("SSDownload {0} is installing. The application will restart shortly. The installer file will move to the quarantine folder when the application reopens.") => {
-        "O SSDownload {0} está sendo instalado. O aplicativo será reiniciado em breve. O arquivo do instalador será movido para a pasta de quarentena quando o aplicativo for reaberto."
-    };
     ("SSDownload {new} is available. You have {current}.") => {
         "SSDownload {new} está disponível. Você usa a versão {current}."
     };
@@ -14736,8 +14725,8 @@ macro_rules! __ui_template_pt {
     ("The SSDownload browser extension is older than this app (the extension speaks protocol {version}, the app {supported}). The browser updates it on its own; to update it now, turn on Developer mode on the browser's extensions page and click Update.") => {
         "A extensão do navegador SSDownload é mais antiga que este aplicativo (a extensão usa o protocolo {version}; o aplicativo, o {supported}). O navegador a atualiza sozinho; para atualizá-la agora, ative o Modo do desenvolvedor na página de extensões do navegador e clique em Atualizar."
     };
-    ("The SSDownload{version} update could not be installed; the current version was restarted.\n\nReason: {reason}\n\nYou can retry the update from the Help menu.") => {
-        "A atualização do SSDownload{version} não pôde ser instalada; a versão atual foi reiniciada.\n\nMotivo: {reason}\n\nVocê pode tentar a atualização novamente pelo menu Ajuda."
+    ("The SSDownload{version} update could not be installed; the current version stays in use.\n\nReason: {reason}\n\nYou can retry the update from the Help menu.") => {
+        "A atualização do SSDownload{version} não pôde ser instalada; a versão atual continua em uso.\n\nMotivo: {reason}\n\nVocê pode tentar a atualização novamente pelo menu Ajuda."
     };
     ("The Windows download source mark could not be written: {0}") => {
         "Não foi possível gravar a marca de origem do download do Windows: {0}"
@@ -15225,11 +15214,14 @@ macro_rules! __ui_template_pt {
     ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
         "{duplicates} endereços já estão na lista de downloads.\n\nUsar as tarefas existentes ou baixar novas cópias?"
     };
+    ("{error:#} · If the site used to work, get the newest components with Tools > Install or update media support.") => {
+        "{error:#} · Se o site funcionava antes, obtenha os componentes mais recentes em Ferramentas > Instalar ou atualizar suporte a mídia."
+    };
     ("{id}: not in the queue\r\n") => {
         "{id}: não está na fila\r\n"
     };
-    ("{kind} downloads are disabled for your usage purpose. Enable them in Settings > Usage purpose.") => {
-        "Os downloads de {kind} estão desativados para a sua finalidade de uso. Ative-os em Configurações > Finalidade de uso."
+    ("{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.") => {
+        "Os downloads de {kind} estão desativados para o seu modo de uso. Ative-os em Configurações > Modo de uso."
     };
     ("{label} HTTPS download failed") => {
         "{label}: o download HTTPS falhou"
@@ -15623,9 +15615,6 @@ macro_rules! __ui_template_fr {
     ("SSDownload tour ({0}/{1})") => {
         "Visite de SSDownload ({0}/{1})"
     };
-    ("SSDownload {0} is installing. The application will restart shortly. The installer file will move to the quarantine folder when the application reopens.") => {
-        "SSDownload {0} est en cours d'installation. L'application redémarrera sous peu. Le fichier d'installation sera déplacé dans le dossier de quarantaine à la réouverture de l'application."
-    };
     ("SSDownload {new} is available. You have {current}.") => {
         "SSDownload {new} est disponible. Vous utilisez la version {current}."
     };
@@ -15680,8 +15669,8 @@ macro_rules! __ui_template_fr {
     ("The SSDownload browser extension is older than this app (the extension speaks protocol {version}, the app {supported}). The browser updates it on its own; to update it now, turn on Developer mode on the browser's extensions page and click Update.") => {
         "L’extension SSDownload du navigateur est plus ancienne que cette application (l’extension utilise le protocole {version}, l’application le protocole {supported}). Le navigateur la met à jour de lui-même ; pour la mettre à jour tout de suite, activez « Mode développeur » sur la page des extensions du navigateur, puis cliquez sur « Mettre à jour »."
     };
-    ("The SSDownload{version} update could not be installed; the current version was restarted.\n\nReason: {reason}\n\nYou can retry the update from the Help menu.") => {
-        "La mise à jour SSDownload{version} n'a pas pu être installée ; la version actuelle a été redémarrée.\n\nRaison : {reason}\n\nVous pouvez réessayer la mise à jour depuis le menu Aide."
+    ("The SSDownload{version} update could not be installed; the current version stays in use.\n\nReason: {reason}\n\nYou can retry the update from the Help menu.") => {
+        "La mise à jour SSDownload{version} n'a pas pu être installée ; la version actuelle reste utilisée.\n\nRaison : {reason}\n\nVous pouvez réessayer la mise à jour depuis le menu Aide."
     };
     ("The Windows download source mark could not be written: {0}") => {
         "La marque de source de téléchargement Windows n'a pas pu être écrite : {0}"
@@ -16169,10 +16158,13 @@ macro_rules! __ui_template_fr {
     ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
         "{duplicates} adresses figurent déjà dans la liste des téléchargements.\n\nUtiliser les tâches existantes ou télécharger de nouvelles copies ?"
     };
+    ("{error:#} · If the site used to work, get the newest components with Tools > Install or update media support.") => {
+        "{error:#} · Si le site fonctionnait auparavant, obtenez les composants les plus récents via Outils > Installer ou mettre à jour la prise en charge des médias."
+    };
     ("{id}: not in the queue\r\n") => {
         "{id} : absent de la file d'attente\r\n"
     };
-    ("{kind} downloads are disabled for your usage purpose. Enable them in Settings > Usage purpose.") => {
+    ("{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.") => {
         "Les téléchargements de type {kind} sont désactivés pour votre mode d'utilisation. Activez-les dans Paramètres > Mode d'utilisation."
     };
     ("{label} HTTPS download failed") => {
@@ -16567,9 +16559,6 @@ macro_rules! __ui_template_de {
     ("SSDownload tour ({0}/{1})") => {
         "SSDownload-Rundgang ({0}/{1})"
     };
-    ("SSDownload {0} is installing. The application will restart shortly. The installer file will move to the quarantine folder when the application reopens.") => {
-        "SSDownload {0} wird installiert. Die Anwendung wird in Kürze neu gestartet. Die Installationsdatei wird beim erneuten Öffnen der Anwendung in den Quarantäne-Ordner verschoben."
-    };
     ("SSDownload {new} is available. You have {current}.") => {
         "SSDownload {new} ist verfügbar. Sie verwenden {current}."
     };
@@ -16624,8 +16613,8 @@ macro_rules! __ui_template_de {
     ("The SSDownload browser extension is older than this app (the extension speaks protocol {version}, the app {supported}). The browser updates it on its own; to update it now, turn on Developer mode on the browser's extensions page and click Update.") => {
         "Die SSDownload-Browser-Erweiterung ist älter als diese App (die Erweiterung nutzt Protokoll {version}, die App {supported}). Der Browser aktualisiert sie selbst; um sie jetzt zu aktualisieren, aktivieren Sie auf der Erweiterungsseite des Browsers den Entwicklermodus und klicken Sie auf Aktualisieren."
     };
-    ("The SSDownload{version} update could not be installed; the current version was restarted.\n\nReason: {reason}\n\nYou can retry the update from the Help menu.") => {
-        "Das Update auf SSDownload{version} konnte nicht installiert werden; die aktuelle Version wurde neu gestartet.\n\nGrund: {reason}\n\nSie können das Update über das Menü „Hilfe“ erneut versuchen."
+    ("The SSDownload{version} update could not be installed; the current version stays in use.\n\nReason: {reason}\n\nYou can retry the update from the Help menu.") => {
+        "Das Update auf SSDownload{version} konnte nicht installiert werden; die aktuelle Version bleibt in Verwendung.\n\nGrund: {reason}\n\nSie können das Update über das Menü „Hilfe“ erneut versuchen."
     };
     ("The Windows download source mark could not be written: {0}") => {
         "Die Windows-Markierung der Download-Quelle konnte nicht geschrieben werden: {0}"
@@ -17113,10 +17102,13 @@ macro_rules! __ui_template_de {
     ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
         "{duplicates} Adressen befinden sich bereits in der Downloadliste.\n\nVorhandene Aufträge verwenden oder neue Kopien herunterladen?"
     };
+    ("{error:#} · If the site used to work, get the newest components with Tools > Install or update media support.") => {
+        "{error:#} · Wenn die Website früher funktioniert hat, holen Sie die neuesten Komponenten über Extras > Medienunterstützung installieren oder aktualisieren."
+    };
     ("{id}: not in the queue\r\n") => {
         "{id}: nicht in der Warteschlange\r\n"
     };
-    ("{kind} downloads are disabled for your usage purpose. Enable them in Settings > Usage purpose.") => {
+    ("{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.") => {
         "{kind}-Downloads sind für Ihren Verwendungszweck deaktiviert. Aktivieren Sie sie unter Einstellungen > Verwendungszweck."
     };
     ("{label} HTTPS download failed") => {
@@ -17511,9 +17503,6 @@ macro_rules! __ui_template_id {
     ("SSDownload tour ({0}/{1})") => {
         "Tur SSDownload ({0}/{1})"
     };
-    ("SSDownload {0} is installing. The application will restart shortly. The installer file will move to the quarantine folder when the application reopens.") => {
-        "SSDownload {0} sedang dipasang. Aplikasi akan segera dimulai ulang. File penginstal akan dipindahkan ke folder karantina saat aplikasi dibuka kembali."
-    };
     ("SSDownload {new} is available. You have {current}.") => {
         "SSDownload {new} tersedia. Anda memiliki {current}."
     };
@@ -17568,8 +17557,8 @@ macro_rules! __ui_template_id {
     ("The SSDownload browser extension is older than this app (the extension speaks protocol {version}, the app {supported}). The browser updates it on its own; to update it now, turn on Developer mode on the browser's extensions page and click Update.") => {
         "Ekstensi browser SSDownload lebih lama daripada aplikasi ini (ekstensi menggunakan protokol {version}, aplikasi {supported}). Browser memperbaruinya sendiri; untuk memperbarui sekarang, aktifkan Developer mode di halaman ekstensi browser dan klik Update."
     };
-    ("The SSDownload{version} update could not be installed; the current version was restarted.\n\nReason: {reason}\n\nYou can retry the update from the Help menu.") => {
-        "Pembaruan SSDownload{version} tidak dapat dipasang; versi saat ini dimulai ulang.\n\nAlasan: {reason}\n\nAnda dapat mencoba lagi pembaruan dari menu Bantuan."
+    ("The SSDownload{version} update could not be installed; the current version stays in use.\n\nReason: {reason}\n\nYou can retry the update from the Help menu.") => {
+        "Pembaruan SSDownload{version} tidak dapat dipasang; versi saat ini tetap digunakan.\n\nAlasan: {reason}\n\nAnda dapat mencoba lagi pembaruan dari menu Bantuan."
     };
     ("The Windows download source mark could not be written: {0}") => {
         "Tanda sumber unduhan Windows tidak dapat ditulis: {0}"
@@ -18057,11 +18046,14 @@ macro_rules! __ui_template_id {
     ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
         "{duplicates} alamat sudah ada di daftar unduhan.\n\nGunakan tugas yang ada, atau unduh salinan baru?"
     };
+    ("{error:#} · If the site used to work, get the newest components with Tools > Install or update media support.") => {
+        "{error:#} · Jika situs ini dulu berfungsi, dapatkan komponen terbaru melalui Alat > Pasang atau perbarui dukungan media."
+    };
     ("{id}: not in the queue\r\n") => {
         "{id}: tidak ada di antrean\r\n"
     };
-    ("{kind} downloads are disabled for your usage purpose. Enable them in Settings > Usage purpose.") => {
-        "Unduhan {kind} dinonaktifkan untuk tujuan penggunaan Anda. Aktifkan di Pengaturan > Tujuan penggunaan."
+    ("{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.") => {
+        "Unduhan {kind} dinonaktifkan untuk mode penggunaan Anda. Aktifkan di Pengaturan > Mode penggunaan."
     };
     ("{label} HTTPS download failed") => {
         "Unduhan HTTPS {label} gagal"
@@ -18455,9 +18447,6 @@ macro_rules! __ui_template_ro {
     ("SSDownload tour ({0}/{1})") => {
         "Turul SSDownload ({0}/{1})"
     };
-    ("SSDownload {0} is installing. The application will restart shortly. The installer file will move to the quarantine folder when the application reopens.") => {
-        "SSDownload {0} se instalează. Aplicația se va reporni în scurt timp. Fișierul de instalare va fi mutat în dosarul de carantină la redeschiderea aplicației."
-    };
     ("SSDownload {new} is available. You have {current}.") => {
         "SSDownload {new} este disponibil. Aveți {current}."
     };
@@ -18512,8 +18501,8 @@ macro_rules! __ui_template_ro {
     ("The SSDownload browser extension is older than this app (the extension speaks protocol {version}, the app {supported}). The browser updates it on its own; to update it now, turn on Developer mode on the browser's extensions page and click Update.") => {
         "Extensia de browser SSDownload este mai veche decât această aplicație (extensia folosește protocolul {version}, aplicația {supported}). Browserul o actualizează singur; pentru a o actualiza acum, activați Modul dezvoltator pe pagina de extensii a browserului și faceți clic pe Actualizare."
     };
-    ("The SSDownload{version} update could not be installed; the current version was restarted.\n\nReason: {reason}\n\nYou can retry the update from the Help menu.") => {
-        "Actualizarea SSDownload{version} nu a putut fi instalată; versiunea curentă a fost repornită.\n\nMotiv: {reason}\n\nPuteți reîncerca actualizarea din meniul Ajutor."
+    ("The SSDownload{version} update could not be installed; the current version stays in use.\n\nReason: {reason}\n\nYou can retry the update from the Help menu.") => {
+        "Actualizarea SSDownload{version} nu a putut fi instalată; versiunea curentă rămâne în uz.\n\nMotiv: {reason}\n\nPuteți reîncerca actualizarea din meniul Ajutor."
     };
     ("The Windows download source mark could not be written: {0}") => {
         "Marcajul sursei de descărcare Windows nu a putut fi scris: {0}"
@@ -19001,11 +18990,14 @@ macro_rules! __ui_template_ro {
     ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
         "{duplicates} adrese sunt deja în lista de descărcări.\n\nFolosiți activitățile existente sau descărcați copii noi?"
     };
+    ("{error:#} · If the site used to work, get the newest components with Tools > Install or update media support.") => {
+        "{error:#} · Dacă site-ul funcționa înainte, obțineți cele mai noi componente din Unelte > Instalați sau actualizați suportul media."
+    };
     ("{id}: not in the queue\r\n") => {
         "{id}: nu este în coadă\r\n"
     };
-    ("{kind} downloads are disabled for your usage purpose. Enable them in Settings > Usage purpose.") => {
-        "Descărcările {kind} sunt dezactivate pentru scopul dvs. de utilizare. Activați-le în Setări > Scop de utilizare."
+    ("{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.") => {
+        "Descărcările {kind} sunt dezactivate pentru modul dvs. de utilizare. Activați-le în Setări > Mod de utilizare."
     };
     ("{label} HTTPS download failed") => {
         "Descărcarea HTTPS {label} a eșuat"
@@ -19399,9 +19391,6 @@ macro_rules! __ui_template_zh {
     ("SSDownload tour ({0}/{1})") => {
         "SSDownload 导览（{0}/{1}）"
     };
-    ("SSDownload {0} is installing. The application will restart shortly. The installer file will move to the quarantine folder when the application reopens.") => {
-        "SSDownload {0} 正在安装。应用即将重启。应用重新打开后，安装文件将移至隔离文件夹。"
-    };
     ("SSDownload {new} is available. You have {current}.") => {
         "SSDownload {new} 已可用。当前为 {current}。"
     };
@@ -19456,8 +19445,8 @@ macro_rules! __ui_template_zh {
     ("The SSDownload browser extension is older than this app (the extension speaks protocol {version}, the app {supported}). The browser updates it on its own; to update it now, turn on Developer mode on the browser's extensions page and click Update.") => {
         "SSDownload 浏览器扩展比此应用旧（扩展使用协议 {version}，应用使用 {supported}）。浏览器会自动更新它；如需立即更新，请在浏览器的扩展页面开启开发者模式并点击更新。"
     };
-    ("The SSDownload{version} update could not be installed; the current version was restarted.\n\nReason: {reason}\n\nYou can retry the update from the Help menu.") => {
-        "无法安装 SSDownload{version} 更新；已重启当前版本。\n\n原因：{reason}\n\n你可以从帮助菜单重试更新。"
+    ("The SSDownload{version} update could not be installed; the current version stays in use.\n\nReason: {reason}\n\nYou can retry the update from the Help menu.") => {
+        "无法安装 SSDownload{version} 更新；将继续使用当前版本。\n\n原因：{reason}\n\n你可以从帮助菜单重试更新。"
     };
     ("The Windows download source mark could not be written: {0}") => {
         "无法写入 Windows 下载来源标记：{0}"
@@ -19945,11 +19934,14 @@ macro_rules! __ui_template_zh {
     ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
         "{duplicates} 个地址已在下载列表中。\n\n使用现有任务，还是下载新副本？"
     };
+    ("{error:#} · If the site used to work, get the newest components with Tools > Install or update media support.") => {
+        "{error:#} · 如果该网站以前可用，请通过 工具 > 安装或更新媒体支持 获取最新组件。"
+    };
     ("{id}: not in the queue\r\n") => {
         "{id}：不在队列中\r\n"
     };
-    ("{kind} downloads are disabled for your usage purpose. Enable them in Settings > Usage purpose.") => {
-        "{kind} 下载已针对你的用途禁用。请在“设置 > 用途”中启用。"
+    ("{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.") => {
+        "{kind} 下载已针对你的使用模式禁用。请在“设置 > 使用模式”中启用。"
     };
     ("{label} HTTPS download failed") => {
         "{label} HTTPS 下载失败"

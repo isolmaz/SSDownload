@@ -15,15 +15,15 @@ use std::{
     os::windows::{fs::OpenOptionsExt, process::CommandExt},
     path::{Component, Path, PathBuf},
     process::{Command, Stdio},
-    sync::{Arc, LazyLock, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, LazyLock, Mutex,
+    },
     thread,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use uuid::Uuid;
-use windows_sys::Win32::{
-    Storage::FileSystem::{MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH},
-    System::Threading::{CREATE_NO_WINDOW, CREATE_SUSPENDED},
-};
+use windows_sys::Win32::System::Threading::{CREATE_NO_WINDOW, CREATE_SUSPENDED};
 use zip::ZipArchive;
 
 const MANIFEST_FILE: &str = "current.json";
@@ -39,14 +39,30 @@ const MAX_ARCHIVE_ENTRIES: usize = 20_000;
 /// published for this long, so a release that is withdrawn or replaced soon after publication is
 /// not installed on its own.
 const YT_DLP_MIN_AGE: Duration = Duration::from_secs(3 * 24 * 60 * 60);
-/// After an automatic install or refresh fails its self-test while a working set is installed, the
-/// next automatic attempt waits this long, so a failure that stays does not download the whole
-/// set again at every start. The time of the failure is kept in this file of the tools folder.
-const SELF_TEST_RETRY_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
-const SELF_TEST_FAILED_FILE: &str = "selftest-failed";
-/// The BtbN build of this FFmpeg release branch (`ffmpeg-n9.0-latest-win64-lgpl-shared-9.0.zip`)
-/// is installed; a release branch changes in bug fixes only, a master snapshot in anything.
-const FFMPEG_BRANCH: (u32, u32) = (9, 0);
+/// Age after which the application refreshes the installed set by itself. Sites change often and
+/// the extractor follows them.
+const REFRESH_AFTER: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+/// After an automatic install or refresh fails once its download has begun, the next automatic
+/// one waits this long, so a failure that stays does not repeat the work at every start. The time
+/// of the failure is kept in this file of the tools folder.
+const AUTOMATIC_RETRY_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
+const AUTOMATIC_FAILED_FILE: &str = "selftest-failed";
+/// The folder below the tools folder that keeps downloads until a set is activated.
+const DOWNLOADS_DIR: &str = "downloads";
+
+const YT_DLP: &str = "yt-dlp";
+const YT_DLP_ASSET: &str = "yt-dlp.exe";
+const YT_DLP_SUMS: &str = "SHA2-256SUMS";
+const DENO: &str = "Deno";
+const DENO_ASSET: &str = "deno-x86_64-pc-windows-msvc.zip";
+const DENO_SUMS: &str = "deno-x86_64-pc-windows-msvc.zip.sha256sum";
+const FFMPEG: &str = "FFmpeg";
+const FFMPEG_PROJECT: &str = "FFmpeg-Builds/FFmpeg-Builds";
+const FFMPEG_SUMS: &str = "checksums.sha256";
+/// FFmpeg stays on this major version, in the build of its newest release branch
+/// (`ffmpeg-n9.1-latest-win64-lgpl-shared-9.1.zip`): a release branch changes in bug fixes only, a
+/// master snapshot in anything. A new major version is a deliberate change here.
+const FFMPEG_MAJOR: u32 = 9;
 /// Deno stays on this major version. A new major version is a deliberate change here.
 const DENO_MAJOR: u64 = 2;
 /// How many of the newest Deno releases are read: the most GitHub returns in one page. Once the
@@ -348,13 +364,17 @@ struct GithubRelease {
 struct GithubAsset {
     name: String,
     browser_download_url: String,
+    /// 0 while it is not known.
     size: u64,
+    /// `sha256:<hex>`, absent for a file GitHub lists no digest for.
+    #[serde(default)]
+    digest: Option<String>,
 }
 
 #[derive(Clone)]
 struct CachedStatus {
     manifest_stamp: Option<(u64, u64)>,
-    executable_stamps: Vec<Option<(u64, u64)>>,
+    file_stamps: Vec<Option<(u64, u64)>>,
     file_paths: Vec<PathBuf>,
     value: Vec<ToolInfo>,
 }
@@ -362,67 +382,84 @@ struct CachedStatus {
 static STATUS_CACHE: LazyLock<Mutex<HashMap<PathBuf, CachedStatus>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 static ENSURE_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
+/// Set when a use finds the installed set damaged, until `take_damage_report` tells it.
+static DAMAGE_FOUND: AtomicBool = AtomicBool::new(false);
 
-/// Returns the installed tool state without starting any executable or making network requests.
-/// Age of the active toolchain in days, `None` when nothing is installed. Sites change
-/// often and the extractor follows them, so the desktop refreshes an old toolchain.
-pub(crate) fn toolchain_age_days(paths: &AppPaths) -> Option<i64> {
-    let manifest = read_manifest(&paths.tools_dir.join(MANIFEST_FILE)).ok()?;
-    Some((unix_seconds() - manifest.installed_at).max(0) / 86_400)
+/// Whether a use has found the installed set damaged since the last call.
+pub(crate) fn take_damage_report() -> bool {
+    DAMAGE_FOUND.swap(false, Ordering::Relaxed)
 }
 
+/// The install the application starts by itself at `now` (Unix seconds): `Some(false)` fetches a
+/// missing set, `Some(true)` refreshes one older than `REFRESH_AFTER`, `None` is nothing. After a
+/// failure both wait `AUTOMATIC_RETRY_AFTER`, except that every start of the application
+/// (`at_start`) tries to fetch a missing set.
+pub(crate) fn due_install(paths: &AppPaths, now: i64, at_start: bool) -> Option<bool> {
+    let installed = status(paths).iter().all(|tool| tool.installed);
+    if installed {
+        let manifest = read_manifest(&paths.tools_dir.join(MANIFEST_FILE)).ok()?;
+        if now.saturating_sub(manifest.installed_at) < REFRESH_AFTER.as_secs() as i64 {
+            return None;
+        }
+    } else if at_start {
+        return Some(false);
+    }
+    (!retry_deferred(last_failure(paths), now)).then_some(installed)
+}
+
+/// The state of the installed set, told from its record and the presence of its files: no file is
+/// read, run or verified here. `verified_toolchain` does that before the first use, and a set it
+/// finds damaged counts as missing from then on.
 pub fn status(paths: &AppPaths) -> Vec<ToolInfo> {
-    let manifest_path = paths.tools_dir.join(MANIFEST_FILE);
-    let stamp = file_stamp(&manifest_path);
-    let cache = &*STATUS_CACHE;
+    let manifest_stamp = file_stamp(&paths.tools_dir.join(MANIFEST_FILE));
     {
-        let guard = cache.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(cached) = guard.get(&paths.tools_dir) {
-            if cached.manifest_stamp == stamp {
-                let now: Vec<_> = cached
-                    .file_paths
-                    .iter()
-                    .map(|path| file_stamp(path))
-                    .collect();
-                if now == cached.executable_stamps {
-                    return cached.value.clone();
-                }
+        let cache = STATUS_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(cached) = cache.get(&paths.tools_dir) {
+            let stamps = cached.file_paths.iter().map(|path| file_stamp(path));
+            if cached.manifest_stamp == manifest_stamp
+                && stamps.eq(cached.file_stamps.iter().copied())
+            {
+                return cached.value.clone();
             }
         }
-    } // Guard released before the recompute: the miss path re-enters STATUS_CACHE.
+    }
+    record_status(paths, false)
+}
 
-    let (value, file_paths) = match read_manifest(&manifest_path) {
-        Ok(manifest) => {
-            let valid =
-                verified_toolchain(paths, &crate::model::TransferControl::default()).is_ok();
-            let mut value = infos_from_manifest(paths, &manifest);
-            if !valid {
-                for tool in &mut value {
-                    tool.installed = false;
-                }
-            }
-            let files = manifest
+/// Works out the state of the installed set and keeps it for `status` until one of its files
+/// changes. None of the tools of a `damaged` set counts as installed.
+fn record_status(paths: &AppPaths, damaged: bool) -> Vec<ToolInfo> {
+    let manifest_path = paths.tools_dir.join(MANIFEST_FILE);
+    let manifest_stamp = file_stamp(&manifest_path);
+    let (mut value, file_paths) = match read_manifest(&manifest_path) {
+        Ok(manifest) => (
+            infos_from_manifest(paths, &manifest),
+            manifest
                 .files
                 .iter()
                 .map(|file| paths.tools_dir.join(&file.path))
-                .collect::<Vec<_>>();
-            (value, files)
-        }
+                .collect::<Vec<_>>(),
+        ),
         Err(_) => (empty_status(paths), Vec::new()),
     };
-    let executable_stamps = file_paths.iter().map(|path| file_stamp(path)).collect();
-    {
-        let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
-        guard.insert(
+    let file_stamps: Vec<_> = file_paths.iter().map(|path| file_stamp(path)).collect();
+    if damaged || file_stamps.contains(&None) {
+        for tool in &mut value {
+            tool.installed = false;
+        }
+    }
+    STATUS_CACHE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(
             paths.tools_dir.clone(),
             CachedStatus {
-                manifest_stamp: stamp,
-                executable_stamps,
+                manifest_stamp,
+                file_stamps,
                 file_paths,
                 value: value.clone(),
             },
         );
-    }
     value
 }
 
@@ -447,13 +484,96 @@ pub fn install_missing(paths: &AppPaths) -> Result<()> {
 
 /// Installs a complete, verified private toolchain. The active manifest is switched only after
 /// every download, extraction and executable validation has succeeded and the new tools have
-/// passed the self-test. `automatic` marks an install the application starts itself.
+/// passed the self-test. `automatic` marks an install the application starts itself: while a
+/// working set is installed, its failure is only logged.
 pub(crate) fn ensure(
     paths: &AppPaths,
     force_update: bool,
     automatic: bool,
     network: &NetworkGovernor,
     control: &TransferControl,
+    progress: &mut dyn FnMut(ToolProgress),
+) -> Result<Vec<ToolInfo>> {
+    let github = Source {
+        api: "https://api.github.com",
+        site: "https://github.com",
+        network,
+        control,
+    };
+    ensure_from(&github, paths, force_update, automatic, progress)
+}
+
+/// Where the releases come from and what every request for them needs.
+struct Source<'a> {
+    api: &'a str,
+    site: &'a str,
+    network: &'a NetworkGovernor,
+    control: &'a TransferControl,
+}
+
+/// The installed set while its verified files are locked.
+struct ActiveSet {
+    manifest: InstallManifest,
+    _locked: Arc<VerifiedTools>,
+}
+
+impl ActiveSet {
+    /// Whether the component came from the very file `offer` names.
+    fn holds(&self, name: &str, offer: &Offer) -> bool {
+        manifest_component(&self.manifest, name)
+            .is_ok_and(|component| component.asset_sha256.eq_ignore_ascii_case(&offer.sha256))
+    }
+}
+
+/// A file a release offers and the SHA-256 it must have.
+struct Offer {
+    release: GithubRelease,
+    asset: GithubAsset,
+    sha256: String,
+}
+
+impl Offer {
+    /// The digest GitHub lists for the file counts. Where it lists none, the one in `sums`, the
+    /// checksum file of the same release, does.
+    fn new(
+        source: &Source,
+        name: &str,
+        release: GithubRelease,
+        asset: GithubAsset,
+        sums: &str,
+    ) -> Result<Self> {
+        let listed = asset
+            .digest
+            .as_deref()
+            .and_then(|digest| digest.strip_prefix("sha256:"))
+            .filter(|digest| digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit()))
+            .map(str::to_ascii_lowercase);
+        let sha256 = match listed {
+            Some(sha256) => sha256,
+            None => {
+                let sums = exact_asset(&release, sums)?;
+                let text = fetch_text(
+                    &sums.browser_download_url,
+                    &checksum_label(name),
+                    source.control,
+                    source.network,
+                )?;
+                checksum_for(&text, &asset.name)?
+            }
+        };
+        Ok(Self {
+            release,
+            asset,
+            sha256,
+        })
+    }
+}
+
+fn ensure_from(
+    source: &Source,
+    paths: &AppPaths,
+    force_update: bool,
+    automatic: bool,
     progress: &mut dyn FnMut(ToolProgress),
 ) -> Result<Vec<ToolInfo>> {
     let _serial = ENSURE_LOCK.lock().map_err(|_| {
@@ -471,28 +591,110 @@ pub(crate) fn ensure(
     ))?;
 
     let _process_lock = crate::output::OutputLock::acquire(&paths.tools_dir.join("update"))?;
-    if let Err(error) = cleanup_versions(paths) {
-        emit(
-            progress,
-            crate::i18n::ui("Temizlik", "Cleanup"),
-            &crate::i18n::ui_format!(
-                "Eski araç dosyaları korundu: {error}",
-                "Old tool files kept: {error}",
-                error = error
-            ),
-            0,
-            None,
-        );
-    }
+    remove_old_versions(paths, progress);
+    // Verifying comes before `status`, which then counts a damaged set as missing.
+    let active = read_manifest(&paths.tools_dir.join(MANIFEST_FILE))
+        .ok()
+        .and_then(|manifest| {
+            let locked = verified_toolchain(paths, source.control).ok()?;
+            Some(ActiveSet {
+                manifest,
+                _locked: locked,
+            })
+        });
     let existing = status(paths);
-    if !force_update && existing.iter().all(|tool| tool.installed) {
+    if !force_update && active.is_some() {
         return Ok(existing);
     }
 
+    let mut downloading = false;
+    let result = install_newest(
+        source,
+        paths,
+        &existing,
+        active.as_ref(),
+        automatic,
+        &mut |step: ToolProgress| {
+            downloading |= step.downloaded > 0;
+            progress(step);
+        },
+    );
+    let error = match result {
+        Err(error) if !source.control.stop_requested() => error,
+        finished => return finished,
+    };
+    let previous = previous_set(&existing, automatic);
+    // A refresh that found no release is tried again soon: that costs one request.
+    if automatic && (downloading || previous == Previous::Missing) {
+        remember_failure(paths, unix_seconds());
+    }
+    if previous != Previous::Kept {
+        return Err(error);
+    }
+    crate::logging::record(
+        crate::logging::Event::warn("tools.refresh_failed").detail(format!("{error:#}")),
+    );
+    Ok(status(paths))
+}
+
+/// Where a component of a new set comes from.
+enum Origin<'a> {
+    /// The files of the active set.
+    Active(&'a ActiveSet),
+    /// A file of a release, or the active set when the file cannot be fetched.
+    Release(Box<Offer>, Option<&'a ActiveSet>),
+}
+
+impl<'a> Origin<'a> {
+    fn of(name: &str, offer: Offer, active: Option<&'a ActiveSet>) -> Self {
+        match active.filter(|active| active.holds(name, &offer)) {
+            Some(active) => Origin::Active(active),
+            None => Origin::Release(Box::new(offer), active),
+        }
+    }
+
+    /// Like `of`, for a component whose release may be unknown while the active set has it.
+    fn of_optional(
+        source: &Source,
+        name: &str,
+        offer: Result<Offer>,
+        active: Option<&'a ActiveSet>,
+    ) -> Result<Self> {
+        match (offer, active) {
+            (Ok(offer), active) => Ok(Self::of(name, offer, active)),
+            (Err(error), Some(active)) if !source.control.stop_requested() => {
+                record_taken_over(name, &error);
+                Ok(Origin::Active(active))
+            }
+            (Err(error), _) => Err(error),
+        }
+    }
+}
+
+fn record_taken_over(name: &str, error: &anyhow::Error) {
+    crate::logging::record(
+        crate::logging::Event::warn("tools.component_kept").detail(format!(
+            "{name} is taken over from the active set: {error:#}"
+        )),
+    );
+}
+
+/// Puts a set of the newest releases together and makes it the active one. A component is
+/// downloaded only when the active set does not hold it already. Deno and FFmpeg are also taken
+/// over when they cannot be fetched, so an outage of one project does not hold back a fix of
+/// yt-dlp.
+fn install_newest(
+    source: &Source,
+    paths: &AppPaths,
+    existing: &[ToolInfo],
+    active: Option<&ActiveSet>,
+    automatic: bool,
+    progress: &mut dyn FnMut(ToolProgress),
+) -> Result<Vec<ToolInfo>> {
     let Some(Plan {
         yt_release,
         previous,
-    }) = plan(paths, &existing, automatic, unix_seconds(), || {
+    }) = plan(paths, existing, automatic, unix_seconds(), || {
         emit(
             progress,
             crate::i18n::ui("Medya bileşenleri", "Media components"),
@@ -503,69 +705,46 @@ pub(crate) fn ensure(
             0,
             None,
         );
-        github_json(
-            "https://api.github.com/repos/yt-dlp/yt-dlp/releases?per_page=10",
-            control,
-            network,
+        release_list(source, "yt-dlp/yt-dlp", 10, &[YT_DLP_ASSET, YT_DLP_SUMS]).context(
+            crate::i18n::ui(
+                "Medya bileşeninin sürüm bilgisi alınamadı",
+                "The media component version information could not be retrieved",
+            ),
         )
-        .context(crate::i18n::ui(
-            "Medya bileşeninin sürüm bilgisi alınamadı",
-            "The media component version information could not be retrieved",
-        ))
     })?
     else {
         crate::logging::record(crate::logging::Event::info("tools.refresh_deferred"));
-        return Ok(existing);
+        return Ok(existing.to_vec());
     };
-    let deno_releases: Vec<GithubRelease> = github_json(
-        &format!(
-            "https://api.github.com/repos/denoland/deno/releases?per_page={DENO_RELEASE_LIST}"
+    let yt_asset = exact_asset(&yt_release, YT_DLP_ASSET)?;
+    let yt_offer = Offer::new(source, YT_DLP, yt_release, yt_asset, YT_DLP_SUMS)?;
+    let yt_dlp = match Origin::of(YT_DLP, yt_offer, active) {
+        // The new yt-dlp is what an install is for, so nothing stands in for it.
+        Origin::Release(offer, _) => Origin::Release(offer, None),
+        held => held,
+    };
+    let origins = [
+        (YT_DLP, yt_dlp),
+        (
+            DENO,
+            Origin::of_optional(source, DENO, deno_offer(source), active)?,
         ),
-        control,
-        network,
-    )
-    .context(crate::i18n::ui(
-        "Çalıştırma ortamının sürüm bilgisi alınamadı",
-        "The runtime version information could not be retrieved",
-    ))?;
-    let deno_release = newest_deno_release(deno_releases)?;
-    let ffmpeg_release: GithubRelease = github_json(
-        "https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/tags/latest",
-        control,
-        network,
-    )
-    .context(crate::i18n::ui(
-        "Dönüştürücünün sürüm bilgisi alınamadı",
-        "The converter version information could not be retrieved",
-    ))?;
-
-    let yt_asset = exact_asset(&yt_release, "yt-dlp.exe")?;
-    let yt_sums = exact_asset(&yt_release, "SHA2-256SUMS")?;
-    let deno_asset = exact_asset(&deno_release, "deno-x86_64-pc-windows-msvc.zip")?;
-    let deno_sums = exact_asset(&deno_release, "deno-x86_64-pc-windows-msvc.zip.sha256sum")?;
-    let ffmpeg_asset = choose_ffmpeg_asset(&ffmpeg_release)?;
-    if let Some(notice) = ffmpeg_fallback_notice(&ffmpeg_asset.name) {
-        crate::logging::record(
-            crate::logging::Event::warn("tools.ffmpeg_branch_fallback").detail(notice),
-        );
+        (
+            FFMPEG,
+            Origin::of_optional(source, FFMPEG, ffmpeg_offer(source), active)?,
+        ),
+    ];
+    if let [(_, Origin::Active(active)), (_, Origin::Active(_)), (_, Origin::Active(_))] = &origins
+    {
+        // Nothing newer is published, so the week of the installed set starts anew.
+        let manifest = InstallManifest {
+            installed_at: unix_seconds(),
+            ..active.manifest.clone()
+        };
+        activate_manifest(paths, &manifest)?;
+        return Ok(finish_install(paths, progress));
     }
-    let ffmpeg_sums = ffmpeg_release
-        .assets
-        .iter()
-        .find(|a| {
-            a.name.eq_ignore_ascii_case("checksums.sha256")
-                || a.name.eq_ignore_ascii_case("checksums.sha256.txt")
-        })
-        .cloned()
-        .ok_or_else(|| {
-            anyhow!(
-                "{}",
-                crate::i18n::ui(
-                    "Dönüştürücü yayını upstream SHA-256 checksum dosyası içermiyor",
-                    "The converter release does not include an upstream SHA-256 checksum file"
-                )
-            )
-        })?;
+    prune_downloads(paths, &origins);
 
     let install_id = format!("{}-{}", unix_seconds(), Uuid::new_v4().simple());
     let staging = paths.tools_dir.join(format!(".staging-{install_id}"));
@@ -574,103 +753,24 @@ pub(crate) fn ensure(
         "Geçici araç kurulum klasörü oluşturulamadı",
         "The temporary tool installation folder could not be created",
     ))?;
+    let mut stage = |(name, origin): (&str, Origin)| {
+        stage_component(source, paths, &staging, name, origin, progress)
+    };
+    let [yt_dlp, deno, ffmpeg] = origins;
+    let (yt_dlp, deno, ffmpeg) = (stage(yt_dlp)?, stage(deno)?, stage(ffmpeg)?);
 
-    let yt_checksum_text = fetch_text(
-        &yt_sums.browser_download_url,
-        &checksum_label("yt-dlp"),
-        control,
-        network,
-    )?;
-    let yt_expected = checksum_for(&yt_checksum_text, &yt_asset.name)?;
-    let yt_dir = staging.join("yt-dlp");
-    fs::create_dir_all(&yt_dir)?;
-    let yt_path = yt_dir.join("yt-dlp.exe");
-    download_verified(
-        &yt_asset,
-        &yt_path,
-        &yt_expected,
-        &component_title("yt-dlp"),
-        control,
-        network,
-        progress,
-    )?;
-
-    let deno_checksum_text = fetch_text(
-        &deno_sums.browser_download_url,
-        &checksum_label("Deno"),
-        control,
-        network,
-    )?;
-    let deno_expected = checksum_for(&deno_checksum_text, &deno_asset.name)?;
-    let deno_zip = staging.join("deno.zip");
-    download_verified(
-        &deno_asset,
-        &deno_zip,
-        &deno_expected,
-        &component_title("Deno"),
-        control,
-        network,
-        progress,
-    )?;
-    emit(
-        progress,
-        &component_title("Deno"),
-        crate::i18n::ui(
-            "Doğrulanmış arşiv güvenle açılıyor",
-            "Safely extracting the verified archive",
-        ),
-        deno_asset.size,
-        Some(deno_asset.size),
-    );
-    let deno_dir = staging.join("deno");
-    extract_zip_safely(&deno_zip, &deno_dir).context(crate::i18n::ui(
-        "Çalıştırma ortamı arşivi açılamadı",
-        "The runtime archive could not be extracted",
-    ))?;
-    fs::remove_file(&deno_zip).ok();
-    let deno_path = find_file_named(&deno_dir, "deno.exe").ok_or_else(|| {
-        anyhow!(
-            "{}",
-            crate::i18n::ui(
-                "Çalıştırma ortamı arşivinde bulunamadı",
-                "The runtime was not found in its archive"
+    let yt_path = component_dir(&staging, YT_DLP).join(YT_DLP_ASSET);
+    let deno_path =
+        find_file_named(&component_dir(&staging, DENO), "deno.exe").ok_or_else(|| {
+            anyhow!(
+                "{}",
+                crate::i18n::ui(
+                    "Çalıştırma ortamı arşivinde bulunamadı",
+                    "The runtime was not found in its archive"
+                )
             )
-        )
-    })?;
-
-    let ffmpeg_checksum_text = fetch_text(
-        &ffmpeg_sums.browser_download_url,
-        &checksum_label("FFmpeg"),
-        control,
-        network,
-    )?;
-    let ffmpeg_expected = checksum_for(&ffmpeg_checksum_text, &ffmpeg_asset.name)?;
-    let ffmpeg_zip = staging.join("ffmpeg.zip");
-    download_verified(
-        &ffmpeg_asset,
-        &ffmpeg_zip,
-        &ffmpeg_expected,
-        &component_title("FFmpeg"),
-        control,
-        network,
-        progress,
-    )?;
-    emit(
-        progress,
-        &component_title("FFmpeg"),
-        crate::i18n::ui(
-            "Doğrulanmış LGPL arşivi güvenle açılıyor",
-            "Safely extracting the verified LGPL archive",
-        ),
-        ffmpeg_asset.size,
-        Some(ffmpeg_asset.size),
-    );
-    let ffmpeg_dir = staging.join("ffmpeg");
-    extract_zip_safely(&ffmpeg_zip, &ffmpeg_dir).context(crate::i18n::ui(
-        "Dönüştürücü arşivi açılamadı",
-        "The converter archive could not be extracted",
-    ))?;
-    fs::remove_file(&ffmpeg_zip).ok();
+        })?;
+    let ffmpeg_dir = component_dir(&staging, FFMPEG);
     let ffmpeg_path = find_file_named(&ffmpeg_dir, "ffmpeg.exe").ok_or_else(|| {
         anyhow!(
             "{}",
@@ -704,10 +804,10 @@ pub(crate) fn ensure(
     let yt_version = validate_version(
         &yt_path,
         &["--ignore-config", "--no-plugin-dirs", "--version"],
-        "yt-dlp",
+        YT_DLP,
     )?;
-    let deno_version = validate_version(&deno_path, &["--version"], "Deno")?;
-    let ffmpeg_version = validate_version(&ffmpeg_path, &["-version"], "FFmpeg")?;
+    let deno_version = validate_version(&deno_path, &["--version"], DENO)?;
+    let ffmpeg_version = validate_version(&ffmpeg_path, &["-version"], FFMPEG)?;
     let ffprobe_version = validate_version(&ffprobe_path, &["-version"], "ffprobe")?;
     let check = run_self_test(
         paths,
@@ -718,7 +818,7 @@ pub(crate) fn ensure(
             ffmpeg_path.clone(),
             ffprobe_path.clone(),
         ),
-        control,
+        source.control,
     );
 
     let rel = |path: &Path| -> Result<PathBuf> {
@@ -734,49 +834,335 @@ pub(crate) fn ensure(
         install_id: install_id.clone(),
         installed_at: unix_seconds(),
         components: vec![
-            component(
-                "yt-dlp",
-                yt_version,
-                &yt_release,
-                &yt_asset,
-                yt_expected,
-                "The Unlicense; standalone executable includes its upstream runtime dependencies",
-                rel(&yt_path)?,
-            ),
-            component(
-                "Deno",
-                deno_version,
-                &deno_release,
-                &deno_asset,
-                deno_expected,
-                "MIT",
-                rel(&deno_path)?,
-            ),
-            component(
-                "FFmpeg",
-                ffmpeg_version,
-                &ffmpeg_release,
-                &ffmpeg_asset,
-                ffmpeg_expected.clone(),
-                "LGPL-3.0-or-later build selected; see LICENSE.txt retained in the upstream archive",
-                rel(&ffmpeg_path)?,
-            ),
-            component(
-                "ffprobe",
-                ffprobe_version,
-                &ffmpeg_release,
-                &ffmpeg_asset,
-                ffmpeg_expected,
-                "LGPL-3.0-or-later build selected; see LICENSE.txt retained in the upstream archive",
-                rel(&ffprobe_path)?,
-            ),
+            ComponentManifest {
+                version: yt_version,
+                path: rel(&yt_path)?,
+                ..yt_dlp
+            },
+            ComponentManifest {
+                version: deno_version,
+                path: rel(&deno_path)?,
+                ..deno
+            },
+            ComponentManifest {
+                version: ffmpeg_version,
+                path: rel(&ffmpeg_path)?,
+                ..ffmpeg.clone()
+            },
+            ComponentManifest {
+                name: "ffprobe".into(),
+                version: ffprobe_version,
+                path: rel(&ffprobe_path)?,
+                ..ffmpeg
+            },
         ],
     };
 
-    install_candidate(paths, cleanup, manifest, check, previous, control, progress)
+    install_candidate(
+        paths,
+        cleanup,
+        manifest,
+        check,
+        previous,
+        source.control,
+        progress,
+    )
 }
 
-/// What the installed set means for a new one that fails its self-test.
+/// The folder that holds one component inside a set, installed or staged.
+fn component_dir(set: &Path, name: &str) -> PathBuf {
+    set.join(name.to_ascii_lowercase())
+}
+
+/// Brings the files of one component into `staging` and returns the record of where they came
+/// from; the version and the path in it are for the caller to fill in.
+fn stage_component(
+    source: &Source,
+    paths: &AppPaths,
+    staging: &Path,
+    name: &str,
+    origin: Origin,
+    progress: &mut dyn FnMut(ToolProgress),
+) -> Result<ComponentManifest> {
+    let target = component_dir(staging, name);
+    let active = match origin {
+        Origin::Active(active) => active,
+        Origin::Release(offer, fallback) => {
+            let error = match fetch_component(source, paths, name, &offer, &target, progress) {
+                Ok(()) => return Ok(component(name, &offer)),
+                Err(error) => error,
+            };
+            match fallback {
+                Some(active) if !source.control.stop_requested() => {
+                    record_taken_over(name, &error);
+                    let _ = fs::remove_dir_all(&target);
+                    active
+                }
+                _ => return Err(error),
+            }
+        }
+    };
+    let installed = paths
+        .tools_dir
+        .join("versions")
+        .join(&active.manifest.install_id);
+    copy_folder(&component_dir(&installed, name), &target)?;
+    manifest_component(&active.manifest, name).cloned()
+}
+
+/// Copies the files below `from` to `to`, leaving links out.
+fn copy_folder(from: &Path, to: &Path) -> Result<()> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        let target = to.join(entry.file_name());
+        if kind.is_dir() {
+            copy_folder(&entry.path(), &target)?;
+        } else if kind.is_file() {
+            fs::copy(entry.path(), target)?;
+        }
+    }
+    Ok(())
+}
+
+/// Downloads the file of an offer and puts its verified contents into `target`.
+fn fetch_component(
+    source: &Source,
+    paths: &AppPaths,
+    name: &str,
+    offer: &Offer,
+    target: &Path,
+    progress: &mut dyn FnMut(ToolProgress),
+) -> Result<()> {
+    let download = download_path(paths, offer);
+    download_verified(
+        &offer.asset,
+        &download,
+        &offer.sha256,
+        &component_title(name),
+        source.control,
+        source.network,
+        progress,
+    )?;
+    if name == YT_DLP {
+        fs::create_dir_all(target)?;
+        fs::copy(&download, target.join(&offer.asset.name))?;
+        return Ok(());
+    }
+    let size = fs::metadata(&download)?.len();
+    emit(
+        progress,
+        &component_title(name),
+        crate::i18n::ui(
+            "Doğrulanmış arşiv güvenle açılıyor",
+            "Safely extracting the verified archive",
+        ),
+        size,
+        Some(size),
+    );
+    extract_zip_safely(&download, target).context(if name == DENO {
+        crate::i18n::ui(
+            "Çalıştırma ortamı arşivi açılamadı",
+            "The runtime archive could not be extracted",
+        )
+    } else {
+        crate::i18n::ui(
+            "Dönüştürücü arşivi açılamadı",
+            "The converter archive could not be extracted",
+        )
+    })
+}
+
+/// Where the file of an offer is downloaded to. It stays there until a set is activated, so an
+/// attempt that fails after the download, or in the middle of it, does not start over.
+fn download_path(paths: &AppPaths, offer: &Offer) -> PathBuf {
+    paths.tools_dir.join(DOWNLOADS_DIR).join(format!(
+        "{}-{}",
+        &offer.sha256[..16],
+        offer.asset.name
+    ))
+}
+
+/// Deletes the kept downloads no component of `origins` comes from.
+fn prune_downloads(paths: &AppPaths, origins: &[(&str, Origin)]) {
+    let wanted: Vec<PathBuf> = origins
+        .iter()
+        .filter_map(|(_, origin)| match origin {
+            Origin::Release(offer, _) => Some(download_path(paths, offer)),
+            Origin::Active(_) => None,
+        })
+        .collect();
+    let kept = fs::read_dir(paths.tools_dir.join(DOWNLOADS_DIR));
+    for entry in kept.into_iter().flatten().flatten() {
+        if !wanted.contains(&entry.path()) {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// The newest `count` releases of a project. While the API of GitHub refuses to answer, only the
+/// newest one, as the release pages tell it, with the files `assets`.
+fn release_list(
+    source: &Source,
+    project: &str,
+    count: usize,
+    assets: &[&str],
+) -> Result<Vec<GithubRelease>> {
+    let listed = github_json(
+        &format!("{}/repos/{project}/releases?per_page={count}", source.api),
+        source.control,
+        source.network,
+    );
+    or_from_pages(listed, || {
+        Ok(vec![newest_release_from_pages(source, project, assets)?])
+    })
+}
+
+/// `answer` of the API, or what `pages` reads from the release pages when the API answered with a
+/// refusal: it gives an address, which many computers can share, 60 answers an hour.
+fn or_from_pages<T>(answer: Result<T>, pages: impl FnOnce() -> Result<T>) -> Result<T> {
+    let refused = match answer {
+        Err(error)
+            if error
+                .downcast_ref::<HttpStatus>()
+                .is_some_and(|refusal| refusal.status == 403 || refusal.is_busy()) =>
+        {
+            error
+        }
+        answer => return answer,
+    };
+    pages().map_err(|error| {
+        crate::logging::record(
+            crate::logging::Event::warn("tools.release_pages").detail(format!("{error:#}")),
+        );
+        refused
+    })
+}
+
+/// The newest release of a project: the address `releases/latest` leads to ends in its tag.
+fn newest_release_from_pages(
+    source: &Source,
+    project: &str,
+    assets: &[&str],
+) -> Result<GithubRelease> {
+    let releases = format!("{}/{project}/releases", source.site);
+    let mut easy = configured_easy(
+        &format!("{releases}/latest"),
+        source.control,
+        source.network,
+    )?;
+    easy.follow_location(false)?;
+    easy.nobody(true)?;
+    easy.timeout(Duration::from_secs(60))?;
+    easy.perform()?;
+    let page = easy.redirect_url()?.unwrap_or_default().to_owned();
+    let tag = page
+        .rsplit_once("/releases/tag/")
+        .map(|(_, tag)| tag)
+        .filter(|tag| safe_windows_name(OsStr::new(tag)) && !tag.contains(['/', '\\', '%']))
+        .with_context(|| format!("{releases}/latest does not lead to a release"))?;
+    Ok(GithubRelease {
+        id: 0,
+        tag_name: tag.to_owned(),
+        html_url: page.clone(),
+        published_at: published_by(tag),
+        draft: false,
+        prerelease: false,
+        assets: assets
+            .iter()
+            .map(|name| GithubAsset {
+                name: (*name).to_owned(),
+                browser_download_url: format!("{releases}/download/{tag}/{name}"),
+                size: 0,
+                digest: None,
+            })
+            .collect(),
+    })
+}
+
+/// The time by which a release whose tag is a date (`2026.10.26`) was published. The release
+/// follows its date by hours, so two days later is safe to count its age from.
+fn published_by(tag: &str) -> Option<String> {
+    let mut parts = tag.split('.');
+    let date = chrono::NaiveDate::from_ymd_opt(
+        parts.next()?.parse().ok()?,
+        parts.next()?.parse().ok()?,
+        parts.next()?.parse().ok()?,
+    )?
+    .checked_add_days(chrono::Days::new(2))?;
+    Some(format!("{date}T00:00:00Z"))
+}
+
+fn deno_offer(source: &Source) -> Result<Offer> {
+    let releases = release_list(
+        source,
+        "denoland/deno",
+        DENO_RELEASE_LIST,
+        &[DENO_ASSET, DENO_SUMS],
+    )
+    .context(crate::i18n::ui(
+        "Çalıştırma ortamının sürüm bilgisi alınamadı",
+        "The runtime version information could not be retrieved",
+    ))?;
+    let release = newest_deno_release(releases)?;
+    let asset = exact_asset(&release, DENO_ASSET)?;
+    Offer::new(source, DENO, release, asset, DENO_SUMS)
+}
+
+fn ffmpeg_offer(source: &Source) -> Result<Offer> {
+    let listed = github_json(
+        &format!("{}/repos/{FFMPEG_PROJECT}/releases/tags/latest", source.api),
+        source.control,
+        source.network,
+    );
+    let release =
+        or_from_pages(listed, || ffmpeg_release_from_pages(source)).context(crate::i18n::ui(
+            "Dönüştürücünün sürüm bilgisi alınamadı",
+            "The converter version information could not be retrieved",
+        ))?;
+    let asset = choose_ffmpeg_asset(&release)?;
+    if let Some(notice) = ffmpeg_fallback_notice(&asset.name) {
+        crate::logging::record(
+            crate::logging::Event::warn("tools.ffmpeg_branch_fallback").detail(notice),
+        );
+    }
+    Offer::new(source, FFMPEG, release, asset, FFMPEG_SUMS)
+}
+
+/// The FFmpeg release as its checksum file tells it: that file names every other one.
+fn ffmpeg_release_from_pages(source: &Source) -> Result<GithubRelease> {
+    let releases = format!("{}/{FFMPEG_PROJECT}/releases", source.site);
+    let sums = fetch_text(
+        &format!("{releases}/download/latest/{FFMPEG_SUMS}"),
+        &checksum_label(FFMPEG),
+        source.control,
+        source.network,
+    )?;
+    Ok(GithubRelease {
+        id: 0,
+        tag_name: "latest".into(),
+        html_url: format!("{releases}/tag/latest"),
+        published_at: None,
+        draft: false,
+        prerelease: false,
+        assets: sums
+            .lines()
+            .filter_map(|line| line.split_once(char::is_whitespace))
+            .map(|(sha256, name)| {
+                let name = name.trim_start().trim_start_matches('*').trim_end();
+                GithubAsset {
+                    name: name.to_owned(),
+                    browser_download_url: format!("{releases}/download/latest/{name}"),
+                    size: 0,
+                    digest: Some(format!("sha256:{sha256}")),
+                }
+            })
+            .collect(),
+    })
+}
+
+/// What the installed set means for a new one that fails.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Previous {
     /// No working set is installed, so the failure is the failure of the install.
@@ -815,7 +1201,7 @@ fn yt_dlp_min_age(automatic: bool) -> Duration {
     }
 }
 
-/// The yt-dlp release an install takes and what the installed set means for its self-test.
+/// The yt-dlp release an install takes and what the installed set means for its failure.
 struct Plan {
     yt_release: GithubRelease,
     previous: Previous,
@@ -823,8 +1209,8 @@ struct Plan {
 
 /// Decides an install or refresh from the installed set, whether the application started it
 /// itself and the clock. `None` means nothing is done now: an automatic refresh of a working set
-/// waits `SELF_TEST_RETRY_AFTER` after the failed self-test that `paths` remembers. `releases`
-/// fetches the yt-dlp release list and is not called then.
+/// waits `AUTOMATIC_RETRY_AFTER` after the failure that `paths` remembers. `releases` fetches the
+/// yt-dlp release list and is not called then.
 fn plan(
     paths: &AppPaths,
     existing: &[ToolInfo],
@@ -833,7 +1219,7 @@ fn plan(
     releases: impl FnOnce() -> Result<Vec<GithubRelease>>,
 ) -> Result<Option<Plan>> {
     let previous = previous_set(existing, automatic);
-    if previous == Previous::Kept && retry_deferred(self_test_failed_at(paths), now) {
+    if previous == Previous::Kept && retry_deferred(last_failure(paths), now) {
         return Ok(None);
     }
     let yt_release = yt_dlp_release(releases()?, now, yt_dlp_min_age(automatic))?;
@@ -847,22 +1233,22 @@ fn plan(
 /// automatic attempt. A time in the future, from a clock that was set back, holds nothing back.
 fn retry_deferred(last_failure: Option<i64>, now: i64) -> bool {
     last_failure.is_some_and(|failed| {
-        (0..SELF_TEST_RETRY_AFTER.as_secs() as i64).contains(&now.saturating_sub(failed))
+        (0..AUTOMATIC_RETRY_AFTER.as_secs() as i64).contains(&now.saturating_sub(failed))
     })
 }
 
-/// When the self-test of an automatically installed set last failed.
-fn self_test_failed_at(paths: &AppPaths) -> Option<i64> {
-    fs::read_to_string(paths.tools_dir.join(SELF_TEST_FAILED_FILE))
+/// When an automatic install last failed.
+fn last_failure(paths: &AppPaths) -> Option<i64> {
+    fs::read_to_string(paths.tools_dir.join(AUTOMATIC_FAILED_FILE))
         .ok()?
         .trim()
         .parse()
         .ok()
 }
 
-fn remember_self_test_failure(paths: &AppPaths, at: i64) {
+fn remember_failure(paths: &AppPaths, at: i64) {
     let _ = crate::recovery::atomic_write(
-        &paths.tools_dir.join(SELF_TEST_FAILED_FILE),
+        &paths.tools_dir.join(AUTOMATIC_FAILED_FILE),
         at.to_string().as_bytes(),
     );
 }
@@ -914,7 +1300,7 @@ fn install_candidate(
                 ),
             ));
             if previous == Previous::Kept {
-                remember_self_test_failure(paths, unix_seconds());
+                remember_failure(paths, unix_seconds());
             }
             return match previous {
                 Previous::Missing => Err(error),
@@ -929,10 +1315,18 @@ fn install_candidate(
     let version_root = paths.tools_dir.join("versions");
     fs::create_dir_all(&version_root)?;
     let final_dir = version_root.join(&manifest.install_id);
-    fs::rename(&cleanup.path, &final_dir).context(crate::i18n::ui(
-        "Doğrulanmış araç kurulumu etkinleştirme alanına taşınamadı",
-        "The verified tool installation could not be moved to the activation area",
-    ))?;
+    // A scanner can still hold a program that was just written or run.
+    let mut attempt = 0;
+    while let Err(error) = fs::rename(&cleanup.path, &final_dir) {
+        if attempt == crate::output::LOCK_RETRIES || !crate::output::is_transient_lock(&error) {
+            return Err(error).context(crate::i18n::ui(
+                "Doğrulanmış araç kurulumu etkinleştirme alanına taşınamadı",
+                "The verified tool installation could not be moved to the activation area",
+            ));
+        }
+        attempt += 1;
+        thread::sleep(crate::output::LOCK_RETRY_STEP * attempt);
+    }
     cleanup.disarm();
     let mut final_cleanup = CleanupDir::new(final_dir.clone());
 
@@ -954,7 +1348,37 @@ fn install_candidate(
         ));
     }
     final_cleanup.disarm();
-    let _ = fs::remove_file(paths.tools_dir.join(SELF_TEST_FAILED_FILE));
+    Ok(finish_install(paths, progress))
+}
+
+/// Writes the record that names the active set, in one step.
+fn activate_manifest(paths: &AppPaths, manifest: &InstallManifest) -> Result<()> {
+    crate::recovery::atomic_write(
+        &paths.tools_dir.join(MANIFEST_FILE),
+        &serde_json::to_vec_pretty(manifest)?,
+    )
+    .context(crate::i18n::ui(
+        "Etkin araç manifesti atomik olarak değiştirilemedi",
+        "The active tool manifest could not be replaced atomically",
+    ))
+}
+
+/// Clears what an earlier attempt left once the active set is the newest one, and tells its state.
+fn finish_install(paths: &AppPaths, progress: &mut dyn FnMut(ToolProgress)) -> Vec<ToolInfo> {
+    let _ = fs::remove_file(paths.tools_dir.join(AUTOMATIC_FAILED_FILE));
+    let _ = fs::remove_dir_all(paths.tools_dir.join(DOWNLOADS_DIR));
+    remove_old_versions(paths, progress);
+    emit(
+        progress,
+        crate::i18n::ui("Medya bileşenleri", "Media components"),
+        crate::i18n::ui("Medya desteği hazır", "Media support is ready"),
+        1,
+        Some(1),
+    );
+    record_status(paths, false)
+}
+
+fn remove_old_versions(paths: &AppPaths, progress: &mut dyn FnMut(ToolProgress)) {
     if let Err(error) = cleanup_versions(paths) {
         emit(
             progress,
@@ -968,15 +1392,6 @@ fn install_candidate(
             None,
         );
     }
-    invalidate_cache(paths);
-    emit(
-        progress,
-        crate::i18n::ui("Medya bileşenleri", "Media components"),
-        crate::i18n::ui("Medya desteği hazır", "Media support is ready"),
-        1,
-        Some(1),
-    );
-    Ok(status(paths))
 }
 
 /// Keep verified EXEs and DLLs read-locked for the complete subprocess lifetime.
@@ -1028,36 +1443,26 @@ pub(crate) fn verified_toolchain(
         )
     })?;
     let key = hex::encode(Sha256::digest(serde_json::to_vec(&manifest)?));
-    if let Some((cached_key, cached)) = TOOLCHAIN_CACHE
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get(&paths.tools_dir)
-    {
+    // Held while the files are read, so jobs that start together read them once.
+    let mut cache = TOOLCHAIN_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((cached_key, cached)) = cache.get(&paths.tools_dir) {
         if cached_key == &key {
             return Ok(cached.clone());
         }
     }
-    let files = lock_verified_files(paths, &manifest, control).context(
-        crate::i18n::ui(
+    let files = lock_verified_files(paths, &manifest, control)
+        .inspect_err(|_| {
+            if !control.stop_requested() {
+                record_status(paths, true);
+                DAMAGE_FOUND.store(true, Ordering::Relaxed);
+            }
+        })
+        .context(crate::i18n::ui(
             "Kurulu medya bileşenlerinin bütünlüğü doğrulanamadı; uygulama bunları yeniden indirir",
             "The integrity of the installed media components could not be verified; the app downloads them again",
-        ),
-    )?;
+        ))?;
     let executable = |name: &str| -> Result<PathBuf> {
-        let component = manifest
-            .components
-            .iter()
-            .find(|c| c.name.eq_ignore_ascii_case(name))
-            .ok_or_else(|| {
-                anyhow!(
-                    "{}",
-                    crate::i18n::ui_format!(
-                        "{name} etkin araç manifestinde bulunamadı",
-                        "{name} was not found in the active tool manifest",
-                        name = component_title(name)
-                    )
-                )
-            })?;
+        let component = manifest_component(&manifest, name)?;
         Ok(paths.tools_dir.join(&component.path).canonicalize()?)
     };
     let ffmpeg = executable("FFmpeg")?;
@@ -1071,12 +1476,32 @@ pub(crate) fn verified_toolchain(
         ffprobe: executable("ffprobe")?,
         _files: files,
     });
-    let mut cache = TOOLCHAIN_CACHE.lock().unwrap_or_else(|e| e.into_inner());
     if cache.len() >= 4 {
         cache.clear();
     }
     cache.insert(paths.tools_dir.clone(), (key, verified.clone()));
+    record_status(paths, false);
     Ok(verified)
+}
+
+fn manifest_component<'a>(
+    manifest: &'a InstallManifest,
+    name: &str,
+) -> Result<&'a ComponentManifest> {
+    manifest
+        .components
+        .iter()
+        .find(|component| component.name.eq_ignore_ascii_case(name))
+        .ok_or_else(|| {
+            anyhow!(
+                "{}",
+                crate::i18n::ui_format!(
+                    "{name} etkin araç manifestinde bulunamadı",
+                    "{name} was not found in the active tool manifest",
+                    name = component_title(name)
+                )
+            )
+        })
 }
 
 fn lock_verified_files(
@@ -1167,34 +1592,56 @@ fn code_file_manifest(root: &Path, prefix: &Path) -> Result<Vec<InstalledFile>> 
     Ok(files)
 }
 
-fn component(
-    name: &str,
-    version: String,
-    release: &GithubRelease,
-    asset: &GithubAsset,
-    sha256: String,
-    license: &str,
-    path: PathBuf,
-) -> ComponentManifest {
+/// The record of a component downloaded from `offer`, still without its version and path.
+fn component(name: &str, offer: &Offer) -> ComponentManifest {
+    let (upstream_project, license) = match name {
+        YT_DLP => (
+            "https://github.com/yt-dlp/yt-dlp",
+            "The Unlicense; standalone executable includes its upstream runtime dependencies",
+        ),
+        DENO => ("https://github.com/denoland/deno", "MIT"),
+        _ => (
+            "https://ffmpeg.org/",
+            "LGPL-3.0-or-later build selected; see LICENSE.txt retained in the upstream archive",
+        ),
+    };
     ComponentManifest {
         name: name.into(),
-        version,
-        release_tag: release.tag_name.clone(),
-        release_id: release.id,
-        published_at: release.published_at.clone().unwrap_or_default(),
-        source_url: release.html_url.clone(),
-        upstream_project: match name {
-            "yt-dlp" => "https://github.com/yt-dlp/yt-dlp",
-            "Deno" => "https://github.com/denoland/deno",
-            _ => "https://ffmpeg.org/",
-        }
-        .into(),
-        asset_url: asset.browser_download_url.clone(),
-        asset_sha256: sha256,
+        version: String::new(),
+        release_tag: offer.release.tag_name.clone(),
+        release_id: offer.release.id,
+        published_at: offer.release.published_at.clone().unwrap_or_default(),
+        source_url: offer.release.html_url.clone(),
+        upstream_project: upstream_project.into(),
+        asset_url: offer.asset.browser_download_url.clone(),
+        asset_sha256: offer.sha256.clone(),
         license: license.into(),
-        path,
+        path: PathBuf::new(),
     }
 }
+
+/// An answer other than success, with the text that tells it.
+#[derive(Debug)]
+struct HttpStatus {
+    status: u32,
+    text: String,
+}
+
+impl HttpStatus {
+    /// Whether the server answers so for a while only: it is overloaded, limits requests or
+    /// waits for another server.
+    fn is_busy(&self) -> bool {
+        matches!(self.status, 408 | 429 | 500..=599)
+    }
+}
+
+impl std::fmt::Display for HttpStatus {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.text)
+    }
+}
+
+impl std::error::Error for HttpStatus {}
 
 fn github_json<T: serde::de::DeserializeOwned>(
     url: &str,
@@ -1281,32 +1728,23 @@ fn stable_version(tag: &str) -> Option<(u64, u64, u64)> {
     parts.next().is_none().then_some(version)
 }
 
-/// The LGPL build of the pinned FFmpeg release branch, the shared one when both are published.
-/// While the pinned branch is not published, the newest release branch that is published is
-/// taken. The master snapshots in the same release are never used.
+/// The LGPL build of the newest release branch of the pinned FFmpeg major version, the shared one
+/// when both are published. While no branch of that major version is published, the newest release
+/// branch that is published is taken. The master snapshots in the same release are never used.
 fn choose_ffmpeg_asset(release: &GithubRelease) -> Result<GithubAsset> {
-    choose_ffmpeg_branch_asset(release, FFMPEG_BRANCH)
+    choose_ffmpeg_branch_asset(release, FFMPEG_MAJOR)
 }
 
-fn choose_ffmpeg_branch_asset(release: &GithubRelease, pinned: (u32, u32)) -> Result<GithubAsset> {
-    let builds = release
+fn choose_ffmpeg_branch_asset(release: &GithubRelease, pinned: u32) -> Result<GithubAsset> {
+    release
         .assets
         .iter()
         .filter_map(|asset| {
             let (branch, shared) = ffmpeg_branch(&asset.name)?;
-            Some((branch, shared, asset))
+            Some(((branch.0 == pinned, branch, shared), asset))
         })
-        .collect::<Vec<_>>();
-    builds
-        .iter()
-        .filter(|(branch, ..)| *branch == pinned)
-        .max_by_key(|(_, shared, _)| *shared)
-        .or_else(|| {
-            builds
-                .iter()
-                .max_by_key(|(branch, shared, _)| (*branch, *shared))
-        })
-        .map(|(.., asset)| (*asset).clone())
+        .max_by_key(|(rank, _)| *rank)
+        .map(|(_, asset)| asset.clone())
         .ok_or_else(|| {
             anyhow!(
                 "{}",
@@ -1318,18 +1756,15 @@ fn choose_ffmpeg_branch_asset(release: &GithubRelease, pinned: (u32, u32)) -> Re
         })
 }
 
-/// The log text for an asset of another release branch than the pinned one, `None` for the
-/// pinned branch.
+/// The log text for an asset of another major version than the pinned one, `None` for the pinned
+/// one.
 fn ffmpeg_fallback_notice(asset_name: &str) -> Option<String> {
-    (ffmpeg_branch(asset_name).map(|(branch, _)| branch) != Some(FFMPEG_BRANCH)).then(|| {
-        format!(
-            "FFmpeg {}.{} is not published; installing {asset_name}",
-            FFMPEG_BRANCH.0, FFMPEG_BRANCH.1
-        )
-    })
+    ffmpeg_branch(asset_name)
+        .is_none_or(|(branch, _)| branch.0 != FFMPEG_MAJOR)
+        .then(|| format!("FFmpeg {FFMPEG_MAJOR}.x is not published; installing {asset_name}"))
 }
 
-/// The release branch and whether the build is the shared one, for a BtbN asset name such as
+/// The release branch and whether the build is the shared one, for an asset name such as
 /// `ffmpeg-n8.1-latest-win64-lgpl-shared-8.1.zip`. Master snapshots, GPL builds, other platforms
 /// and names whose version differs from their branch give `None`.
 fn ffmpeg_branch(name: &str) -> Option<((u32, u32), bool)> {
@@ -1424,17 +1859,29 @@ fn fetch_bytes(
     let status = easy.response_code()?;
     if !(200..300).contains(&status) {
         let body = String::from_utf8_lossy(&data);
-        bail!(
-            "{}",
-            crate::i18n::ui_format!(
+        return Err(anyhow::Error::new(HttpStatus {
+            status,
+            text: crate::i18n::ui_format!(
                 "GitHub HTTP {status} döndürdü: {0}",
                 "GitHub returned HTTP {status}: {0}",
                 bounded(&body, 2048),
                 status = status
-            )
-        );
+            ),
+        }));
     }
     Ok(data)
+}
+
+/// The one protocol a request for `url` and its redirects may use: HTTPS, and in a test build
+/// plain HTTP to the server of the test on this computer.
+fn allowed_protocol(url: &str) -> Option<std::os::raw::c_long> {
+    if url.starts_with("https://") {
+        Some(curl_sys::CURLPROTO_HTTPS as std::os::raw::c_long)
+    } else if cfg!(test) && url.starts_with("http://127.0.0.1:") {
+        Some(curl_sys::CURLPROTO_HTTP as std::os::raw::c_long)
+    } else {
+        None
+    }
 }
 
 fn configured_easy(
@@ -1442,24 +1889,18 @@ fn configured_easy(
     control: &TransferControl,
     network: &NetworkGovernor,
 ) -> Result<GovernedEasy> {
-    if !url.starts_with("https://") {
+    let Some(protocol) = allowed_protocol(url) else {
         crate::bail_code!(crate::error_codes::TOL_002);
-    }
+    };
     let mut easy = network.wildcard_easy(url, control)?;
     easy.url(url)?;
     easy.useragent(USER_AGENT)?;
-    // libcurl rejects non-HTTPS redirects before opening the redirected connection.
+    // libcurl rejects a redirect to another protocol before opening the redirected connection.
     for option in [
         curl_sys::CURLOPT_PROTOCOLS,
         curl_sys::CURLOPT_REDIR_PROTOCOLS,
     ] {
-        let code = unsafe {
-            curl_sys::curl_easy_setopt(
-                easy.raw(),
-                option,
-                curl_sys::CURLPROTO_HTTPS as std::os::raw::c_long,
-            )
-        };
+        let code = unsafe { curl_sys::curl_easy_setopt(easy.raw(), option, protocol) };
         if code != curl_sys::CURLE_OK {
             bail!(
                 "{}",
@@ -1474,13 +1915,18 @@ fn configured_easy(
     easy.max_redirections(10)?;
     easy.fail_on_error(false)?;
     easy.connect_timeout(Duration::from_secs(30))?;
-    // No total limit: a slow but moving download must be able to finish, a stalled one must not
-    // hang. Below 1 KiB/s for a minute aborts the attempt, which is then resumed.
-    easy.low_speed_limit(1024)?;
-    easy.low_speed_time(Duration::from_secs(60))?;
+    give_up_when_stalled(&mut easy)?;
     easy.ssl_verify_peer(true)?;
     easy.ssl_verify_host(true)?;
     Ok(easy)
+}
+
+/// Ends a transfer that moves less than 1 KiB/s for a minute (seconds in a test build). It has no
+/// total limit: a slow but moving download must be able to finish.
+pub(crate) fn give_up_when_stalled(easy: &mut GovernedEasy) -> Result<()> {
+    easy.low_speed_limit(1024)?;
+    easy.low_speed_time(Duration::from_secs(if cfg!(test) { 5 } else { 60 }))?;
+    Ok(())
 }
 
 fn tools_stopped() -> &'static str {
@@ -1489,9 +1935,9 @@ fn tools_stopped() -> &'static str {
 
 const DOWNLOAD_ATTEMPTS: u32 = 6;
 
-/// Downloads a staged file, resuming from the bytes already on disk after a dropped or stalled
-/// connection. The digest is always computed over the complete file, so a resumed prefix is
-/// never trusted without being verified.
+/// Downloads a file, resuming from the bytes already on disk after a dropped or stalled
+/// connection, a busy server or an earlier install that ended early. The digest is always
+/// computed over the complete file, so what was on disk is never trusted without being verified.
 fn download_verified(
     asset: &GithubAsset,
     destination: &Path,
@@ -1501,6 +1947,16 @@ fn download_verified(
     network: &NetworkGovernor,
     progress: &mut dyn FnMut(ToolProgress),
 ) -> Result<()> {
+    if let Some(size) = complete_download(asset, destination, expected, control) {
+        emit(
+            progress,
+            label,
+            crate::i18n::ui("SHA-256 doğrulandı", "SHA-256 verified"),
+            size,
+            Some(size),
+        );
+        return Ok(());
+    }
     let mut attempt = 1;
     loop {
         let error = match download_attempt(
@@ -1516,13 +1972,17 @@ fn download_verified(
             Err(error) => error,
         };
         let transport = error.downcast_ref::<curl::Error>();
+        let refusal = error.downcast_ref::<HttpStatus>();
+        // The server ignored (CURLE_RANGE_ERROR) or refused the Range request, so the prefix is
+        // useless.
+        let prefix_useless = transport.is_some_and(|error| error.code() == 33)
+            || refusal.is_some_and(|refusal| refusal.status == 416);
         let retryable =
-            !control.stop_requested() && attempt < DOWNLOAD_ATTEMPTS && transport.is_some();
-        if !retryable {
+            transport.is_some() || prefix_useless || refusal.is_some_and(HttpStatus::is_busy);
+        if control.stop_requested() || attempt >= DOWNLOAD_ATTEMPTS || !retryable {
             return Err(error);
         }
-        // CURLE_RANGE_ERROR: the server ignored the Range request, so the prefix is useless.
-        if transport.is_some_and(|error| error.code() == 33) {
+        if prefix_useless {
             fs::remove_file(destination).ok();
         }
         emit(
@@ -1543,6 +2003,22 @@ fn download_verified(
         }
         attempt += 1;
     }
+}
+
+/// The size of `file` when it already is the whole, unchanged file of `asset`.
+fn complete_download(
+    asset: &GithubAsset,
+    file: &Path,
+    expected: &str,
+    control: &TransferControl,
+) -> Option<u64> {
+    let mut file = File::open(file).ok()?;
+    let size = file.metadata().ok()?.len();
+    if asset.size > 0 && asset.size != size {
+        return None;
+    }
+    let actual = sha256_file_controlled(&mut file, Some(control)).ok()?;
+    actual.eq_ignore_ascii_case(expected).then_some(size)
 }
 
 fn download_attempt(
@@ -1621,6 +2097,8 @@ fn download_attempt(
         )
     }
     let mut oversized = false;
+    // The page of a refusal must not get into the file, whose bytes a retry goes on from.
+    easy.fail_on_error(true)?;
     easy.progress(true)?;
     let transfer_result = {
         let mut transfer = easy.transfer();
@@ -1670,25 +2148,27 @@ fn download_attempt(
                 "The tool download could not be written to disk",
             ));
         }
-        return Err(error).with_context(|| {
-            crate::i18n::ui_format!(
-                "{label} HTTPS indirmesi başarısız",
-                "{label} HTTPS download failed",
-                label = label
-            )
-        });
+        if !error.is_http_returned_error() {
+            return Err(error).with_context(|| {
+                crate::i18n::ui_format!(
+                    "{label} HTTPS indirmesi başarısız",
+                    "{label} HTTPS download failed",
+                    label = label
+                )
+            });
+        }
     }
     let status = easy.response_code()?;
     if !(200..300).contains(&status) {
-        bail!(
-            "{}",
-            crate::i18n::ui_format!(
+        return Err(anyhow::Error::new(HttpStatus {
+            status,
+            text: crate::i18n::ui_format!(
                 "{label} indirmesi HTTP {status} döndürdü",
                 "{label} download returned HTTP {status}",
                 label = label,
                 status = status
-            )
-        );
+            ),
+        }));
     }
     file.flush()?;
     file.sync_all()?;
@@ -2074,38 +2554,6 @@ fn write_manifest_file(path: &Path, manifest: &InstallManifest) -> Result<()> {
     Ok(())
 }
 
-fn activate_manifest(paths: &AppPaths, manifest: &InstallManifest) -> Result<()> {
-    let target = paths.tools_dir.join(MANIFEST_FILE);
-    let temporary = paths
-        .tools_dir
-        .join(format!(".{MANIFEST_FILE}.{}.tmp", Uuid::new_v4().simple()));
-    let bytes = serde_json::to_vec_pretty(manifest)?;
-    {
-        let mut file = File::create(&temporary)?;
-        file.write_all(&bytes)?;
-        file.flush()?;
-        file.sync_all()?;
-    }
-    let from = wide_null(&temporary);
-    let to = wide_null(&target);
-    let result = unsafe {
-        MoveFileExW(
-            from.as_ptr(),
-            to.as_ptr(),
-            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
-        )
-    };
-    if result == 0 {
-        let error = std::io::Error::last_os_error();
-        fs::remove_file(&temporary).ok();
-        return Err(error).context(crate::i18n::ui(
-            "Etkin araç manifesti atomik olarak değiştirilemedi",
-            "The active tool manifest could not be replaced atomically",
-        ));
-    }
-    Ok(())
-}
-
 fn read_manifest(path: &Path) -> Result<InstallManifest> {
     let bytes = fs::read(path)?;
     let manifest: InstallManifest = serde_json::from_slice(&bytes)?;
@@ -2240,13 +2688,6 @@ fn empty_status(paths: &AppPaths) -> Vec<ToolInfo> {
         .collect()
 }
 
-fn invalidate_cache(paths: &AppPaths) {
-    STATUS_CACHE
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .remove(&paths.tools_dir);
-}
-
 fn file_stamp(path: &Path) -> Option<(u64, u64)> {
     let metadata = fs::metadata(path).ok()?;
     let modified = metadata.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
@@ -2324,10 +2765,6 @@ fn bounded(value: &str, max: usize) -> String {
     }
     format!("…{}", &value[start..])
 }
-fn wide_null(value: &Path) -> Vec<u16> {
-    crate::winpath::wide_long(value)
-}
-
 struct CleanupDir {
     path: PathBuf,
     armed: bool,
@@ -2434,6 +2871,7 @@ fn cleanup_versions(paths: &AppPaths) -> Result<()> {
 mod tests {
     use super::*;
     use crate::media::stubs::{outcome, Fault};
+    use crate::test_http::{Config, Document, Scripted, Server};
 
     fn write_zip(path: &Path, entries: &[(&str, &[u8])]) {
         let mut zip = zip::ZipWriter::new(File::create(path).unwrap());
@@ -2604,9 +3042,9 @@ mod tests {
         assert!(yt_dlp_tag(&[], NOW, Duration::ZERO).is_err());
     }
 
-    /// A temporary profile that is deleted when the test ends. `status` verifies the installed
-    /// set and keeps its files open in the process-wide toolchain cache, which blocks the
-    /// deletion, so the profile lets that entry go first.
+    /// A temporary profile that is deleted when the test ends. A verified set stays open in the
+    /// process-wide toolchain cache, which blocks the deletion, so the profile lets that entry go
+    /// first.
     struct TestProfile(AppPaths);
 
     impl std::ops::Deref for TestProfile {
@@ -2728,6 +3166,91 @@ mod tests {
         assert!(paths.tools_dir.join("versions").join("new").is_dir());
         assert!(paths.tools_dir.join("versions").join("old").is_dir());
         assert!(!staging.exists());
+    }
+
+    #[test]
+    fn a_set_is_activated_although_a_scanner_still_holds_its_files_for_a_moment() {
+        let paths = test_paths();
+        install_active(&paths, "old", 1_000);
+        let (cleanup, manifest) = stage_candidate(&paths, "new");
+        let hold = |file: PathBuf| {
+            fs::OpenOptions::new()
+                .read(true)
+                .share_mode(windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ)
+                .open(file)
+                .unwrap()
+        };
+        let program = hold(cleanup.path.join("deno").join("deno.exe"));
+        let record = hold(paths.tools_dir.join(MANIFEST_FILE));
+        let scan = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(150));
+            drop(program);
+            thread::sleep(Duration::from_millis(500));
+            drop(record);
+        });
+
+        let installed = install_candidate(
+            &paths,
+            cleanup,
+            manifest,
+            outcome(Fault::None),
+            Previous::KeptReported,
+            &TransferControl::default(),
+            &mut |_| {},
+        );
+
+        scan.join().unwrap();
+        installed.unwrap();
+        assert_eq!(active_id(&paths), "new");
+    }
+
+    #[test]
+    fn the_state_of_the_installed_set_is_told_without_reading_its_files() {
+        let paths = test_paths();
+        install_active(&paths, "set", 1_000);
+        let deno = paths
+            .tools_dir
+            .join("versions")
+            .join("set")
+            .join("deno")
+            .join("deno.exe");
+        let unreadable = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&deno)
+            .unwrap();
+
+        let state = status(&paths);
+
+        drop(unreadable);
+        assert!(state.iter().all(|tool| tool.installed), "{state:?}");
+        fs::remove_file(&deno).unwrap();
+        let state = status(&paths);
+        assert!(state.iter().all(|tool| !tool.installed), "{state:?}");
+    }
+
+    #[test]
+    fn a_changed_tool_is_refused_at_its_first_use_and_its_set_then_counts_as_missing() {
+        let paths = test_paths();
+        install_active(&paths, "set", 1_000);
+        let deno = paths
+            .tools_dir
+            .join("versions")
+            .join("set")
+            .join("deno")
+            .join("deno.exe");
+        fs::write(deno, b"changed").unwrap();
+
+        let error = verified_toolchain(&paths, &TransferControl::default())
+            .err()
+            .expect("a changed program is not run");
+
+        assert_eq!(
+            crate::error_codes::code_of(&error),
+            Some(crate::error_codes::TOL_002),
+            "{error:#}"
+        );
+        assert!(status(&paths).iter().all(|tool| !tool.installed));
     }
 
     #[test]
@@ -2928,15 +3451,15 @@ mod tests {
         fs::create_dir_all(&paths.tools_dir).unwrap();
         let (working, broken) = (installed_tools(true), installed_tools(false));
         let now = at(NOW);
-        let day = SELF_TEST_RETRY_AFTER.as_secs() as i64;
+        let day = AUTOMATIC_RETRY_AFTER.as_secs() as i64;
         let never_fetched = || -> Result<Vec<GithubRelease>> {
             panic!("the release list was fetched although the refresh waits")
         };
         // The self-test failed at the given time; `None`: no failure is remembered.
         let failed_at = |time: Option<i64>| match time {
-            Some(time) => remember_self_test_failure(&paths, time),
+            Some(time) => remember_failure(&paths, time),
             None => {
-                let _ = fs::remove_file(paths.tools_dir.join(SELF_TEST_FAILED_FILE));
+                let _ = fs::remove_file(paths.tools_dir.join(AUTOMATIC_FAILED_FILE));
             }
         };
 
@@ -2976,7 +3499,7 @@ mod tests {
     fn a_failed_automatic_self_test_is_remembered_and_an_activated_set_forgets_it() {
         let paths = test_paths();
         install_active(&paths, "old", 1_000);
-        assert_eq!(self_test_failed_at(&paths), None);
+        assert_eq!(last_failure(&paths), None);
         let before = unix_seconds();
         let (cleanup, manifest) = stage_candidate(&paths, "bad");
         install_candidate(
@@ -2990,7 +3513,7 @@ mod tests {
         )
         .unwrap();
 
-        let failed_at = self_test_failed_at(&paths).expect("the failure is remembered");
+        let failed_at = last_failure(&paths).expect("the failure is remembered");
         assert!((before..=unix_seconds()).contains(&failed_at));
 
         let (cleanup, manifest) = stage_candidate(&paths, "good");
@@ -3006,7 +3529,7 @@ mod tests {
         .unwrap();
 
         assert_eq!(active_id(&paths), "good");
-        assert_eq!(self_test_failed_at(&paths), None);
+        assert_eq!(last_failure(&paths), None);
     }
 
     #[test]
@@ -3029,7 +3552,7 @@ mod tests {
             );
 
             assert!(result.is_err(), "{previous:?}");
-            assert_eq!(self_test_failed_at(&paths), None, "{previous:?}");
+            assert_eq!(last_failure(&paths), None, "{previous:?}");
         }
     }
 
@@ -3037,13 +3560,13 @@ mod tests {
     fn the_time_of_a_failed_self_test_is_read_from_its_file_only_when_it_is_a_number() {
         let paths = test_paths();
         fs::create_dir_all(&paths.tools_dir).unwrap();
-        let file = paths.tools_dir.join(SELF_TEST_FAILED_FILE);
+        let file = paths.tools_dir.join(AUTOMATIC_FAILED_FILE);
 
         fs::write(&file, " 1793000000\r\n").unwrap();
-        assert_eq!(self_test_failed_at(&paths), Some(1_793_000_000));
+        assert_eq!(last_failure(&paths), Some(1_793_000_000));
         for unreadable in ["", "yesterday", "12:30"] {
             fs::write(&file, unreadable).unwrap();
-            assert_eq!(self_test_failed_at(&paths), None, "{unreadable:?}");
+            assert_eq!(last_failure(&paths), None, "{unreadable:?}");
         }
     }
 
@@ -3071,9 +3594,485 @@ mod tests {
         });
 
         assert_eq!(error, stopped);
-        assert_eq!(self_test_failed_at(&paths), None);
+        assert_eq!(last_failure(&paths), None);
         assert_eq!(active_id(&paths), "old");
         assert!(!staging.exists());
+    }
+
+    const FFMPEG_9_1: &str = "ffmpeg-n9.1-latest-win64-lgpl-shared-9.1.zip";
+    const YT_DLP_API: &str = "/repos/yt-dlp/yt-dlp/releases?per_page=10";
+    const DENO_API: &str = "/repos/denoland/deno/releases?per_page=100";
+    const FFMPEG_API: &str = "/repos/FFmpeg-Builds/FFmpeg-Builds/releases/tags/latest";
+
+    fn zip_bytes(entry: &str) -> Vec<u8> {
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        zip.start_file(entry, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(b"contents").unwrap();
+        zip.finish().unwrap().into_inner()
+    }
+
+    fn sha256_hex(bytes: &[u8]) -> String {
+        hex::encode(Sha256::digest(bytes))
+    }
+
+    /// A loopback server in the place of GitHub. Its API lists one release of each project. None
+    /// of the archives holds the program it should, so an install ends right after its downloads
+    /// and no test starts a downloaded file.
+    struct Github {
+        base: String,
+        files: [(&'static str, &'static str, Vec<u8>); 3],
+        server: Server,
+        network: NetworkGovernor,
+        control: TransferControl,
+    }
+
+    impl Github {
+        /// `change` answers a path of the server differently: it gets the address of the server
+        /// and its documents.
+        fn start(change: impl FnOnce(&str, &mut Vec<Document>)) -> Self {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let base = format!("http://{}", listener.local_addr().unwrap());
+            let files = [
+                (YT_DLP, YT_DLP_ASSET, b"not a program".to_vec()),
+                (DENO, DENO_ASSET, zip_bytes("readme.txt")),
+                (FFMPEG, FFMPEG_9_1, zip_bytes("bin/readme.txt")),
+            ];
+            let mut documents: Vec<Document> = files
+                .iter()
+                .map(|(_, asset, bytes)| Self::document(&format!("/files/{asset}"), 200, bytes))
+                .collect();
+            for ((path, tag, listed), (_, asset, bytes)) in [
+                (YT_DLP_API, "2026.10.26", true),
+                (DENO_API, "v2.9.10", true),
+                (FFMPEG_API, "latest", false),
+            ]
+            .iter()
+            .zip(&files)
+            {
+                let release = serde_json::json!({
+                    "id": 7,
+                    "tag_name": tag,
+                    "html_url": format!("{base}/releases/tag/{tag}"),
+                    "published_at": "2020-01-01T00:00:00Z",
+                    "assets": [{
+                        "name": asset,
+                        "size": bytes.len(),
+                        "browser_download_url": format!("{base}/files/{asset}"),
+                        "digest": format!("sha256:{}", sha256_hex(bytes)),
+                    }],
+                });
+                let answer = if *listed {
+                    serde_json::json!([release])
+                } else {
+                    release
+                };
+                documents.push(Self::document(path, 200, answer.to_string().as_bytes()));
+            }
+            change(&base, &mut documents);
+            Self {
+                server: Server::start_on(
+                    listener,
+                    Config {
+                        documents,
+                        ..Config::default()
+                    },
+                ),
+                base,
+                files,
+                network: NetworkGovernor::new(4),
+                control: TransferControl::default(),
+            }
+        }
+
+        fn document(path: &str, status: u16, body: &[u8]) -> Document {
+            Document {
+                path: path.to_owned(),
+                status,
+                headers: Vec::new(),
+                body: body.to_vec(),
+                unframed: false,
+            }
+        }
+
+        fn source(&self) -> Source<'_> {
+            Source {
+                api: &self.base,
+                site: &self.base,
+                network: &self.network,
+                control: &self.control,
+            }
+        }
+
+        /// Asks for the newest set.
+        fn install(&self, paths: &AppPaths, automatic: bool) -> Result<Vec<ToolInfo>> {
+            ensure_from(&self.source(), paths, true, automatic, &mut |_| {})
+        }
+
+        /// How often the files of yt-dlp, Deno and FFmpeg were requested.
+        fn downloads(&self) -> [usize; 3] {
+            let requests = self.server.requests();
+            [YT_DLP_ASSET, DENO_ASSET, FFMPEG_9_1].map(|asset| {
+                requests
+                    .iter()
+                    .filter(|request| request.path == format!("/files/{asset}"))
+                    .count()
+            })
+        }
+
+        /// An active set whose components `held` came from the very files this server offers.
+        fn activate_set_with(&self, paths: &AppPaths, held: &[&str]) {
+            let root = paths.tools_dir.join("versions").join("old");
+            let mut manifest = fake_set("old", 1_000, &root);
+            for (name, _, bytes) in self.files.iter().filter(|(name, ..)| held.contains(name)) {
+                for component in &mut manifest.components {
+                    if component.name == *name {
+                        component.asset_sha256 = sha256_hex(bytes);
+                    }
+                }
+            }
+            write_manifest_file(&root.join("install-manifest.json"), &manifest).unwrap();
+            activate_manifest(paths, &manifest).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_failure_after_the_downloads_waits_a_day_and_does_not_fetch_the_same_files_again() {
+        let paths = test_paths();
+        install_active(&paths, "old", 1_000);
+        let github = Github::start(|_, _| {});
+
+        let state = github
+            .install(&paths, true)
+            .expect("the failure of an automatic refresh is only logged");
+
+        assert!(state
+            .iter()
+            .all(|tool| tool.installed && tool.version.starts_with("old ")));
+        assert_eq!(github.downloads(), [1, 1, 1]);
+        for at_start in [true, false] {
+            assert_eq!(due_install(&paths, unix_seconds(), at_start), None);
+        }
+        github
+            .install(&paths, false)
+            .expect_err("the failure of an install the user asked for is reported");
+        assert_eq!(github.downloads(), [1, 1, 1], "the kept files are used");
+        assert_eq!(active_id(&paths), "old");
+    }
+
+    #[test]
+    fn a_component_the_active_set_holds_already_is_not_downloaded() {
+        let paths = test_paths();
+        let github = Github::start(|_, _| {});
+        github.activate_set_with(&paths, &[DENO]);
+
+        github.install(&paths, true).unwrap();
+
+        assert_eq!(github.downloads(), [1, 0, 1]);
+    }
+
+    #[test]
+    fn a_set_that_is_the_newest_already_starts_its_week_anew_without_a_download() {
+        let paths = test_paths();
+        let github = Github::start(|_, _| {});
+        github.activate_set_with(&paths, &[YT_DLP, DENO, FFMPEG]);
+        assert_eq!(due_install(&paths, unix_seconds(), false), Some(true));
+
+        let state = github.install(&paths, true).unwrap();
+
+        assert!(state.iter().all(|tool| tool.installed));
+        assert_eq!(active_id(&paths), "old");
+        assert_eq!(github.downloads(), [0, 0, 0]);
+        assert_eq!(due_install(&paths, unix_seconds(), false), None);
+    }
+
+    #[test]
+    fn an_outage_of_deno_does_not_hold_back_a_new_yt_dlp_while_a_set_is_installed() {
+        for (outage, requested) in [
+            (DENO_API.to_owned(), [1, 0, 1]),
+            (format!("/files/{DENO_ASSET}"), [1, 1, 1]),
+        ] {
+            let github = Github::start(|_, documents| {
+                documents.retain(|document| document.path != outage);
+                documents.push(Github::document(&outage, 404, b"gone"));
+            });
+            let paths = test_paths();
+            install_active(&paths, "old", 1_000);
+            github.install(&paths, true).unwrap();
+            assert_eq!(github.downloads(), requested, "{outage}");
+
+            let empty = test_paths();
+            assert!(github.install(&empty, true).is_err(), "{outage}");
+        }
+    }
+
+    #[test]
+    fn the_files_of_the_active_set_are_taken_over_with_their_record() {
+        let paths = test_paths();
+        let github = Github::start(|_, _| {});
+        github.activate_set_with(&paths, &[DENO]);
+        let active = ActiveSet {
+            manifest: read_manifest(&paths.tools_dir.join(MANIFEST_FILE)).unwrap(),
+            _locked: verified_toolchain(&paths, &TransferControl::default()).unwrap(),
+        };
+        let staging = paths.tools_dir.join(".staging-new");
+
+        let record = stage_component(
+            &github.source(),
+            &paths,
+            &staging,
+            DENO,
+            Origin::of(DENO, deno_offer(&github.source()).unwrap(), Some(&active)),
+            &mut |_| {},
+        )
+        .unwrap();
+
+        assert_eq!(
+            fs::read(staging.join("deno").join("deno.exe")).unwrap(),
+            b"old Deno"
+        );
+        assert_eq!(record.asset_sha256, sha256_hex(&github.files[1].2));
+        assert_eq!(record.asset_url, "https://example.invalid/asset");
+    }
+
+    #[test]
+    fn a_refresh_without_a_connection_is_only_logged_and_one_the_user_asked_for_is_reported() {
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", closed.local_addr().unwrap());
+        drop(closed);
+        let (network, control) = (NetworkGovernor::new(4), TransferControl::default());
+        let offline = Source {
+            api: &base,
+            site: &base,
+            network: &network,
+            control: &control,
+        };
+        let paths = test_paths();
+        install_active(&paths, "old", 1_000);
+
+        let state = ensure_from(&offline, &paths, true, true, &mut |_| {}).unwrap();
+
+        assert!(state.iter().all(|tool| tool.installed));
+        assert_eq!(
+            due_install(&paths, unix_seconds(), false),
+            Some(true),
+            "nothing was downloaded, so the next check tries again"
+        );
+        assert!(ensure_from(&offline, &paths, true, false, &mut |_| {}).is_err());
+        let empty = test_paths();
+        assert!(ensure_from(&offline, &empty, false, true, &mut |_| {}).is_err());
+    }
+
+    #[test]
+    fn a_damaged_set_is_fetched_again_although_nobody_forces_it() {
+        let paths = test_paths();
+        let github = Github::start(|_, _| {});
+        github.activate_set_with(&paths, &[YT_DLP, DENO, FFMPEG]);
+        let program = paths
+            .tools_dir
+            .join("versions")
+            .join("old")
+            .join("yt-dlp")
+            .join("yt-dlp.exe");
+        fs::write(program, b"changed").unwrap();
+
+        assert!(ensure_from(&github.source(), &paths, false, false, &mut |_| {}).is_err());
+
+        assert_eq!(
+            github.downloads(),
+            [1, 1, 1],
+            "nothing of the damaged set is taken over"
+        );
+    }
+
+    #[test]
+    fn the_release_pages_stand_in_for_an_api_that_refuses_to_answer() {
+        let github = Github::start(|base, documents| {
+            let sha256 = |asset: &str| {
+                let path = format!("/files/{asset}");
+                let file = documents.iter().find(|document| document.path == path);
+                sha256_hex(&file.unwrap().body)
+            };
+            let sums = [YT_DLP_ASSET, DENO_ASSET, FFMPEG_9_1]
+                .map(|asset| format!("{}  {asset}\n", sha256(asset)));
+            documents.retain(|document| !document.path.starts_with("/repos/"));
+            for api in [YT_DLP_API, DENO_API, FFMPEG_API] {
+                documents.push(Github::document(api, 403, b"API rate limit exceeded"));
+            }
+            for (project, tag, file, sums) in [
+                ("yt-dlp/yt-dlp", "2026.10.26", YT_DLP_SUMS, &sums[0]),
+                ("denoland/deno", "v2.9.10", DENO_SUMS, &sums[1]),
+                (FFMPEG_PROJECT, "latest", FFMPEG_SUMS, &sums[2]),
+            ] {
+                let mut latest = Github::document(&format!("/{project}/releases/latest"), 302, b"");
+                latest.headers = vec![format!("Location: {base}/{project}/releases/tag/{tag}")];
+                documents.push(latest);
+                documents.push(Github::document(
+                    &format!("/{project}/releases/download/{tag}/{file}"),
+                    200,
+                    sums.as_bytes(),
+                ));
+            }
+        });
+        let source = github.source();
+
+        let listed =
+            release_list(&source, "yt-dlp/yt-dlp", 10, &[YT_DLP_ASSET, YT_DLP_SUMS]).unwrap();
+        // Its age counts from two days after the date in its tag.
+        let settled = |now| yt_dlp_release(listed_again(&source), at(now), THREE_DAYS);
+        assert!(settled("2026-10-30T23:59:59Z").is_err());
+        assert_eq!(
+            settled("2026-10-31T00:00:00Z").unwrap().tag_name,
+            "2026.10.26"
+        );
+        let release = listed.into_iter().next().unwrap();
+        let asset = exact_asset(&release, YT_DLP_ASSET).unwrap();
+        let yt_dlp = Offer::new(&source, YT_DLP, release, asset, YT_DLP_SUMS).unwrap();
+        let deno = deno_offer(&source).unwrap();
+        let ffmpeg = ffmpeg_offer(&source).unwrap();
+
+        for (offer, project, tag, (_, asset, bytes)) in [
+            (yt_dlp, "yt-dlp/yt-dlp", "2026.10.26", &github.files[0]),
+            (deno, "denoland/deno", "v2.9.10", &github.files[1]),
+            (ffmpeg, FFMPEG_PROJECT, "latest", &github.files[2]),
+        ] {
+            assert_eq!(
+                offer.asset.browser_download_url,
+                format!("{}/{project}/releases/download/{tag}/{asset}", github.base)
+            );
+            assert_eq!(offer.sha256, sha256_hex(bytes), "{asset}");
+        }
+    }
+
+    fn listed_again(source: &Source) -> Vec<GithubRelease> {
+        release_list(source, "yt-dlp/yt-dlp", 10, &[YT_DLP_ASSET, YT_DLP_SUMS]).unwrap()
+    }
+
+    /// Downloads `/file` of `server`, which has these `contents`, to `file`.
+    fn download_from(server: &Server, contents: &[u8], file: &Path) -> Result<()> {
+        download_verified(
+            &GithubAsset {
+                name: "file".into(),
+                browser_download_url: server.url("/file"),
+                size: contents.len() as u64,
+                digest: None,
+            },
+            file,
+            &sha256_hex(contents),
+            "file",
+            &TransferControl::default(),
+            &NetworkGovernor::new(4),
+            &mut |_| {},
+        )
+    }
+
+    #[test]
+    fn a_busy_server_is_asked_again_and_a_missing_file_is_not() {
+        let folder = crate::test_http::TempDir::new("tool-download");
+        let file = folder.0.join("file");
+        let busy = Server::start(Config {
+            scripted: vec![Scripted {
+                status: 503,
+                retry_after: None,
+            }],
+            documents: vec![Github::document("/file", 200, b"the file")],
+            ..Config::default()
+        });
+        download_from(&busy, b"the file", &file).unwrap();
+        assert_eq!(fs::read(&file).unwrap(), b"the file");
+        assert_eq!(busy.requests().len(), 2);
+
+        let missing = Server::start(Config {
+            documents: vec![Github::document("/file", 404, b"not found")],
+            ..Config::default()
+        });
+        let error = download_from(&missing, b"another file", &file).unwrap_err();
+        assert!(format!("{error:#}").contains("404"), "{error:#}");
+        assert_eq!(missing.requests().len(), 1);
+        assert!(
+            !fs::read(&file).unwrap().ends_with(b"not found"),
+            "the page of the refusal is no part of the file"
+        );
+    }
+
+    #[test]
+    fn a_kept_download_is_used_only_while_it_is_whole_and_unchanged() {
+        let folder = crate::test_http::TempDir::new("tool-kept");
+        let file = folder.0.join("file");
+        let server = Server::start(Config {
+            documents: vec![Github::document("/file", 200, b"the file")],
+            ..Config::default()
+        });
+        fs::write(&file, b"THE FILE").unwrap();
+        download_from(&server, b"the file", &file).unwrap();
+        assert_eq!(fs::read(&file).unwrap(), b"the file");
+        assert_eq!(server.requests().len(), 1);
+        download_from(&server, b"the file", &file).unwrap();
+        assert_eq!(server.requests().len(), 1);
+    }
+
+    #[test]
+    fn the_application_fetches_a_missing_set_and_refreshes_one_that_is_a_week_old() {
+        let day = 24 * 60 * 60;
+        let now = 1_800_000_000;
+        let empty = test_paths();
+        assert_eq!(due_install(&empty, now, true), Some(false));
+        assert_eq!(due_install(&empty, now, false), Some(false));
+        remember_failure(&empty, now - 60 * 60);
+        assert_eq!(due_install(&empty, now, true), Some(false));
+        assert_eq!(due_install(&empty, now, false), None);
+        assert_eq!(due_install(&empty, now + day, false), Some(false));
+
+        let paths = test_paths();
+        install_active(&paths, "set", now - 7 * day);
+        assert_eq!(due_install(&paths, now - 1, true), None);
+        assert_eq!(due_install(&paths, now, false), Some(true));
+        remember_failure(&paths, now - 60 * 60);
+        assert_eq!(due_install(&paths, now, true), None);
+        assert_eq!(due_install(&paths, now + day, true), Some(true));
+    }
+
+    #[test]
+    fn an_automatic_refresh_of_a_working_set_shows_neither_progress_nor_a_result() {
+        // Not a `TestProfile`: the log of the application stays open until the process ends.
+        let root = std::env::temp_dir().join(format!("ssdownload-tools-app-{}", Uuid::new_v4()));
+        let paths = AppPaths::new(root.clone()).unwrap();
+        install_active(&paths, "old", 1_000);
+        // A failure that just happened holds the refresh back, so it ends without a request.
+        remember_failure(&paths, unix_seconds());
+        let app = crate::app::App::open(paths.clone()).unwrap();
+        app.dispatch(crate::model::Action::InstallTools {
+            request_id: None,
+            force_update: true,
+            automatic: true,
+        })
+        .unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(60);
+        loop {
+            let snapshot = app.snapshot();
+            assert!(snapshot.tool_progress.is_none());
+            if !snapshot.installing_tools {
+                let ready = crate::i18n::ui(
+                    "Video ve ses desteği hazır.",
+                    "Video and audio support is ready.",
+                );
+                assert!(snapshot
+                    .messages
+                    .iter()
+                    .all(|message| message.text != ready));
+                assert!(snapshot.tools_error.is_none());
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(20));
+        }
+        app.shutdown();
+        TOOLCHAIN_CACHE
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&paths.tools_dir);
+        drop(app);
+        fs::remove_dir_all(root).ok();
     }
 
     #[test]
@@ -3127,9 +4126,9 @@ mod tests {
         .unwrap()
     }
 
-    /// The assets of a BtbN `latest` release: the master snapshot and each branch in `branches`,
-    /// in the GPL and LGPL, static and shared flavours, next to other platforms.
-    fn btbn_assets(branches: &[&str], master: bool) -> Vec<String> {
+    /// The assets of an FFmpeg-Builds `latest` release: the master snapshot and each branch in
+    /// `branches`, in the GPL and LGPL, static and shared flavours, next to other platforms.
+    fn ffmpeg_assets(branches: &[&str], master: bool) -> Vec<String> {
         let mut names = vec!["checksums.sha256".to_owned()];
         if master {
             for flavour in ["gpl", "gpl-shared", "lgpl", "lgpl-shared"] {
@@ -3156,7 +4155,7 @@ mod tests {
         names
     }
 
-    fn chosen(names: &[String], pinned: (u32, u32)) -> Result<String> {
+    fn chosen(names: &[String], pinned: u32) -> Result<String> {
         let release = release_from("latest", false, false, names);
         choose_ffmpeg_branch_asset(&release, pinned).map(|asset| asset.name)
     }
@@ -3166,17 +4165,17 @@ mod tests {
     }
 
     #[test]
-    fn ffmpeg_comes_from_the_pinned_branch_and_not_from_a_newer_branch_or_master() {
-        let names = btbn_assets(&["8.1", "9.0"], true);
+    fn ffmpeg_comes_from_the_pinned_version_and_not_from_a_newer_one_or_master() {
+        let names = ffmpeg_assets(&["8.1", "9.0"], true);
         let release = release_from("latest", false, false, &names);
-        let asset = choose_ffmpeg_branch_asset(&release, (8, 1)).unwrap();
+        let asset = choose_ffmpeg_branch_asset(&release, 8).unwrap();
         assert_eq!(asset.name, "ffmpeg-n8.1-latest-win64-lgpl-shared-8.1.zip");
         assert_eq!(
             asset.browser_download_url,
             "https://github.com/o/r/releases/download/latest/ffmpeg-n8.1-latest-win64-lgpl-shared-8.1.zip"
         );
         assert_eq!(
-            chosen(&names, (9, 0)).unwrap(),
+            chosen(&names, 9).unwrap(),
             "ffmpeg-n9.0-latest-win64-lgpl-shared-9.0.zip"
         );
     }
@@ -3189,27 +4188,27 @@ mod tests {
             "ffmpeg-n9.0-latest-win64-lgpl-shared-9.0.zip",
         ]);
         assert_eq!(
-            chosen(&names, (8, 1)).unwrap(),
+            chosen(&names, 8).unwrap(),
             "ffmpeg-n8.1-latest-win64-lgpl-8.1.zip"
         );
     }
 
     #[test]
-    fn a_missing_pinned_branch_gives_way_to_the_newest_release_branch_that_is_published() {
-        let names = btbn_assets(&["8.0", "9.0"], true);
+    fn a_missing_pinned_version_gives_way_to_the_newest_release_branch_that_is_published() {
+        let names = ffmpeg_assets(&["7.1", "9.0"], true);
         assert_eq!(
-            chosen(&names, (8, 1)).unwrap(),
+            chosen(&names, 8).unwrap(),
             "ffmpeg-n9.0-latest-win64-lgpl-shared-9.0.zip"
         );
-        let names = btbn_assets(&["7.1", "8.0"], true);
+        let names = ffmpeg_assets(&["7.0", "7.1"], true);
         assert_eq!(
-            chosen(&names, (8, 1)).unwrap(),
-            "ffmpeg-n8.0-latest-win64-lgpl-shared-8.0.zip"
+            chosen(&names, 8).unwrap(),
+            "ffmpeg-n7.1-latest-win64-lgpl-shared-7.1.zip"
         );
         // Branches are ordered by number, not as text.
-        let names = btbn_assets(&["9.0", "10.0"], false);
+        let names = ffmpeg_assets(&["9.0", "10.0"], false);
         assert_eq!(
-            chosen(&names, (8, 1)).unwrap(),
+            chosen(&names, 8).unwrap(),
             "ffmpeg-n10.0-latest-win64-lgpl-shared-10.0.zip"
         );
     }
@@ -3222,15 +4221,15 @@ mod tests {
             "ffmpeg-n8.0-latest-win64-lgpl-shared-8.0.zip",
         ]);
         assert_eq!(
-            chosen(&names, (8, 1)).unwrap(),
+            chosen(&names, 7).unwrap(),
             "ffmpeg-n9.0-latest-win64-lgpl-shared-9.0.zip"
         );
     }
 
     #[test]
     fn a_release_with_only_master_snapshots_installs_nothing() {
-        assert!(chosen(&btbn_assets(&[], true), (8, 1)).is_err());
-        assert!(chosen(&owned(&["checksums.sha256"]), (8, 1)).is_err());
+        assert!(chosen(&ffmpeg_assets(&[], true), 8).is_err());
+        assert!(chosen(&owned(&["checksums.sha256"]), 8).is_err());
     }
 
     #[test]
@@ -3245,13 +4244,13 @@ mod tests {
             "ffmpeg-n8-latest-win64-lgpl-shared-8.zip",
             "ffmpeg-n8.1.2-latest-win64-lgpl-shared-8.1.2.zip",
         ]);
-        assert!(chosen(&names, (8, 1)).is_err());
+        assert!(chosen(&names, 8).is_err());
     }
 
     #[test]
-    fn the_pin_decides_which_branch_the_installer_takes() {
-        let pinned = format!("{}.{}", FFMPEG_BRANCH.0, FFMPEG_BRANCH.1);
-        let names = btbn_assets(&[&pinned, "99.0", "0.1"], true);
+    fn the_pin_decides_which_version_the_installer_takes() {
+        let pinned = format!("{FFMPEG_MAJOR}.0");
+        let names = ffmpeg_assets(&[&pinned, "99.0", "0.1"], true);
         let asset = choose_ffmpeg_asset(&release_from("latest", false, false, &names)).unwrap();
         assert_eq!(
             asset.name,
@@ -3260,12 +4259,20 @@ mod tests {
     }
 
     #[test]
-    fn only_a_build_of_another_branch_than_the_pin_counts_as_a_fallback() {
-        let pinned = format!("{}.{}", FFMPEG_BRANCH.0, FFMPEG_BRANCH.1);
-        let older = format!("{}.1", FFMPEG_BRANCH.0 - 1);
-        let newer = format!("{}.0", FFMPEG_BRANCH.0 + 1);
+    fn ffmpeg_9_is_installed_in_its_newest_minor_version() {
+        let names = ffmpeg_assets(&["8.1", "9.1", "9.2", "10.0"], true);
+        let asset = choose_ffmpeg_asset(&release_from("latest", false, false, &names)).unwrap();
+        assert_eq!(asset.name, "ffmpeg-n9.2-latest-win64-lgpl-shared-9.2.zip");
+        assert_eq!(ffmpeg_fallback_notice(&asset.name), None);
+    }
+
+    #[test]
+    fn only_a_build_of_another_version_than_the_pin_counts_as_a_fallback() {
+        let pinned = format!("{FFMPEG_MAJOR}.0");
+        let older = format!("{}.1", FFMPEG_MAJOR - 1);
+        let newer = format!("{}.0", FFMPEG_MAJOR + 1);
         let installed = |branches: &[&str]| {
-            let names = btbn_assets(branches, true);
+            let names = ffmpeg_assets(branches, true);
             choose_ffmpeg_asset(&release_from("latest", false, false, &names))
                 .unwrap()
                 .name
@@ -3280,7 +4287,7 @@ mod tests {
             let name = installed(&branches);
             let notice = ffmpeg_fallback_notice(&name).expect("a fallback is noted");
             assert!(
-                notice.contains(&name) && notice.contains(&pinned),
+                notice.contains(&name) && notice.contains(&format!("{FFMPEG_MAJOR}.x")),
                 "{notice}"
             );
         }

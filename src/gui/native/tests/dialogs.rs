@@ -250,7 +250,8 @@ fn every_field_of_every_dialog_has_a_name_for_screen_readers() {
     let advanced = || settings_kind(UiMode::Advanced);
     let playlist = || DialogKind::Progress(ProgressFields::new(vec!["a".into(), "b".into()]));
     let wizard = || wizard_kind(false);
-    let kinds: [(&str, fn() -> DialogKind); 16] = [
+    type Opened = (&'static str, fn() -> DialogKind);
+    let kinds: [Opened; 16] = [
         ("New download", add_kind),
         ("Settings, basic", simple),
         ("Settings, advanced", advanced),

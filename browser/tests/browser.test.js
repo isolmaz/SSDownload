@@ -1429,7 +1429,7 @@ for (const [label, options, expected = {}] of [
   ["several regular stores", { stores: [{ id: "0", tabIds: [7] }, { id: "2", tabIds: [8] }], tabs: [{ id: 7, incognito: false }, { id: 8, incognito: false }] }, { code: "SSD-EXT-001" }],
   ["no regular tab open", { tabs: [{ id: 9, incognito: true }] }, { code: "SSD-EXT-001" }],
   ["no store list", { stores: null }, { code: "SSD-EXT-001" }],
-  ["consent recorded for another store", { scopes: [{ site: "https://site.example", storeId: "1" }] }, { code: "SSD-EXT-001" }],
+  ["consent recorded for another store", { scopes: [{ site: "https://site.example", storeId: "2" }] }, { code: "SSD-EXT-001" }],
   ["more cookies than the app takes", { cookies: Array.from({ length: 501 }, (_, index) => cookieFor(`c${index}`)) }, { code: "SSD-EXT-001", reads: true }],
   ["a failing cookie read", { getAll: () => { throw new Error("cookie store unavailable"); } }, { reads: true }],
 ]) test(`a takeover from a consented site whose cookies cannot be verified (${label}) stays in the browser`, async () => {
@@ -2479,6 +2479,7 @@ function contentHarness(options = {}) {
   const context = vm.createContext({
     browser: {
       i18n: i18nApi(options.browserLanguage),
+      extension: { inIncognitoContext: options.incognito === true },
       runtime: { get id() { return alive ? "test-extension" : undefined; }, sendMessage(value) {
         if (!alive) throw new Error("Extension context invalidated.");
         sent.push(value); const reply = options.reply; return Promise.resolve(typeof reply === "function" ? reply(value) : reply);
@@ -2565,6 +2566,33 @@ test("hiding on this site stores the host next to the popup's list", async () =>
   // The write is made in the content script's realm, so it is compared as data.
   assert.deepEqual(JSON.parse(JSON.stringify(h.storageWrites)), [{ hiddenHosts: ["site.example"] }]);
   assert.deepEqual(h.tiles(), [], "the tile goes at once, before the stored list comes back");
+});
+
+test("hiding on this site in an incognito tab is left to the worker and stores nothing itself", async () => {
+  const ready = hiddenInPrivate => ({ status: "ready", usageModes: { video: true, file: true, audio: true }, tabHost: "site.example", hiddenInPrivate });
+  const h = contentHarness({ incognito: true, reply: message => message.event === "usage-modes" ? ready(false) : { ok: true } });
+  await new Promise(resolve => setImmediate(resolve));
+  h.gesture(h.tiles()[0].options);
+  h.gesture(h.menu().childNodes[2]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(h.tiles(), []);
+  assert.deepEqual(h.storageWrites, []);
+  assert.equal(h.sent.filter(message => message.event === "hide-site").length, 1);
+  const told = value => h.runtimeMessages.listeners[0]({ channel: "ssdownload-background", command: "usage-modes", ...ready(value) });
+  told(true);
+  assert.deepEqual(h.tiles(), []);
+  told(false);
+  assert.equal(h.tiles().length, 1, "the popup's switch undoes it without a reload");
+});
+
+test("a site hidden in an incognito tab shows no button before the worker has named it", async () => {
+  let answer;
+  const h = contentHarness({ incognito: true, reply: message => message.event === "usage-modes" ? new Promise(resolve => { answer = resolve; }) : { ok: true } });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(h.tiles(), []);
+  answer({ status: "ready", usageModes: { video: true, file: true, audio: true }, tabHost: "site.example", hiddenInPrivate: true });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(h.tiles(), []);
 });
 
 test("a site hidden from the tile shows its button again once the popup's switch is turned back", async () => {

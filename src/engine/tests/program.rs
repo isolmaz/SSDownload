@@ -125,6 +125,36 @@ fn a_file_completed_from_its_record_gets_the_program_the_first_time_only() {
 }
 
 #[test]
+fn a_synchronized_file_gets_the_program_when_its_content_is_new() {
+    let root = TempDir::new("file-program-sync");
+    let server = FileServer::start(vec![("/mirror.bin".into(), b"12345".to_vec(), false)]);
+    let engine = open(&root);
+    let id = Uuid::new_v4().to_string();
+    let mut settings = with_program(engine.snapshot().settings, &root);
+    let destination = settings.download_dir.join("mirror.bin");
+    fs::create_dir_all(&settings.download_dir).unwrap();
+    settings.synchronization_policies.push(SyncPolicy {
+        id: id.clone(),
+        url: server.url("/mirror.bin"),
+        destination: destination.clone(),
+        interval_minutes: 60,
+        overwrite: true,
+        ..Default::default()
+    });
+    engine.update_settings(settings).unwrap();
+    // The second run finds the same content. The third one starts when the second has ended.
+    for _ in 0..3 {
+        wait_until("a synchronization to start", || {
+            engine.run_synchronization(id.clone()).is_ok()
+        });
+    }
+    wait_until("the program", || !seen(&root).is_empty());
+    engine.shutdown();
+    thread::sleep(Duration::from_millis(600));
+    assert_eq!(seen(&root), [format!("5 {}", destination.display())]);
+}
+
+#[test]
 fn a_program_that_cannot_be_started_is_reported_and_the_file_stays_complete() {
     let root = TempDir::new("file-program-missing");
     let server = FileServer::start(vec![("/a.bin".into(), b"12345".to_vec(), false)]);

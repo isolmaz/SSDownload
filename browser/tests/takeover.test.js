@@ -131,6 +131,44 @@ test("a file that answers a form stays in the browser, also behind a redirect", 
   assert.deepEqual(h.downloads.calls, [], "the browser's downloads are not touched");
 });
 
+// ---- a worker that stops before the desktop has answered
+
+const FILM = { url: "https://files.example/film.mkv", filename: "C:\\Users\\me\\Downloads\\film.mkv", bytesReceived: 4096 };
+// The desktop is still starting, say, when the browser ends the worker that asked it.
+async function stoppedWhileAsking(options) {
+  const h = await openBrowser(options);
+  h.desktop.add = () => new Promise(() => {});
+  await h.downloads.start(FILM);
+  assert.equal(h.adds().length, 1, "the desktop was asked");
+  return h;
+}
+
+for (const [label, prepare] of [
+  ["never got it", h => { h.desktop.status = () => ({ found: false }); }],
+  ["is not running", h => { h.desktop.running = false; }]
+]) test(`a paused download goes on in the browser when the desktop ${label}`, async () => {
+  const h = await stoppedWhileAsking();
+  assert.deepEqual(states(h), [[FILM.url, "in_progress", true]]);
+  prepare(h);
+  await h.restart();
+  await h.settle();
+  assert.deepEqual(states(h), [[FILM.url, "in_progress", false]]);
+  const calls = h.downloads.calls.length;
+  await h.restart();
+  await h.settle();
+  assert.equal(h.downloads.calls.length, calls, "it is the browser's download from then on");
+});
+
+for (const firefox of [false, true]) test(`a download the desktop took over goes from ${firefox ? "Firefox" : "Chrome"} although its worker never heard the answer`, async () => {
+  const h = await stoppedWhileAsking({ firefox });
+  await h.restart();
+  await h.settle();
+  assert.deepEqual(states(h), [[FILM.url, "in_progress", !firefox]], "the job has no byte yet");
+  h.desktop.status = received;
+  await h.advance(60000);
+  assert.deepEqual(states(h), []);
+});
+
 // ---- Firefox
 
 // A file its server gives out once, to the request the browser has already made.
@@ -190,4 +228,51 @@ test("a download in a Firefox container is handed over with that container's coo
   await h.click(h.entry("Allow session cookies for this site"));
   await h.downloads.start({ ...ONCE, referrer: "https://site.example/page", cookieStoreId: "firefox-container-1" });
   assert.deepEqual(h.adds().map(({ session_cookies: jar }) => jar?.map(value => value.value)), [["firefox-container-1"]]);
+});
+
+for (const [label, change] of [
+  ["finished", { state: "complete" }],
+  ["was cancelled", { state: "interrupted", canResume: false, error: "USER_CANCELED" }],
+  ["was paused by the user", { state: "interrupted", paused: true, canResume: true, error: "USER_CANCELED" }]
+]) test(`in Firefox a download that ${label} while the desktop was asked what it takes is not handed over`, async () => {
+  const h = await openBrowser({ firefox: true });
+  await h.advance(120000);
+  Object.defineProperty(h.desktop, "capabilities", { get() { for (const { id } of h.downloads.list()) h.downloads.change(id, change); return {}; } });
+  await h.downloads.start({ ...ONCE, bytesReceived: 4096 });
+  assert.equal(h.downloads.list()[0].state, change.state, "the desktop was asked");
+  assert.deepEqual(h.adds(), []);
+  await h.advance(60000);
+  assert.deepEqual(h.downloads.calls, []);
+});
+
+// Version 1.12.1 paused its copy in Firefox as well, and its entries name no start time.
+async function withEarlierEntry(status, host = "files.example") {
+  const h = await openBrowser({ firefox: true });
+  const downloadId = await h.downloads.start({ url: "https://files.example/film.raw", filename: "film.raw", bytesReceived: 4096 });
+  h.downloads.change(downloadId, { state: "interrupted", paused: true, canResume: true, error: "USER_CANCELED" });
+  h.storage.local.takeovers = [{ downloadId, requestId: "earlier", host }];
+  h.desktop.status = status;
+  await h.restart();
+  await h.settle();
+  return h;
+}
+
+test("in Firefox a paused copy of an earlier version goes on when its job failed", async () => {
+  let status = () => ({ found: true, state: "queued", received: false });
+  const h = await withEarlierEntry(id => status(id));
+  assert.deepEqual(states(h), [["https://files.example/film.raw", "interrupted", true]], "its job still waits");
+  status = failed;
+  await h.advance(60000);
+  assert.deepEqual(states(h), [["https://files.example/film.raw", "in_progress", false]]);
+  assert.deepEqual(h.notices(), ["SSDownload could not receive this file, so the browser continues the download."]);
+  assert.deepEqual(h.storage.local.takeovers, []);
+});
+
+test("in Firefox an entry of an earlier version never touches a download of another server nor deletes one", async () => {
+  for (const [status, host] of [[failed, "other.example"], [received, "files.example"]]) {
+    const h = await withEarlierEntry(status, host);
+    await h.advance(60000);
+    assert.deepEqual(states(h), [["https://files.example/film.raw", "interrupted", true]]);
+    assert.deepEqual(h.storage.local.takeovers, []);
+  }
 });

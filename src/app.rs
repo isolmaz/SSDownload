@@ -557,7 +557,7 @@ impl App {
                         Err(error) => {
                             let code =
                                 crate::error_codes::code_of(&error).map(|code| code.to_string());
-                            let text = crate::logging::sanitize(&format!("{error:#}"));
+                            let text = crate::logging::sanitize(&analysis_failure_text(&error));
                             ui.inspect_error = Some(text.clone());
                             ui.inspect_error_code = code;
                             (text, true)
@@ -999,6 +999,8 @@ impl App {
                     );
                 }
                 let tools_control = TransferControl::default();
+                // An automatic refresh of a working set shows no progress and no result.
+                let quiet = automatic && tools::status(self.paths()).iter().all(|t| t.installed);
                 {
                     let mut ui = self.inner.ui.lock().unwrap_or_else(|e| e.into_inner());
                     if ui.installing_tools {
@@ -1023,7 +1025,7 @@ impl App {
                     ui.tools_error = None;
                     ui.installing_tools = true;
                     ui.tools_control = Some(tools_control.clone());
-                    ui.tool_progress = Some(ToolProgress {
+                    ui.tool_progress = (!quiet).then(|| ToolProgress {
                         message: crate::i18n::ui(
                             "Yayın bilgileri kontrol ediliyor…",
                             "Checking release information…",
@@ -1046,6 +1048,9 @@ impl App {
                                     &governor,
                                     &tools_control,
                                     &mut |progress| {
+                                        if quiet {
+                                            return;
+                                        }
                                         app.inner
                                             .ui
                                             .lock()
@@ -1073,6 +1078,10 @@ impl App {
                             ui.tools_control = None;
                             ui.tools = tools::status(app.paths());
                             match result {
+                                Ok(installed) if quiet => {
+                                    ui.tools = installed;
+                                    return;
+                                }
                                 Ok(installed) => {
                                     ui.tools = installed;
                                     ui.tool_progress = Some(ToolProgress {
@@ -1680,6 +1689,19 @@ impl App {
                 .detail(text),
         );
     }
+}
+
+/// The text of a failed analysis. A site can stop working because the extractor is out of date, so
+/// a failure of the extractor names the entry that brings the newest one.
+fn analysis_failure_text(error: &anyhow::Error) -> String {
+    if crate::error_codes::code_of(error) != Some(crate::error_codes::MED_006) {
+        return format!("{error:#}");
+    }
+    crate::i18n::ui_format!(
+        "{error:#} · Site daha önce çalışıyorduysa Araçlar > Medya desteğini kur veya güncelle ile en yeni bileşenleri alın.",
+        "{error:#} · If the site used to work, get the newest components with Tools > Install or update media support.",
+        error = error
+    )
 }
 
 /// What the video and audio support says when it could not be prepared. A refused secure
@@ -2431,6 +2453,22 @@ mod tests {
 
         app.shutdown();
         cleanup(root);
+    }
+
+    #[test]
+    fn only_a_failure_of_the_extractor_names_the_entry_that_updates_it() {
+        crate::i18n::with_language("en", || {
+            let hint = "Tools > Install or update media support";
+            let extractor = crate::error_codes::coded(
+                crate::error_codes::MED_006,
+                "ERROR: Unable to extract the player",
+            );
+            let text = analysis_failure_text(&extractor.context("Media analysis"));
+            assert!(text.contains("Unable to extract the player"), "{text}");
+            assert!(text.contains(hint), "{text}");
+            let offline = crate::error_codes::coded(crate::error_codes::NET_001, "no route");
+            assert!(!analysis_failure_text(&offline).contains(hint));
+        });
     }
 
     /// Regression: the crawler reserved governor capacity but never set the request URL,

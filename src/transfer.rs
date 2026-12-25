@@ -442,6 +442,9 @@ pub(crate) struct RemoteInfo {
     job_name: Option<String>,
     /// The SHA-256 (hex) that the answer to the probe published in `Repr-Digest`.
     repr_digest: Option<String>,
+    /// The status with which the address of the request refused the probe as expired, when `url`
+    /// is what its renewal address led to instead (`probe_source`).
+    expired: Option<u32>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -1232,7 +1235,7 @@ pub(crate) fn prepare_auto(
     if let Some(media) = auto_route(request, &url) {
         return Ok((media, None));
     }
-    let info = probe_http(request, url, control, network)?;
+    let info = probe_source(request, url, control, network)?;
     let media = info
         .content_type
         .as_deref()
@@ -1575,7 +1578,7 @@ fn download_http_from(
 ) -> Result<TransferResult> {
     let mut remote = prepared
         .map(Ok)
-        .unwrap_or_else(|| probe_http(request, url, control, network))?;
+        .unwrap_or_else(|| probe_source(request, url, control, network))?;
     if is_html_name(output) {
         remote.refuse_page = false;
     }
@@ -1602,7 +1605,8 @@ fn download_http_from(
 /// (no validators, a changed resource, a Range request answered with a full body), and with
 /// `restart`, the download starts from zero, so two versions are never mixed. The retained bytes
 /// go when the first byte of the new transfer comes: a source that refuses to send the file from
-/// the beginning costs nothing.
+/// the beginning costs nothing. A fresh address in place of an expired one (`probe_source`) that
+/// does not prove the file leaves the retained bytes and the refusal of the expired one.
 #[allow(clippy::too_many_arguments)]
 fn download_http(
     request: &AddRequest,
@@ -1614,6 +1618,9 @@ fn download_http(
     restart: bool,
     progress: &mut dyn FnMut(TransferProgress),
 ) -> Result<TransferResult> {
+    let refusal = remote
+        .expired
+        .filter(|_| !restart && retained_bytes(output) != Some(0));
     match download_http_resuming(
         request,
         output,
@@ -1626,6 +1633,9 @@ fn download_http(
         progress,
     ) {
         Err(error) if disproves_partial(&error) && !control.stop_requested() => {
+            if let Some(status) = refusal {
+                return Err(anyhow!(HttpStatusError { status }));
+            }
             announce_restart(remote.total, unproven_source(), control, progress);
             download_http_resuming(
                 request,
@@ -1801,27 +1811,8 @@ fn download_http_resuming(
             restart,
             progress,
         ) {
-            Ok(result) => return Ok(result),
-            Err(
-                AttemptFailure::RangeRejected
-                | AttemptFailure::RangeIgnored
-                | AttemptFailure::ResourceChanged,
-            ) if read_state(&state_path(output)).is_some_and(|state| {
-                    state.version == STATE_VERSION
-                        && state.segmented
-                        && state.completed.is_empty()
-                        && state_matches(
-                            &state,
-                            &remote,
-                            true,
-                            connections,
-                            normalized_checksum(request.checksum.as_deref()).as_deref(),
-                        )
-                }) =>
-            {
-                // No range was durably accepted, so truncating the allocated sparse
-                // file cannot discard resumable data or combine different resources. A server
-                // whose validators differ from one request to the next ends up here.
+            Ok(Some(result)) => return Ok(result),
+            Ok(None) => {
                 return download_http_single(
                     request,
                     output,
@@ -1979,7 +1970,7 @@ fn download_http_single(
         })
     };
 
-    let original = validate_source_url(&request.url)?;
+    let original = renewal_address(request)?;
     let mut current = remote.url.clone();
     let original_origin = remote.credential_origin.clone();
     let mut redirects = 0usize;
@@ -3164,13 +3155,18 @@ impl Checkpoints {
         }
     }
 
+    /// Waits for a periodic cycle in progress and takes it in.
+    fn settle(&mut self) {
+        if let Some(ended) = self.cycle.wait() {
+            let _ = self.absorb(ended);
+        }
+    }
+
     /// Makes everything written so far durable, after any cycle in progress, and records it as
     /// `record` says. Fails when the flush fails, when the ranges cannot be merged into a
     /// record, or when a required record cannot be written. No worker may be writing.
     fn checkpoint(&mut self, record: Record) -> std::result::Result<(), AttemptFailure> {
-        if let Some(ended) = self.cycle.wait() {
-            let _ = self.absorb(ended);
-        }
+        self.settle();
         let Some((state, snapshot)) = self.snapshot()? else {
             return Ok(());
         };
@@ -3239,6 +3235,9 @@ fn write_all_at(file: &File, mut data: &[u8], mut offset: u64) -> std::io::Resul
     Ok(())
 }
 
+/// Downloads the file in ranges. `None` when the source refuses the ranges, or answers them with
+/// another file each time, before one of them is recorded: the file can then only be asked for
+/// whole, and starting over discards nothing.
 #[allow(clippy::too_many_arguments)]
 fn download_segmented(
     request: &AddRequest,
@@ -3249,7 +3248,7 @@ fn download_segmented(
     count: u8,
     restart: bool,
     progress: &mut dyn FnMut(TransferProgress),
-) -> std::result::Result<TransferResult, AttemptFailure> {
+) -> std::result::Result<Option<TransferResult>, AttemptFailure> {
     // This is the connection allocation granted by the engine. Dynamic workers
     // never exceed it, even if this private entry point is reused later.
     let count = count.clamp(1, 16);
@@ -3275,12 +3274,24 @@ fn download_segmented(
     state.repr_digest.clone_from(&repr_digest);
     state.name.clone_from(&name);
     state.finishable = true;
-    write_state(&state_path, &state).map_err(AttemptFailure::Other)?;
 
     let final_output = final_name(request, output, name);
     let mut pending = missing_ranges(total, &completed);
     let baseline = completed.iter().map(|range| range.len()).sum::<u64>();
     require_room(&part, total, baseline).map_err(AttemptFailure::Other)?;
+    let mut takeover = None;
+    if !completed.is_empty() {
+        write_state(&state_path, &state).map_err(AttemptFailure::Other)?;
+    } else if restart && fs::metadata(&part).is_ok_and(|part| part.len() > 0) {
+        takeover = Some(Arc::new(Takeover {
+            output: output.to_owned(),
+            state: state.clone(),
+            total,
+            done: Mutex::new(false),
+        }));
+    } else {
+        begin_part(output, &state, total).map_err(AttemptFailure::Other)?;
+    }
     if baseline == total {
         return finalize_http(
             request,
@@ -3293,6 +3304,7 @@ fn download_segmented(
             control,
             &mut checks_of_whole(true, total, progress),
         )
+        .map(Some)
         .map_err(AttemptFailure::Other);
     }
 
@@ -3341,7 +3353,7 @@ fn download_segmented(
     #[cfg(test)]
     let start_delay = TEST_START_DELAY.with(std::cell::Cell::get);
     let target = Arc::new(Target::new(
-        validate_source_url(&request.url)
+        renewal_address(request)
             .ok()
             .filter(|original| *original != remote.url),
         remote.url.clone(),
@@ -3360,6 +3372,7 @@ fn download_segmented(
         let queued = queued.clone();
         let writes = writes.clone();
         let target = target.clone();
+        let takeover = takeover.clone();
         let network = NetworkGovernor::clone(network);
         handles.push(thread::spawn(move || {
             let mut downloader = DynamicRangeWorker {
@@ -3369,6 +3382,7 @@ fn download_segmented(
                 request: &request,
                 remote: &remote,
                 target: &target,
+                takeover: takeover.as_deref(),
                 file: &file,
                 written: &written,
                 allowance: &allowance,
@@ -3426,9 +3440,10 @@ fn download_segmented(
     let mut retry_not_before = Instant::now();
     // The status of the latest answer that asked to wait.
     let mut postponed_by = 0u32;
-    // Server errors in a row without a byte in between, and the bytes that were in at the last.
-    let mut server_errors = 0u8;
-    let mut downloaded_at_error = baseline;
+    // Failures of the server in a row without a byte in between, and the bytes that were in at
+    // the last.
+    let mut server_failures = 0u8;
+    let mut downloaded_at_failure = baseline;
     let mut last_split: Option<Instant> = None;
     let mut successful_since_failure = 0usize;
     // Since when another download has been waiting for a connection to the server.
@@ -3559,22 +3574,30 @@ fn download_segmented(
                 } else {
                     work.attempts + 1
                 };
-                // A server that is down fails every range alike, and the next range handed out is
-                // seldom the one that failed. Its errors count together, so that the attempt does
-                // not go through all the ranges before it ends.
-                let failures = match &result {
+                // A server that is down or out of reach fails every range alike, and the next
+                // range handed out is seldom the one that failed. Its failures count together, so
+                // that the attempt does not go through all the ranges before it ends.
+                let server_failed = match &result {
                     Err(RangeFailure::Attempt(AttemptFailure::RetryableStatus {
                         status, ..
-                    })) if !matches!(status, 429 | 503) => {
-                        let downloaded = ledger.downloaded();
-                        if downloaded > downloaded_at_error {
-                            downloaded_at_error = downloaded;
-                            server_errors = 0;
-                        }
-                        server_errors += 1;
-                        attempts.max(server_errors)
+                    })) => !matches!(status, 429 | 503),
+                    // Connections often break together. That is one failure, and none while
+                    // another connection holds.
+                    Err(RangeFailure::Attempt(AttemptFailure::RetryableTransport(_))) => {
+                        active == 0
                     }
-                    _ => attempts,
+                    _ => false,
+                };
+                let failures = if server_failed {
+                    let downloaded = ledger.downloaded();
+                    if downloaded > downloaded_at_failure {
+                        downloaded_at_failure = downloaded;
+                        server_failures = 0;
+                    }
+                    server_failures += 1;
+                    attempts.max(server_failures)
+                } else {
+                    attempts
                 };
                 match result {
                     Ok(()) => {
@@ -3671,9 +3694,9 @@ fn download_segmented(
                         });
                     }
                     Err(RangeFailure::Attempt(AttemptFailure::RetryableTransport(_error)))
-                        if attempts < MAX_RANGE_ATTEMPTS =>
+                        if failures < MAX_RANGE_ATTEMPTS =>
                     {
-                        let retry_after = range_retry_delay(attempts - 1);
+                        let retry_after = range_retry_delay(failures - 1);
                         let Some(not_before) = Instant::now().checked_add(retry_after) else {
                             break 'scheduler Err(AttemptFailure::Other(anyhow!(
                                 "{}",
@@ -3796,15 +3819,28 @@ fn download_segmented(
             AttemptFailure::RangeRejected
             | AttemptFailure::RangeIgnored
             | AttemptFailure::ResourceChanged,
-        ) => Ok(()),
+        ) => {
+            ledger.settle();
+            Ok(())
+        }
         Ok(()) => ledger.checkpoint(Record::Attempted),
         Err(_) => ledger.checkpoint(Record::Required),
     };
     if let Err(failure) = outcome {
-        return Err(match (failure, settled) {
-            (AttemptFailure::Interrupted, Err(error)) => error,
-            (failure, _) => failure,
-        });
+        let refused = match &failure {
+            AttemptFailure::RangeRejected
+            | AttemptFailure::RangeIgnored
+            | AttemptFailure::ResourceChanged => true,
+            AttemptFailure::Other(error) => {
+                http_status(error).is_some_and(|status| (300..500).contains(&status))
+            }
+            _ => false,
+        };
+        return match (failure, settled) {
+            (AttemptFailure::Interrupted, Err(error)) => Err(error),
+            (_, Ok(())) if refused && ledger.completed.is_empty() => Ok(None),
+            (failure, _) => Err(failure),
+        };
     }
     settled?;
 
@@ -3849,15 +3885,16 @@ fn download_segmented(
         control,
         &mut checks_of_whole(true, total, progress),
     )
+    .map(Some)
     .map_err(AttemptFailure::Other)
 }
 
 /// The address that the requests of a segmented download go to. When it was reached through the
-/// redirects of the address the download was asked for, it can expire (a signed storage address,
+/// redirects of another address (`renewal_address`), it can expire (a signed storage address,
 /// for example); a worker whose request it refused like that (`lost_to_expiry`) asks `renew` for a
 /// fresh one, which is what asking the original address again yields.
 struct Target {
-    /// The address the download was asked for; `None` when the download goes to it directly.
+    /// The renewal address; `None` when the download goes to it directly.
     original: Option<Url>,
     state: Mutex<TargetState>,
     /// Signalled when a renewal ends.
@@ -3987,6 +4024,32 @@ impl Drop for RenewalEnd<'_> {
         self.0.renewed.notify_all();
     }
 }
+
+/// A download that starts over beside the file that an earlier transfer left. That file and its
+/// record stay until the first byte of the download comes, and give way to its own then.
+struct Takeover {
+    output: PathBuf,
+    state: ResumeState,
+    total: u64,
+    done: Mutex<bool>,
+}
+
+impl Takeover {
+    /// Puts the file and the record of the download in place, once; every worker calls it before
+    /// it writes and waits while another one is at it.
+    fn complete(&self) -> Result<()> {
+        let mut done = self
+            .done
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if !*done {
+            begin_part(&self.output, &self.state, self.total)?;
+            *done = true;
+        }
+        Ok(())
+    }
+}
+
 struct DynamicRangeWorker<'a> {
     easy: Option<GovernedEasy>,
     /// The generation of the target that `easy` was made for.
@@ -3995,6 +4058,7 @@ struct DynamicRangeWorker<'a> {
     request: &'a AddRequest,
     remote: &'a RemoteInfo,
     target: &'a Target,
+    takeover: Option<&'a Takeover>,
     /// This worker's own write handle on the part file.
     file: &'a File,
     /// Bytes of the current lease written so far, read by the scheduler's checkpoints.
@@ -4013,8 +4077,8 @@ struct DynamicRangeWorker<'a> {
 #[derive(Debug)]
 enum RangeFailure {
     Attempt(AttemptFailure),
-    /// The address answered 403 and could not be renewed. A server that limits the connections
-    /// of a client answers those beyond its limit like that too.
+    /// The address refused the request (`lost_to_expiry`) and could not be renewed. A server that
+    /// limits the connections of a client answers those beyond its limit like that too.
     Refused(anyhow::Error),
     /// No connection slot came free while other workers of the download have theirs.
     NoConnection,
@@ -4052,10 +4116,8 @@ impl DynamicRangeWorker<'_> {
             if !renewed {
                 return Err(if control.stop_requested() {
                     AttemptFailure::Interrupted.into()
-                } else if http_status(&error) == Some(403) {
-                    RangeFailure::Refused(error)
                 } else {
-                    AttemptFailure::Other(error).into()
+                    RangeFailure::Refused(error)
                 });
             }
         }
@@ -4132,7 +4194,7 @@ impl DynamicRangeWorker<'_> {
         let (file, counter) = (self.file, self.written);
         let (allowance, writes) = (self.allowance, self.writes);
         let (control, target) = (self.control, self.target);
-        let busy = self.busy;
+        let (busy, takeover) = (self.busy, self.takeover);
         // Do not reset a governed handle: libcurl reset clears its socket callbacks.
         // Reapplying request options preserves callback accounting and lets
         // immediately assigned ranges reuse the connection.
@@ -4153,7 +4215,7 @@ impl DynamicRangeWorker<'_> {
         let response = Rc::new(RefCell::new(ResponseHeaders::default()));
         let callback_response = response.clone();
         let write_response = response.clone();
-        let io_error = Rc::new(RefCell::new(None::<std::io::Error>));
+        let io_error = Rc::new(RefCell::new(None::<anyhow::Error>));
         let write_error = io_error.clone();
         let mut written = 0u64;
         let mut throttle_started = Instant::now();
@@ -4193,9 +4255,15 @@ impl DynamicRangeWorker<'_> {
                     // leaves them to this worker, and what lies beyond the cut is not written.
                     let allowed = allowance.take(data.len() as u64) as usize;
                     if allowed > 0 {
-                        if let Err(error) =
-                            write_all_at(file, &data[..allowed], range.start + written)
-                        {
+                        let placed = match takeover.filter(|_| written == 0) {
+                            Some(takeover) => takeover.complete(),
+                            None => Ok(()),
+                        };
+                        let stored = placed.and_then(|()| {
+                            let offset = range.start + written;
+                            Ok(write_all_at(file, &data[..allowed], offset)?)
+                        });
+                        if let Err(error) = stored {
                             *write_error.borrow_mut() = Some(error);
                             return Ok(0);
                         }
@@ -4237,12 +4305,7 @@ impl DynamicRangeWorker<'_> {
             return Err(AttemptFailure::Interrupted);
         }
         if let Some(error) = io_error.borrow_mut().take() {
-            return Err(AttemptFailure::Other(anyhow!(error).context(
-                crate::i18n::ui(
-                    "Dosyaya yazılamadı; disk dolu veya erişim engellendi",
-                    "The file could not be written; the disk is full or access was denied",
-                ),
-            )));
+            return Err(AttemptFailure::Other(error.context(unwritable_file())));
         }
         if matches!(headers.status, 429 | 503) {
             control.mark_throttled();
@@ -4309,6 +4372,8 @@ impl DynamicRangeWorker<'_> {
     }
 }
 
+/// The record that a download in ranges goes on from: that of an earlier transfer of the same
+/// file, or a new one with nothing in it.
 fn prepare_dynamic_state(
     request: &AddRequest,
     output: &Path,
@@ -4355,8 +4420,7 @@ fn prepare_dynamic_state(
             "The partial files have no state record, so their identity cannot be proven; the next attempt restarts the download from the beginning",
         ))));
     }
-    require_room(&part, total, 0).map_err(AttemptFailure::Other)?;
-    let state = ResumeState {
+    Ok(ResumeState {
         version: STATE_VERSION,
         url: source_url_digest(&remote.url),
         etag: remote.etag.clone(),
@@ -4366,7 +4430,14 @@ fn prepare_dynamic_state(
         connections,
         checksum,
         ..ResumeState::default()
-    };
+    })
+}
+
+/// Gives a download in ranges its record and its part file, `total` bytes long with none of them
+/// written. What an earlier transfer left goes, the record first, so that none claims a byte that
+/// is gone.
+fn begin_part(output: &Path, state: &ResumeState, total: u64) -> Result<()> {
+    let part = part_path(output);
     let file = OpenOptions::new()
         .create(true)
         .truncate(false)
@@ -4378,26 +4449,16 @@ fn prepare_dynamic_state(
                 "The temporary file could not be created: {0}",
                 part.display()
             )
-        })
-        .map_err(AttemptFailure::Other)?;
-    if restart {
-        // The source has answered a ranged request for this file, so the bytes of the earlier
-        // transfer go; the record first, so that none claims a byte that is gone.
-        write_state(&state_path, &state).map_err(AttemptFailure::Other)?;
-        file.set_len(0)
-            .map_err(|error| AttemptFailure::Other(error.into()))?;
-        cleanup_legacy_segments(output);
-    }
+        })?;
+    write_state(&state_path(output), state)?;
+    file.set_len(0)?;
+    cleanup_legacy_segments(output);
     mark_sparse(&file);
-    file.set_len(total).map_err(|error| {
-        AttemptFailure::Other(anyhow!(error).context(crate::i18n::ui(
-            "Seyrek geçici dosya ayrılamadı",
-            "The sparse temporary file could not be allocated",
-        )))
-    })?;
-    file.sync_all()
-        .map_err(|error| AttemptFailure::Other(error.into()))?;
-    Ok(state)
+    file.set_len(total).context(crate::i18n::ui(
+        "Seyrek geçici dosya ayrılamadı",
+        "The sparse temporary file could not be allocated",
+    ))?;
+    Ok(file.sync_all()?)
 }
 
 /// Marks a range file sparse before it is extended, so unwritten ranges occupy no disk
@@ -4959,13 +5020,15 @@ fn probe_timeout(head: bool) -> Duration {
     }
 }
 
+/// Asks `url`, and the addresses its redirects lead to, for the metadata of the file. The headers
+/// and cookies of the request belong to the origin of its own address, whichever address `url` is.
 fn probe_http(
     request: &AddRequest,
     mut url: Url,
     control: &TransferControl,
     network: &NetworkGovernor,
 ) -> Result<RemoteInfo> {
-    let original_origin = origin(&url);
+    let credential_origin = origin(&validate_source_url(&request.url)?);
     let mut use_get = false;
     let mut redirects = 0;
     loop {
@@ -4984,7 +5047,7 @@ fn probe_http(
         easy.progress(true)?;
         easy.timeout(probe_timeout(!use_get))?;
         easy.follow_location(false)?;
-        easy.http_headers(build_headers(request, &url, &original_origin, None)?)?;
+        easy.http_headers(build_headers(request, &url, &credential_origin, None)?)?;
         let response = Rc::new(RefCell::new(ResponseHeaders::default()));
         let callback = response.clone();
         let result = {
@@ -5057,7 +5120,7 @@ fn probe_http(
         };
         return Ok(RemoteInfo {
             url,
-            credential_origin: original_origin,
+            credential_origin,
             total,
             etag: headers.etag,
             last_modified: headers.last_modified,
@@ -5068,6 +5131,7 @@ fn probe_http(
             refuse_page: redirects > 0,
             job_name: None,
             repr_digest: headers.repr_digest.as_deref().and_then(digest::repr_sha256),
+            expired: None,
         });
     }
 }
@@ -5117,6 +5181,7 @@ fn probe_ftp(
         refuse_page: false,
         job_name: None,
         repr_digest: None,
+        expired: None,
     })
 }
 
@@ -5216,6 +5281,61 @@ fn lost_to_expiry(error: &anyhow::Error) -> bool {
     })
 }
 
+/// The address that is asked for a fresh one when the address of the file expires: the one whose
+/// redirects led the browser to the address of the request, or else the address of the request.
+fn renewal_address(request: &AddRequest) -> Result<Url> {
+    request
+        .original_url
+        .as_deref()
+        .and_then(|original| validate_source_url(original).ok())
+        .filter(|original| matches!(original.scheme(), "http" | "https"))
+        .map_or_else(|| validate_source_url(&request.url), Ok)
+}
+
+/// Probes `url`, the address of the request. When it has expired (`lost_to_expiry`), as it can have
+/// before a job starts or resumes, the renewal address is probed instead. The refusal stands when
+/// that leads to a web page or to no usable address.
+fn probe_source(
+    request: &AddRequest,
+    url: Url,
+    control: &TransferControl,
+    network: &NetworkGovernor,
+) -> Result<RemoteInfo> {
+    let original = renewal_address(request)?;
+    let refusal = match probe_http(request, url.clone(), control, network) {
+        Err(error) if original != url && lost_to_expiry(&error) => error,
+        probed => return probed,
+    };
+    let fresh = probe_original(request, &original, &url, control, network)
+        .filter(|fresh| !is_web_page(fresh.content_type.as_deref(), fresh.attachment));
+    match fresh {
+        Some(fresh) => Ok(RemoteInfo {
+            refuse_page: true,
+            expired: http_status(&refusal),
+            ..fresh
+        }),
+        None if control.stop_requested() => bail!(
+            "{}",
+            crate::i18n::ui("İndirme durduruldu", "Download stopped")
+        ),
+        None => Err(refusal),
+    }
+}
+
+/// What `original` leads to now that `failed` has expired; `None` when that cannot be told or is
+/// less secure than `failed`.
+fn probe_original(
+    request: &AddRequest,
+    original: &Url,
+    failed: &Url,
+    control: &TransferControl,
+    network: &NetworkGovernor,
+) -> Option<RemoteInfo> {
+    probe_http(request, original.clone(), control, network)
+        .ok()
+        .filter(|fresh| failed.scheme() != "https" || fresh.url.scheme() == "https")
+}
+
 /// Requests `original` once more after `failed`, an address that its redirects led to, stopped
 /// answering for the file (`lost_to_expiry`), and returns the fresh address its redirects lead to
 /// now. The fresh address is
@@ -5230,10 +5350,7 @@ fn refollow(
     control: &TransferControl,
     network: &NetworkGovernor,
 ) -> Option<Url> {
-    let fresh = probe_http(request, original.clone(), control, network).ok()?;
-    if failed.scheme() == "https" && fresh.url.scheme() != "https" {
-        return None;
-    }
+    let fresh = probe_original(request, original, failed, control, network)?;
     // Bytes are already on disk, so the response itself has to vouch for them, whatever the
     // record was vouched by when the transfer began.
     let candidate = RemoteInfo {
@@ -5675,7 +5792,9 @@ fn adopt_full_response(remote: &RemoteInfo, headers: &ResponseHeaders) -> Remote
 }
 
 /// The size of the file as far as the answer to the request in flight knows it: a full
-/// response states its own; a ranged one continues the file the record describes.
+/// response states its own; a ranged one continues the file the record describes. When the
+/// record has no size, the range that the answer names tells it, or at least where the body has
+/// to end.
 fn expected_total(
     expected: ExpectedResponse,
     headers: &ResponseHeaders,
@@ -5683,7 +5802,10 @@ fn expected_total(
 ) -> Option<u64> {
     match expected {
         ExpectedResponse::Full => headers.content_length,
-        ExpectedResponse::Range { .. } => remote.total,
+        ExpectedResponse::Range { .. } => remote.total.or_else(|| {
+            let range = headers.content_range?;
+            Some(range.total.unwrap_or(range.end.saturating_add(1)))
+        }),
     }
 }
 
@@ -6908,6 +7030,7 @@ mod tests {
             refuse_page: false,
             job_name: None,
             repr_digest: None,
+            expired: None,
         }
     }
 
@@ -7244,6 +7367,30 @@ mod tests {
             retention_of(&undated, Some("\"v2\""), Some(&digest)),
             Retained::Vouched
         );
+    }
+
+    #[test]
+    fn a_ranged_answer_tells_the_size_that_the_record_lacks() {
+        let open_range = ExpectedResponse::Range {
+            start: 10,
+            end: None,
+            total: None,
+        };
+        let size = |recorded: Option<u64>, answered: &str| {
+            let remote = RemoteInfo {
+                total: recorded,
+                ..remote_with_etag(Some("\"v1\""))
+            };
+            let headers = ResponseHeaders {
+                content_range: parse_content_range(answered),
+                ..Default::default()
+            };
+            expected_total(open_range, &headers, &remote)
+        };
+        assert_eq!(size(None, "bytes 10-49/100"), Some(100));
+        assert_eq!(size(None, "bytes 10-99/*"), Some(100));
+        assert_eq!(size(Some(100), "bytes 10-49/*"), Some(100));
+        assert_eq!(size(None, ""), None);
     }
 
     #[test]

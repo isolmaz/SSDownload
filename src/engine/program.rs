@@ -55,12 +55,25 @@ fn start(program: &Path, arguments: &str, file: &Path) -> std::io::Result<()> {
     command.spawn().map(drop)
 }
 
-/// Starts the program of the settings for each file that `job` has just completed. A program on a
-/// drive that answers slowly holds up its own thread only.
+/// Starts the program of the settings for each file that `job` has just completed.
 pub(super) fn run_for_finished_files(
     paths: &AppPaths,
     settings: &Settings,
     job: &Job,
+    sender: &mpsc::SyncSender<Message>,
+) {
+    if !settings.file_program.as_os_str().is_empty() {
+        let files = crate::recovery::published_files(paths, &job.id, &job.path);
+        run_for(settings, files, Some(job.id.clone()), sender);
+    }
+}
+
+/// Starts the program of the settings, if there is one, for each of `files`, which belong to the
+/// job `id` or to none. A program on a drive that answers slowly holds up its own thread only.
+pub(super) fn run_for(
+    settings: &Settings,
+    files: Vec<PathBuf>,
+    id: Option<String>,
     sender: &mpsc::SyncSender<Message>,
 ) {
     let program = settings.file_program.clone();
@@ -68,22 +81,22 @@ pub(super) fn run_for_finished_files(
         return;
     }
     let arguments = settings.file_program_arguments.clone();
-    let files = crate::recovery::published_files(paths, &job.id, &job.path);
-    let id = job.id.clone();
     let sender = sender.clone();
+    let record = move |event| match &id {
+        Some(id) => crate::logging::record_job(id, event),
+        None => crate::logging::record(event),
+    };
     thread::spawn(move || {
         for file in files {
             let name = crate::logging::file_name(&file);
             match start(&program, &arguments, &file) {
-                Ok(()) => crate::logging::record_job(
-                    &id,
+                Ok(()) => record(
                     crate::logging::Event::info("job.program")
                         .outcome(crate::logging::Outcome::Ok)
                         .detail(format!("started for file={name}")),
                 ),
                 Err(error) => {
-                    crate::logging::record_job(
-                        &id,
+                    record(
                         crate::logging::Event::warn("job.program")
                             .outcome(crate::logging::Outcome::Failed)
                             .detail(format!("could not be started for file={name}: {error}")),

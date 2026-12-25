@@ -214,16 +214,20 @@ test("the persistent native port is released once the last relay job is gone",as
 });
 
 // A browser with one authorized relay job for the document "document" in tab 7. `frames` is what the tab
-// shows now, and only a document in it answers; `answers` says which native messages the host replies to.
-function relayBrowser({answers=()=>true}={}) {
+// shows now, and only a document in it answers; `answers` says which native messages the host replies to at once
+// (`answerHeld` replies to the others) and `refuses` which ones the desktop refuses.
+function relayBrowser({answers=()=>true,refuses=()=>false}={}) {
   const jobId="12345678-1234-4234-8234-123456789abc",token="a".repeat(64),started=[],operations=[],timers=new Map();
   const request={url:"https://media.example/file.bin",source_identity:{frame_id:0,document_id:"document",page_url:"https://site.example/watch"}};
   const listeners={message:[],updated:[],removed:[],committed:[]};
   const listen=name=>({addListener(listener){listeners[name].push(listener);}});
   const frames=[{frameId:0,documentId:"document",url:"https://site.example/watch"}];
   const relay={jobId,token,started,operations,frames,connections:0,disconnections:0};
+  const held=[];
+  let hostGone;
   const reply=action=>{
     if(action.type==="capabilities")return {ok:true,result:{capabilities:{source_refresh_jobs:[{id:jobId}]}}};
+    if(refuses(action))return {ok:false,message:"There is no active browser transfer for this job."};
     const transfer={job_id:jobId,max_chunk_bytes:524288,streams:[]};
     if(action.command.operation==="begin")Object.assign(transfer,{token,request,sender_generation:1});
     return {ok:true,result:{browser_transfer:transfer}};
@@ -232,9 +236,10 @@ function relayBrowser({answers=()=>true}={}) {
     runtime:{id:"owned",getURL:value=>`chrome-extension://owned/${value}`,onMessage:listen("message"),connectNative(){
       let onMessage;
       relay.connections+=1;
-      return {onMessage:{addListener(listener){onMessage=listener;}},onDisconnect:{addListener(){}},disconnect(){relay.disconnections+=1;},postMessage({action}){
+      return {onMessage:{addListener(listener){onMessage=listener;}},onDisconnect:{addListener(listener){hostGone=listener;}},disconnect(){relay.disconnections+=1;},postMessage({action}){
         operations.push(action.command?.operation||action.type);
         if(answers(action))queueMicrotask(()=>onMessage(reply(action)));
+        else held.push(()=>onMessage(reply(action)));
       }};
     }},
     storage:{session:{async get(){return {browserRelayJobs:[]};},async set(){}}},
@@ -251,10 +256,13 @@ function relayBrowser({answers=()=>true}={}) {
     setTimeout(callback,delay){timers.set(++nextTimer,{callback,delay});return nextTimer;},clearTimeout(id){timers.delete(id);}});
   const settle=async()=>{for(let round=0;round<10;round++)await new Promise(resolve=>setImmediate(resolve));};
   const send=(message,sender)=>new Promise(resolve=>listeners.message[0](message,sender,resolve));
-  return Object.assign(relay,{settle,
+  const content=(command,fields={})=>send({channel:"ssdownload-relay-internal",command,jobId,token,runToken:started.at(-1).runToken,documentId:"document",...fields},{id:"owned",tab:{id:7},frameId:0,documentId:"document"});
+  return Object.assign(relay,{settle,content,
+    async answerHeld(){for(const answer of held.splice(0))answer();await settle();},
+    async loseHost(){hostGone();await settle();},
     control:command=>send({channel:"ssdownload-relay-control",command,jobId,...(command==="start"?{tabId:7,frameId:0,documentId:"document",restart:false}:{})},{id:"owned",url:"chrome-extension://owned/popup.html"}),
     // The page's transfer stopped at a limit of the desktop, which ends by itself.
-    stoppedByPolicy:()=>send({channel:"ssdownload-relay-internal",command:"failed",jobId,token,runToken:started.at(-1).runToken,documentId:"document",error:"SSD-TRF-013 stopped"},{id:"owned",tab:{id:7},frameId:0,documentId:"document"}),
+    stoppedByPolicy:()=>content("failed",{error:"SSD-TRF-013 stopped"}),
     async updated(change){for(const listener of listeners.updated)listener(7,change);await settle();},
     async committed(details){for(const listener of listeners.committed)listener({tabId:7,...details});await settle();},
     // Lets every pending timer expire once.
@@ -307,6 +315,55 @@ test("a native host that never answers fails the command instead of blocking eve
   assert.equal(typeof reply?.error,"string","the start is refused once the reply is overdue");
   silent=false;
   assert.equal((await relay.control("start")).state,"running","a new host serves the next command");
+});
+
+// The desktop hashes a sealed stream, and a finish merges and verifies the file: both take as long as the file needs.
+const LONG_WORK={seal_stream:["seal",{streamId:1,sha256:"b".repeat(64)}],finish:["finish",{}]};
+for(const [operation,message] of Object.entries(LONG_WORK)) test(`a ${operation} the desktop still works on is waited for`,async()=>{
+  const relay=relayBrowser({answers:action=>action.command?.operation!==operation});
+  await relay.control("start");
+  let reply;
+  relay.content(...message).then(value=>{reply=value;});
+  await relay.settle();
+  await relay.expire();
+  assert.equal(reply,undefined,"no reply limit ends it");
+  assert.equal(relay.disconnections,0,"its host stays");
+  await relay.answerHeld();
+  assert.equal(reply?.job_id,relay.jobId);
+  assert.equal((await relay.control("status")).state,operation==="finish"?"inactive":"running");
+});
+
+for(const [operation,message] of Object.entries(LONG_WORK)) test(`a host that is gone during a ${operation} pauses the job, which can start again`,async()=>{
+  // The desktop ends the transfer of a host that is gone by itself: a pause finds none.
+  const relay=relayBrowser({answers:action=>action.command?.operation!==operation,refuses:action=>action.command?.operation==="pause"});
+  await relay.control("start");
+  let reply;
+  relay.content(...message).then(value=>{reply=value;});
+  await relay.settle();
+  await relay.loseHost();
+  assert.equal(typeof reply?.error,"string","the page hears that its command failed");
+  const status=await relay.control("status");
+  assert.equal(status.state,"paused");assert.ok(status.reason);
+  assert.equal((await relay.control("start")).state,"running");
+});
+
+for(const [operation,message] of Object.entries(LONG_WORK)) test(`a ${operation} the desktop refuses leaves the job ready to start again`,async()=>{
+  // With its refusal the desktop ends the transfer.
+  let ended=false;
+  const relay=relayBrowser({refuses:action=>{
+    if(action.command.operation==="begin")ended=false;
+    if(action.command.operation===operation)ended=true;
+    return ended;
+  }});
+  await relay.control("start");
+  const {error}=await relay.content(...message);
+  assert.match(error,/no active browser transfer/);
+  // The page's worker reports every failure once its requests have ended.
+  await relay.content("failed",{error});
+  const status=await relay.control("status");
+  assert.equal(status.state,"paused");
+  assert.match(status.reason,/no active browser transfer/);
+  assert.equal((await relay.control("start")).state,"running");
 });
 
 test("relay controls accept own extension tabs but reject web content and other extensions",async()=>{

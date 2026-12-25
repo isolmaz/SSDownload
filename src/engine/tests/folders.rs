@@ -2,7 +2,7 @@
 //! the user changes while it is not running.
 
 use super::*;
-use crate::recovery::tests::AnotherDrive;
+use crate::recovery::tests::{junction, AnotherDrive};
 use crate::test_http::{Config, Server, TempDir};
 use std::os::windows::fs::OpenOptionsExt;
 
@@ -177,6 +177,45 @@ fn a_finished_file_reaches_the_folder_of_its_rule_on_another_drive() {
     assert!(crate::recovery::begun_moves(&paths(&root)).is_empty());
 }
 
+/// Other paths that lead to `folder`: through a junction, as Windows writes long paths, and over
+/// the administrative share of its drive where this computer lets the test use it.
+fn other_names(root: &TempDir, folder: &Path) -> Vec<PathBuf> {
+    let link = root.0.join("link");
+    fs::create_dir_all(folder).unwrap();
+    junction(&link, folder);
+    let plain = folder.to_str().unwrap();
+    let share = plain.replacen(':', "$", 1);
+    let mut names = vec![link, PathBuf::from(format!(r"\\?\{plain}"))];
+    names.extend(
+        ["localhost", "127.0.0.1"]
+            .map(|host| PathBuf::from(format!(r"\\{host}\{share}")))
+            .into_iter()
+            .filter(|name| name.is_dir()),
+    );
+    names
+}
+
+#[test]
+fn a_rule_that_gives_the_folder_of_the_download_another_name_leaves_the_file_there() {
+    let server = Server::start(Config {
+        size: 1000,
+        content_disposition: Some("attachment; filename=\"report.pdf\"".into()),
+        ..Config::default()
+    });
+    for index in 0.. {
+        let root = TempDir::new("rule-same-folder");
+        let out = root.0.join("out");
+        let names = other_names(&root, &out);
+        let Some(name) = names.get(index) else {
+            break;
+        };
+        let (_, done) = run_with_a_rule(&root, &server, name);
+        assert_eq!(done.path, out.join("report.pdf"), "{}", name.display());
+        assert_eq!(done.warning, None, "{}", name.display());
+        assert_eq!(fs::metadata(&done.path).unwrap().len(), 1000);
+    }
+}
+
 #[test]
 fn a_file_whose_rule_names_a_folder_that_cannot_be_made_stays_with_a_note() {
     let root = TempDir::new("rule-no-folder");
@@ -321,6 +360,69 @@ fn a_change_of_folder_that_fails_leaves_the_download_as_it_was() {
 }
 
 #[test]
+fn another_name_of_its_folder_leaves_a_download_where_it_is() {
+    let root = TempDir::new("change-folder-same");
+    let server = slow_server();
+    let engine = open(&root, Vec::new());
+    let id = paused_with_a_part(&engine, &server);
+    let out = root.0.join("out");
+    change_folder(&engine, &id, &out);
+    let before = shown_job(&engine, &id);
+    let part = append_path_suffix(
+        &before.work_dir.clone().unwrap().join("file.bin"),
+        ".ssdownload.part",
+    );
+    for name in other_names(&root, &out) {
+        engine.change_folder(vec![id.clone()], &name).unwrap();
+        assert!(part.exists(), "{}", name.display());
+        let job = shown_job(&engine, &id);
+        assert_eq!(job.path, before.path, "{}", name.display());
+        assert_eq!(job.work_dir, before.work_dir);
+        assert_eq!(job.request.directory, Some(name));
+    }
+    let sent = server.body_bytes_sent();
+    engine.resume(&id).unwrap();
+    wait_for_state(&engine, &id, JobState::Completed);
+    let fetched = server.body_bytes_sent() - sent;
+    engine.shutdown();
+    assert!(fetched < SIZE - 512 * 1024, "{fetched} bytes fetched again");
+    assert_eq!(names(&out), ["file.bin"]);
+}
+
+#[test]
+fn a_download_whose_folder_is_away_stays_as_it_was() {
+    let root = TempDir::new("change-folder-away");
+    let server = slow_server();
+    let engine = open(&root, Vec::new());
+    let id = paused_with_a_part(&engine, &server);
+    let (out, moved, away) = (
+        root.0.join("out"),
+        root.0.join("moved"),
+        root.0.join("away"),
+    );
+    change_folder(&engine, &id, &out);
+    let before = shown_job(&engine, &id);
+
+    fs::rename(&out, &away).unwrap();
+    let refused = engine.change_folder(vec![id.clone()], &moved);
+    fs::rename(&away, &out).unwrap();
+    let error = refused.unwrap_err().to_string();
+    assert!(error.starts_with("file.bin: "), "{error}");
+    let after = shown_job(&engine, &id);
+    assert_eq!(after.path, before.path);
+    assert_eq!(after.work_dir, before.work_dir);
+    assert_eq!(names(&moved), [""; 0]);
+    assert!(crate::recovery::begun_moves(&paths(&root)).is_empty());
+
+    let sent = server.body_bytes_sent();
+    engine.resume(&id).unwrap();
+    wait_for_state(&engine, &id, JobState::Completed);
+    let fetched = server.body_bytes_sent() - sent;
+    engine.shutdown();
+    assert!(fetched < SIZE - 512 * 1024, "{fetched} bytes fetched again");
+}
+
+#[test]
 fn a_job_waits_while_its_files_move_and_can_be_removed_meanwhile() {
     let root = TempDir::new("change-folder-busy");
     let server = slow_server();
@@ -398,6 +500,120 @@ fn a_change_of_folder_the_app_did_not_live_to_end_is_ended_when_it_opens() {
         );
         assert!(crate::recovery::begun_moves(&app).is_empty());
     }
+}
+
+/// A paused job with a part in `out` whose change to the output `to` has begun.
+fn begun_change(root: &TempDir, to: &Path) -> (AppPaths, Job, PathBuf) {
+    let app = paths(root);
+    let (mut job, output) = job_with_a_work_folder(&root.0, "http://127.0.0.1:9/a".into());
+    job.state = JobState::Paused;
+    let scratch = crate::recovery::prepare_work(&job).unwrap();
+    fs::write(append_path_suffix(&scratch, ".ssdownload.part"), b"part").unwrap();
+    let mut store = Store::open(&app.database).unwrap();
+    store.save_job(&job).unwrap();
+    drop(store);
+    fs::create_dir_all(to.parent().unwrap()).unwrap();
+    crate::recovery::claim(to, &job.id).unwrap();
+    crate::recovery::record_move(&app, &job, to, true).unwrap();
+    (app, job, output)
+}
+
+/// The job as the app shows it after a start, and the warning of that start.
+fn after_a_start(app: &AppPaths, id: &str) -> (Job, Option<String>) {
+    let engine = Engine::open(app.clone()).unwrap();
+    let shown = (shown_job(&engine, id), engine.snapshot().warning);
+    engine.shutdown();
+    shown
+}
+
+fn part_of(job: &Job) -> PathBuf {
+    let scratch = job
+        .work_dir
+        .as_ref()
+        .unwrap()
+        .join(job.path.file_name().unwrap());
+    append_path_suffix(&scratch, ".ssdownload.part")
+}
+
+/// Holds the marker of the work folder that belongs to the output `to`, as a scanner does.
+fn hold_marker(to: &Path, id: &str) -> File {
+    fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(crate::recovery::work_dir(to, id).join(".job"))
+        .unwrap()
+}
+
+#[test]
+fn a_change_to_the_same_folder_deletes_nothing_wherever_it_stops() {
+    for tried in [true, false] {
+        let root = TempDir::new("change-folder-same-crash");
+        let link = root.0.join("link");
+        fs::create_dir_all(root.0.join("out")).unwrap();
+        junction(&link, &root.0.join("out"));
+        let to = link.join("file (1).bin");
+        let (app, job, output) = begun_change(&root, &to);
+        if tried {
+            crate::recovery::relocate(&job, &to, &|| false).unwrap_err();
+        }
+        let (shown, _) = after_a_start(&app, &job.id);
+        assert_eq!(shown.path, output, "{tried}");
+        assert_eq!(fs::read(part_of(&shown)).unwrap(), b"part", "{tried}");
+        assert!(!crate::recovery::claim_path(&to).exists(), "{tried}");
+        assert!(crate::recovery::begun_moves(&app).is_empty(), "{tried}");
+    }
+}
+
+#[test]
+fn files_that_moved_to_a_place_that_cannot_be_read_now_are_found_later() {
+    for locked in [true, false] {
+        let root = TempDir::new("change-folder-unread");
+        let (moved, away) = (root.0.join("moved"), root.0.join("away"));
+        let to = moved.join("file.bin");
+        let (app, job, output) = begun_change(&root, &to);
+        crate::recovery::relocate(&job, &to, &|| false).unwrap();
+
+        let held = locked.then(|| hold_marker(&to, &job.id));
+        if !locked {
+            fs::rename(&moved, &away).unwrap();
+        }
+        assert!(crate::recovery::settle_move(&app, &mut job.clone()).is_err());
+        let (shown, warning) = after_a_start(&app, &job.id);
+        assert_eq!(shown.path, output, "{locked}");
+        assert!(warning.is_some(), "{locked}");
+
+        drop(held);
+        if !locked {
+            fs::rename(&away, &moved).unwrap();
+        }
+        let (shown, _) = after_a_start(&app, &job.id);
+        assert_eq!(shown.path, to, "{locked}");
+        assert_eq!(fs::read(part_of(&shown)).unwrap(), b"part", "{locked}");
+        assert!(crate::recovery::begun_moves(&app).is_empty(), "{locked}");
+    }
+}
+
+#[test]
+fn a_copy_that_can_be_read_again_does_not_replace_what_was_downloaded_meanwhile() {
+    let root = TempDir::new("change-folder-old-copy");
+    let to = root.0.join("moved").join("file.bin");
+    let (app, job, output) = begun_change(&root, &to);
+    let drive = AnotherDrive::new();
+    crate::recovery::relocate(&job, &to, &|| false).unwrap();
+    drop(drive);
+
+    let held = hold_marker(&to, &job.id);
+    let (shown, warning) = after_a_start(&app, &job.id);
+    drop(held);
+    assert_eq!(shown.path, output);
+    assert!(warning.is_some());
+    fs::write(part_of(&shown), b"part and more").unwrap();
+
+    let (shown, _) = after_a_start(&app, &job.id);
+    assert_eq!(shown.path, output);
+    assert_eq!(fs::read(part_of(&shown)).unwrap(), b"part and more");
+    assert_eq!(names(&root.0.join("moved")), [""; 0]);
+    assert!(crate::recovery::begun_moves(&app).is_empty());
 }
 
 #[test]
