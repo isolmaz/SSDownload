@@ -11,6 +11,8 @@ use windows_sys::core::GUID;
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetActiveWindow, SetActiveWindow};
 
+mod page_links;
+
 /// The class of the popup menus the system shows.
 const CLASS_MENU: &str = "#32768";
 

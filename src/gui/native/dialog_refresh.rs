@@ -95,6 +95,11 @@ pub(super) unsafe fn dialog_timer(dlg: &mut DialogUi) {
                 }
             }
         }
+        DialogKind::PageLinks(f) => {
+            if finish_adding(dlg, f) {
+                return;
+            }
+        }
         DialogKind::Tools(f) => {
             let body = tools_report(
                 &snapshot.tools,

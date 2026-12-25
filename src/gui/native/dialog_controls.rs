@@ -1457,6 +1457,7 @@ pub(super) unsafe fn create_kind_controls(dlg: &mut DialogUi) {
                 false,
             );
         }
+        DialogKind::PageLinks(f) => create_page_links(dlg, f),
         DialogKind::Synchronization(f) => {
             dialog_label(
                 dlg.hwnd,

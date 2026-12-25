@@ -23,6 +23,8 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
         {
             FORM_HEIGHT
         }
+        DialogKind::PageLinks(_) if modern() => FORM_HEIGHT,
+        DialogKind::PageLinks(_) => 425,
         DialogKind::Queues(_) => 425,
         DialogKind::Rules(_) => 425,
         DialogKind::Crawler(_) => 425,
@@ -1068,6 +1070,33 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
             );
             command_bar(dlg, h, &[(C_ADD, 96), (D_CANCEL, 96)]);
         }
+        DialogKind::PageLinks(f) if modern() => {
+            let labels = child_statics(dlg.hwnd, dlg.error);
+            let label = |index: usize| labels.get(index).copied().unwrap_or(null_mut());
+            let combo = |control: HWND| {
+                Width::Label(combo_face_width(control, dlg.dpi).min(scale(220, dlg.dpi)))
+            };
+            form_rows(
+                dlg,
+                h,
+                &[
+                    &[
+                        field(label(0), f.filter, Width::Flex, dlg.dpi),
+                        field(label(1), f.file_type, combo(f.file_type), dlg.dpi),
+                    ],
+                    &[field(f.count, f.list, Width::Flex, dlg.dpi).fill()],
+                    &[check_cell(dlg, f.all)],
+                    &[
+                        field(label(4), f.dir, Width::Flex, dlg.dpi),
+                        button_cell(dlg, D_BROWSE),
+                        field(label(3), f.queue, combo(f.queue), dlg.dpi),
+                    ],
+                ],
+                0,
+            );
+            command_bar(dlg, h, &[(K_ADD, 120), (D_CANCEL, 96)]);
+            size_link_columns(f.list);
+        }
         DialogKind::Synchronization(f) if modern() => {
             let labels = child_statics(dlg.hwnd, dlg.error);
             let label = |index: usize| labels.get(index).copied().unwrap_or(null_mut());
@@ -1415,6 +1444,51 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
                 scale(90, dlg.dpi),
                 row,
             );
+        }
+        DialogKind::PageLinks(f) => {
+            let labels = child_statics(dlg.hwnd, dlg.error);
+            let label = |index: usize| labels.get(index).copied().unwrap_or(null_mut());
+            let s = |value: i32| scale(value, dlg.dpi);
+            let (line, step) = (s(22), s(26));
+            let cw = w - 2 * m;
+            let label_w = |index: usize| text_width(label(index)) + s(6);
+            // A label as wide as its text and the field after it, `width` wide together.
+            let pair = |index: usize, control: HWND, x: i32, y: i32, width: i32| {
+                let text = label_w(index);
+                MoveWindow(label(index), x, y + s(3), text, s(18), 1);
+                MoveWindow(control, x + text, y, width - text, line, 1);
+            };
+            let button_w = |id: i32, least: i32| {
+                s(least).max(text_width(GetDlgItem(dlg.hwnd, id)) + s(BUTTON_TEXT_PADDING))
+            };
+            let type_w = label_w(1) + s(110);
+            pair(0, f.filter, m, m, cw - type_w - gap);
+            pair(1, f.file_type, m + cw - type_w, m, type_w);
+            MoveWindow(f.count, m, m + step + s(3), cw, s(18), 1);
+            let list_top = m + step + s(23);
+            let choice_y = by - s(29) - gap - 2 * step;
+            let list_h = (choice_y - gap - list_top).max(s(90));
+            MoveWindow(f.list, m, list_top, cw, list_h, 1);
+            size_link_columns(f.list);
+            let queue_w = label_w(3) + s(180);
+            let all_w = text_width(f.all) + check_text_inset(dlg.dpi);
+            MoveWindow(f.all, m, choice_y, all_w, line, 1);
+            pair(3, f.queue, m + cw - queue_w, choice_y, queue_w);
+            let browse_w = button_w(D_BROWSE, 88);
+            pair(4, f.dir, m, choice_y + step, cw - browse_w - gap);
+            move_id(
+                dlg.hwnd,
+                D_BROWSE,
+                m + cw - browse_w,
+                choice_y + step,
+                browse_w,
+                line,
+            );
+            let cancel_w = button_w(D_CANCEL, 90);
+            let add_w = button_w(K_ADD, 120);
+            move_id(dlg.hwnd, D_CANCEL, w - m - cancel_w, by, cancel_w, row);
+            let add_x = w - m - cancel_w - gap - add_w;
+            move_id(dlg.hwnd, K_ADD, add_x, by, add_w, row);
         }
         DialogKind::Synchronization(f) => {
             let labels = child_statics(dlg.hwnd, dlg.error);
@@ -2383,6 +2457,7 @@ fn follows_reading_order(kind: &DialogKind, modern: bool) -> bool {
         | DialogKind::Progress(_)
         | DialogKind::Rules(_)
         | DialogKind::Crawler(_)
+        | DialogKind::PageLinks(_)
         | DialogKind::Synchronization(_)
         | DialogKind::Logins(_)
         | DialogKind::Events(_)

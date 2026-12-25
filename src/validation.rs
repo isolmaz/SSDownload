@@ -1,6 +1,6 @@
 use crate::model::{
-    AddRequest, DownloadKind, FolderRule, QueuePolicy, Settings, SiteCrawlerPolicy, SyncPolicy,
-    DEFAULT_QUEUE_ID,
+    AddRequest, DownloadKind, FolderRule, PageLinks, QueuePolicy, Settings, SiteCrawlerPolicy,
+    SyncPolicy, DEFAULT_QUEUE_ID,
 };
 use anyhow::{bail, Context, Result};
 use chrono::Timelike;
@@ -185,6 +185,34 @@ pub fn validate_relay_events(events: &[crate::model::RelayEvent]) -> Result<()> 
                 );
             }
         }
+    }
+    Ok(())
+}
+
+/// Most links one page may hand over; the extension sends no more.
+pub(crate) const MAX_PAGE_LINKS: usize = 2000;
+/// Longest link text in bytes: the extension's 200 UTF-16 units take at most three each.
+const MAX_LINK_LABEL: usize = 600;
+pub(crate) fn validate_page_links(page: &PageLinks) -> Result<()> {
+    validate_url(&page.page_url, true)?;
+    if page.links.is_empty()
+        || page.links.len() > MAX_PAGE_LINKS
+        || page
+            .links
+            .iter()
+            .any(|link| link.label.len() > MAX_LINK_LABEL)
+    {
+        bail!(
+            "{}",
+            crate::i18n::ui(
+                "Sayfanın bağlantı listesi boş veya çok büyük.",
+                "The page's list of links is empty or too large."
+            )
+        );
+    }
+    for link in &page.links {
+        validate_url(&link.url, false)?;
+        crate::transfer::validate_source_url(&link.url)?;
     }
     Ok(())
 }

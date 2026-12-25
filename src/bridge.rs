@@ -940,10 +940,10 @@ pub fn send(paths: &AppPaths, action: &Action) -> Result<BridgeResponse> {
     transact(paths, Some(action))
 }
 
-/// Sends a validated media handoff over a connection this process holds open. Holding the
+/// Sends a validated media or page links handoff over a connection this process holds open. Holding the
 /// connection lets the desktop instance behind that endpoint be granted foreground permission
 /// before the handoff is written, so the permission is already in place when the desktop
-/// handles the request and opens its picker. The handoff is written exactly once, and a
+/// handles the request and opens its window. The handoff is written exactly once, and a
 /// refused grant is only recorded: the download stays valid and just falls back to the
 /// desktop's own activation.
 fn send_browser_media(
@@ -1196,6 +1196,7 @@ fn validate_browser_action(action: &mut Action) -> Result<()> {
                 .context(ui("İş kimliği geçersiz", "The job ID is invalid"))?;
         }
         Action::Capabilities => {}
+        Action::PageLinks { request } => crate::validation::validate_page_links(request)?,
         // Extension events are bounded relay data, not an application command; the
         // application validates every field again before it records anything.
         Action::Log { request } => crate::validation::validate_relay_events(&request.events)?,
@@ -1647,10 +1648,13 @@ fn serve_native_host(
                                 action,
                                 Action::Inspect { .. } | Action::InspectStatus { .. }
                             );
-                            // The picker handoff keeps a handle to the desktop it reaches so
-                            // the foreground permission is transferred before it arrives;
-                            // every other action stays on the plain transaction.
-                            let dispatched = if matches!(action, Action::BrowserMedia { .. }) {
+                            // A handoff that opens a window keeps a handle to the desktop it
+                            // reaches so the foreground permission is transferred before it
+                            // arrives; every other action stays on the plain transaction.
+                            let dispatched = if matches!(
+                                action,
+                                Action::BrowserMedia { .. } | Action::PageLinks { .. }
+                            ) {
                                 send_browser_media(paths, action, &mut log)
                             } else if starts_desktop(action) {
                                 transact_with_start(paths, Some(action))
@@ -2370,6 +2374,49 @@ mod tests {
         let mut long_name = valid();
         long_name.filename = Some("n".repeat(MAX_BROWSER_FILENAME + 1));
         assert!(validate_browser_add(&mut long_name).is_err());
+    }
+
+    /// The wire message is the one the extension's `sendNative({type:"page_links",request})`
+    /// writes. It carries addresses and texts only: what else is in it is not read.
+    #[test]
+    fn the_extension_may_hand_over_a_bounded_list_of_the_links_of_a_page() {
+        let link = |url: &str| serde_json::json!({"url": url, "label": "Part"});
+        let permitted = |page: &str, links: Vec<serde_json::Value>| {
+            let body = serde_json::json!({
+                "version": 2,
+                "action": {"type": "page_links", "request": {
+                    "page_url": page, "links": links, "truncated": true, "directory": "C:\\Windows",
+                }},
+            })
+            .to_string();
+            let request: WireRequest = serde_json::from_str(&body).expect("wire message");
+            let mut action = request.action.expect("action");
+            assert!(starts_desktop(&action), "the user asked for it");
+            validate_browser_action(&mut action).is_ok()
+        };
+        let page = "https://site.example/list";
+        let zip = "https://files.example/a.zip";
+        let ftp = "ftp://files.example/b.iso";
+        assert!(permitted(page, vec![link(zip), link(ftp)]));
+        assert!(permitted(page, vec![serde_json::json!({"url": zip})]));
+        assert!(permitted(page, vec![link(zip); 2000]));
+
+        assert!(!permitted(page, vec![link(zip); 2001]));
+        assert!(!permitted(page, Vec::new()));
+        assert!(!permitted("file:///C:/list.html", vec![link(zip)]));
+        for refused in [
+            "file:///C:/secret.txt",
+            "javascript:alert(1)",
+            "https://user:secret@files.example/a.zip",
+            "",
+        ] {
+            assert!(
+                !permitted(page, vec![link(zip), link(refused)]),
+                "{refused}"
+            );
+        }
+        let long = serde_json::json!({"url": zip, "label": "x".repeat(601)});
+        assert!(!permitted(page, vec![long]));
     }
 
     /// Passive probes the extension makes in the background must not launch a desktop the

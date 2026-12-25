@@ -5375,6 +5375,24 @@ fn crawler_kind() -> super::DialogKind {
     })
 }
 
+fn page_links_kind() -> super::DialogKind {
+    let links = [
+        ("https://files.example/part-1.zip", "First part"),
+        ("https://files.example/My%20Notes.PDF", ""),
+        ("ftp://files.example/disc.iso", "Disc image"),
+    ];
+    super::DialogKind::PageLinks(super::PageLinksFields::new(crate::model::PageLinks {
+        page_url: "https://site.example/list".into(),
+        links: links
+            .map(|(url, label)| crate::model::PageLink {
+                url: url.into(),
+                label: label.into(),
+            })
+            .into(),
+        truncated: true,
+    }))
+}
+
 fn events_kind() -> super::DialogKind {
     super::DialogKind::Events(super::EventFields {
         list: std::ptr::null_mut(),
@@ -6329,6 +6347,7 @@ fn the_error_line_of_every_dialog_has_its_own_space() {
             700,
             470,
         ),
+        ("page links", Box::new(page_links_kind), 700, 470),
         (
             "file sync",
             Box::new(|| {
@@ -7128,7 +7147,7 @@ unsafe fn commit_row_problems(
 fn the_commit_row_of_every_dialog_follows_the_windows_order() {
     use super::{
         add_window_height, settings_logical_height, settings_width, DialogKind, C_SCAN, D_ADD_OK,
-        D_CANCEL, E_CLOSE, ID_WIZARD_START, J_CLOSE, L_ADD, L_SAVE, M_MP3, M_QUEUE,
+        D_CANCEL, E_CLOSE, ID_WIZARD_START, J_CLOSE, K_ADD, L_ADD, L_SAVE, M_MP3, M_QUEUE,
         RENAME_LOGICAL_HEIGHT, RN_OK, R_SAVE, SETTINGS_FRAME, SPEED_LOGICAL_HEIGHT, SP_OK, S_OK,
         Y_SAVE,
     };
@@ -7369,6 +7388,14 @@ fn the_commit_row_of_every_dialog_follows_the_windows_order() {
                 (700, 470),
                 (None, D_CANCEL),
                 Some(Y_SAVE),
+                nothing,
+            ),
+            case(
+                "page links",
+                page_links_kind,
+                (700, 470),
+                (Some(K_ADD), D_CANCEL),
+                None,
                 nothing,
             ),
             case(
@@ -9778,7 +9805,7 @@ mod dark_buttons {
         tabs: usize,
     }
 
-    fn dialogs_with_check_boxes() -> [Case; 8] {
+    fn dialogs_with_check_boxes() -> [Case; 9] {
         let case = |name, make, width, height, tabs| Case {
             name,
             make,
@@ -9804,6 +9831,7 @@ mod dark_buttons {
             case("queues", super::queues_kind, 700, 470, 1),
             case("folder rules", super::rules_kind, 700, 470, 1),
             case("file sync", super::sync_kind, 700, 470, 1),
+            case("page links", super::page_links_kind, 700, 470, 1),
             case("saved logins", super::logins_kind, 700, 470, 1),
             case("media picker", media_loaded, 640, 420, 1),
             case("job view", super::progress_kind, 700, 470, 1),
@@ -10373,9 +10401,9 @@ mod dark_buttons {
 mod text_fit {
     use super::{
         add_kind, answer_alert, crawler_kind, events_kind, job_log_kind, logins_kind, media_kind,
-        on_private_desktop, press_escape, progress_kind, queues_kind, rename_kind, rules_kind,
-        settings_kind, speed_kind, sync_kind, tools_kind, with_common_controls_6, wizard_kind,
-        HiddenDialog,
+        on_private_desktop, page_links_kind, press_escape, progress_kind, queues_kind, rename_kind,
+        rules_kind, settings_kind, speed_kind, sync_kind, tools_kind, with_common_controls_6,
+        wizard_kind, HiddenDialog,
     };
     use crate::gui::native;
     use crate::model::UiMode;
@@ -10598,6 +10626,13 @@ mod text_fit {
             case(
                 "site crawler",
                 crawler_kind,
+                form_width,
+                form_height,
+                nothing,
+            ),
+            case(
+                "page links",
+                page_links_kind,
                 form_width,
                 form_height,
                 nothing,

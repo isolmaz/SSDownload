@@ -1011,6 +1011,11 @@ pub(super) unsafe fn dialog_command(dlg: &mut DialogUi, id: i32, _code: u16) {
                 Err(e) => set_dialog_error(dlg.hwnd, dlg.error, &format!("{e:#}"), null_mut()),
             };
         }
+        DialogKind::PageLinks(f) => {
+            if let Err(e) = page_links_command(dlg, f, id, _code) {
+                set_dialog_error(dlg.hwnd, dlg.error, &format!("{e:#}"), null_mut());
+            }
+        }
         DialogKind::Synchronization(f) => {
             match sync_command(dlg.hwnd, &dlg.app, f, id, _code) {
                 Ok(()) => set_text(dlg.error, ""),

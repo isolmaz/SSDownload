@@ -1012,6 +1012,9 @@ pub struct Capabilities {
     /// the app has received the file. Absent from an app that predates the action.
     #[serde(default)]
     pub add_status: bool,
+    /// The app takes `page_links`. Absent from an app that predates the action.
+    #[serde(default)]
+    pub page_links: bool,
     /// Number of completed jobs in the queue; the extension badges an increase.
     #[serde(default)]
     pub completed_jobs: u64,
@@ -1080,6 +1083,24 @@ pub struct SiteCrawlResult {
     pub last_failure: Option<String>,
     pub truncated: bool,
     pub expires_at: i64,
+}
+
+/// The links of a page that the user asked the browser extension for.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PageLinks {
+    pub page_url: String,
+    pub links: Vec<PageLink>,
+    /// The page has more links than the extension hands over.
+    #[serde(default)]
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PageLink {
+    pub url: String,
+    /// The text the page gives the link; empty when it has none.
+    #[serde(default)]
+    pub label: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -1912,6 +1933,10 @@ pub enum Action {
         candidate_ids: Vec<String>,
         queue_id: Option<String>,
         directory: Option<PathBuf>,
+    },
+    /// The extension's list of a page's links: the desktop shows it for the user to choose from.
+    PageLinks {
+        request: PageLinks,
     },
     BrowserTransfer {
         command: crate::browser_transfer::Command,

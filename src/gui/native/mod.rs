@@ -66,6 +66,7 @@ mod commands;
 mod dialog_commands;
 mod dialog_controls;
 mod dialog_layout;
+mod dialog_links;
 mod dialog_refresh;
 mod fluent;
 mod focus;
@@ -79,6 +80,7 @@ use commands::*;
 use dialog_commands::*;
 use dialog_controls::*;
 use dialog_layout::*;
+use dialog_links::*;
 use dialog_refresh::*;
 use fluent::*;
 use focus::*;
@@ -5577,12 +5579,17 @@ unsafe fn refresh(ui: &mut MainUi, force_rows: bool) {
         }
         _ => None,
     };
-    if launch.is_some() {
-        // A browser handoff opens only its picker. The main window keeps its state;
-        // a minimized owner would hide the picker it owns, so it goes to the tray
+    let page_links = if ui.exiting {
+        None
+    } else {
+        ui.app.take_page_links()
+    };
+    if launch.is_some() || page_links.is_some() {
+        // A browser handoff opens only its own window. The main window keeps its state;
+        // a minimized owner would hide the window it owns, so it goes to the tray
         // instead of coming forward.
         // Without a tray icon a hidden window could not be brought back, so it
-        // stays on the taskbar and the picker gets its own taskbar button instead.
+        // stays on the taskbar and the other window gets its own taskbar button instead.
         if IsIconic(ui.hwnd) != 0 && ui.tray_added {
             ShowWindow(ui.hwnd, SW_HIDE);
         }
@@ -5593,6 +5600,9 @@ unsafe fn refresh(ui: &mut MainUi, force_rows: bool) {
     }
     if !ui.exiting {
         open_handed_over_job_views(ui.hwnd, &ui.app);
+    }
+    if let Some((page, origin)) = page_links {
+        show_page_links(ui.hwnd, ui.app.clone(), page, origin);
     }
     let seen_messages = ui.seen_messages;
     for item in snapshot.messages.iter().filter(|m| m.id > seen_messages) {
@@ -8326,6 +8336,7 @@ enum DialogKind {
     Queues(QueueFields),
     Rules(RuleFields),
     Crawler(CrawlerFields),
+    PageLinks(Box<PageLinksFields>),
     Synchronization(SyncFields),
     Events(EventFields),
     JobLog(JobLogFields),
@@ -9726,6 +9737,11 @@ unsafe extern "system" fn dialog_proc(
                 dlg.tab.set(selected);
                 show_dialog_page(dlg);
             }
+            if header.code == LVN_ITEMCHANGED {
+                if let DialogKind::PageLinks(f) = &dlg.kind {
+                    link_row_changed(f, &*(lparam as *const NMLISTVIEW));
+                }
+            }
             0
         }
         WM_VSCROLL => {
@@ -9882,6 +9898,7 @@ unsafe fn show_dialog_page(dlg: &DialogUi) {
 unsafe fn apply_dialog_scheme(dlg: &DialogUi, dark: bool) {
     let changed = dark != scheme_dark(dlg.hwnd);
     apply_dark_mode(dlg.hwnd, dark);
+    colour_link_list(dlg);
     if changed {
         layout_dialog(dlg);
     }
@@ -10100,6 +10117,7 @@ unsafe fn create_dialog_controls(dlg: &mut DialogUi) {
         fit_first_label(dlg);
     }
     apply_dark_mode(dlg.hwnd, settings_dark(&dlg.app.snapshot().settings));
+    colour_link_list(dlg);
     layout_dialog(dlg);
     if let DialogKind::Rename(f) = &dlg.kind {
         // Selected once the field has its width: an edit control scrolls the
@@ -10582,6 +10600,7 @@ unsafe fn dialog_own_text(dlg: &DialogUi) -> OwnText {
         DialogKind::Rules(f) => own.strings.push(typed(f.dir)),
         DialogKind::Synchronization(f) => own.strings.extend([typed(f.url), typed(f.dir)]),
         DialogKind::Crawler(f) => own.strings.push(typed(f.url)),
+        DialogKind::PageLinks(f) => own.strings.push(typed(f.dir)),
         DialogKind::Media(f) => {
             own.strings.extend([f.base.url.clone(), typed(f.name)]);
             own.strings

@@ -1794,6 +1794,10 @@ pub(super) unsafe fn place_modern(control: HWND, show: bool, face: RECT, dpi: u3
             let inset = scale(LIST_INSET, dpi);
             inflate(face, -inset, -inset)
         }
+        "syslistview32" => {
+            let inset = scale(LIST_INSET, dpi);
+            inflate(face, -inset, -inset)
+        }
         "combobox" => return place_combo(control, inflate(face, ring, ring), dpi),
         "button" if is_check_box(control) => inflate(face, ring, 0),
         "button" => inflate(face, ring, ring),
@@ -2993,6 +2997,16 @@ unsafe fn modern_form(kind: &DialogKind) -> ModernForm {
             buttons: &[C_SCAN, C_ADD, D_CANCEL],
             primary: C_SCAN,
             card_buttons: &[C_SCAN],
+            hint: null_mut(),
+        },
+        DialogKind::PageLinks(f) => ModernForm {
+            inputs: vec![f.filter, f.dir],
+            lists: vec![f.list],
+            texts: Vec::new(),
+            buttons: &[K_ADD, D_BROWSE, D_CANCEL],
+            // No button is the default (Enter downloads nothing), so none looks like one.
+            primary: 0,
+            card_buttons: &[D_BROWSE],
             hint: null_mut(),
         },
         DialogKind::Synchronization(f) => ModernForm {
