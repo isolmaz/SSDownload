@@ -2093,6 +2093,7 @@ pub struct CommandResult {
 pub struct AddJobStatus {
     pub request_id: String,
     pub found: bool,
+    /// None for an unknown id, and while a New download window asks the user about the request.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<JobState>,
     /// File bytes have arrived. `Job::downloaded` only counts bytes that a transfer wrote after
@@ -2118,6 +2119,11 @@ impl AddJobStatus {
                 error_code: None,
             };
         };
+        Self::of_job(job, request_id)
+    }
+
+    /// The status of `job` as the answer to `request_id`, whichever id it carries itself.
+    pub fn of_job(job: &Job, request_id: &str) -> Self {
         let failed = matches!(job.state, JobState::Failed | JobState::AwaitingSource);
         Self {
             request_id: request_id.to_owned(),

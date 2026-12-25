@@ -20,6 +20,42 @@ struct Inner {
     ui: Mutex<UiState>,
     shutdown: AtomicBool,
 }
+/// A browser hand-over for which the user chose a download that was in the list already.
+struct AnsweredAsk {
+    request_id: String,
+    job_id: String,
+    /// What the download had received by then, perhaps from an address that gives no more.
+    downloaded: u64,
+}
+
+impl AnsweredAsk {
+    /// None for a download that brings no file: a cancelled one, or a completed one whose file is
+    /// gone.
+    fn new(request_id: &str, job: &Job) -> Option<Self> {
+        let gone = match job.state {
+            JobState::Cancelled => true,
+            JobState::Completed => !job.path.exists(),
+            _ => false,
+        };
+        (!gone).then(|| Self {
+            request_id: request_id.to_owned(),
+            job_id: job.id.clone(),
+            downloaded: job.downloaded,
+        })
+    }
+
+    /// The extension deletes the browser's copy once bytes are received. Only those that came
+    /// after the answer count, and none of a download that ended without its file.
+    fn status(&self, job: &Job) -> AddJobStatus {
+        let ended = matches!(job.state, JobState::Failed | JobState::AwaitingSource);
+        AddJobStatus {
+            received: job.state == JobState::Completed
+                || (!ended && job.downloaded > self.downloaded),
+            ..AddJobStatus::of_job(job, &self.request_id)
+        }
+    }
+}
+
 struct UiState {
     media: Option<MediaInfo>,
     inspecting: bool,
@@ -50,9 +86,8 @@ struct UiState {
     closing_asks: Vec<String>,
     /// The request ids of the hand-overs whose window added nothing, newest last.
     refused_asks: Vec<String>,
-    /// The request ids of the hand-overs that a download already in the list answers, and the id
-    /// of that download, newest last.
-    answered_asks: Vec<(String, String)>,
+    /// The hand-overs that a download already in the list answers, newest last.
+    answered_asks: Vec<AnsweredAsk>,
     /// The newest page whose links the browser handed over, and the monitor the browser is on,
     /// until the main window shows them.
     page_links: Option<(PageLinks, Option<[i32; 4]>)>,
@@ -87,10 +122,14 @@ pub fn debug_mode_override() -> Option<bool> {
 }
 
 impl UiState {
-    /// The download of `jobs` that the user chose for the browser hand-over `request_id`.
-    fn answered_by<'a>(&self, request_id: &str, jobs: &'a [Job]) -> Option<&'a Job> {
-        let (_, job_id) = self.answered_asks.iter().find(|(id, _)| id == request_id)?;
-        jobs.iter().find(|job| job.id == *job_id)
+    /// The answer to the browser hand-over `request_id`, and the download of `jobs` it names.
+    fn answered<'a>(&self, request_id: &str, jobs: &'a [Job]) -> Option<(&AnsweredAsk, &'a Job)> {
+        let answer = self
+            .answered_asks
+            .iter()
+            .find(|answer| answer.request_id == request_id)?;
+        let job = jobs.iter().find(|job| job.id == answer.job_id)?;
+        Some((answer, job))
     }
 }
 impl App {
@@ -329,7 +368,7 @@ impl App {
         let answer = request
             .request_id
             .as_deref()
-            .and_then(|id| ui.answered_by(id, &snapshot.jobs));
+            .and_then(|id| Some(ui.answered(id, &snapshot.jobs)?.1));
         if let Some(job) = answer.or_else(|| snapshot.jobs.iter().find(|job| same(&job.request))) {
             return Ok(Some(job.id.clone()));
         }
@@ -350,11 +389,16 @@ impl App {
         ui.browser_asks.first().cloned()
     }
     /// The user wants the download `job_id`, which is in the list already, for the browser
-    /// hand-over `request_id`. The extension hears of that download from now on.
+    /// hand-over `request_id`. The extension hears of that download from now on, or of a refusal
+    /// when that download brings no file.
     pub(crate) fn answer_browser_ask(&self, request_id: &str, job_id: &str) {
+        let snapshot = self.inner.engine.snapshot();
+        let chosen = snapshot.jobs.iter().find(|job| job.id == job_id);
+        let Some(answer) = chosen.and_then(|job| AnsweredAsk::new(request_id, job)) else {
+            return;
+        };
         let mut ui = self.inner.ui.lock().unwrap_or_else(|e| e.into_inner());
-        ui.answered_asks
-            .push((request_id.to_owned(), job_id.to_owned()));
+        ui.answered_asks.push(answer);
         // The extension asks about at most 100 of its downloads.
         if ui.answered_asks.len() > 100 {
             ui.answered_asks.remove(0);
@@ -372,7 +416,7 @@ impl App {
         ui.browser_asks
             .retain(|(request, _)| request.request_id.as_deref() != Some(request_id));
         ui.closing_asks.retain(|id| id != request_id);
-        if !added && ui.answered_by(request_id, &snapshot.jobs).is_none() {
+        if !added && ui.answered(request_id, &snapshot.jobs).is_none() {
             ui.refused_asks.push(request_id.to_owned());
             // The extension asks about at most 100 of its downloads.
             if ui.refused_asks.len() > 100 {
@@ -408,22 +452,18 @@ impl App {
         let mut status = AddJobStatus::of(jobs, request_id);
         if !status.found {
             let ui = self.inner.ui.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(job) = ui.answered_by(request_id, jobs) {
-                let mut job = job.clone();
-                job.request.request_id = Some(request_id.to_owned());
-                return AddJobStatus::of(&[job], request_id);
+            if let Some((answer, job)) = ui.answered(request_id, jobs) {
+                return answer.status(job);
             }
             let waits = ui
                 .browser_asks
                 .iter()
                 .any(|(request, _)| request.request_id.as_deref() == Some(request_id))
                 || ui.closing_asks.iter().any(|id| id == request_id);
-            if waits {
-                status.state = Some(JobState::Queued);
-            } else if ui.refused_asks.iter().any(|id| id == request_id) {
+            if !waits && ui.refused_asks.iter().any(|id| id == request_id) {
                 status.state = Some(JobState::Failed);
             }
-            status.found = status.state.is_some();
+            status.found = waits || status.state.is_some();
         }
         status
     }
@@ -2533,6 +2573,59 @@ mod tests {
         assert!(hand_over("two", DownloadKind::Audio).is_err());
         assert_eq!(waiting(), None);
         assert!(!status("two").found);
+
+        app.shutdown();
+        cleanup(root);
+    }
+
+    #[test]
+    fn a_download_of_the_list_answers_a_browser_download_with_what_it_brings_from_then_on() {
+        let (app, root) = isolated_app();
+        app.dispatch(Action::Add {
+            request: AddRequest {
+                url: "http://127.0.0.1:9/a.zip".into(),
+                kind: DownloadKind::File,
+                start_at: Some(chrono::Utc::now().timestamp() + 3_600),
+                ..Default::default()
+            },
+        })
+        .unwrap();
+        let listed = app.snapshot().jobs[0].clone();
+        let job = |state: JobState, downloaded: u64| {
+            let mut job = listed.clone();
+            job.state = state;
+            job.downloaded = downloaded;
+            job
+        };
+
+        let answer = AnsweredAsk::new("ask", &job(JobState::Failed, 500)).unwrap();
+        for (state, downloaded, received) in [
+            (JobState::Failed, 500, false),
+            // Started once more, it has not brought a byte yet.
+            (JobState::Queued, 500, false),
+            (JobState::Downloading, 500, false),
+            (JobState::Downloading, 501, true),
+            (JobState::Failed, 501, false),
+            (JobState::Completed, 500, true),
+        ] {
+            let status = answer.status(&job(state, downloaded));
+            assert_eq!(status.request_id, "ask");
+            assert_eq!(
+                (status.state, status.received),
+                (Some(state), received),
+                "{state:?} with {downloaded} bytes"
+            );
+        }
+
+        assert!(AnsweredAsk::new("ask", &job(JobState::Cancelled, 500)).is_none());
+        let mut completed = job(JobState::Completed, 500);
+        completed.path = root.join("a.zip");
+        assert!(
+            AnsweredAsk::new("ask", &completed).is_none(),
+            "the user has deleted the file"
+        );
+        std::fs::write(&completed.path, b"file").unwrap();
+        assert!(AnsweredAsk::new("ask", &completed).is_some());
 
         app.shutdown();
         cleanup(root);
