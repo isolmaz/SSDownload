@@ -108,6 +108,7 @@ pub(super) fn publish_result(
     };
     match publish_elsewhere(paths, job, &folder, result.clone(), control) {
         Err(error) if !control.stop_requested() && result.path.exists() => {
+            crate::recovery::stay(paths, job)?;
             let note = crate::i18n::ui_format!(
                 "Dosya, kuralının klasörüne konamadı ({0}): {error:#}",
                 "The file could not be put in the folder of its rule ({0}): {error:#}",

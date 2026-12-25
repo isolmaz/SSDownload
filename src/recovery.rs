@@ -908,7 +908,12 @@ pub(crate) fn remove(paths: &AppPaths, job: &Job, delete_final: bool) -> Result<
     }
     cleanup_work(job)?;
     release_names(paths, job)?;
-    end_move(paths, &job.id, None)
+    end_move(paths, &job.id, None)?;
+    // Without the job nothing comes back to what is on a drive that is away.
+    match fs::remove_file(move_path(paths, &job.id)) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),
+        _ => Ok(()),
+    }
 }
 pub(crate) fn acknowledge(paths: &AppPaths, job: &Job) -> Result<()> {
     release_names(paths, job)?;
@@ -1060,6 +1065,19 @@ fn forget_publication(paths: &AppPaths, job: &Job, receipt: &Receipt) -> Result<
     forget(paths, &job.id)?;
     if !share_a_claim(&receipt.target, &job.path) {
         let _ = release_own(&receipt.target, &job.id);
+    }
+    Ok(())
+}
+/// Lets `job` go on in the place it has, which is whole, after its files arrived in another one
+/// and could not be published there. The publication is forgotten first: its source is in the place
+/// that is removed from now on.
+pub(crate) fn stay(paths: &AppPaths, job: &Job) -> Result<()> {
+    if let Some(receipt) = read_receipt(paths, &job.id)? {
+        forget_publication(paths, job, &receipt)?;
+    }
+    if let Some(mut moved) = read_move(paths, &job.id)?.filter(|moved| moved.from == job.path) {
+        moved.stays = true;
+        write_move(paths, &moved)?;
     }
     Ok(())
 }
@@ -1286,22 +1304,24 @@ fn rename_work_files(work: &Path, moved: &FolderMove) -> Result<()> {
     Ok(())
 }
 /// Removes what the job `id` left in the places of a change of its folder that it is not in, and
-/// then the record. `kept` is the output of a job that goes on; the record stands until the other
-/// place can be reached.
+/// then the record, which stands while the drive of a place is away. `kept` is the output of a job
+/// that goes on.
 pub(crate) fn end_move(paths: &AppPaths, id: &str, kept: Option<&Path>) -> Result<()> {
     let Some(moved) = read_move(paths, id)? else {
         return Ok(());
     };
+    let mut away = false;
     for output in [&moved.from, &moved.to] {
         if kept == Some(output.as_path()) {
+            continue;
+        }
+        if output.ancestors().last().is_some_and(|root| !root.exists()) {
+            away = true;
             continue;
         }
         let marker = claim_path(output);
         let claimed = match kept {
             Some(kept) => {
-                if output.ancestors().last().is_some_and(|root| !root.exists()) {
-                    bail!("{}", away_text());
-                }
                 clean_other_work_dir(output, kept, id)?;
                 is_marked(&marker, id)?
             }
@@ -1314,7 +1334,11 @@ pub(crate) fn end_move(paths: &AppPaths, id: &str, kept: Option<&Path>) -> Resul
             fs::remove_file(marker)?;
         }
     }
-    fs::remove_file(move_path(paths, id))?;
+    if !away {
+        fs::remove_file(move_path(paths, id))?;
+    } else if kept.is_some() {
+        bail!("{}", away_text());
+    }
     Ok(())
 }
 
