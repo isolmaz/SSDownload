@@ -240,6 +240,7 @@ pub(super) unsafe fn queue_command(
 unsafe fn reset_rule_form(f: &RuleFields) {
     SendMessageW(f.list, LB_SETCURSEL, usize::MAX, 0);
     set_text(f.host, "");
+    set_text(f.extensions, "");
     set_text(f.dir, "");
     set_text(f.priority, "0");
     set_check(f.subdomains, false);
@@ -280,6 +281,7 @@ pub(super) unsafe fn rule_command(
             .find(|r| Some(&r.id) == selected.as_ref())
         {
             set_text(f.host, &rule.host);
+            set_text(f.extensions, &rule.extensions.join(", "));
             set_text(f.dir, &rule.destination.to_string_lossy());
             set_text(f.priority, &rule.priority.to_string());
             set_check(f.subdomains, rule.include_subdomains);
@@ -312,6 +314,7 @@ pub(super) unsafe fn rule_command(
                 host: text(f.host).trim().into(),
                 include_subdomains: check(f.subdomains),
                 kinds,
+                extensions: crate::validation::file_extensions(&text(f.extensions)),
                 destination: PathBuf::from(text(f.dir).trim()),
                 priority: parse_number(&text(f.priority), crate::i18n::ui("Öncelik", "Priority"))?,
                 // The dialog has no switch for it: an update keeps the rule's state.
@@ -338,7 +341,7 @@ pub(super) unsafe fn rule_command(
                 .folder_rules
                 .iter()
                 .find(|r| r.id == selected)
-                .map(|r| r.host.clone())
+                .map(rule_title)
                 .unwrap_or_default();
             if !confirm_removal(
                 hwnd,
@@ -691,7 +694,7 @@ pub(super) unsafe fn dialog_command(dlg: &mut DialogUi, id: i32, _code: u16) {
                         set_dialog_error(dlg.hwnd, dlg.error, mode_error(request.kind), f.kind);
                         return;
                     }
-                    if add_opens_picker(&requests) {
+                    if f.asked.is_none() && add_opens_picker(&requests) {
                         let request = requests.remove(0);
                         let owner = GetWindow(dlg.hwnd, GW_OWNER);
                         let app = dlg.app.clone();
@@ -822,6 +825,11 @@ pub(super) unsafe fn dialog_command(dlg: &mut DialogUi, id: i32, _code: u16) {
             S_BROWSE => {
                 if let Some(p) = browse_folder(dlg.hwnd, &text(f.dir)) {
                     set_text(f.dir, &p.to_string_lossy());
+                }
+            }
+            S_FILE_PROGRAM_BROWSE => {
+                if let Some(program) = program_file_dialog(dlg.hwnd) {
+                    set_text(f.file_program, &program.to_string_lossy());
                 }
             }
             ID_SETTINGS_REOPEN_WIZARD => {
@@ -1795,6 +1803,9 @@ pub(super) unsafe fn collect_settings(
     value.keep_awake = check(f.keep_awake);
     value.completion_sound = check(f.sound);
     value.browser_takeover = check(f.takeover);
+    value.ask_browser_downloads = check(f.ask);
+    value.file_program = PathBuf::from(text(f.file_program).trim());
+    value.file_program_arguments = text(f.file_arguments).trim().to_owned();
     value.completion_card = check(f.completion_card);
     value.pause_on_metered = check(f.metered);
     value.pause_on_battery_saver = check(f.battery_saver);

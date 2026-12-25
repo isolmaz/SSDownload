@@ -691,13 +691,14 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
                 network,
             );
             put(f.speed_kib, network, field_x, limit_y + step, small, line);
-            // Davranış: switches, then the two labelled rows.
+            // Davranış: switches, then the labelled rows.
             let behaviour = dlg.tab.get() == 3 && !simple;
             for (i, control) in [
                 f.keep_awake,
                 f.sound,
                 f.completion_card,
                 f.takeover,
+                f.ask,
                 f.metered,
                 f.battery_saver,
                 f.hotkey,
@@ -714,7 +715,7 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
                     line,
                 );
             }
-            let choice_y = cy + check_step * 7;
+            let choice_y = cy + check_step * 8;
             place_static(
                 &labels,
                 22,
@@ -747,6 +748,25 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
                 cx + hx(304),
                 choice_y + step,
                 small,
+                line,
+            );
+            for (i, (label, control, width)) in [
+                (f.file_program_label, f.file_program, cw - hx(336)),
+                (f.file_arguments_label, f.file_arguments, cw - hx(244)),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let y = choice_y + step * (2 + i as i32);
+                put(label, behaviour, cx, y + label_dy, hx(240), label_h);
+                put(control, behaviour, cx + hx(244), y, width, line);
+            }
+            put(
+                GetDlgItem(dlg.hwnd, S_FILE_PROGRAM_BROWSE),
+                behaviour,
+                cx + cw - hx(84),
+                choice_y + step * 2,
+                hx(84),
                 line,
             );
 
@@ -983,11 +1003,14 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
                 h,
                 &[
                     &[field(label(0), f.list, Width::Flex, dlg.dpi).fill()],
-                    &[field(label(1), f.host, Width::Flex, dlg.dpi)],
-                    &[field(label(2), f.dir, Width::Flex, dlg.dpi)],
+                    &[
+                        field(label(1), f.host, Width::Flex, dlg.dpi),
+                        field(label(2), f.extensions, Width::Flex, dlg.dpi),
+                    ],
+                    &[field(label(3), f.dir, Width::Flex, dlg.dpi)],
                     &[
                         field(
-                            label(3),
+                            label(4),
                             f.priority,
                             Width::Label(scale(96, dlg.dpi)),
                             dlg.dpi,
@@ -1255,7 +1278,7 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
             };
             // Three label/field rows, one check box row and one button row;
             // the rule list above them keeps the rest.
-            let block = step * 4;
+            let block = step * 5;
             let edit_top = by - scale(29, dlg.dpi) - gap - block;
             let in_row = |i: i32| edit_top + step * i;
             let x = |value: i32| m + scale(value, dlg.dpi);
@@ -1270,29 +1293,30 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
                 (edit_top - gap - m - scale(20, dlg.dpi)).max(scale(90, dlg.dpi)),
                 1,
             );
-            field(1, 0, in_row(0), 100);
-            MoveWindow(f.host, x(104), in_row(0), cw - scale(104, dlg.dpi), line, 1);
-            field(2, 0, in_row(1), 120);
-            MoveWindow(f.dir, x(124), in_row(1), cw - scale(124, dlg.dpi), line, 1);
-            field(3, 0, in_row(2), 90);
-            MoveWindow(f.priority, x(94), in_row(2), scale(72, dlg.dpi), line, 1);
+            for (i, edit) in [f.host, f.extensions, f.dir].into_iter().enumerate() {
+                let y = in_row(i as i32);
+                field(i + 1, 0, y, 260);
+                MoveWindow(edit, x(264), y, cw - scale(264, dlg.dpi), line, 1);
+            }
+            field(4, 0, in_row(3), 90);
+            MoveWindow(f.priority, x(94), in_row(3), scale(72, dlg.dpi), line, 1);
             MoveWindow(
                 f.subdomains,
                 x(174),
-                in_row(2),
+                in_row(3),
                 scale(180, dlg.dpi),
                 line,
                 1,
             );
-            MoveWindow(f.file, x(362), in_row(2), scale(90, dlg.dpi), line, 1);
-            MoveWindow(f.video, x(460), in_row(2), scale(94, dlg.dpi), line, 1);
-            MoveWindow(f.audio, x(562), in_row(2), scale(92, dlg.dpi), line, 1);
-            move_id(dlg.hwnd, R_SAVE, x(0), in_row(3), scale(140, dlg.dpi), line);
+            MoveWindow(f.file, x(362), in_row(3), scale(90, dlg.dpi), line, 1);
+            MoveWindow(f.video, x(460), in_row(3), scale(94, dlg.dpi), line, 1);
+            MoveWindow(f.audio, x(562), in_row(3), scale(92, dlg.dpi), line, 1);
+            move_id(dlg.hwnd, R_SAVE, x(0), in_row(4), scale(140, dlg.dpi), line);
             move_id(
                 dlg.hwnd,
                 R_REMOVE,
                 x(150),
-                in_row(3),
+                in_row(4),
                 scale(140, dlg.dpi),
                 line,
             );
@@ -1300,7 +1324,7 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
                 dlg.hwnd,
                 R_NEW,
                 x(300),
-                in_row(3),
+                in_row(4),
                 scale(120, dlg.dpi),
                 line,
             );

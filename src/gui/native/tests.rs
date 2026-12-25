@@ -1098,6 +1098,7 @@ fn a_status_message_keeps_the_download_and_rule_folders_of_the_user() {
         host: "files.example".into(),
         include_subdomains: true,
         kinds: Vec::new(),
+        extensions: Vec::new(),
         destination: rule_folder.clone(),
         priority: 1,
         enabled: true,
@@ -3979,6 +3980,8 @@ fn add_kind() -> super::DialogKind {
         initial: String::new(),
         analyze_first: false,
         advanced: false,
+        asked: None,
+        offered_dir: String::new(),
     })
 }
 
@@ -5192,6 +5195,7 @@ fn rules_kind() -> super::DialogKind {
         list: null_mut(),
         ids: Vec::new(),
         host: null_mut(),
+        extensions: null_mut(),
         dir: null_mut(),
         subdomains: null_mut(),
         file: null_mut(),
@@ -5199,6 +5203,177 @@ fn rules_kind() -> super::DialogKind {
         audio: null_mut(),
         priority: null_mut(),
     })
+}
+
+#[test]
+fn a_folder_rule_for_file_types_is_saved_without_a_host() {
+    use super::{set_text, text, DialogKind, R_SAVE};
+
+    with_dialog(rules_kind, 700, 470, |dialog| {
+        let DialogKind::Rules(f) = dialog.kind() else {
+            unreachable!()
+        };
+        unsafe {
+            set_text(f.dir, &scratch("archives").to_string_lossy());
+            command(dialog, R_SAVE);
+            assert!(
+                !text(dialog.error_line()).is_empty(),
+                "a rule for everything is refused"
+            );
+            set_text(f.extensions, "*.ZIP; .7z");
+            command(dialog, R_SAVE);
+            let rules = dialog.app().snapshot().settings.folder_rules;
+            assert_eq!(rules.len(), 1, "{}", text(dialog.error_line()));
+            assert_eq!(rules[0].host, "");
+            assert_eq!(rules[0].extensions, ["zip", "7z"]);
+            set_text(f.extensions, "typed");
+            click_row(f.list, 0);
+            assert_eq!(text(f.extensions), "zip, 7z");
+        }
+    });
+}
+
+/// The New download windows open for a browser hand-over.
+fn ask_windows() -> Vec<super::HWND> {
+    unsafe {
+        super::owned_dialogs(std::ptr::null_mut())
+            .into_iter()
+            .filter(|&hwnd| {
+                let state = super::dialog_state(hwnd);
+                !state.is_null()
+                    && matches!(&(*state).kind, super::DialogKind::Add(f) if f.asked.is_some())
+            })
+            .collect()
+    }
+}
+
+#[test]
+fn a_browser_download_is_asked_about_in_new_download_one_window_at_a_time() {
+    use super::{set_text, text, DialogKind, D_ADD_OK, D_CANCEL};
+    use crate::model::{Action, AddRequest, DownloadKind, JobState};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{DestroyWindow, SendMessageW, WM_COMMAND};
+
+    with_dialog(add_kind, 620, 340, |dialog| {
+        let app = dialog.app().clone();
+        let mut settings = app.snapshot().settings;
+        settings.ask_browser_downloads = true;
+        app.update_settings_quiet(settings).unwrap();
+        let hand_over = |name: &str| {
+            app.dispatch_result(Action::BrowserAdd {
+                request: AddRequest {
+                    url: format!("http://127.0.0.1:9/{name}"),
+                    kind: DownloadKind::File,
+                    filename: Some(format!("{name}.zip")),
+                    referer: Some("http://127.0.0.1:9/page".into()),
+                    request_id: Some(name.into()),
+                    ..Default::default()
+                },
+            })
+            .unwrap()
+        };
+        let state = |name: &str| {
+            app.dispatch_result(Action::AddStatus {
+                request_ids: vec![name.into()],
+            })
+            .unwrap()
+            .add_status
+            .unwrap()[0]
+                .state
+        };
+        hand_over("first");
+        hand_over("second");
+        let open = || unsafe { super::open_browser_ask(std::ptr::null_mut(), &app) };
+        open();
+        open();
+        let [window] = ask_windows()[..] else {
+            panic!("one window at a time")
+        };
+        unsafe {
+            let DialogKind::Add(f) = &(*super::dialog_state(window)).kind else {
+                unreachable!()
+            };
+            assert_eq!(text(f.urls), "http://127.0.0.1:9/first");
+            assert_eq!(text(f.filename), "first.zip");
+            SendMessageW(window, WM_COMMAND, D_CANCEL as usize, 0);
+        }
+        assert_eq!(state("first"), Some(JobState::Failed), "refused");
+        assert!(app.snapshot().jobs.is_empty(), "nothing is left behind");
+
+        open();
+        let [window] = ask_windows()[..] else {
+            panic!("the next one follows")
+        };
+        let chosen = dialog.root.join("chosen");
+        unsafe {
+            let DialogKind::Add(f) = &(*super::dialog_state(window)).kind else {
+                unreachable!()
+            };
+            set_text(f.dir, &chosen.to_string_lossy());
+            SendMessageW(window, WM_COMMAND, D_ADD_OK as usize, 0);
+        }
+        assert!(ask_windows().is_empty());
+        let jobs = app.snapshot().jobs;
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0].path, chosen.join("second.zip"));
+        assert_eq!(
+            jobs[0].request.referer.as_deref(),
+            Some("http://127.0.0.1:9/page"),
+            "what the browser sent stays with the download"
+        );
+        assert!(app.browser_ask().is_none());
+        for hwnd in job_windows(&jobs[0].id) {
+            unsafe { DestroyWindow(hwnd) };
+        }
+    });
+}
+
+#[test]
+fn new_download_leaves_the_folder_to_the_rules_until_the_user_changes_it() {
+    use super::{collect_add, set_text, DialogKind};
+
+    with_dialog(add_kind, 620, 340, |dialog| {
+        let DialogKind::Add(f) = dialog.kind() else {
+            unreachable!()
+        };
+        let folder = || unsafe { collect_add(f, false) }.unwrap()[0].directory.clone();
+        unsafe { set_text(f.urls, "http://127.0.0.1:9/a.zip") };
+        assert_eq!(folder(), None);
+        let chosen = dialog.root.join("chosen");
+        unsafe { set_text(f.dir, &chosen.to_string_lossy()) };
+        assert_eq!(folder(), Some(chosen));
+    });
+}
+
+#[test]
+fn settings_save_the_question_for_browser_downloads_and_the_program_for_files() {
+    use super::{collect_settings, set_check, set_text, DialogKind};
+
+    with_dialog(
+        || settings_kind(crate::model::UiMode::Advanced),
+        720,
+        463,
+        |dialog| {
+            let DialogKind::Settings(f) = dialog.kind() else {
+                unreachable!()
+            };
+            unsafe {
+                let before = collect_settings(f).ok().unwrap();
+                assert!(!before.ask_browser_downloads);
+                assert!(before.file_program.as_os_str().is_empty());
+                assert_eq!(before.file_program_arguments, "{file}");
+                set_check(f.ask, true);
+                set_text(f.file_program, r"C:\Tools\scan.exe");
+                set_text(f.file_arguments, "-quick {file}");
+                let after = collect_settings(f).ok().unwrap();
+                assert!(after.ask_browser_downloads);
+                assert_eq!(
+                    after.file_program,
+                    std::path::Path::new(r"C:\Tools\scan.exe")
+                );
+                assert_eq!(after.file_program_arguments, "-quick {file}");
+            }
+        },
+    );
 }
 
 #[test]
@@ -5211,6 +5386,7 @@ fn folder_rules_follow_the_selected_row() {
         host: host.into(),
         include_subdomains: true,
         kinds: vec![kind],
+        extensions: Vec::new(),
         destination: scratch(host),
         priority,
         enabled: true,
@@ -5825,6 +6001,7 @@ fn removing_a_rule_empties_the_form_so_save_cannot_bring_it_back() {
         host: host.into(),
         include_subdomains: true,
         kinds: vec![DownloadKind::File],
+        extensions: Vec::new(),
         destination: scratch(host),
         priority: 1,
         enabled: true,
@@ -6301,6 +6478,7 @@ fn the_error_line_of_every_dialog_has_its_own_space() {
                     list: null_mut(),
                     ids: Vec::new(),
                     host: null_mut(),
+                    extensions: null_mut(),
                     dir: null_mut(),
                     subdomains: null_mut(),
                     file: null_mut(),

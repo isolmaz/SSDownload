@@ -2824,7 +2824,7 @@ fn add_inputs(f: &AddFields) -> [HWND; 6] {
     ]
 }
 
-pub(super) fn settings_inputs(f: &SettingsFields) -> [HWND; 16] {
+pub(super) fn settings_inputs(f: &SettingsFields) -> [HWND; 18] {
     [
         f.dir,
         f.max_active,
@@ -2842,6 +2842,8 @@ pub(super) fn settings_inputs(f: &SettingsFields) -> [HWND; 16] {
         f.speed_end,
         f.speed_kib,
         f.history,
+        f.file_program,
+        f.file_arguments,
     ]
 }
 
@@ -2870,8 +2872,8 @@ pub(super) fn queue_inputs(f: &QueueFields) -> [HWND; 7] {
     ]
 }
 
-pub(super) fn rule_inputs(f: &RuleFields) -> [HWND; 3] {
-    [f.host, f.dir, f.priority]
+pub(super) fn rule_inputs(f: &RuleFields) -> [HWND; 4] {
+    [f.host, f.extensions, f.dir, f.priority]
 }
 
 pub(super) fn crawler_inputs(f: &CrawlerFields) -> [HWND; 4] {
@@ -2919,6 +2921,7 @@ unsafe fn modern_form(kind: &DialogKind) -> ModernForm {
                 S_OK,
                 D_CANCEL,
                 S_BROWSE,
+                S_FILE_PROGRAM_BROWSE,
                 ID_SETTINGS_REOPEN_WIZARD,
                 ID_SETTINGS_CHECK_UPDATES,
                 ID_SETTINGS_INSTALL_EXTENSION,
@@ -2926,6 +2929,7 @@ unsafe fn modern_form(kind: &DialogKind) -> ModernForm {
             primary: S_OK,
             card_buttons: &[
                 S_BROWSE,
+                S_FILE_PROGRAM_BROWSE,
                 ID_SETTINGS_CHECK_UPDATES,
                 ID_SETTINGS_INSTALL_EXTENSION,
             ],
@@ -3176,7 +3180,11 @@ pub(super) unsafe fn modern_dialog_message(
         }
         WM_CTLCOLORSTATIC | WM_CTLCOLOREDIT => {
             let dc = wparam as HDC;
-            let (text, fill) = if msg == WM_CTLCOLOREDIT {
+            let control = lparam as HWND;
+            // Windows asks about a read-only field as about a static.
+            let read_only = form.inputs.contains(&control)
+                && GetWindowLongPtrW(control, GWL_STYLE) as u32 & ES_READONLY as u32 != 0;
+            let (text, fill) = if msg == WM_CTLCOLOREDIT || read_only {
                 let (fill, text) = input_colours(&card_palette(dlg.hwnd));
                 (text, fill)
             } else if lparam as HWND == dlg.error {
