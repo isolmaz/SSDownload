@@ -1,7 +1,7 @@
 //! What a window paints while its colours change or while it opens. Each paint is looked at when it
 //! is done and not only at the end, because the screen can show every one of them.
 
-use super::super::dialogs::{foreign_share, picture};
+use super::super::dialogs::{every_dialog, foreign_share, picture, unfold};
 use super::*;
 use crate::model::{PageLink, PageLinks};
 use std::collections::BTreeSet;
@@ -352,9 +352,21 @@ fn a_colour_mode_chosen_in_settings_shows_no_wrong_frame() {
     for in_modern in [false, true] {
         on_main_window(
             in_modern,
-            |app| set_mode(app, ColorMode::Light),
+            |app| {
+                set_mode(app, ColorMode::Light);
+                // `refresh` lists what the app has, so these are downloads of its own.
+                for index in 0..30 {
+                    let request = AddRequest {
+                        url: format!("https://files.example/{index}.zip"),
+                        kind: DownloadKind::File,
+                        start_at: Some(chrono::Utc::now().timestamp() + 36_000),
+                        ..Default::default()
+                    };
+                    app.dispatch(Action::Add { request }).unwrap();
+                }
+            },
             |window| unsafe {
-                list_downloads(window);
+                refresh(&mut *window.raw, false);
                 let links = open_links(window);
                 for mode in [ColorMode::Dark, ColorMode::Light] {
                     let dark = mode == ColorMode::Dark;
@@ -381,4 +393,33 @@ fn a_colour_mode_chosen_in_settings_shows_no_wrong_frame() {
             },
         );
     }
+}
+
+#[test]
+fn every_dialog_changes_its_colours_in_one_paint() {
+    let mut faults = Vec::new();
+    for (title, kind) in every_dialog() {
+        for in_modern in [false, true] {
+            // The second height is too low for the page, so a scroll bar comes with the light
+            // colours and goes with the dark ones.
+            for height in [620, 260] {
+                let found = on_private_desktop(|| {
+                    with_common_controls_6(|| unsafe {
+                        OleInitialize(null());
+                        set_modern(in_modern);
+                        let dialog = HiddenDialog::seeded(kind(), 760, height, follow_windows);
+                        unfold(&dialog);
+                        show_painted(dialog.hwnd);
+                        let found = faults_of_following(dialog.hwnd);
+                        drop(dialog);
+                        OleUninitialize();
+                        found
+                    })
+                });
+                let what = format!("{title}, modern {in_modern}, height {height}");
+                faults.extend(found.into_iter().map(|fault| format!("{what}: {fault}")));
+            }
+        }
+    }
+    assert!(faults.is_empty(), "{faults:#?}");
 }
