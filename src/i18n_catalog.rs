@@ -13324,8 +13324,8 @@ macro_rules! __ui_template_ar {
     ("{id}: not in the queue\r\n") => {
         "{id}: ليست في قائمة الانتظار\r\n"
     };
-    ("{kind} downloads are disabled for your usage purpose. Enable them in Settings > Usage purpose.") => {
-        "تنزيلات {kind} معطّلة لغرض الاستخدام الخاص بك. فعّلها من الإعدادات > غرض الاستخدام."
+    ("{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.") => {
+        "تنزيلات {kind} معطّلة في وضع الاستخدام لديك. فعّلها من الإعدادات > وضع الاستخدام."
     };
     ("{label} HTTPS download failed") => {
         "{label}: فشل التنزيل عبر HTTPS"
@@ -14268,7 +14268,7 @@ macro_rules! __ui_template_es {
     ("{id}: not in the queue\r\n") => {
         "{id}: no está en la cola\r\n"
     };
-    ("{kind} downloads are disabled for your usage purpose. Enable them in Settings > Usage purpose.") => {
+    ("{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.") => {
         "Las descargas de {kind} están desactivadas para el modo de uso actual. Se pueden activar en Configuración > Modo de uso."
     };
     ("{label} HTTPS download failed") => {
@@ -15212,8 +15212,8 @@ macro_rules! __ui_template_pt {
     ("{id}: not in the queue\r\n") => {
         "{id}: não está na fila\r\n"
     };
-    ("{kind} downloads are disabled for your usage purpose. Enable them in Settings > Usage purpose.") => {
-        "Os downloads de {kind} estão desativados para a sua finalidade de uso. Ative-os em Configurações > Finalidade de uso."
+    ("{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.") => {
+        "Os downloads de {kind} estão desativados para o seu modo de uso. Ative-os em Configurações > Modo de uso."
     };
     ("{label} HTTPS download failed") => {
         "{label}: o download HTTPS falhou"
@@ -16156,7 +16156,7 @@ macro_rules! __ui_template_fr {
     ("{id}: not in the queue\r\n") => {
         "{id} : absent de la file d'attente\r\n"
     };
-    ("{kind} downloads are disabled for your usage purpose. Enable them in Settings > Usage purpose.") => {
+    ("{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.") => {
         "Les téléchargements de type {kind} sont désactivés pour votre mode d'utilisation. Activez-les dans Paramètres > Mode d'utilisation."
     };
     ("{label} HTTPS download failed") => {
@@ -17100,7 +17100,7 @@ macro_rules! __ui_template_de {
     ("{id}: not in the queue\r\n") => {
         "{id}: nicht in der Warteschlange\r\n"
     };
-    ("{kind} downloads are disabled for your usage purpose. Enable them in Settings > Usage purpose.") => {
+    ("{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.") => {
         "{kind}-Downloads sind für Ihren Verwendungszweck deaktiviert. Aktivieren Sie sie unter Einstellungen > Verwendungszweck."
     };
     ("{label} HTTPS download failed") => {
@@ -18044,8 +18044,8 @@ macro_rules! __ui_template_id {
     ("{id}: not in the queue\r\n") => {
         "{id}: tidak ada di antrean\r\n"
     };
-    ("{kind} downloads are disabled for your usage purpose. Enable them in Settings > Usage purpose.") => {
-        "Unduhan {kind} dinonaktifkan untuk tujuan penggunaan Anda. Aktifkan di Pengaturan > Tujuan penggunaan."
+    ("{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.") => {
+        "Unduhan {kind} dinonaktifkan untuk mode penggunaan Anda. Aktifkan di Pengaturan > Mode penggunaan."
     };
     ("{label} HTTPS download failed") => {
         "Unduhan HTTPS {label} gagal"
@@ -18988,8 +18988,8 @@ macro_rules! __ui_template_ro {
     ("{id}: not in the queue\r\n") => {
         "{id}: nu este în coadă\r\n"
     };
-    ("{kind} downloads are disabled for your usage purpose. Enable them in Settings > Usage purpose.") => {
-        "Descărcările {kind} sunt dezactivate pentru scopul dvs. de utilizare. Activați-le în Setări > Scop de utilizare."
+    ("{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.") => {
+        "Descărcările {kind} sunt dezactivate pentru modul dvs. de utilizare. Activați-le în Setări > Mod de utilizare."
     };
     ("{label} HTTPS download failed") => {
         "Descărcarea HTTPS {label} a eșuat"
@@ -19932,8 +19932,8 @@ macro_rules! __ui_template_zh {
     ("{id}: not in the queue\r\n") => {
         "{id}：不在队列中\r\n"
     };
-    ("{kind} downloads are disabled for your usage purpose. Enable them in Settings > Usage purpose.") => {
-        "{kind} 下载已针对你的用途禁用。请在“设置 > 用途”中启用。"
+    ("{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.") => {
+        "{kind} 下载已针对你的使用模式禁用。请在“设置 > 使用模式”中启用。"
     };
     ("{label} HTTPS download failed") => {
         "{label} HTTPS 下载失败"

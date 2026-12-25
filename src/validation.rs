@@ -73,7 +73,7 @@ pub(crate) fn validate_new_job(settings: &Settings, request: &AddRequest) -> Res
             DownloadKind::Video => "video",
             DownloadKind::Audio => crate::i18n::ui("ses", "audio"),
         };
-        bail!("{}", crate::i18n::ui_format!("{kind} indirmeleri kullanım amacınızda kapalı. Ayarlar > Kullanım amacı bölümünden etkinleştirin.", "{kind} downloads are disabled for your usage purpose. Enable them in Settings > Usage purpose.", kind = kind));
+        bail!("{}", crate::i18n::ui_format!("{kind} indirmeleri kullanım amacınızda kapalı. Ayarlar > Kullanım amacı bölümünden etkinleştirin.", "{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.", kind = kind));
     }
     if request.audio_format_id.is_some() && !request.audio_tracks.is_empty() {
         bail!(

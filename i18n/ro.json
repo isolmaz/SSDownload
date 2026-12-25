@@ -1758,7 +1758,6 @@
   "{count} downloads added to the queue.": "{count} descărcări adăugate în coadă.",
   "{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?": "{duplicates} adrese sunt deja în lista de descărcări.\n\nFolosiți activitățile existente sau descărcați copii noi?",
   "{id}: not in the queue\r\n": "{id}: nu este în coadă\r\n",
-  "{kind} downloads are disabled for your usage purpose. Enable them in Settings > Usage purpose.": "Descărcările {kind} sunt dezactivate pentru scopul dvs. de utilizare. Activați-le în Setări > Scop de utilizare.",
   "{label} HTTPS download failed": "Descărcarea HTTPS {label} a eșuat",
   "{label} SHA-256 verification failed (expected {expected}, received {actual})": "Verificarea SHA-256 {label} a eșuat (așteptat {expected}, primit {actual})",
   "{label} could not be downloaded": "{label} nu a putut fi descărcat",
@@ -1862,5 +1861,6 @@
   "Write title, cover and chapters into media files": "Scrieți titlul, coperta și capitolele în fișier",
   "The title, cover and chapters could not be added to the file: {0}": "Titlul, coperta și capitolele nu au putut fi adăugate în fișier: {0}",
   "The cover image could not be added to the file": "Imaginea de copertă nu a putut fi adăugată în fișier",
-  "this file type cannot hold them": "acest tip de fișier nu le acceptă"
+  "this file type cannot hold them": "acest tip de fișier nu le acceptă",
+  "{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.": "Descărcările {kind} sunt dezactivate pentru modul dvs. de utilizare. Activați-le în Setări > Mod de utilizare."
 }

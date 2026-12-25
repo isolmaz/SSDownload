@@ -1670,7 +1670,6 @@
   "This address is already in the download list.\n\nUse the existing job, or download a new copy?": "Este endereço já está na lista de downloads.\n\nUsar a tarefa existente ou baixar uma nova cópia?",
   "{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?": "{duplicates} endereços já estão na lista de downloads.\n\nUsar as tarefas existentes ou baixar novas cópias?",
   "{id}: not in the queue\r\n": "{id}: não está na fila\r\n",
-  "{kind} downloads are disabled for your usage purpose. Enable them in Settings > Usage purpose.": "Os downloads de {kind} estão desativados para a sua finalidade de uso. Ative-os em Configurações > Finalidade de uso.",
   "{label} HTTPS download failed": "{label}: o download HTTPS falhou",
   "{label} SHA-256 verification failed (expected {expected}, received {actual})": "{label}: a verificação SHA-256 falhou (esperado {expected}, recebido {actual})",
   "{label} could not be downloaded": "{label}: não foi possível baixar",
@@ -1862,5 +1861,6 @@
   "Write title, cover and chapters into media files": "Gravar título, capa e capítulos no arquivo",
   "The title, cover and chapters could not be added to the file: {0}": "Não foi possível adicionar o título, a capa e os capítulos ao arquivo: {0}",
   "The cover image could not be added to the file": "Não foi possível adicionar a imagem de capa ao arquivo",
-  "this file type cannot hold them": "este tipo de arquivo não os aceita"
+  "this file type cannot hold them": "este tipo de arquivo não os aceita",
+  "{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.": "Os downloads de {kind} estão desativados para o seu modo de uso. Ative-os em Configurações > Modo de uso."
 }

@@ -204,6 +204,51 @@ test("cookies allowed in an incognito tab leave the site's regular tabs as they 
   assert.equal(h.handoffs().at(-1)?.session_cookies, undefined);
 });
 
+for (const firefox of [false, true]) test(`cookie consent of a private window that is on the disk is dropped at the start (${firefox ? "Firefox" : "Chrome"})`, async () => {
+  const storeId = firefox ? "firefox-private" : "1";
+  const h = await openBrowser({ firefox, tabs: [{ id: 7, url: PAGE, title: "Film", incognito: true, ...(firefox ? { cookieStoreId: storeId } : {}) },
+    { id: 8, url: "https://news.example/", active: false }] });
+  h.cookies.push({ name: "sid", value: "fixture", domain: "site.example", path: "/", storeId, secure: true, hostOnly: true });
+  await h.click(h.entry(/^Allow session cookies/), { tab: 8 });
+  h.storage.local.sessionScopes.push({ site: "https://site.example", storeId, grantedAt: 1 });
+  await h.restartBrowser();
+  assert.deepEqual(h.storage.local.sessionScopes.map(scope => scope.site), ["https://news.example"]);
+  await h.scan({ players: [player()] });
+  await h.tile("1");
+  assert.equal(h.handoffs().length, 1);
+  assert.equal(h.handoffs()[0].session_cookies, undefined);
+});
+
+test("a site hidden in an incognito tab is hidden there alone, and only until the browser closes", async () => {
+  const h = await openBrowser({ tabs: [{ id: 7, url: PAGE, title: "Film", incognito: true }, { id: 8, url: PAGE, title: "Film", active: false }] });
+  const asked = tab => h.send({ channel: "ssdownload-content", event: "usage-modes" }, tab);
+  const popup = await h.openPopup();
+  await popup.hideSite(true);
+  assert.equal(JSON.stringify(h.storage.local).includes("site.example"), false, "nothing on disk names the site");
+  assert.equal((await h.openPopup()).siteHidden(), true);
+  assert.deepEqual([(await asked(7)).hiddenInPrivate, (await asked(8)).hiddenInPrivate], [true, false]);
+  assert.equal(h.tabMessages.filter(message => message.command === "usage-modes" && message.tabId === 7).at(-1)?.hiddenInPrivate, true, "the open page hears it at once");
+
+  await (await h.openPopup()).hideSite(false);
+  assert.equal((await asked(7)).hiddenInPrivate, false);
+  await h.send({ channel: "ssdownload-content", event: "hide-site" });
+  assert.equal((await asked(7)).hiddenInPrivate, true, "the tile's own menu does the same");
+  assert.equal(JSON.stringify(h.storage.local).includes("site.example"), false);
+
+  await h.restartBrowser();
+  assert.equal((await asked(7)).hiddenInPrivate, false);
+});
+
+test("a site a regular tab hid can be shown again from an incognito tab", async () => {
+  const h = await openBrowser({ tabs: [{ id: 7, url: PAGE, title: "Film", incognito: true }] });
+  h.storage.local.hiddenHosts = ["site.example"];
+  const popup = await h.openPopup();
+  assert.equal(popup.siteHidden(), true);
+  await popup.hideSite(false);
+  assert.equal(popup.siteHidden(), false);
+  assert.deepEqual(h.storage.local.hiddenHosts, []);
+});
+
 // ---- what browsing alone sends
 
 test("browsing alone tells the desktop neither a page nor the host of its media", async () => {
