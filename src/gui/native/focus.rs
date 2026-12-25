@@ -43,3 +43,33 @@ pub(super) unsafe fn opening_control(dlg: &DialogUi) -> HWND {
     }
     null_mut()
 }
+
+/// Enables or disables `control`. One that has the focus hands it on first: Windows takes the
+/// focus from a disabled control and gives it to none, and no key reaches the window then.
+pub(super) unsafe fn enable_control(control: HWND, enabled: bool) {
+    if !enabled {
+        hand_on_focus(control);
+    }
+    EnableWindow(control, enabled as BOOL);
+}
+
+/// Shows or hides `control`. One that has the focus hands it on before it hides.
+pub(super) unsafe fn show_control(control: HWND, shown: bool) {
+    if !shown {
+        hand_on_focus(control);
+    }
+    ShowWindow(control, if shown { SW_SHOW } else { SW_HIDE });
+}
+
+/// Moves the focus from `control`, or from a part of it, to the next control in Tab order that
+/// can take it.
+unsafe fn hand_on_focus(control: HWND) {
+    let focus = GetFocus();
+    if focus.is_null() || (focus != control && IsChild(control, focus) == 0) {
+        return;
+    }
+    let next = GetNextDlgTabItem(GetParent(control), control, 0);
+    if !next.is_null() && next != control {
+        SetFocus(next);
+    }
+}

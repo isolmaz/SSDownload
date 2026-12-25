@@ -16,10 +16,10 @@ const CLASS_MENU: &str = "#32768";
 
 /// A shown and active main window. Its refresh timer is off: a test calls `refresh` when the
 /// window should read the app.
-struct MainWindow {
-    app: App,
-    raw: *mut MainUi,
-    hwnd: HWND,
+pub(super) struct MainWindow {
+    pub(super) app: App,
+    pub(super) raw: *mut MainUi,
+    pub(super) hwnd: HWND,
     root: PathBuf,
 }
 
@@ -73,7 +73,7 @@ impl MainWindow {
         (self.raw, self.hwnd) = Self::create(&self.app);
     }
 
-    unsafe fn list(&self) -> HWND {
+    pub(super) unsafe fn list(&self) -> HWND {
         (*self.raw).list
     }
 
@@ -82,7 +82,7 @@ impl MainWindow {
     }
 
     /// Lists `jobs` in place of the downloads of the app.
-    unsafe fn show_jobs(&self, jobs: Vec<Job>) {
+    pub(super) unsafe fn show_jobs(&self, jobs: Vec<Job>) {
         (*self.raw).snapshot.jobs = std::sync::Arc::new(jobs);
         update_rows(&mut *self.raw, true);
         pump_messages();
@@ -92,7 +92,7 @@ impl MainWindow {
         SendMessageW(self.list(), LVM_GETSELECTEDCOUNT, 0, 0) as usize
     }
 
-    unsafe fn select_all(&self) {
+    pub(super) unsafe fn select_all(&self) {
         main_command(&mut *self.raw, ID_SELECT_ALL, 1);
         pump_messages();
     }
@@ -124,7 +124,7 @@ impl MainWindow {
     }
 
     /// Where a row is in the client area of the list.
-    unsafe fn row_area(&self, row: usize) -> RECT {
+    pub(super) unsafe fn row_area(&self, row: usize) -> RECT {
         let mut area = RECT {
             left: LVIR_BOUNDS as i32,
             ..zeroed()
@@ -174,7 +174,7 @@ impl MainWindow {
     }
 
     /// Downloads a small file from `server` and waits until it is done.
-    fn finish_a_download(&self, server: &Server) -> String {
+    pub(super) fn finish_a_download(&self, server: &Server) -> String {
         let id = self.add(server.url("/done.bin"), true);
         run_until("the download is done", || {
             self.state_of(&id) == Some(JobState::Completed)
@@ -200,7 +200,7 @@ impl Drop for MainWindow {
 }
 
 /// Runs `body` in English on a main window over a profile that `seed` has filled.
-fn on_main_window<T: Send>(
+pub(super) fn on_main_window<T: Send>(
     in_modern: bool,
     seed: impl FnOnce(&App) + Send,
     body: impl FnOnce(&mut MainWindow) -> T + Send,
@@ -215,14 +215,14 @@ fn on_main_window<T: Send>(
 }
 
 /// Runs `body` on a main window of each theme.
-fn in_each_theme(body: impl Fn(&mut MainWindow) + Sync) {
+pub(super) fn in_each_theme(body: impl Fn(&mut MainWindow) + Sync) {
     for in_modern in [false, true] {
         on_main_window(in_modern, |_| {}, &body);
     }
 }
 
 /// Serves a small file under every address.
-fn small_files() -> Server {
+pub(super) fn small_files() -> Server {
     Server::start(Config {
         size: 4096,
         ..Config::default()
@@ -230,7 +230,7 @@ fn small_files() -> Server {
 }
 
 /// Runs the messages of this thread until `done`, for at most 20 s.
-fn run_until(what: &str, mut done: impl FnMut() -> bool) {
+pub(super) fn run_until(what: &str, mut done: impl FnMut() -> bool) {
     let limit = Instant::now() + Duration::from_secs(20);
     while !done() {
         assert!(Instant::now() < limit, "timed out waiting until {what}");
@@ -240,7 +240,7 @@ fn run_until(what: &str, mut done: impl FnMut() -> bool) {
 }
 
 /// The visible top-level windows of `class` on this thread.
-unsafe fn thread_windows(class: &str) -> Vec<HWND> {
+pub(super) unsafe fn thread_windows(class: &str) -> Vec<HWND> {
     unsafe extern "system" fn collect(hwnd: HWND, found: LPARAM) -> BOOL {
         if IsWindowVisible(hwnd) != 0 {
             (*(found as *mut Vec<HWND>)).push(hwnd);
@@ -285,7 +285,10 @@ unsafe extern "system" fn on_step(_: HWND, _: u32, id: usize, _: u32) {
 /// Runs `act` on the first window of `class` that this thread shows, from inside the message loop
 /// of that window. When none comes up within 10 s every open dialog and menu is closed, so that a
 /// test fails instead of waiting for good. The answer says whether `act` has run.
-unsafe fn when_shown(class: &'static str, act: impl FnOnce(HWND) + 'static) -> Rc<Cell<bool>> {
+pub(super) unsafe fn when_shown(
+    class: &'static str,
+    act: impl FnOnce(HWND) + 'static,
+) -> Rc<Cell<bool>> {
     let ran = Rc::new(Cell::new(false));
     let (mut act, seen) = (Some(act), ran.clone());
     let limit = Instant::now() + Duration::from_secs(10);
@@ -327,7 +330,7 @@ unsafe fn links_offered_by(open: impl FnOnce()) -> Option<String> {
 }
 
 /// The name and the role assistive technology reads from a window.
-unsafe fn announced(hwnd: HWND) -> (String, u32) {
+pub(super) unsafe fn announced(hwnd: HWND) -> (String, u32) {
     use windows_sys::Win32::System::Variant::{VARIANT, VT_I4};
     use windows_sys::Win32::UI::Accessibility::AccessibleObjectFromWindow;
     const IID_IACCESSIBLE: GUID = GUID::from_u128(0x618736e0_3c3d_11cf_810c_00aa00389b71);
@@ -365,7 +368,7 @@ unsafe fn announced(hwnd: HWND) -> (String, u32) {
 }
 
 /// Another window, which a test makes the active one.
-unsafe fn other_window() -> HWND {
+pub(super) unsafe fn other_window() -> HWND {
     control(null_mut(), "STATIC", "other", WS_POPUP | WS_VISIBLE, 0, 0)
 }
 
@@ -1212,7 +1215,7 @@ unsafe extern "system" fn present_proc(
 }
 
 /// The colours of one row of a window's client area, from left to right on the screen.
-unsafe fn row_colours(hwnd: HWND, y: i32) -> Vec<u32> {
+pub(super) unsafe fn row_colours(hwnd: HWND, y: i32) -> Vec<u32> {
     let mut client: RECT = zeroed();
     GetClientRect(hwnd, &mut client);
     let dc = GetDCEx(hwnd, null_mut(), DCX_CACHE);

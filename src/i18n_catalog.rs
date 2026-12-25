@@ -111,6 +111,7 @@ static AR: &[(&str, &str)] = &[
     ("Add subtitle", "إضافة ترجمة"),
     ("Add the clipboard's link from anywhere with Ctrl+Shift+D", "أضِف رابط الحافظة من أي مكان باستخدام Ctrl+Shift+D"),
     ("Add the clipboard's link with Ctrl+Shift+D (another program uses the key now)", "أضِف رابط الحافظة باستخدام Ctrl+Shift+D (يستخدمه برنامج آخر الآن)"),
+    ("Adding...", "جارٍ الإضافة..."),
     ("Address copied to the clipboard.", "تم نسخ العنوان إلى الحافظة."),
     ("Advanced", "متقدّم"),
     ("Advanced - queues, rules, crawler, sync, logs", "متقدّم - قوائم الانتظار، والقواعد، والزاحف، والمزامنة، والسجلات"),
@@ -306,6 +307,7 @@ static AR: &[(&str, &str)] = &[
     ("Extension identity could not be verified; request rejected", "تعذّر التحقق من هوية الإضافة؛ تم رفض الطلب"),
     ("External subtitle URL (VTT/SRT):", "عنوان URL للترجمة الخارجية (VTT/SRT):"),
     ("External subtitle language", "لغة الترجمة الخارجية"),
+    ("External subtitles", "الترجمات الخارجية"),
     ("External subtitles cannot be used together with extractor subtitle selections", "لا يمكن استخدام الترجمات الخارجية مع اختيارات ترجمة أداة الاستخراج"),
     ("F&older", "الم&جلد"),
     ("FTP exceeded the limit of two concurrent sockets", "تجاوز FTP حد المقبسين المتزامنين"),
@@ -561,6 +563,7 @@ static AR: &[(&str, &str)] = &[
     ("Pin", "تثبيت"),
     ("Play a sound when a download completes", "تشغيل صوت عند اكتمال التنزيل"),
     ("Play the video on the page and try again", "شغّل الفيديو في الصفحة ثم حاول مرة أخرى"),
+    ("Playlist items", "عناصر قائمة التشغيل"),
     ("Playlist items must be in the form 1-10,15", "يجب أن تكون عناصر قائمة التشغيل بالصيغة 1-10,15"),
     ("Playlist items must look like 1-10,15.", "يجب أن تكون عناصر قائمة التشغيل بالصيغة 1-10,15."),
     ("Preparing resolutions...", "جارٍ تحضير الدقات..."),
@@ -1634,6 +1637,7 @@ static ES: &[(&str, &str)] = &[
     ("Add subtitle", "Añadir subtítulo"),
     ("Add the clipboard's link from anywhere with Ctrl+Shift+D", "Añadir el enlace del portapapeles desde cualquier lugar con Ctrl+Shift+D"),
     ("Add the clipboard's link with Ctrl+Shift+D (another program uses the key now)", "Añadir el enlace del portapapeles con Ctrl+Shift+D (ahora lo usa otro programa)"),
+    ("Adding...", "Añadiendo..."),
     ("Address copied to the clipboard.", "Dirección copiada al portapapeles."),
     ("Advanced", "Avanzado"),
     ("Advanced - queues, rules, crawler, sync, logs", "Avanzado - colas, reglas, rastreador, sincronización, registros"),
@@ -1829,6 +1833,7 @@ static ES: &[(&str, &str)] = &[
     ("Extension identity could not be verified; request rejected", "No se pudo verificar la identidad de la extensión; solicitud rechazada"),
     ("External subtitle URL (VTT/SRT):", "URL del subtítulo externo (VTT/SRT):"),
     ("External subtitle language", "Idioma del subtítulo externo"),
+    ("External subtitles", "Subtítulos externos"),
     ("External subtitles cannot be used together with extractor subtitle selections", "Los subtítulos externos no se pueden usar junto con las selecciones de subtítulos del extractor"),
     ("F&older", "Carpe&ta"),
     ("FTP exceeded the limit of two concurrent sockets", "FTP superó el límite de dos sockets simultáneos"),
@@ -2084,6 +2089,7 @@ static ES: &[(&str, &str)] = &[
     ("Pin", "Anclar"),
     ("Play a sound when a download completes", "Reproducir un sonido cuando termine una descarga"),
     ("Play the video on the page and try again", "Reproducir el vídeo de la página y volver a intentarlo"),
+    ("Playlist items", "Elementos de la lista de reproducción"),
     ("Playlist items must be in the form 1-10,15", "Los elementos de la lista de reproducción deben tener el formato 1-10,15"),
     ("Playlist items must look like 1-10,15.", "Los elementos de la lista de reproducción deben tener el formato 1-10,15."),
     ("Preparing resolutions...", "Preparando resoluciones..."),
@@ -3157,6 +3163,7 @@ static PT: &[(&str, &str)] = &[
     ("Add subtitle", "Adicionar legenda"),
     ("Add the clipboard's link from anywhere with Ctrl+Shift+D", "Adicione o link da área de transferência de qualquer lugar com Ctrl+Shift+D"),
     ("Add the clipboard's link with Ctrl+Shift+D (another program uses the key now)", "Adicionar o link da área de transferência com Ctrl+Shift+D (em uso por outro programa)"),
+    ("Adding...", "Adicionando..."),
     ("Address copied to the clipboard.", "Endereço copiado para a área de transferência."),
     ("Advanced", "Avançado"),
     ("Advanced - queues, rules, crawler, sync, logs", "Avançado - filas, regras, rastreador, sincronização, logs"),
@@ -3352,6 +3359,7 @@ static PT: &[(&str, &str)] = &[
     ("Extension identity could not be verified; request rejected", "A identidade da extensão não pôde ser verificada; solicitação rejeitada"),
     ("External subtitle URL (VTT/SRT):", "URL da legenda externa (VTT/SRT):"),
     ("External subtitle language", "Idioma da legenda externa"),
+    ("External subtitles", "Legendas externas"),
     ("External subtitles cannot be used together with extractor subtitle selections", "Legendas externas não podem ser usadas junto com as seleções de legenda do extrator"),
     ("F&older", "Pa&sta"),
     ("FTP exceeded the limit of two concurrent sockets", "O FTP excedeu o limite de dois soquetes simultâneos"),
@@ -3607,6 +3615,7 @@ static PT: &[(&str, &str)] = &[
     ("Pin", "Fixar"),
     ("Play a sound when a download completes", "Tocar um som quando um download for concluído"),
     ("Play the video on the page and try again", "Reproduza o vídeo na página e tente novamente"),
+    ("Playlist items", "Itens da playlist"),
     ("Playlist items must be in the form 1-10,15", "Os itens da playlist devem estar no formato 1-10,15"),
     ("Playlist items must look like 1-10,15.", "Os itens da playlist devem ter a forma 1-10,15."),
     ("Preparing resolutions...", "Preparando resoluções..."),
@@ -4680,6 +4689,7 @@ static FR: &[(&str, &str)] = &[
     ("Add subtitle", "Ajouter un sous-titre"),
     ("Add the clipboard's link from anywhere with Ctrl+Shift+D", "Ajoutez le lien du presse-papiers depuis n'importe où avec Ctrl+Shift+D"),
     ("Add the clipboard's link with Ctrl+Shift+D (another program uses the key now)", "Ajouter le lien du presse-papiers avec Ctrl+Shift+D (utilisé par un autre programme)"),
+    ("Adding...", "Ajout en cours..."),
     ("Address copied to the clipboard.", "Adresse copiée dans le presse-papiers."),
     ("Advanced", "Avancé"),
     ("Advanced - queues, rules, crawler, sync, logs", "Avancé - files d'attente, règles, exploration, synchro, journaux"),
@@ -4875,6 +4885,7 @@ static FR: &[(&str, &str)] = &[
     ("Extension identity could not be verified; request rejected", "L'identité de l'extension n'a pas pu être vérifiée ; requête rejetée"),
     ("External subtitle URL (VTT/SRT):", "URL du sous-titre externe (VTT/SRT) :"),
     ("External subtitle language", "Langue du sous-titre externe"),
+    ("External subtitles", "Sous-titres externes"),
     ("External subtitles cannot be used together with extractor subtitle selections", "Les sous-titres externes ne peuvent pas être utilisés avec les sélections de sous-titres de l'extracteur"),
     ("F&older", "&Dossier"),
     ("FTP exceeded the limit of two concurrent sockets", "FTP a dépassé la limite de deux sockets simultanés"),
@@ -5130,6 +5141,7 @@ static FR: &[(&str, &str)] = &[
     ("Pin", "Épingler"),
     ("Play a sound when a download completes", "Jouer un son à la fin d'un téléchargement"),
     ("Play the video on the page and try again", "Lisez la vidéo sur la page et réessayez"),
+    ("Playlist items", "Éléments de la playlist"),
     ("Playlist items must be in the form 1-10,15", "Les éléments de la liste de lecture doivent être au format 1-10,15"),
     ("Playlist items must look like 1-10,15.", "Les éléments de la liste de lecture doivent ressembler à 1-10,15."),
     ("Preparing resolutions...", "Préparation des résolutions..."),
@@ -6203,6 +6215,7 @@ static DE: &[(&str, &str)] = &[
     ("Add subtitle", "Untertitel hinzufügen"),
     ("Add the clipboard's link from anywhere with Ctrl+Shift+D", "Link aus der Zwischenablage von überall mit Ctrl+Shift+D hinzufügen"),
     ("Add the clipboard's link with Ctrl+Shift+D (another program uses the key now)", "Zwischenablage-Link mit Ctrl+Shift+D hinzufügen (von anderem Programm belegt)"),
+    ("Adding...", "Wird hinzugefügt..."),
     ("Address copied to the clipboard.", "Adresse in die Zwischenablage kopiert."),
     ("Advanced", "Erweitert"),
     ("Advanced - queues, rules, crawler, sync, logs", "Erweitert - Warteschlangen, Regeln, Crawler, Sync, Protokolle"),
@@ -6398,6 +6411,7 @@ static DE: &[(&str, &str)] = &[
     ("Extension identity could not be verified; request rejected", "Die Identität der Erweiterung konnte nicht geprüft werden; Anfrage abgelehnt"),
     ("External subtitle URL (VTT/SRT):", "URL des externen Untertitels (VTT/SRT):"),
     ("External subtitle language", "Sprache des externen Untertitels"),
+    ("External subtitles", "Externe Untertitel"),
     ("External subtitles cannot be used together with extractor subtitle selections", "Externe Untertitel können nicht zusammen mit den Untertitelauswahlen des Extraktors verwendet werden"),
     ("F&older", "&Ordner"),
     ("FTP exceeded the limit of two concurrent sockets", "FTP hat das Limit von zwei gleichzeitigen Sockets überschritten"),
@@ -6653,6 +6667,7 @@ static DE: &[(&str, &str)] = &[
     ("Pin", "Anheften"),
     ("Play a sound when a download completes", "Ton abspielen, wenn ein Download abgeschlossen ist"),
     ("Play the video on the page and try again", "Spielen Sie das Video auf der Seite ab und versuchen Sie es erneut"),
+    ("Playlist items", "Playlist-Einträge"),
     ("Playlist items must be in the form 1-10,15", "Playlist-Elemente müssen im Format 1-10,15 angegeben werden"),
     ("Playlist items must look like 1-10,15.", "Playlist-Elemente müssen im Format 1-10,15 angegeben werden."),
     ("Preparing resolutions...", "Auflösungen werden vorbereitet..."),
@@ -7726,6 +7741,7 @@ static ID: &[(&str, &str)] = &[
     ("Add subtitle", "Tambah subjudul"),
     ("Add the clipboard's link from anywhere with Ctrl+Shift+D", "Tambahkan tautan papan klip dari mana saja dengan Ctrl+Shift+D"),
     ("Add the clipboard's link with Ctrl+Shift+D (another program uses the key now)", "Tambahkan tautan dari papan klip dengan Ctrl+Shift+D (sedang dipakai program lain)"),
+    ("Adding...", "Menambahkan..."),
     ("Address copied to the clipboard.", "Alamat disalin ke papan klip."),
     ("Advanced", "Lanjutan"),
     ("Advanced - queues, rules, crawler, sync, logs", "Lanjutan - antrean, aturan, crawler, sinkronisasi, log"),
@@ -7921,6 +7937,7 @@ static ID: &[(&str, &str)] = &[
     ("Extension identity could not be verified; request rejected", "Identitas ekstensi tidak dapat diverifikasi; permintaan ditolak"),
     ("External subtitle URL (VTT/SRT):", "URL subjudul eksternal (VTT/SRT):"),
     ("External subtitle language", "Bahasa subjudul eksternal"),
+    ("External subtitles", "Subtitel eksternal"),
     ("External subtitles cannot be used together with extractor subtitle selections", "Subjudul eksternal tidak dapat digunakan bersama pilihan subjudul extractor"),
     ("F&older", "F&older"),
     ("FTP exceeded the limit of two concurrent sockets", "FTP melebihi batas dua soket bersamaan"),
@@ -8176,6 +8193,7 @@ static ID: &[(&str, &str)] = &[
     ("Pin", "Sematkan"),
     ("Play a sound when a download completes", "Mainkan suara saat unduhan selesai"),
     ("Play the video on the page and try again", "Putar video di halaman lalu coba lagi"),
+    ("Playlist items", "Item playlist"),
     ("Playlist items must be in the form 1-10,15", "Item daftar putar harus dalam bentuk 1-10,15"),
     ("Playlist items must look like 1-10,15.", "Item daftar putar harus berbentuk seperti 1-10,15."),
     ("Preparing resolutions...", "Menyiapkan resolusi..."),
@@ -9249,6 +9267,7 @@ static RO: &[(&str, &str)] = &[
     ("Add subtitle", "Adăugați subtitrare"),
     ("Add the clipboard's link from anywhere with Ctrl+Shift+D", "Adăugați linkul din clipboard de oriunde cu Ctrl+Shift+D"),
     ("Add the clipboard's link with Ctrl+Shift+D (another program uses the key now)", "Adăugați linkul din clipboard cu Ctrl+Shift+D (folosit acum de alt program)"),
+    ("Adding...", "Se adaugă..."),
     ("Address copied to the clipboard.", "Adresă copiată în clipboard."),
     ("Advanced", "Avansat"),
     ("Advanced - queues, rules, crawler, sync, logs", "Avansat - cozi, reguli, crawler, sincronizare, jurnale"),
@@ -9444,6 +9463,7 @@ static RO: &[(&str, &str)] = &[
     ("Extension identity could not be verified; request rejected", "Identitatea extensiei nu a putut fi verificată; cererea a fost respinsă"),
     ("External subtitle URL (VTT/SRT):", "URL subtitrare externă (VTT/SRT):"),
     ("External subtitle language", "Limba subtitrării externe"),
+    ("External subtitles", "Subtitrări externe"),
     ("External subtitles cannot be used together with extractor subtitle selections", "Subtitrările externe nu pot fi folosite împreună cu selecțiile de subtitrări ale extractorului"),
     ("F&older", "D&osar"),
     ("FTP exceeded the limit of two concurrent sockets", "FTP a depășit limita de două socketuri simultane"),
@@ -9699,6 +9719,7 @@ static RO: &[(&str, &str)] = &[
     ("Pin", "Fixați"),
     ("Play a sound when a download completes", "Redați un sunet la finalizarea unei descărcări"),
     ("Play the video on the page and try again", "Redați videoclipul în pagină și încercați din nou"),
+    ("Playlist items", "Elementele playlistului"),
     ("Playlist items must be in the form 1-10,15", "Elementele listei de redare trebuie să aibă forma 1-10,15"),
     ("Playlist items must look like 1-10,15.", "Elementele listei de redare trebuie să arate ca 1-10,15."),
     ("Preparing resolutions...", "Se pregătesc rezoluțiile..."),
@@ -10772,6 +10793,7 @@ static ZH: &[(&str, &str)] = &[
     ("Add subtitle", "添加字幕"),
     ("Add the clipboard's link from anywhere with Ctrl+Shift+D", "在任意位置用 Ctrl+Shift+D 添加剪贴板中的链接"),
     ("Add the clipboard's link with Ctrl+Shift+D (another program uses the key now)", "使用 Ctrl+Shift+D 添加剪贴板中的链接（该快捷键正被其他程序使用）"),
+    ("Adding...", "正在添加..."),
     ("Address copied to the clipboard.", "地址已复制到剪贴板。"),
     ("Advanced", "高级"),
     ("Advanced - queues, rules, crawler, sync, logs", "高级 - 队列、规则、爬虫、同步、日志"),
@@ -10967,6 +10989,7 @@ static ZH: &[(&str, &str)] = &[
     ("Extension identity could not be verified; request rejected", "无法验证扩展身份；请求已拒绝"),
     ("External subtitle URL (VTT/SRT):", "外部字幕 URL (VTT/SRT):"),
     ("External subtitle language", "外部字幕语言"),
+    ("External subtitles", "外部字幕"),
     ("External subtitles cannot be used together with extractor subtitle selections", "外部字幕不能与提取器字幕选择同时使用"),
     ("F&older", "文件夹(&O)"),
     ("FTP exceeded the limit of two concurrent sockets", "FTP 超出两个并发套接字的限制"),
@@ -11222,6 +11245,7 @@ static ZH: &[(&str, &str)] = &[
     ("Pin", "固定"),
     ("Play a sound when a download completes", "下载完成时播放声音"),
     ("Play the video on the page and try again", "在页面中播放该视频后重试"),
+    ("Playlist items", "播放列表项目"),
     ("Playlist items must be in the form 1-10,15", "播放列表项必须为 1-10,15 形式"),
     ("Playlist items must look like 1-10,15.", "播放列表项格式应类似 1-10,15。"),
     ("Preparing resolutions...", "正在准备分辨率..."),
@@ -12264,6 +12288,9 @@ macro_rules! __ui_template_ar {
     ("A redirect to another site was not followed: {host}") => {
         "لم يتم اتباع إعادة التوجيه إلى موقع آخر: {host}"
     };
+    ("Adding {0} of {1}...") => {
+        "جارٍ إضافة {0} من {1}..."
+    };
     ("An unreadable job record was quarantined: {id}. Other downloads were kept.") => {
         "تم عزل سجل مهمة غير قابل للقراءة: {id}. تم الاحتفاظ بالتنزيلات الأخرى."
     };
@@ -12909,6 +12936,9 @@ macro_rules! __ui_template_ar {
     ("The {0} queue has finished.") => {
         "انتهت قائمة الانتظار {0}."
     };
+    ("These lines hold no link and are skipped:\n\n{lines}\n\nContinue with the rest?") => {
+        "لا تحتوي هذه الأسطر على رابط وسيتم تخطيها:\n\n{lines}\n\nهل تريد المتابعة بالباقي؟"
+    };
     ("These playlist items are missing: {0}") => {
         "عناصر القائمة هذه مفقودة: {0}"
     };
@@ -13186,6 +13216,9 @@ macro_rules! __ui_template_es {
     };
     ("A redirect to another site was not followed: {host}") => {
         "No se siguió una redirección a otro sitio: {host}"
+    };
+    ("Adding {0} of {1}...") => {
+        "Añadiendo {0} de {1}..."
     };
     ("An unreadable job record was quarantined: {id}. Other downloads were kept.") => {
         "Se ha puesto en cuarentena un registro de tarea ilegible: {id}. Las demás descargas se han conservado."
@@ -13832,6 +13865,9 @@ macro_rules! __ui_template_es {
     ("The {0} queue has finished.") => {
         "La cola {0} ha terminado."
     };
+    ("These lines hold no link and are skipped:\n\n{lines}\n\nContinue with the rest?") => {
+        "Estas líneas no contienen ningún enlace y se omiten:\n\n{lines}\n\n¿Continuar con el resto?"
+    };
     ("These playlist items are missing: {0}") => {
         "Faltan estos elementos de la lista: {0}"
     };
@@ -14109,6 +14145,9 @@ macro_rules! __ui_template_pt {
     };
     ("A redirect to another site was not followed: {host}") => {
         "Um redirecionamento para outro site não foi seguido: {host}"
+    };
+    ("Adding {0} of {1}...") => {
+        "Adicionando {0} de {1}..."
     };
     ("An unreadable job record was quarantined: {id}. Other downloads were kept.") => {
         "Um registro de tarefa ilegível foi colocado em quarentena: {id}. Os outros downloads foram mantidos."
@@ -14755,6 +14794,9 @@ macro_rules! __ui_template_pt {
     ("The {0} queue has finished.") => {
         "A fila {0} foi concluída."
     };
+    ("These lines hold no link and are skipped:\n\n{lines}\n\nContinue with the rest?") => {
+        "Estas linhas não contêm nenhum link e serão ignoradas:\n\n{lines}\n\nContinuar com o restante?"
+    };
     ("These playlist items are missing: {0}") => {
         "Faltam estes itens da playlist: {0}"
     };
@@ -15032,6 +15074,9 @@ macro_rules! __ui_template_fr {
     };
     ("A redirect to another site was not followed: {host}") => {
         "Une redirection vers un autre site n'a pas été suivie : {host}"
+    };
+    ("Adding {0} of {1}...") => {
+        "Ajout de {0} sur {1}..."
     };
     ("An unreadable job record was quarantined: {id}. Other downloads were kept.") => {
         "Un enregistrement de tâche illisible a été mis en quarantaine : {id}. Les autres téléchargements ont été conservés."
@@ -15678,6 +15723,9 @@ macro_rules! __ui_template_fr {
     ("The {0} queue has finished.") => {
         "La file d'attente {0} est terminée."
     };
+    ("These lines hold no link and are skipped:\n\n{lines}\n\nContinue with the rest?") => {
+        "Ces lignes ne contiennent aucun lien et sont ignorées :\n\n{lines}\n\nContinuer avec le reste ?"
+    };
     ("These playlist items are missing: {0}") => {
         "Ces éléments de la playlist manquent : {0}"
     };
@@ -15955,6 +16003,9 @@ macro_rules! __ui_template_de {
     };
     ("A redirect to another site was not followed: {host}") => {
         "Eine Weiterleitung auf eine andere Website wurde nicht verfolgt: {host}"
+    };
+    ("Adding {0} of {1}...") => {
+        "{0} von {1} wird hinzugefügt..."
     };
     ("An unreadable job record was quarantined: {id}. Other downloads were kept.") => {
         "Ein nicht lesbarer Auftragsdatensatz wurde unter Quarantäne gestellt: {id}. Andere Downloads blieben erhalten."
@@ -16601,6 +16652,9 @@ macro_rules! __ui_template_de {
     ("The {0} queue has finished.") => {
         "Die Warteschlange {0} ist abgeschlossen."
     };
+    ("These lines hold no link and are skipped:\n\n{lines}\n\nContinue with the rest?") => {
+        "Diese Zeilen enthalten keinen Link und werden übersprungen:\n\n{lines}\n\nMit dem Rest fortfahren?"
+    };
     ("These playlist items are missing: {0}") => {
         "Diese Einträge der Playlist fehlen: {0}"
     };
@@ -16878,6 +16932,9 @@ macro_rules! __ui_template_id {
     };
     ("A redirect to another site was not followed: {host}") => {
         "Pengalihan ke situs lain tidak diikuti: {host}"
+    };
+    ("Adding {0} of {1}...") => {
+        "Menambahkan {0} dari {1}..."
     };
     ("An unreadable job record was quarantined: {id}. Other downloads were kept.") => {
         "Catatan tugas yang tidak terbaca dikarantina: {id}. Unduhan lain dipertahankan."
@@ -17524,6 +17581,9 @@ macro_rules! __ui_template_id {
     ("The {0} queue has finished.") => {
         "Antrean {0} telah selesai."
     };
+    ("These lines hold no link and are skipped:\n\n{lines}\n\nContinue with the rest?") => {
+        "Baris berikut tidak berisi tautan dan dilewati:\n\n{lines}\n\nLanjutkan dengan sisanya?"
+    };
     ("These playlist items are missing: {0}") => {
         "Item playlist ini tidak ada: {0}"
     };
@@ -17801,6 +17861,9 @@ macro_rules! __ui_template_ro {
     };
     ("A redirect to another site was not followed: {host}") => {
         "O redirecționare către alt site nu a fost urmată: {host}"
+    };
+    ("Adding {0} of {1}...") => {
+        "Se adaugă {0} din {1}..."
     };
     ("An unreadable job record was quarantined: {id}. Other downloads were kept.") => {
         "O înregistrare de activitate necitibilă a fost pusă în carantină: {id}. Celelalte descărcări au fost păstrate."
@@ -18447,6 +18510,9 @@ macro_rules! __ui_template_ro {
     ("The {0} queue has finished.") => {
         "Coada {0} s-a încheiat."
     };
+    ("These lines hold no link and are skipped:\n\n{lines}\n\nContinue with the rest?") => {
+        "Aceste rânduri nu conțin niciun link și sunt omise:\n\n{lines}\n\nContinuați cu restul?"
+    };
     ("These playlist items are missing: {0}") => {
         "Lipsesc aceste elemente din playlist: {0}"
     };
@@ -18724,6 +18790,9 @@ macro_rules! __ui_template_zh {
     };
     ("A redirect to another site was not followed: {host}") => {
         "未跟随到其他网站的跳转：{host}"
+    };
+    ("Adding {0} of {1}...") => {
+        "正在添加第 {0} 个，共 {1} 个..."
     };
     ("An unreadable job record was quarantined: {id}. Other downloads were kept.") => {
         "无法读取的任务记录已隔离：{id}。其他下载已保留。"
@@ -19369,6 +19438,9 @@ macro_rules! __ui_template_zh {
     };
     ("The {0} queue has finished.") => {
         "{0} 队列已完成。"
+    };
+    ("These lines hold no link and are skipped:\n\n{lines}\n\nContinue with the rest?") => {
+        "以下各行不含链接，将被跳过：\n\n{lines}\n\n是否继续处理其余链接？"
     };
     ("These playlist items are missing: {0}") => {
         "播放列表缺少以下项目：{0}"
