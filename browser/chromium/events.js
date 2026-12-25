@@ -6,7 +6,7 @@
 // `{type:"log",request:{events:[…]}}`; every event carries only
 // `event`/`level`/`outcome`/`code`/`host`/`job`/`detail`, where the host is a host
 // name only, the code must exist in `codes.js`, and the detail is one line of at
-// most 200 characters with no URL, credential or file path. At most 50 events are
+// most 200 characters and 300 bytes with no URL, credential or file path. At most 50 events are
 // queued (the oldest is dropped when full), a native request carries at most 20
 // events or 8 KB of JSON, and the queue flushes when it reaches 20 events or 5 s
 // after the first queued event, whichever comes first. A failed or unavailable
@@ -27,10 +27,14 @@
   const MAX_HOST = 190;
   const MAX_JOB = 64;
   const MAX_DETAIL = 200;
+  const MAX_DETAIL_BYTES = 300;
   const EVENT_NAME = /^[a-z][a-z0-9._-]{0,63}$/;
   const LEVELS = new Set(["debug", "info", "warn", "error"]);
   const OUTCOMES = new Set(["ok", "retry", "partial", "failed", "skipped"]);
   const CREDENTIAL = /^(?:cookie|authorization|set-cookie|bearer|token|password|secret|session|api[_-]?key|access_token)[:=]/i;
+
+  // The desktop refuses the whole batch for a host or a job with one of these.
+  const BLANK_OR_CONTROL = /[\s\u0000-\u001f\u007f-\u009f]/;
 
   let queue = [];
   let timer = null;
@@ -58,15 +62,21 @@
         return null;
       }
     }
-    if (!text || text.length > MAX_HOST || /[/\\:@?#\s]/.test(text) || text.includes("..")) return null;
-    return text;
+    if (/[/\\:@?#]/.test(text) || text.includes("..")) return null;
+    return boundedToken(text, MAX_HOST);
   }
 
+  // One word of at most `limit` bytes of UTF-8, the unit the desktop counts in.
   function boundedToken(value, limit) {
     if (typeof value !== "string") return null;
     const text = value.trim();
-    if (!text || text.length > limit || /[\r\n\0]/.test(text)) return null;
+    if (!text || BLANK_OR_CONTROL.test(text) || new TextEncoder().encode(text).length > limit) return null;
     return text;
+  }
+
+  // The start of `text` that fits into `limit` bytes of UTF-8, without half a letter at its end.
+  function withinBytes(text, limit) {
+    return new TextDecoder().decode(new TextEncoder().encode(text).subarray(0, limit)).replace(/\ufffd+$/, "");
   }
 
   function scrubWord(word) {
@@ -95,9 +105,8 @@
       .filter(Boolean)
       .map(scrubWord)
       .join(" ")
-      .slice(0, MAX_DETAIL)
-      .trim();
-    return text || null;
+      .slice(0, MAX_DETAIL);
+    return withinBytes(text, MAX_DETAIL_BYTES).trim() || null;
   }
 
   // Keeps only the contract keys; an unknown name drops the event, every other

@@ -22,7 +22,7 @@ use std::{
     fs,
     io::{Read, Seek, Write},
     path::{Path, PathBuf},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 /// Release feed base for the published product: the assets of the newest
@@ -751,13 +751,59 @@ const PREVIOUS_PROGRAM: &str = "ssdownload-previous.exe";
 /// start gives up on a running instance that does not answer: that error is not the program's.
 const START_WATCH: Duration = Duration::from_secs(15);
 
+/// The variable of the environment that names the marker to the program the helper watches. No
+/// other start has it.
+const WATCHED_START: &str = "SSDOWNLOAD_UPDATE_MARKER";
+
+/// The start of a program the install helper watches. It has to end with an error code when it
+/// fails: while it waits in a window, the helper takes it for one that runs.
+pub struct WatchedStart {
+    marker: PathBuf,
+    since: Instant,
+}
+
+impl WatchedStart {
+    /// How long a failure is left to the helper. Its watch begins before the program can count,
+    /// so this ends well before `START_WATCH`.
+    const LIMIT: Duration = Duration::from_secs(10);
+
+    /// `None` for every other start. The variable goes, so no program this one starts inherits it.
+    pub fn take() -> Option<Self> {
+        let marker = std::env::var_os(WATCHED_START)?;
+        std::env::remove_var(WATCHED_START);
+        Some(Self {
+            marker: marker.into(),
+            since: Instant::now(),
+        })
+    }
+
+    /// Writes `reason` into the marker, for the previous version to report. False when the helper
+    /// may no longer watch: the error has to be shown then.
+    pub fn leave(&self, reason: &str) -> bool {
+        if self.since.elapsed() >= Self::LIMIT {
+            return false;
+        }
+        // A marker that is there tells why Setup failed, which came first. When there can be none,
+        // the helper reports the error code.
+        if let Ok(mut marker) = fs::File::create_new(&self.marker) {
+            let failure = serde_json::json!({
+                "version": env!("CARGO_PKG_VERSION"),
+                "reason": reason,
+            });
+            let _ = marker.write_all(failure.to_string().as_bytes());
+        }
+        true
+    }
+}
+
 /// The PowerShell the detached helper runs. It waits for this exact PID, keeps a copy of the
 /// program, verifies and runs the staged Setup with `/S`, and in every outcome opens the
 /// application again with `arguments`: a failed or timed-out installation leaves a marker file
 /// instead of an application that closed and never came back. A new program that cannot be started
 /// (an antivirus can remove it) or ends with an error within `START_WATCH` leaves the marker too,
-/// and the copy takes its place. The helper opens the copy once and does not watch it. A program
-/// that hands over to a running instance ends early as well, with 0.
+/// and the copy takes its place. That second start is not watched, so a program that fails again,
+/// also the new one when there is no copy, shows its error itself. A program that hands over to a
+/// running instance ends early as well, with 0.
 fn install_helper_script(
     pid: u32,
     setup: &Path,
@@ -809,21 +855,24 @@ fn install_helper_script(
          }} catch {{ $failure=$_.Exception.Message }}; \
          if ($failure) {{ & $report }}; \
          try {{ \
+           $env:{watched_start}={marker}; \
            $started=& $open; \
            if ($started.WaitForExit({watched}) -and $started.ExitCode -ne 0) {{ \
              throw \"The program ended with code $($started.ExitCode) right after its start\" \
            }} \
          }} catch {{ \
-           if (-not $failure) {{ $failure=$_.Exception.Message; & $report }}; \
+           if (-not $failure -and -not (Test-Path -LiteralPath {marker})) {{ $failure=$_.Exception.Message; & $report }}; \
            if ($kept) {{ \
-             for ($attempt=1; ; $attempt++) {{ \
+             for ($attempt=1; $attempt -le 20; $attempt++) {{ \
                try {{ [IO.File]::Copy({previous},{target},$true); break }} \
-               catch {{ if ($attempt -ge 20) {{ throw }}; Start-Sleep -Milliseconds 500 }} \
-             }}; \
-             $null=& $open \
-           }} \
+               catch {{ Start-Sleep -Milliseconds 500 }} \
+             }} \
+           }}; \
+           $env:{watched_start}=$null; \
+           $null=& $open \
          }}",
         watched = START_WATCH.as_millis(),
+        watched_start = WATCHED_START,
         setup = quoted(&setup.display().to_string()),
         target = quoted(&target.display().to_string()),
         previous = quoted(&setup.with_file_name(PREVIOUS_PROGRAM).display().to_string()),
@@ -1715,9 +1764,17 @@ mod tests {
 
     const REOPEN_ARGUMENTS: &str = r#"--background --data-dir "D:\My profile""#;
 
+    /// A batch line that adds `text` and the variable of a watched start to `file`.
+    fn note_start(text: &str, file: &Path) -> String {
+        format!(
+            "echo {text}[%{WATCHED_START}%]>> \"{}\"\r\n",
+            file.display()
+        )
+    }
+
     /// Runs the helper script to completion and waits for the application stand-in it opens
-    /// (`ssdownload.cmd`, which writes its arguments to `reopened.txt`). True once the stand-in
-    /// got the arguments the application needs.
+    /// (`ssdownload.cmd`, which writes its arguments to `reopened.txt` and its start to
+    /// `previous.txt`). True once the stand-in got the arguments the application needs.
     fn run_helper_and_wait_for_reopen(
         root: &Path,
         setup: &Path,
@@ -1728,7 +1785,11 @@ mod tests {
         let reopened = root.join("reopened.txt");
         fs::write(
             &target,
-            format!("@echo off\r\necho %*> \"{}\"\r\n", reopened.display()),
+            format!(
+                "@echo off\r\n{}echo %*> \"{}\"\r\n",
+                note_start("", &root.join("previous.txt")),
+                reopened.display()
+            ),
         )
         .unwrap();
         let script = install_helper_script(
@@ -1779,14 +1840,15 @@ mod tests {
     }
 
     /// Runs the helper with a Setup that installs a program which notes its start in `new.txt`
-    /// and its arguments in `reopened.txt`, and ends with `code` at once.
-    fn update_to_a_program_that_ends_with(root: &Path, code: u8) {
+    /// and its arguments in `reopened.txt`, and ends with `code` at once, after the batch lines
+    /// `before_the_end`.
+    fn update_to_a_program_that_ends_with(root: &Path, code: u8, before_the_end: &str) {
         let new = root.join("new.cmd");
         fs::write(
             &new,
             format!(
-                "@echo off\r\necho started>> \"{}\"\r\n{}exit {code}\r\n",
-                root.join("new.txt").display(),
+                "@echo off\r\n{}{}{before_the_end}exit {code}\r\n",
+                note_start("started ", &root.join("new.txt")),
                 if code == 0 {
                     format!("echo %*> \"{}\"\r\n", root.join("reopened.txt").display())
                 } else {
@@ -1811,13 +1873,14 @@ mod tests {
             root, &setup, &sha256, &marker
         ));
         let started = fs::read_to_string(root.join("new.txt")).unwrap();
-        assert_eq!(started.lines().count(), 1, "the new program starts once");
+        let watched = format!("started [{}]", marker.display());
+        assert_eq!(started.trim_end(), watched, "it starts once, watched");
     }
 
     #[test]
     fn a_new_program_that_ends_with_an_error_at_once_gives_way_to_the_previous_one() {
         let root = temp_root("helper-crash");
-        update_to_a_program_that_ends_with(&root, 3);
+        update_to_a_program_that_ends_with(&root, 3, "");
         let written: serde_json::Value =
             serde_json::from_slice(&fs::read(root.join(INSTALL_FAILURE_MARKER)).unwrap()).unwrap();
         let reason = written["reason"].as_str().unwrap_or_default();
@@ -1827,13 +1890,89 @@ mod tests {
             fs::read(root.join("new.cmd")).unwrap(),
             "the previous program is back"
         );
+        let previous = fs::read_to_string(root.join("previous.txt")).unwrap();
+        assert_eq!(previous.trim_end(), "[]", "it can show an error itself");
+        fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn the_previous_version_gets_the_error_the_new_one_left() {
+        let root = temp_root("helper-reason");
+        let failure = r#"{"version":"9.9.9","reason":"no profile"}"#;
+        let leaves = format!("echo {failure}> \"%{WATCHED_START}%\"\r\n");
+        update_to_a_program_that_ends_with(&root, 1, &leaves);
+        let written = fs::read_to_string(root.join(INSTALL_FAILURE_MARKER)).unwrap();
+        assert_eq!(written.trim_end(), failure);
+        fs::remove_dir_all(root).ok();
+    }
+
+    /// Without a copy of the previous program the new one starts again and shows its error.
+    #[test]
+    fn a_failed_start_without_a_previous_program_is_repeated_unwatched() {
+        let root = temp_root("helper-no-copy");
+        fs::create_dir(root.join(PREVIOUS_PROGRAM)).unwrap();
+        let (started, reopened) = (root.join("new.txt"), root.join("reopened.txt"));
+        let new = root.join("new.cmd");
+        fs::write(
+            &new,
+            format!(
+                "@echo off\r\n{}if defined {WATCHED_START} exit 1\r\necho %*> \"{}\"\r\n",
+                note_start("", &started),
+                reopened.display()
+            ),
+        )
+        .unwrap();
+        let setup = root.join("Setup.cmd");
+        fs::write(
+            &setup,
+            format!(
+                "@echo off\r\ncopy /y \"{}\" \"{}\" >nul\r\nexit 0\r\n",
+                new.display(),
+                root.join("ssdownload.cmd").display()
+            ),
+        )
+        .unwrap();
+        let sha256 = hex::encode(Sha256::digest(fs::read(&setup).unwrap()));
+        let marker = root.join(INSTALL_FAILURE_MARKER);
+        assert!(run_helper_and_wait_for_reopen(
+            &root, &setup, &sha256, &marker
+        ));
+        assert_eq!(
+            fs::read_to_string(&started).unwrap(),
+            format!("[{}]\r\n[]\r\n", marker.display())
+        );
+        fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn a_watched_start_leaves_its_error_in_the_marker_while_the_helper_watches() {
+        let root = temp_root("watched-start");
+        let paths = AppPaths::new(root.clone()).unwrap();
+        let marker = root.join(INSTALL_FAILURE_MARKER);
+        std::env::set_var(WATCHED_START, &marker);
+        let mut start = WatchedStart::take().expect("the helper's start");
+        assert!(
+            std::env::var_os(WATCHED_START).is_none(),
+            "nobody inherits it"
+        );
+        assert!(WatchedStart::take().is_none(), "any other start");
+
+        assert!(start.leave("the profile is locked"));
+        assert!(start.leave("a later one"), "the first reason stays");
+        let message = crate::i18n::with_language("en", || take_install_failure(&paths)).unwrap();
+        assert!(message.contains("the profile is locked"), "{message}");
+        assert!(message.contains(env!("CARGO_PKG_VERSION")), "{message}");
+
+        start.since = Instant::now().checked_sub(WatchedStart::LIMIT).unwrap();
+        assert!(!start.leave("too late"), "nobody brings the old one back");
+        assert!(!marker.exists());
         fs::remove_dir_all(root).ok();
     }
 
     #[test]
     fn a_new_program_that_hands_over_to_a_running_one_stays() {
         let root = temp_root("helper-handover");
-        update_to_a_program_that_ends_with(&root, 0);
+        update_to_a_program_that_ends_with(&root, 0, "");
         assert!(!root.join(INSTALL_FAILURE_MARKER).exists());
         assert_eq!(
             fs::read(root.join("ssdownload.cmd")).unwrap(),

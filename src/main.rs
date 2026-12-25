@@ -9,6 +9,7 @@ use ssdownload::{
     install, logging,
     model::*,
     paths::AppPaths,
+    update::WatchedStart,
 };
 use std::{
     io::{self, Read, Write},
@@ -22,8 +23,9 @@ use std::{
 use windows_sys::Win32::{
     Foundation::{
         CloseHandle, GetLastError, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND,
-        HANDLE, INVALID_HANDLE_VALUE,
+        HANDLE,
     },
+    Storage::FileSystem::{GetFileType, FILE_TYPE_UNKNOWN},
     System::{
         Console::{AttachConsole, GetStdHandle, ATTACH_PARENT_PROCESS, STD_OUTPUT_HANDLE},
         Threading::{CreateMutexW, OpenMutexW, MUTEX_MODIFY_STATE},
@@ -56,49 +58,54 @@ const INSTANCE_HANDOFF_MIN_SLEEP: Duration = Duration::from_millis(100);
 const INSTANCE_HANDOFF_MAX_SLEEP: Duration = Duration::from_millis(500);
 
 fn main() {
+    let watched = WatchedStart::take();
     let args: Vec<String> = std::env::args().skip(1).collect();
     // The CLI and the native host never open the app, so they read the profile's language here,
     // before anything is printed. Arguments that name no usable profile address the default one;
     // a profile without settings follows the Windows language.
     i18n::apply_profile_language(profile_dir(&args).ok().flatten().as_deref());
     let native = bridge::is_native_invocation(&args);
-    let command_line = native || is_command_line(&args);
-    if !native && (command_line || has(&args, "--debug")) {
-        attach_console();
-    }
+    let printed = !native && (is_command_line(&args) || has(&args, "--debug")) && attach_console();
     if let Err(error) = run(&args) {
-        if command_line {
-            if native {
-                eprintln!("SSDownload native host: {error:#}");
-            } else {
-                let response = BridgeResponse {
-                    result: None,
-                    ok: false,
-                    message: format!("{error:#}"),
-                    snapshot: None,
-                };
-                let _ = print_json(&response);
-            }
-        } else {
-            let text = wide(&crate::i18n::ui_format!(
+        if native {
+            eprintln!("SSDownload native host: {error:#}");
+        } else if fails_in_a_window(&args, printed) {
+            let text = crate::i18n::ui_format!(
                 "SSDownload başlatılamadı:\n\n{error:#}",
                 "SSDownload could not start:\n\n{error:#}",
                 error = error
-            ));
-            unsafe {
-                MessageBoxW(
-                    std::ptr::null_mut(),
-                    text.as_ptr(),
-                    wide("SSDownload").as_ptr(),
-                    MB_OK | MB_ICONERROR,
-                );
-            }
+            );
+            report_failed_start(watched, &text, show_error);
+        } else {
+            let response = BridgeResponse {
+                result: None,
+                ok: false,
+                message: format!("{error:#}"),
+                snapshot: None,
+            };
+            let _ = print_json(&response);
         }
         std::process::exit(if error.is::<NotRunning>() {
             EXIT_NOT_RUNNING
         } else {
             EXIT_FAILED
         });
+    }
+}
+/// Leaves the error of a start the install helper watches to that helper, and shows any other.
+fn report_failed_start(watched: Option<WatchedStart>, text: &str, show: impl FnOnce(&str)) {
+    if !watched.is_some_and(|start| start.leave(text)) {
+        show(text);
+    }
+}
+fn show_error(text: &str) {
+    unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            wide(text).as_ptr(),
+            wide("SSDownload").as_ptr(),
+            MB_OK | MB_ICONERROR,
+        );
     }
 }
 fn run(args: &[String]) -> Result<()> {
@@ -1185,10 +1192,17 @@ fn words(args: &[String]) -> impl Iterator<Item = &str> {
     })
 }
 /// Whether a call is answered on the console, a wrong one included: a script waits for the answer,
-/// and nobody may be there to close a window. The others only open the desktop, whose failure
-/// belongs in a window.
+/// and nobody may be there to close a window. The others only open the desktop.
 fn is_command_line(args: &[String]) -> bool {
-    words(args).any(|word| !START_OPTIONS.contains(&word)) || value(args, "--data-dir").is_err()
+    words(args).any(|word| !START_OPTIONS.contains(&word)) || validate_arguments(args).is_err()
+}
+/// Whether the failure of a call is shown in a window: that of the desktop, and one that could not
+/// be `printed` anywhere, as for a file dropped on the program. A call with an option of a command
+/// stays silent even then. Setup makes such calls and waits for their end, and Setup of a later
+/// version can use an option that this one does not know.
+fn fails_in_a_window(args: &[String], printed: bool) -> bool {
+    let of_a_command = |word: &str| word.starts_with("--") && !START_OPTIONS.contains(&word);
+    !is_command_line(args) || (!printed && !words(args).any(of_a_command))
 }
 
 fn validate_arguments(args: &[String]) -> Result<()> {
@@ -1334,13 +1348,15 @@ fn append_panic(logs: &std::path::Path, line: &str) -> io::Result<()> {
     }
     options.open(file)?.write_all(line.as_bytes())
 }
-fn attach_console() {
-    unsafe {
-        let output = GetStdHandle(STD_OUTPUT_HANDLE);
-        if output.is_null() || output == INVALID_HANDLE_VALUE {
-            AttachConsole(ATTACH_PARENT_PROCESS);
-        }
-    }
+/// Lets the output of a call go to the console of its parent unless it is redirected. False when
+/// there is neither.
+fn attach_console() -> bool {
+    unsafe { is_open(GetStdHandle(STD_OUTPUT_HANDLE)) || AttachConsole(ATTACH_PARENT_PROCESS) != 0 }
+}
+/// Whether `output` is a file, a pipe or a console. A program that Explorer starts can find the
+/// number of a monitor in its place.
+fn is_open(output: HANDLE) -> bool {
+    unsafe { GetFileType(output) != FILE_TYPE_UNKNOWN }
 }
 struct InstanceGuard(HANDLE);
 impl Drop for InstanceGuard {
@@ -1354,6 +1370,7 @@ impl Drop for InstanceGuard {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
 
     fn argv(items: &[&str]) -> Vec<String> {
         items.iter().map(|item| item.to_string()).collect()
@@ -1725,8 +1742,10 @@ mod tests {
             &["--data-dir", r"D:\SSD", "status"][..],
             &["--data-dir"][..],
             &["--data-dir", "--background"][..],
+            &["--data-dir", "X", "--data-dir"][..],
         ] {
             assert!(is_command_line(&argv(call)), "{call:?}");
+            assert!(!fails_in_a_window(&argv(call), true), "{call:?}");
         }
         for start in [
             &[][..],
@@ -1736,7 +1755,63 @@ mod tests {
             &["--background", "--data-dir", r"D:\My profile"][..],
         ] {
             assert!(!is_command_line(&argv(start)), "{start:?}");
+            assert!(fails_in_a_window(&argv(start), true), "{start:?}");
         }
+    }
+
+    #[test]
+    fn a_wrong_call_whose_answer_nobody_can_read_is_shown_in_a_window() {
+        for call in [
+            &[r"C:\Files\film.mp4"][..],
+            &["status"][..],
+            &["/?"][..],
+            &["--background", "status"][..],
+            &["--data-dir"][..],
+            &["--data-dir", "X", "--data-dir"][..],
+        ] {
+            assert!(fails_in_a_window(&argv(call), false), "{call:?}");
+        }
+        // Setup waits for the end of its calls, also when it is newer than the program.
+        for call in [
+            &["--quit"][..],
+            &["--quit-registered"][..],
+            &["--register-host"][..],
+            &["--an-option-of-a-later-version"][..],
+            &["--data-dir", "X", "--status", "status"][..],
+        ] {
+            assert!(!fails_in_a_window(&argv(call), false), "{call:?}");
+        }
+    }
+
+    #[test]
+    fn only_a_file_a_pipe_or_a_console_takes_the_output() {
+        use std::os::windows::io::AsRawHandle;
+        let nowhere = std::fs::OpenOptions::new().write(true).open("NUL").unwrap();
+        assert!(is_open(nowhere.as_raw_handle()));
+        let (_reader, writer) = io::pipe().unwrap();
+        assert!(is_open(writer.as_raw_handle()));
+        let monitor = 0x10001 as HANDLE;
+        for absent in [std::ptr::null_mut(), INVALID_HANDLE_VALUE, monitor] {
+            assert!(!is_open(absent), "{absent:?}");
+        }
+    }
+
+    #[test]
+    fn a_start_that_the_update_helper_watches_fails_without_a_window() {
+        let marker = std::env::temp_dir().join(format!("ssd-start-{}.json", uuid::Uuid::new_v4()));
+        std::env::set_var("SSDOWNLOAD_UPDATE_MARKER", &marker);
+        report_failed_start(WatchedStart::take(), "no profile", |_| {
+            panic!("the helper waits for the end of the program")
+        });
+        let left = std::fs::read_to_string(&marker).unwrap();
+        assert!(left.contains("no profile"), "{left}");
+
+        let mut shown = String::new();
+        report_failed_start(WatchedStart::take(), "no profile", |text| {
+            shown = text.into()
+        });
+        assert_eq!(shown, "no profile");
+        std::fs::remove_file(&marker).ok();
     }
 
     #[test]

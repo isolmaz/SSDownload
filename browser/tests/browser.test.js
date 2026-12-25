@@ -3670,6 +3670,25 @@ test("relayed events keep only a bounded host, a known code and a single-line de
   assert.equal(delivered.every(entry => JSON.stringify(entry).length <= 8192), true);
 });
 
+// The desktop refuses a whole batch for one field it does not take.
+test("a job, a host or a detail that the desktop refuses does not leave the extension", async () => {
+  const h = backgroundHarness();
+  await vm.runInContext("SSDownloadEvents.flush()", h.context);
+  h.logs.length = 0;
+  const relay = fields => vm.runInContext(`SSDownloadEvents.log("ext.capture",${JSON.stringify(fields)})`, h.context);
+  const refused = ["a b", "a\tb", "a\u0001b", "a\u007fb", "a\u0085b", "a\u00a0b"];
+  for (const text of refused) relay({ job: text, host: `${text}.example` });
+  relay({ job: "\u0131".repeat(33), host: `${"\u0131".repeat(92)}.example` });
+  relay({ job: " 4f1c-7a ", host: " cdn.example " });
+  for (const letter of ["\u0639", "\u7f51", "\u{1f600}"]) relay({ detail: letter.repeat(200) });
+  await vm.runInContext("SSDownloadEvents.flush()", h.context);
+  const delivered = plain(h.logs.flat());
+  const bare = { event: "ext.capture", level: "info" };
+  assert.deepEqual(delivered.slice(0, -4), Array(refused.length + 1).fill(bare));
+  assert.deepEqual(delivered.at(-4), { ...bare, host: "cdn.example", job: "4f1c-7a" });
+  assert.deepEqual(delivered.slice(-3).map(event => event.detail), ["\u0639".repeat(150), "\u7f51".repeat(100), "\u{1f600}".repeat(75)], "at most 300 bytes, in whole letters");
+});
+
 test("content log messages are accepted only from extension senders", async () => {
   const h = backgroundHarness();
   await vm.runInContext("SSDownloadEvents.flush()", h.context);

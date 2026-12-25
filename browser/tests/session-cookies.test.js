@@ -132,6 +132,22 @@ for (const firefox of [false, true]) {
     }
   });
 
+  test(`${browser}: removing the permission in a frame of the page's own site ends the page's, which covers the frame's links`, async () => {
+    const own = { frameId: 2, url: "https://embed.site.example/list" }, other = { frameId: 3, url: EMBED };
+    const h = await openAllowed(firefox, { page: "https://www.site.example/watch", frames: [own, other] });
+    const REVOKE = "Remove session permission for this frame's site";
+    let files = 0;
+    const sent = async info => named(await addLink(h, `https://media.example/${files += 1}.zip`, info)).length > 0;
+    const inOwn = { frameId: 2, frameUrl: own.url }, inOther = { frameId: 3, frameUrl: other.url };
+
+    await h.click(h.entry(REVOKE), inOther);
+    assert.equal(h.notices().at(-1), "Site session permission for https://player.example was removed.");
+    assert.deepEqual([await sent(), await sent(inOwn)], [true, true], "another site's frame leaves the page its permission");
+    await h.click(h.entry(REVOKE), inOwn);
+    assert.equal(h.notices().at(-1), "Site session permission for https://embed.site.example, https://www.site.example was removed.");
+    assert.deepEqual([await sent(), await sent(inOwn)], [false, false]);
+  });
+
   // The page around the frame makes every request of it one to another site, also those to its own site and to the page's.
   // In Firefox each of them is made in the frame's partition only.
   for (const [app, capabilities, expected] of [

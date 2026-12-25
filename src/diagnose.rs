@@ -456,7 +456,8 @@ pub fn report(
             "version": env!("CARGO_PKG_VERSION"),
             "reported_at": chrono::Local::now().to_rfc3339(),
             "code": context.code,
-            "message": crate::logging::sanitize(&context.message),
+            // Cut to its length only once the folder is gone, or half of the name can stay.
+            "message": crate::logging::sanitize(&without_user_folder(&context.message, &user_folders())),
             "job_id": context.job_id,
             "job_name": context.job_name,
             "site_url": context.site_url,
@@ -602,13 +603,19 @@ fn short_form(folder: &str) -> Option<String> {
 fn without_user_folder(text: &str, folders: &[impl AsRef<str>]) -> String {
     let mut hidden = String::with_capacity(text.len());
     let mut from = 0;
-    for (at, _) in text.char_indices() {
-        if at < from {
+    let mut last = None;
+    for (at, letter) in text.char_indices() {
+        let before = last.replace(letter);
+        // `after_letter` passes over a run of these at once, so no letter of the run finds what
+        // its first one did not.
+        let in_run = before == Some(letter) && matches!(letter, '\\' | COMBINING_DOT);
+        if at < from || in_run {
             continue;
         }
+        let after_slash = matches!(before, Some('/' | '\\'));
         let found = folders
             .iter()
-            .find_map(|folder| after_folder(&text[at..], folder.as_ref()));
+            .find_map(|folder| after_folder(&text[at..], folder.as_ref(), after_slash));
         if let Some(rest) = found {
             hidden.push_str(&text[from..at]);
             hidden.push_str("%USERPROFILE%");
@@ -623,12 +630,18 @@ fn without_user_folder(text: &str, folders: &[impl AsRef<str>]) -> String {
 const COMBINING_DOT: char = '\u{307}';
 
 /// What follows `folder` in a `text` that starts with it, in any case and however often it is
-/// escaped: each round doubles the backslashes, so any number of slashes parts two names.
-fn after_folder<'a>(text: &'a str, folder: &str) -> Option<&'a str> {
+/// escaped: each round doubles the backslashes, so any number of slashes parts two names, and
+/// those before the name of a server are not part of the match. `after_slash`, behind a slash, the
+/// drive can be without its colon: Git Bash writes `/c/Users` and WSL `/mnt/c/Users`.
+fn after_folder<'a>(text: &'a str, folder: &str, after_slash: bool) -> Option<&'a str> {
     let mut rest = text;
-    for wanted in folder.chars().filter(|letter| *letter != COMBINING_DOT) {
+    let letters = folder.trim_start_matches('\\').chars();
+    for wanted in letters.filter(|letter| *letter != COMBINING_DOT) {
         if wanted != '\\' {
-            rest = after_letter(rest, wanted)?;
+            rest = match after_letter(rest, wanted) {
+                None if wanted == ':' && after_slash => rest,
+                found => found?,
+            };
             continue;
         }
         let slash = |text: &'a str| after_letter(text, '\\').or_else(|| after_letter(text, '/'));
@@ -689,8 +702,8 @@ fn percent_encoded(text: &str) -> Option<(char, &str)> {
     None
 }
 
-/// The letter `text` starts with as `\xfc`, `\u0131` or `\U00000131`, and what follows it. The
-/// slashes before a name can have taken the backslash.
+/// The letter `text` starts with as `\xfc`, `\u0131`, `\U00000131` or, for one above U+FFFF in JSON,
+/// `\ud83d\ude00`, and what follows it. The slashes before a name can have taken the backslash.
 fn escaped(text: &str) -> Option<(char, &str)> {
     let code = text.trim_start_matches('\\');
     let digits = match code.chars().next()? {
@@ -700,7 +713,14 @@ fn escaped(text: &str) -> Option<(char, &str)> {
         _ => return None,
     };
     let (code, rest) = hex_number(&code[1..], digits)?;
-    Some((char::from_u32(code)?, rest))
+    if let Some(letter) = char::from_u32(code) {
+        return Some((letter, rest));
+    }
+    let low = rest.trim_start_matches('\\').strip_prefix('u')?;
+    let (low, rest) = hex_number(low, 4)?;
+    let halves = [u16::try_from(code).ok()?, low as u16];
+    let letter = char::decode_utf16(halves).next()?.ok()?;
+    Some((letter, rest))
 }
 
 fn hex_number(text: &str, digits: usize) -> Option<(u32, &str)> {
@@ -1333,8 +1353,17 @@ mod tests {
             "C%253A%255CUsers%255CI%25C5%259F%25C4%25B1k",
             r"C:\\Users\\I\u015f\u0131k",
             r"C:\\\\Users\\\\I\\U0000015F\\u0131k",
+            r"C:\/Users\/Işık",
         ] {
             assert_eq!(hidden(&format!("a {folder}/b")), "a %USERPROFILE%/b");
+        }
+        // Git Bash and WSL write the drive as a folder.
+        for (path, shown) in [
+            ("/c/Users/Işık/b", "/%USERPROFILE%/b"),
+            ("/mnt/c/users/işik/b", "/mnt/%USERPROFILE%/b"),
+            (r"\/c\/Users\/I\u015f\u0131k\/b", r"\/%USERPROFILE%\/b"),
+        ] {
+            assert_eq!(hidden(path), shown);
         }
         for other in [
             r"C:\Users\Isik",
@@ -1343,9 +1372,25 @@ mod tests {
             "%",
             "%C5",
             r"C:\Users\I\u01",
+            "/cUsers/Işık",
+            "/music/Users/Işık",
         ] {
             assert_eq!(hidden(other), other);
         }
+        assert_eq!(
+            without_user_folder(
+                r"C:\\Users\\Ay\ud83d\uDE00\\x C:\\Users\\Ay\ud83d",
+                &[r"C:\Users\Ay😀"]
+            ),
+            r"%USERPROFILE%\\x C:\\Users\\Ay\ud83d"
+        );
+        assert_eq!(
+            without_user_folder(
+                r"\\home.example\Işık\x file://home.example/I%C5%9F%C4%B1k/x",
+                &[r"\\home.example\Işık"]
+            ),
+            r"\\%USERPROFILE%\x file://%USERPROFILE%/x"
+        );
 
         // The small and the capital letter take a different number of bytes.
         let hidden = |text: &str| without_user_folder(text, &[r"C:\Users\İsmail"]);
@@ -1362,6 +1407,61 @@ mod tests {
             ),
             r"\\Users\\\xfcnal\\x %USERPROFILE%\\x"
         );
+    }
+
+    /// A page's markup in the package can hold any run of letters. Where every letter of a run has
+    /// the rest of it read again, one of these takes minutes instead of a second.
+    #[test]
+    fn a_long_run_of_one_spelling_is_read_once() {
+        for unit in [
+            "\\",
+            "/",
+            "\u{307}",
+            "%5c",
+            "%25",
+            r"\x5c",
+            r"\u005c",
+            r"\ud83d",
+            "/c",
+            "\\\u{307}",
+        ] {
+            let (sender, done) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let folders = [r"C:\Users\İsmail", r"\\home.example\İsmail"];
+                let hidden = |text: &str| without_user_folder(text, &folders);
+                let run = unit.repeat(128 * 1024 / unit.len());
+                let unchanged = ["", "C", "C:", "/c"].iter().all(|start| {
+                    let text = format!("{start}{run}");
+                    hidden(&text) == text
+                });
+                let found = hidden(&format!(r"{run} C:\Users\İsmail\x"));
+                let _ = sender.send(unchanged && found == format!(r"{run} %USERPROFILE%\x"));
+            });
+            let right = done.recv_timeout(std::time::Duration::from_secs(60));
+            assert_eq!(right, Ok(true), "{unit}");
+        }
+    }
+
+    #[test]
+    fn a_message_that_is_cut_inside_the_users_folder_keeps_nothing_of_the_name() {
+        let base = std::env::temp_dir().join(format!("ssdownload-cut-{}", uuid::Uuid::new_v4()));
+        let paths = AppPaths::new(base.clone()).unwrap();
+        let user = std::env::var("USERPROFILE").unwrap();
+        // The message ends one letter before the end of the name.
+        let mut name = user.clone();
+        name.pop();
+        let context = ReportContext {
+            message: format!(
+                "{} {user}\\film.mp4",
+                "+".repeat(4095 - name.chars().count())
+            ),
+            ..Default::default()
+        };
+        let written = report(&paths, &[], &BTreeSet::new(), 24, &context).unwrap();
+        let text = std::fs::read_to_string(written.folder.join("hata.json")).unwrap();
+        assert!(text.contains("%USER"), "{text}");
+        assert!(!text.contains(&name.replace('\\', r"\\")), "{text}");
+        std::fs::remove_dir_all(&base).ok();
     }
 
     #[test]

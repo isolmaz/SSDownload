@@ -256,11 +256,11 @@ impl ProxyConfig {
         })
     }
 
-    /// The server a connection for `host` is made to: the proxy, or `host` itself.
-    pub(crate) fn peer_for<'a>(&'a self, host: &'a str) -> &'a str {
-        match self.upstream_for(host) {
-            Upstream::Direct => host,
-            Upstream::Http { host, .. } | Upstream::Socks5 { host, .. } => host,
+    /// The host of the proxy, `None` without one.
+    pub(crate) fn server(&self) -> Option<&str> {
+        match &self.upstream {
+            Upstream::Direct => None,
+            Upstream::Http { host, .. } | Upstream::Socks5 { host, .. } => Some(host),
         }
     }
 
