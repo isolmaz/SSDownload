@@ -747,11 +747,17 @@ const INSTALL_FAILURE_MARKER: &str = "update-failure.json";
 /// update replaces it.
 const PREVIOUS_PROGRAM: &str = "ssdownload-previous.exe";
 
+/// How long the helper watches the program it opened. It stays below the 30 seconds after which a
+/// start gives up on a running instance that does not answer: that error is not the program's.
+const START_WATCH: Duration = Duration::from_secs(15);
+
 /// The PowerShell the detached helper runs. It waits for this exact PID, keeps a copy of the
 /// program, verifies and runs the staged Setup with `/S`, and in every outcome opens the
 /// application again with `arguments`: a failed or timed-out installation leaves a marker file
 /// instead of an application that closed and never came back. A new program that cannot be started
-/// (an antivirus can remove it) leaves the marker too, and the copy takes its place.
+/// (an antivirus can remove it) or ends with an error within `START_WATCH` leaves the marker too,
+/// and the copy takes its place. The helper opens the copy once and does not watch it. A program
+/// that hands over to a running instance ends early as well, with 0.
 fn install_helper_script(
     pid: u32,
     setup: &Path,
@@ -786,7 +792,7 @@ fn install_helper_script(
          $report={{ \
            try {{ [IO.File]::WriteAllText({marker},(ConvertTo-Json -Compress @{{version={version}; reason=$failure}}),(New-Object Text.UTF8Encoding $false)) }} catch {{ }} \
          }}; \
-         $open={{ Start-Process -FilePath {target} -ArgumentList {arguments} }}; \
+         $open={{ Start-Process -FilePath {target} -ArgumentList {arguments} -PassThru }}; \
          try {{ \
            $running=Get-Process -Id {pid} -ErrorAction SilentlyContinue; \
            if ($running) {{ $running | Wait-Process -Timeout 300 -ErrorAction Stop }}; \
@@ -802,10 +808,22 @@ fn install_helper_script(
            }} finally {{ if ($file) {{ $file.Dispose() }} }} \
          }} catch {{ $failure=$_.Exception.Message }}; \
          if ($failure) {{ & $report }}; \
-         try {{ & $open }} catch {{ \
+         try {{ \
+           $started=& $open; \
+           if ($started.WaitForExit({watched}) -and $started.ExitCode -ne 0) {{ \
+             throw \"The program ended with code $($started.ExitCode) right after its start\" \
+           }} \
+         }} catch {{ \
            if (-not $failure) {{ $failure=$_.Exception.Message; & $report }}; \
-           if ($kept) {{ [IO.File]::Copy({previous},{target},$true); & $open }} \
+           if ($kept) {{ \
+             for ($attempt=1; ; $attempt++) {{ \
+               try {{ [IO.File]::Copy({previous},{target},$true); break }} \
+               catch {{ if ($attempt -ge 20) {{ throw }}; Start-Sleep -Milliseconds 500 }} \
+             }}; \
+             $null=& $open \
+           }} \
          }}",
+        watched = START_WATCH.as_millis(),
         setup = quoted(&setup.display().to_string()),
         target = quoted(&target.display().to_string()),
         previous = quoted(&setup.with_file_name(PREVIOUS_PROGRAM).display().to_string()),
@@ -1757,6 +1775,70 @@ mod tests {
             &root, &setup, &sha256, &marker
         ));
         assert!(marker.is_file(), "the reopened application reports it");
+        fs::remove_dir_all(root).ok();
+    }
+
+    /// Runs the helper with a Setup that installs a program which notes its start in `new.txt`
+    /// and its arguments in `reopened.txt`, and ends with `code` at once.
+    fn update_to_a_program_that_ends_with(root: &Path, code: u8) {
+        let new = root.join("new.cmd");
+        fs::write(
+            &new,
+            format!(
+                "@echo off\r\necho started>> \"{}\"\r\n{}exit {code}\r\n",
+                root.join("new.txt").display(),
+                if code == 0 {
+                    format!("echo %*> \"{}\"\r\n", root.join("reopened.txt").display())
+                } else {
+                    String::new()
+                }
+            ),
+        )
+        .unwrap();
+        let setup = root.join("Setup.cmd");
+        fs::write(
+            &setup,
+            format!(
+                "@echo off\r\ncopy /y \"{}\" \"{}\" >nul\r\nexit 0\r\n",
+                new.display(),
+                root.join("ssdownload.cmd").display()
+            ),
+        )
+        .unwrap();
+        let sha256 = hex::encode(Sha256::digest(fs::read(&setup).unwrap()));
+        let marker = root.join(INSTALL_FAILURE_MARKER);
+        assert!(run_helper_and_wait_for_reopen(
+            root, &setup, &sha256, &marker
+        ));
+        let started = fs::read_to_string(root.join("new.txt")).unwrap();
+        assert_eq!(started.lines().count(), 1, "the new program starts once");
+    }
+
+    #[test]
+    fn a_new_program_that_ends_with_an_error_at_once_gives_way_to_the_previous_one() {
+        let root = temp_root("helper-crash");
+        update_to_a_program_that_ends_with(&root, 3);
+        let written: serde_json::Value =
+            serde_json::from_slice(&fs::read(root.join(INSTALL_FAILURE_MARKER)).unwrap()).unwrap();
+        let reason = written["reason"].as_str().unwrap_or_default();
+        assert!(reason.contains("ended with code 3"), "{written}");
+        assert_ne!(
+            fs::read(root.join("ssdownload.cmd")).unwrap(),
+            fs::read(root.join("new.cmd")).unwrap(),
+            "the previous program is back"
+        );
+        fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn a_new_program_that_hands_over_to_a_running_one_stays() {
+        let root = temp_root("helper-handover");
+        update_to_a_program_that_ends_with(&root, 0);
+        assert!(!root.join(INSTALL_FAILURE_MARKER).exists());
+        assert_eq!(
+            fs::read(root.join("ssdownload.cmd")).unwrap(),
+            fs::read(root.join("new.cmd")).unwrap()
+        );
         fs::remove_dir_all(root).ok();
     }
 
