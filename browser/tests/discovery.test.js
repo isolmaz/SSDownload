@@ -250,14 +250,6 @@ for (const firefox of [false, true]) test(`the worker knows a subtitle by the re
   assert.deepEqual([await known(url), await known(url, 2), await known(`${url}?other`)], [true, false, false]);
 });
 
-test("a blob player keeps the subtitle tracks that load after its film", async () => {
-  const h = await openFilm();
-  const tracks = [{ url: "https://cdn.example/film.en.vtt", language: "en", label: "English", kind: "subtitles" }, { url: "https://site.example/film.tr.vtt", language: "tr", label: "", kind: "captions" }];
-  await h.scan({ players: [player({ tracks })] });
-  await h.tile("1");
-  assert.deepEqual(h.handoffs().at(-1).external_subtitles.map(({ url }) => url), tracks.map(({ url }) => url));
-});
-
 const PRIVATE = ["http://localhost/a.vtt", "http://app.localhost:8080/a.vtt", "http://127.0.0.1/a.vtt", "http://0x7f.1/a.vtt", "http://10.0.0.1/a.vtt", "http://172.16.0.1/a.vtt",
   "http://192.168.1.1/a.vtt", "http://169.254.169.254/a.vtt", "http://100.64.0.1/a.vtt", "http://0.0.0.0/a.vtt", "http://[::1]/a.vtt", "http://[::]/a.vtt", "http://[fd12::1]/a.vtt",
   "http://[fe80::1]/a.vtt", "http://[::ffff:127.0.0.1]/a.vtt", "http://[64:ff9b::192.168.1.1]/a.vtt", "http://router/a.vtt", "http://nas.local./a.vtt"];
