@@ -1005,6 +1005,7 @@ mod tests {
     fn job_request() -> AddRequest {
         AddRequest {
             url: "https://media.example/master.m3u8".into(),
+            original_url: Some("https://site.example/get/1".into()),
             kind: DownloadKind::Video,
             filename: Some("film.mp4".into()),
             directory: Some(PathBuf::from(r"D:\private\downloads")),

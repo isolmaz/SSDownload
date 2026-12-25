@@ -1035,6 +1035,7 @@ fn public_snapshot(mut snapshot: AppSnapshot) -> AppSnapshot {
                 *value = url.into();
             }
         }
+        job.request.original_url = None;
         job.request.page_url = None;
         job.request.top_page_url = None;
         job.request.referer = None;
@@ -1109,6 +1110,9 @@ fn validate_browser_headers(headers: &std::collections::BTreeMap<String, String>
 
 fn validate_browser_add(request: &mut crate::model::AddRequest) -> Result<()> {
     validate_http_url(&request.url)?;
+    if let Some(original) = &request.original_url {
+        validate_http_url(original)?;
+    }
     if let Some(referer) = &request.referer {
         validate_http_url(referer)?;
     }
@@ -2073,6 +2077,7 @@ mod tests {
         let app = App::open(paths).unwrap();
         let add = |name: &str, top_page_url: Option<&str>| AddRequest {
             url: format!("https://files.example/{name}.zip"),
+            original_url: Some(format!("https://files.example/get/{name}?key=SECRET")),
             kind: crate::model::DownloadKind::File,
             page_url: Some("https://player.example/embed/frame.html".into()),
             top_page_url: top_page_url.map(Into::into),
@@ -2105,18 +2110,18 @@ mod tests {
             .media
             .is_some_and(|media| media.analysed_url.is_none()));
         assert_eq!(browser.jobs.len(), 2);
-        assert!(browser
-            .jobs
-            .iter()
-            .all(|job| job.request.page_url.is_none() && job.request.top_page_url.is_none()));
-        assert!(
-            !serde_json::to_value(AddRequest::default())
-                .unwrap()
-                .as_object()
-                .unwrap()
-                .contains_key("top_page_url"),
-            "a request without the field serializes as it always did"
-        );
+        assert!(browser.jobs.iter().all(|job| {
+            job.request.page_url.is_none()
+                && job.request.top_page_url.is_none()
+                && job.request.original_url.is_none()
+        }));
+        let without = serde_json::to_value(AddRequest::default()).unwrap();
+        for field in ["top_page_url", "original_url"] {
+            assert!(
+                without.get(field).is_none(),
+                "a request without {field} serializes as it always did"
+            );
+        }
         app.shutdown();
         std::fs::remove_dir_all(root).ok();
     }
@@ -2339,6 +2344,12 @@ mod tests {
         let mut local_subtitle = valid();
         local_subtitle.external_subtitles[0].url = "file:///C:/secret.txt".into();
         assert!(validate_browser_add(&mut local_subtitle).is_err());
+
+        let mut redirected = valid();
+        redirected.original_url = Some("https://example.test/get/1".into());
+        assert!(validate_browser_add(&mut redirected).is_ok());
+        redirected.original_url = Some("file:///C:/secret.txt".into());
+        assert!(validate_browser_add(&mut redirected).is_err());
 
         let mut local_referer = valid();
         local_referer.external_subtitles[0].referer = Some("ftp://example.test/".into());

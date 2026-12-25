@@ -490,6 +490,9 @@ impl App {
             match &mut action {
                 Action::Add { request } | Action::BrowserAdd { request } => {
                     validate_url(&request.url, false)?;
+                    if let Some(original) = &request.original_url {
+                        validate_url(original, false)?;
+                    }
                     result.request_id = request.request_id.clone();
                     result.job_ids = self.inner.engine.add(request.clone())?;
                     if let [id] = result.job_ids.as_slice() {
@@ -583,12 +586,12 @@ impl App {
                     request,
                     restart,
                 } => {
-                    self.inner.engine.complete_source_refresh(
-                        id,
-                        token,
-                        (**request).clone(),
-                        *restart,
-                    )?;
+                    let mut request = (**request).clone();
+                    // It led to the address that this one replaces.
+                    request.original_url = None;
+                    self.inner
+                        .engine
+                        .complete_source_refresh(id, token, request, *restart)?;
                     return Ok(result);
                 }
                 Action::CreateQueue { name } => {
@@ -2023,6 +2026,7 @@ const HAND_OVER_EVENTS: [&str; 6] = [
 fn request_sites(request: &AddRequest) -> impl Iterator<Item = String> + '_ {
     [
         Some(request.url.as_str()),
+        request.original_url.as_deref(),
         request.page_url.as_deref(),
         request.top_page_url.as_deref(),
         request.referer.as_deref(),
@@ -2572,6 +2576,66 @@ mod tests {
         assert_eq!(first.request_id.as_deref(), Some("repeatable-add"));
         assert_eq!(first.job_ids.len(), 1);
         assert_eq!(first.job_ids, repeated.job_ids);
+
+        app.shutdown();
+        cleanup(root);
+    }
+
+    /// The job downloads from the address it was given and keeps the one that led there until a
+    /// source refresh gives it another address.
+    #[test]
+    fn a_job_keeps_the_address_it_was_redirected_from_until_its_source_is_refreshed() {
+        let (app, root) = isolated_app();
+        let request = |original: &str| AddRequest {
+            url: "https://cdn.example.invalid/file.bin?signature=1".into(),
+            original_url: Some(original.into()),
+            kind: DownloadKind::File,
+            page_url: Some("https://site.example.invalid/files".into()),
+            // The job waits for its time and performs no network I/O.
+            start_at: Some(chrono::Utc::now().timestamp() + 3_600),
+            ..Default::default()
+        };
+        assert!(app
+            .dispatch_result(Action::Add {
+                request: request("file:///C:/secret.txt"),
+            })
+            .is_err());
+        assert!(app.snapshot().jobs.is_empty());
+
+        let original = "https://site.example.invalid/get/1";
+        let id = app
+            .dispatch_result(Action::Add {
+                request: request(original),
+            })
+            .unwrap()
+            .job_ids
+            .remove(0);
+        let stored = || app.snapshot().jobs[0].request.clone();
+        assert_eq!(
+            stored().url,
+            "https://cdn.example.invalid/file.bin?signature=1"
+        );
+        assert_eq!(stored().original_url.as_deref(), Some(original));
+
+        let ticket = app
+            .dispatch_result(Action::BeginSourceRefresh { id: id.clone() })
+            .unwrap()
+            .source_refresh
+            .unwrap();
+        let mut refreshed = ticket.request;
+        refreshed.url = "https://cdn.example.invalid/file.bin?signature=2".into();
+        app.dispatch_result(Action::CompleteSourceRefresh {
+            id,
+            token: ticket.token,
+            request: refreshed,
+            restart: true,
+        })
+        .unwrap();
+        assert_eq!(
+            stored().url,
+            "https://cdn.example.invalid/file.bin?signature=2"
+        );
+        assert_eq!(stored().original_url, None);
 
         app.shutdown();
         cleanup(root);
