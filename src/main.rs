@@ -391,6 +391,7 @@ fn run(args: &[String]) -> Result<()> {
     let _instance = instance;
     let app = App::open(paths)?;
     bridge::start_or_warn(&app);
+    bridge::repair_registration(&app);
     let result = gui::run(app.clone(), has(args, "--background"));
     app.shutdown();
     result

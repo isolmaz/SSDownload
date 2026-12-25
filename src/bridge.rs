@@ -29,8 +29,8 @@ use windows_sys::Win32::{
         GetTokenInformation, RevertToSelf, TokenUser, TOKEN_QUERY, TOKEN_USER,
     },
     Storage::FileSystem::{
-        CreateFileW, FlushFileBuffers, ReadFile, WriteFile, FILE_FLAG_FIRST_PIPE_INSTANCE,
-        OPEN_EXISTING, PIPE_ACCESS_DUPLEX, SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT,
+        CreateFileW, ReadFile, WriteFile, FILE_FLAG_FIRST_PIPE_INSTANCE, OPEN_EXISTING,
+        PIPE_ACCESS_DUPLEX, SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT,
     },
     System::{
         Console::{GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE},
@@ -760,6 +760,27 @@ fn process_pipe_client(app: &App, pipe: windows_sys::Win32::Foundation::HANDLE) 
     write_message(pipe, &output)
 }
 
+/// Waits until the client has read its answer and closed, for at most `PIPE_IO_TIMEOUT`:
+/// disconnecting discards what it has not read, and a client that never reads must not keep the
+/// worker.
+fn wait_until_client_closes(pipe: HANDLE) {
+    let deadline = Instant::now() + PIPE_IO_TIMEOUT;
+    while Instant::now() < deadline
+        && unsafe {
+            PeekNamedPipe(
+                pipe,
+                ptr::null_mut(),
+                0,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+            )
+        } != 0
+    {
+        thread::sleep(PIPE_POLL_INTERVAL);
+    }
+}
+
 /// Starts the bridge for the desktop. The bridge is the browser/CLI integration, not the
 /// download engine: when it cannot start (for example because another process holds the
 /// per-profile pipe name), the desktop and the queue keep working for the session and an
@@ -845,9 +866,10 @@ pub fn start(app: App) -> Result<()> {
                         break;
                     }
                     set_pipe_wait_mode(pipe.0, false);
-                    let _ = process_pipe_client(&app, pipe.0);
+                    if process_pipe_client(&app, pipe.0).is_ok() {
+                        wait_until_client_closes(pipe.0);
+                    }
                     unsafe {
-                        FlushFileBuffers(pipe.0);
                         DisconnectNamedPipe(pipe.0);
                     }
                 }
@@ -1820,6 +1842,63 @@ pub fn register(executable: &Path, paths: &AppPaths) -> Result<()> {
     Ok(())
 }
 
+/// Registers this copy with the browsers when the one they know is gone, as after its folder was
+/// moved or deleted. A registration that leads to a program is left alone, and so is a user who
+/// has none.
+pub fn repair_registration(app: &App) {
+    let app = app.clone();
+    let repair = move || {
+        let hkcu = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER);
+        let manifests: Vec<PathBuf> = registry_locations()
+            .iter()
+            .filter_map(|(location, _)| {
+                let key = hkcu.open_subkey(location).ok()?;
+                key.get_value::<String, _>("").ok().map(PathBuf::from)
+            })
+            .collect();
+        if !registration_is_stale(&manifests) {
+            return;
+        }
+        let outcome = std::env::current_exe()
+            .map_err(anyhow::Error::from)
+            .and_then(|executable| register(&executable, app.paths()));
+        crate::logging::record(match outcome {
+            Ok(()) => crate::logging::Event::info("bridge.registration_repaired")
+                .outcome(crate::logging::Outcome::Ok),
+            Err(error) => crate::logging::Event::warn("bridge.registration_repaired")
+                .outcome(crate::logging::Outcome::Failed)
+                .detail(format!("{error:#}")),
+        });
+    };
+    // The registered program can be on a drive that takes long to answer.
+    let started = thread::Builder::new()
+        .name("browser-registration".into())
+        .spawn(repair);
+    if let Err(error) = started {
+        crate::logging::record(
+            crate::logging::Event::warn("bridge.registration_repaired")
+                .outcome(crate::logging::Outcome::Failed)
+                .detail(error.to_string()),
+        );
+    }
+}
+
+/// Whether browsers have manifests of the native host and none of them names a program that
+/// exists.
+fn registration_is_stale(manifests: &[PathBuf]) -> bool {
+    let names_a_program = |manifest: &PathBuf| {
+        std::fs::read(manifest)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+            .is_some_and(|manifest| {
+                manifest["path"]
+                    .as_str()
+                    .is_some_and(|program| Path::new(program).is_file())
+            })
+    };
+    !manifests.is_empty() && !manifests.iter().any(names_a_program)
+}
+
 /// Removes all per-user Native Messaging registrations and generated manifests.
 pub fn unregister(executable: &Path, paths: &AppPaths) -> Result<()> {
     std::fs::create_dir_all(manifest_root())?;
@@ -1904,6 +1983,7 @@ mod tests {
         Action, AddRequest, BridgeResponse, ExternalSubtitle, InspectRequest, ScopedCookie,
         SourceIdentity,
     };
+    use windows_sys::Win32::Storage::FileSystem::FlushFileBuffers;
 
     #[test]
     fn browser_handoffs_accept_bounded_page_markup_and_refuse_a_larger_one() {
@@ -2465,6 +2545,31 @@ mod tests {
         );
         assert!(!app.quit_requested());
         drop(holder);
+    }
+
+    #[test]
+    fn a_registration_is_stale_once_no_manifest_names_a_program_that_exists() {
+        let root =
+            std::env::temp_dir().join(format!("ssdownload-bridge-stale-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let program = root.join("ssdownload.exe");
+        std::fs::write(&program, b"program").unwrap();
+        let manifest = |name: &str, program: &Path| {
+            let file = root.join(name);
+            let body = firefox_manifest_json(program.to_str().unwrap());
+            std::fs::write(&file, body.to_string()).unwrap();
+            file
+        };
+        let live = manifest("live.json", &program);
+        let moved = manifest("moved.json", &root.join("moved").join("ssdownload.exe"));
+        let deleted = root.join("deleted.json");
+
+        assert!(!registration_is_stale(&[]), "nothing is registered");
+        assert!(!registration_is_stale(&[moved.clone(), live.clone()]));
+        assert!(registration_is_stale(&[moved, deleted]));
+        std::fs::remove_file(&program).unwrap();
+        assert!(registration_is_stale(&[live]));
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     /// Without administrator rights Windows refuses to open the System process, as it refuses an
