@@ -15,9 +15,21 @@ pub(super) fn stream_postprocess_needed(request: &AddRequest) -> Result<bool> {
         || !request.external_subtitles.is_empty())
 }
 
+/// What `postprocess_selected_streams` made of a downloaded file.
+#[derive(Debug)]
+pub(super) enum Processed {
+    /// Nothing is to be done, and the file is not verified yet.
+    Unneeded,
+    /// The outcome of the verification of what took the place of the file. The file is as it was
+    /// where that failed.
+    Output(Result<Vec<String>>),
+    /// The file does not hold the selected streams.
+    WrongDownload(anyhow::Error),
+}
+
 /// Tags the selected streams of the downloaded file, merges the external subtitles and the
 /// `additions` into it, all in one copy, and verifies the result (see `verify_media_output`, whose
-/// findings it gives). `None` where nothing is to be done and the file is not verified yet.
+/// findings it gives). An error says that a step failed, and nothing of the file.
 pub(super) fn postprocess_selected_streams(
     path: &Path,
     request: &AddRequest,
@@ -26,10 +38,10 @@ pub(super) fn postprocess_selected_streams(
     tools: &tools::VerifiedTools,
     control: &TransferControl,
     network: &NetworkGovernor,
-) -> Result<Option<Vec<String>>> {
+) -> Result<Processed> {
     let selected = stream_postprocess_needed(request)?;
     if !selected && additions.is_none() {
-        return Ok(None);
+        return Ok(Processed::Unneeded);
     }
     let single_audio = request.audio_format_id.is_some() || request.audio_language.is_some();
     let audio_count = if !selected {
@@ -57,11 +69,14 @@ pub(super) fn postprocess_selected_streams(
             Duration::from_secs(60),
             control,
         )?;
+        if let Some(reason) = machine_failure(&probe) {
+            return Err(unchecked(&reason));
+        }
         if !probe.status.success() {
-            bail!(crate::i18n::ui(
+            return Ok(Processed::WrongDownload(anyhow!(crate::i18n::ui(
                 "Seçilen ses akışları etiketlenmeden doğrulanamadı",
                 "The selected audio streams could not be verified without tagging"
-            ));
+            ))));
         }
         let metadata: Value = serde_json::from_slice(&probe.stdout)?;
         let audio = metadata["streams"]
@@ -74,10 +89,10 @@ pub(super) fn postprocess_selected_streams(
             .filter(|stream| stream["codec_type"] == "audio")
             .collect::<Vec<_>>();
         if audio.len() != audio_count {
-            bail!(crate::i18n::ui(
+            return Ok(Processed::WrongDownload(anyhow!(crate::i18n::ui(
                 "Seçilen ses akış sayısı çıktı ile eşleşmiyor",
                 "The number of selected audio streams does not match the output"
-            ));
+            ))));
         }
         for (index, stream) in audio.iter().enumerate() {
             if let (Some(expected), Some(actual)) = (
@@ -87,7 +102,7 @@ pub(super) fn postprocess_selected_streams(
                     .filter(|value| !matches!(*value, "und" | "unknown" | "")),
             ) {
                 if language_key(expected) != language_key(actual) {
-                    bail!(crate::i18n::ui("Ses çıktısının mevcut dil etiketi seçilen dille çelişiyor; etiket değiştirilmedi", "The existing language tag of the audio output conflicts with the selected language; the tag was not changed"));
+                    return Ok(Processed::WrongDownload(anyhow!(crate::i18n::ui("Ses çıktısının mevcut dil etiketi seçilen dille çelişiyor; etiket değiştirilmedi", "The existing language tag of the audio output conflicts with the selected language; the tag was not changed"))));
                 }
             }
         }
@@ -152,11 +167,13 @@ pub(super) fn postprocess_selected_streams(
             )
         );
     }
-    let verified = verify_media_output(&staged, request, info, tools, control);
-    if verified.is_err() {
-        let _ = fs::remove_file(&staged);
-    }
-    let warnings = verified?;
+    let warnings = match verify_media_output(&staged, request, info, tools, control) {
+        Ok(warnings) => warnings,
+        Err(error) => {
+            let _ = fs::remove_file(&staged);
+            return Ok(Processed::Output(Err(error)));
+        }
+    };
     let backup = parent.join(format!("downloaded-before-selection.{extension}"));
     if backup.exists() {
         fs::remove_file(&backup)?;
@@ -173,7 +190,7 @@ pub(super) fn postprocess_selected_streams(
     for subtitle in subtitles {
         fs::remove_file(subtitle)?;
     }
-    Ok(Some(warnings))
+    Ok(Processed::Output(Ok(warnings)))
 }
 
 /// The language the selection expects for the audio stream at `index`.

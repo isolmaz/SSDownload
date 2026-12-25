@@ -970,6 +970,9 @@ pub(super) fn verify_media_output(
         Duration::from_secs(60),
         control,
     )?;
+    if let Some(reason) = machine_failure(&result) {
+        return Err(unchecked(&reason));
+    }
     if !result.status.success() {
         bail!(crate::i18n::ui(
             "Medya doğrulaması: çıktı okunamadı",
@@ -1003,6 +1006,9 @@ pub(super) fn verify_media_output(
             Duration::from_secs(24 * 60 * 60),
             control,
         )?;
+        if let Some(reason) = machine_failure(&decoded) {
+            return Err(unchecked(&reason));
+        }
         if !decoded.status.success() || decode_errors(&decoded.stderr) {
             bail!(crate::i18n::ui(
                 "Tam medya doğrulaması: ses/görüntü baştan sona çözülemedi",
@@ -1015,7 +1021,11 @@ pub(super) fn verify_media_output(
     let mut run = |tool: &Path, args: &[String]| {
         // A sample is two seconds; the decode that judges its messages starts well before it.
         let limit = if tool == tools.ffprobe { 10 * 60 } else { 60 };
-        run_capture(tool, args, b"", Duration::from_secs(limit), control)
+        let result = run_capture(tool, args, b"", Duration::from_secs(limit), control)?;
+        match machine_failure(&result) {
+            Some(reason) => Err(unchecked(&reason)),
+            None => Ok(result),
+        }
     };
     if !samples_decode(path, &streams, span, tools, &mut run)? {
         bail!(crate::i18n::ui(

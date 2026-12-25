@@ -1439,9 +1439,41 @@ enum Check {
 }
 
 /// Adds what the request asks for beside the download to `file` and checks it. An error means that
-/// the check could not be made and says nothing of the file. A file that does not pass with `tags`
-/// is checked as it was downloaded, and published without them if it passes.
+/// the check could not be made and says nothing of the file.
+///
+/// A tool that this computer keeps from its work can fail as it does on a damaged file. A check
+/// that fails is therefore repeated, and the file is called bad only if it does not pass either
+/// time and all of it can be read.
 fn check_file(
+    job: &MediaJob,
+    request: &AddRequest,
+    info: &MediaInfo,
+    tags: Option<&SourceTags>,
+    file: &Path,
+    fragments: Option<Option<&PinnedMediaSource>>,
+) -> Result<Check> {
+    let check = || check_once(job, request, info, tags, file, fragments);
+    let could_not_check =
+        |error: &anyhow::Error| error.chain().any(|cause| cause.is::<std::io::Error>());
+    let mut found = check();
+    let bad = matches!(found, Ok(Check::Rejected(_)));
+    let repeat = bad || found.as_ref().err().is_some_and(could_not_check);
+    if repeat && !job.control.stop_requested() {
+        found = check();
+    }
+    match found {
+        Ok(Check::Rejected(error)) if bad && !job.control.stop_requested() => {
+            read_through(file)?;
+            Ok(Check::Rejected(error))
+        }
+        Ok(Check::Rejected(error)) => Err(error),
+        found => found,
+    }
+}
+
+/// One check of `file`. A file that does not pass with `tags` is checked as it was downloaded, and
+/// published without them if it passes.
+fn check_once(
     job: &MediaJob,
     request: &AddRequest,
     info: &MediaInfo,
@@ -1456,73 +1488,102 @@ fn check_file(
         ..
     } = *job;
     let is = |error: &anyhow::Error, code| crate::error_codes::code_of(error) == Some(code);
+    let judged = |found: Result<Vec<String>>| match found {
+        Ok(found) => Ok(Check::Passed(found)),
+        Err(error) if judges_the_content(&error) => Ok(Check::Rejected(error)),
+        Err(error) => Err(error),
+    };
     let verify =
         |request: &AddRequest| verify_media_output(file, request, info, toolchain, control);
-    let postprocess = |request: &AddRequest, additions: Option<&Additions>| {
-        postprocess_selected_streams(file, request, info, additions, toolchain, control, network)
+    let without_labels = |asked: &mut AddRequest| {
+        asked.audio_language = None;
+        for track in &mut asked.audio_tracks {
+            track.language = None;
+        }
     };
-    let check = |additions: Option<&Additions>| -> Result<Result<Vec<String>>> {
-        let found = match postprocess(request, additions) {
-            Ok(Some(found)) => Ok(found),
-            Ok(None) => verify(request),
-            Err(error)
-                if is(&error, crate::error_codes::TRF_012)
-                    || is(&error, crate::error_codes::MED_016) =>
-            {
-                Err(error)
-            }
-            Err(error) => return Err(error),
-        };
-        Ok(match found {
-            // Only the label of the chosen audio is missing: the file is of use without it.
-            Err(error) if is(&error, crate::error_codes::MED_016) => {
-                let mut unlabelled = request.clone();
-                unlabelled.audio_language = None;
-                for track in &mut unlabelled.audio_tracks {
-                    track.language = None;
+    let check = |additions: Option<&Additions>| -> Result<Check> {
+        let mut asked = request.clone();
+        let mut label = None;
+        let (error, of_download) = loop {
+            let processed = postprocess_selected_streams(
+                file,
+                &asked,
+                info,
+                additions,
+                toolchain,
+                control,
+                network,
+            );
+            let (found, of_download) = match processed {
+                Ok(Processed::Unneeded) => (verify(&asked), true),
+                Ok(Processed::Output(found)) => (found, false),
+                Ok(Processed::WrongDownload(error)) => (Err(error), true),
+                // A copy that fails can have met damage in the download.
+                Err(error) if is(&error, crate::error_codes::TRF_002) => (Err(error), false),
+                Err(error) => return Err(error),
+            };
+            match found {
+                Ok(mut found) => {
+                    found.extend(label);
+                    return Ok(Check::Passed(found));
                 }
-                let found = match additions {
-                    Some(_) => postprocess(&unlabelled, additions).map(Option::unwrap_or_default),
-                    None => verify(&unlabelled),
-                };
-                found.map(|mut found| {
-                    found.push(error.to_string());
-                    found
-                })
+                // Only the label of the chosen audio is missing: the file is of use without it.
+                Err(error) if label.is_none() && is(&error, crate::error_codes::MED_016) => {
+                    without_labels(&mut asked);
+                    label = Some(error.to_string());
+                }
+                Err(error) => break (error, of_download),
             }
-            found => found,
-        })
+        };
+        if of_download {
+            return judged(Err(error));
+        }
+        // What was made of the download is wrong, which need not be the fault of the download.
+        without_labels(&mut asked);
+        asked.external_subtitles.clear();
+        match judged(verify(&asked))? {
+            Check::Passed(_) => Err(error),
+            rejected => Ok(rejected),
+        }
     };
-    let check_tagged = |tags: &SourceTags| -> Result<Option<Vec<String>>> {
+    let check_tagged = |tags: &SourceTags| -> Result<Option<Check>> {
         let Some(additions) = Additions::prepare(job, file, tags)? else {
             return Ok(None);
         };
-        let mut found = check(Some(&additions))??;
-        found.extend(additions.warning.clone());
-        Ok(Some(found))
+        Ok(Some(match check(Some(&additions))? {
+            Check::Passed(mut found) => {
+                found.extend(additions.warning.clone());
+                Check::Passed(found)
+            }
+            rejected => rejected,
+        }))
     };
-    let found = match tags.and_then(|tags| check_tagged(tags).transpose()) {
+    let checked = match tags.and_then(|tags| check_tagged(tags).transpose()) {
         None => check(None)?,
-        Some(Ok(found)) => Ok(found),
-        Some(Err(error)) if control.stop_requested() => return Err(error),
-        Some(Err(error)) => check(None)?.map(|mut found| {
-            found.push(tags_left_out(job, &error));
-            found
-        }),
+        Some(Ok(Check::Passed(found))) => Check::Passed(found),
+        Some(Ok(Check::Rejected(error)) | Err(error)) if control.stop_requested() => {
+            return Err(error);
+        }
+        Some(Ok(Check::Rejected(error)) | Err(error)) => match check(None)? {
+            Check::Passed(mut found) => {
+                found.push(tags_left_out(job, &error));
+                Check::Passed(found)
+            }
+            rejected => rejected,
+        },
     };
-    let found = found.and_then(|mut found| {
-        if let Some(pinned) = fragments {
-            let more = verify_segments_present(file, pinned, toolchain, control)?;
-            found.extend(more);
+    match (checked, fragments) {
+        (Check::Passed(mut found), Some(pinned)) => {
+            let segments = verify_segments_present(file, pinned, toolchain, control);
+            Ok(match judged(segments)? {
+                Check::Passed(more) => {
+                    found.extend(more);
+                    Check::Passed(found)
+                }
+                rejected => rejected,
+            })
         }
-        Ok(found)
-    });
-    match found {
-        Ok(found) => Ok(Check::Passed(found)),
-        Err(error) if judges_the_content(&error) && !control.stop_requested() => {
-            Ok(Check::Rejected(error))
-        }
-        Err(error) => Err(error),
+        (checked, _) => Ok(checked),
     }
 }
 
@@ -1804,15 +1865,22 @@ fn complete_finished_files(job: &MediaJob, plan: &OutputPlan) -> Result<()> {
     for name in finished {
         let path = plan.workspace.join(name);
         let extension = name.rsplit_once('.').map_or("", |(_, extension)| extension);
-        if let Err(error) =
-            remux_into_container(job.toolchain, &path, &path, extension, job.control)
-        {
-            if job.control.stop_requested()
-                || crate::error_codes::code_of(&error) != Some(crate::error_codes::TRF_002)
-            {
+        let repair =
+            || remux_into_container(job.toolchain, &path, &path, extension, job.control);
+        let refused = |error: &anyhow::Error| {
+            !job.control.stop_requested()
+                && crate::error_codes::code_of(error) == Some(crate::error_codes::TRF_002)
+        };
+        let repaired = match repair() {
+            Err(error) if refused(&error) => repair(),
+            repaired => repaired,
+        };
+        if let Err(error) = repaired {
+            if !refused(&error) {
                 return Err(error);
             }
-            // What cannot be repaired is downloaded again.
+            // What cannot be repaired, though all of it can be read, is downloaded again.
+            read_through(&path)?;
             fs::remove_file(&path)?;
         }
     }

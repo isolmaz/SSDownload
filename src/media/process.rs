@@ -980,6 +980,17 @@ pub(super) fn machine_failure(result: &Captured) -> Option<String> {
         .then(|| format!("NTSTATUS 0x{status:08x}"))
 }
 
+/// The error of a check that this computer did not let a tool finish, which says nothing of the
+/// file.
+pub(super) fn unchecked(reason: &str) -> anyhow::Error {
+    std::io::Error::other(crate::i18n::ui_format!(
+        "Dosya bu bilgisayardaki bir sorun yüzünden denetlenemedi: {0}",
+        "The file could not be checked because of a problem on this computer: {0}",
+        reason
+    ))
+    .into()
+}
+
 /// Reads `path` from its start to its end. A tool that is refused a part of a file can call the
 /// file damaged, or take it for a shorter one.
 pub(super) fn read_through(path: &Path) -> std::io::Result<()> {
