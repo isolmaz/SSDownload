@@ -1498,16 +1498,18 @@ impl App {
                 ..AddRequest::default()
             });
         }
-        self.add_listed(requests)
+        self.add_listed(requests, |_| true)
     }
     /// Adds the links the user chose on a page, each as the browser's own link entry would. It
-    /// writes every download to the disk, so it does not belong on the window's thread.
+    /// writes every download to the disk, so it does not belong on the window's thread. `go_on` is
+    /// asked before each link, with the number of those before it, and ends the work with `false`.
     pub(crate) fn add_page_links(
         &self,
         page_url: &str,
         urls: Vec<String>,
         queue_id: Option<String>,
         directory: Option<std::path::PathBuf>,
+        go_on: impl FnMut(usize) -> bool,
     ) -> Result<Vec<String>> {
         let requests = urls
             .into_iter()
@@ -1520,15 +1522,19 @@ impl App {
                 ..AddRequest::default()
             })
             .collect();
-        let added = self.add_listed(requests);
+        let added = self.add_listed(requests, go_on);
         if let Err(error) = &added {
             self.message(format!("{error:#}"), true);
         }
         added
     }
     /// Adds the downloads chosen from a list of links. An address the app already has a download
-    /// for is left out and counted in the message.
-    fn add_listed(&self, requests: Vec<AddRequest>) -> Result<Vec<String>> {
+    /// for is left out and counted in the message. `go_on` is as in `add_page_links`.
+    fn add_listed(
+        &self,
+        requests: Vec<AddRequest>,
+        mut go_on: impl FnMut(usize) -> bool,
+    ) -> Result<Vec<String>> {
         let existing = self.inner.engine.snapshot().jobs;
         let known: std::collections::HashSet<&str> = existing
             .iter()
@@ -1536,7 +1542,10 @@ impl App {
             .collect();
         let mut jobs = Vec::new();
         let mut skipped = 0usize;
-        for request in requests {
+        for (before, request) in requests.into_iter().enumerate() {
+            if !go_on(before) {
+                break;
+            }
             if known.contains(request.url.as_str()) {
                 skipped += 1;
                 continue;
@@ -3137,15 +3146,22 @@ mod tests {
         let second = "http://127.0.0.1:9/b.zip".to_string();
         let folder = root.join("chosen");
         let added = app
-            .add_page_links(page, vec![first.clone()], None, Some(folder.clone()))
+            .add_page_links(
+                page,
+                vec![first.clone(), second.clone()],
+                None,
+                Some(folder.clone()),
+                |before| before < 1,
+            )
             .unwrap();
-        assert_eq!(added.len(), 1);
+        assert_eq!(added.len(), 1, "it is stopped before the second");
         let again = app
             .add_page_links(
                 page,
                 vec![first, second.clone()],
                 None,
                 Some(folder.clone()),
+                |_| true,
             )
             .unwrap();
         assert_eq!(again.len(), 1, "the first address has a download already");
