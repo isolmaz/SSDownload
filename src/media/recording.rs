@@ -706,21 +706,27 @@ fn recorded_runs(
     Ok(entries)
 }
 
-/// Applies `keep_longest_of_broadcast` to the runs of each broadcast, which stay in their order. A
-/// run whose broadcast is not known counts as one of the broadcast before it.
+/// Applies `keep_longest_of_broadcast` to the runs of each broadcast. The broadcasts follow each
+/// other in the order in which their first runs were made, also where the address led to another one
+/// in between. A run whose broadcast is not known counts as one of the broadcast before it, or after
+/// it where none comes before.
 fn keep_longest_from_start(runs: &mut Vec<Run>) {
-    let mut broadcasts = Vec::<Vec<Run>>::new();
+    let mut broadcasts = Vec::<(String, Vec<Run>)>::new();
     for run in runs.drain(..) {
-        let of_another = |other: &Run| {
-            let known = !run.broadcast.is_empty() && !other.broadcast.is_empty();
-            known && run.broadcast != other.broadcast
+        let id = match broadcasts.last() {
+            Some((last, _)) if run.broadcast.is_empty() => last.clone(),
+            _ => run.broadcast.clone(),
         };
-        match broadcasts.last_mut() {
-            Some(broadcast) if !broadcast.iter().any(of_another) => broadcast.push(run),
-            _ => broadcasts.push(vec![run]),
+        let mut known = broadcasts.iter_mut();
+        match known.find(|(known, _)| known.is_empty() || *known == id) {
+            Some((known, runs)) => {
+                *known = id;
+                runs.push(run);
+            }
+            None => broadcasts.push((id, vec![run])),
         }
     }
-    for mut broadcast in broadcasts {
+    for (_, mut broadcast) in broadcasts {
         keep_longest_of_broadcast(&mut broadcast);
         runs.append(&mut broadcast);
     }
@@ -1772,6 +1778,27 @@ mod tests {
                 ("tuesday", true, ENDED, 90),
             ]),
             [1, 2, 4]
+        );
+
+        // The address leads back to the first broadcast.
+        let there_and_back = |from_start: bool, file: &str, bytes: [usize; 3]| {
+            kept(&[
+                ("monday", from_start, BROKEN_OFF, bytes[0]),
+                ("tuesday", from_start, file, bytes[1]),
+                ("monday", from_start, file, bytes[2]),
+            ])
+        };
+        assert_eq!(there_and_back(true, BROKEN_OFF, [20, 10, 30]), [3, 2]);
+        assert_eq!(there_and_back(true, BROKEN_OFF, [30, 10, 20]), [1, 2]);
+        assert_eq!(there_and_back(true, ENDED, [20, 90, 30]), [3, 2]);
+        assert_eq!(there_and_back(false, BROKEN_OFF, [20, 10, 30]), [1, 3, 2]);
+        assert_eq!(
+            kept(&[
+                ("monday", false, BROKEN_OFF, 20),
+                ("tuesday", false, BROKEN_OFF, 10),
+                ("monday", true, ENDED, 40),
+            ]),
+            [3, 2]
         );
     }
 
