@@ -6107,8 +6107,10 @@ fn a_height_limit_holds_for_the_shorter_side_of_the_picture() {
         validate_probe(&probe, &request, &MediaInfo::default())
     };
     assert!(check(1080, 1920).is_ok());
-    assert!(check(1440, 2560).is_err());
-    assert!(check(2560, 1440).is_err());
+    for (width, height) in [(1440, 2560), (2560, 1440)] {
+        let error = check(width, height).unwrap_err().to_string();
+        assert!(error.contains("kısa kenarı 1440 piksel"), "{error}");
+    }
 }
 
 #[test]
