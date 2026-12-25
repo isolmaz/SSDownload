@@ -1549,7 +1549,7 @@ impl Actor {
         let recording = self
             .active
             .get(id)
-            .filter(|active| keepable_recording(active, self.jobs.get(id)));
+            .filter(|active| keepable_recording(active));
         let Some(active) = recording else {
             bail!(
                 "{}",
@@ -4943,7 +4943,7 @@ impl Actor {
         let now = Utc::now().timestamp();
         let mut changed = Vec::new();
         for (id, active) in &mut self.active {
-            let live = keepable_recording(active, self.jobs.get(id));
+            let live = keepable_recording(active);
             if live {
                 active.control.finish_recording();
             } else {
@@ -5097,12 +5097,9 @@ fn run_job(
     }
 }
 
-/// Whether `active` records a live stream that can be ended now and kept. The recording is kept as
-/// a video file, so that of an audio job is not.
-fn keepable_recording(active: &ActiveJob, job: Option<&Job>) -> bool {
-    active.control.is_live()
-        && matches!(active.desired, DesiredStop::None)
-        && job.is_some_and(|job| job.request.kind != DownloadKind::Audio)
+/// Whether `active` records a live stream that can be ended now and kept.
+fn keepable_recording(active: &ActiveJob) -> bool {
+    active.control.is_live() && matches!(active.desired, DesiredStop::None)
 }
 
 fn job_queue_id(job: &Job) -> &str {

@@ -42,7 +42,7 @@ static AR: &[(&str, &str)] = &[
     ("&File", "&ملف"),
     ("&Help", "&المساعدة"),
     ("&Import list...", "استيراد ال&قائمة..."),
-    ("&Install media support...", "ت&ثبيت دعم الوسائط..."),
+    ("&Install or update media support...", "ت&ثبيت دعم الوسائط أو تحديثه..."),
     ("&Keyboard shortcuts", "اختصارات &لوحة المفاتيح"),
     ("&Larger details pane", "تك&بير لوحة التفاصيل"),
     ("&Media tools...", "أدوات ال&وسائط..."),
@@ -110,6 +110,7 @@ static AR: &[(&str, &str)] = &[
     ("Add only the selected candidates", "إضافة المرشحين المحددين فقط"),
     ("Add subtitle", "إضافة ترجمة"),
     ("Add the clipboard's link from anywhere with Ctrl+Shift+D", "أضِف رابط الحافظة من أي مكان باستخدام Ctrl+Shift+D"),
+    ("Add the clipboard's link with Ctrl+Shift+D (another program uses the key now)", "أضِف رابط الحافظة باستخدام Ctrl+Shift+D (يستخدمه برنامج آخر الآن)"),
     ("Address copied to the clipboard.", "تم نسخ العنوان إلى الحافظة."),
     ("Advanced", "متقدّم"),
     ("Advanced - queues, rules, crawler, sync, logs", "متقدّم - قوائم الانتظار، والقواعد، والزاحف، والمزامنة، والسجلات"),
@@ -122,6 +123,7 @@ static AR: &[(&str, &str)] = &[
     ("An event batch must contain 1–50 events", "يجب أن تحتوي دفعة الأحداث على 1–50 حدثًا"),
     ("An explicit restart is required for a cancelled transfer", "يلزم إعادة تشغيل صريحة للنقل الذي أُلغي"),
     ("An update check is already running.", "فحص التحديثات يعمل بالفعل."),
+    ("Another program uses Ctrl+Shift+D, so it does not add the clipboard's link.", "يستخدم برنامج آخر Ctrl+Shift+D، لذا لا يضيف رابط الحافظة."),
     ("App and extension bridge protocol or capability versions differ", "يختلف بروتوكول الجسر أو إصدار الإمكانات بين التطبيق والإضافة"),
     ("Apply", "تطبيق"),
     ("Archives", "الأرشيفات"),
@@ -198,7 +200,6 @@ static AR: &[(&str, &str)] = &[
     ("Continue", "متابعة"),
     ("Continue / Download", "متابعة / تنزيل"),
     ("Continues from the previous session", "سيتابع من الجلسة السابقة"),
-    ("Continuing with the new speed limit", "جارٍ المتابعة بحد السرعة الجديد"),
     ("Cookie permission was not granted", "لم يُمنح إذن ملفات تعريف الارتباط"),
     ("Cookies from different browser cookie stores cannot be combined in one media request", "لا يمكن دمج ملفات تعريف الارتباط من مخازن متصفح مختلفة في طلب وسائط واحد"),
     ("Cookies from different partitions cannot be combined in one media request", "لا يمكن دمج ملفات تعريف الارتباط من أقسام تخزين مختلفة في طلب وسائط واحد"),
@@ -228,7 +229,7 @@ static AR: &[(&str, &str)] = &[
     ("Create a diagnostic package", "إنشاء حزمة تشخيص"),
     ("Create a diagnostic package and report this error", "أنشئ حزمة تشخيص وأبلغ عن هذا الخطأ"),
     ("Credentials in HTTP addresses are not supported; use the authorization header", "بيانات الاعتماد في عناوين HTTP غير مدعومة؛ استخدم ترويسة Authorization"),
-    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom\nCtrl+Shift+D  Add the clipboard link from anywhere", "Ctrl+N  تنزيل جديد\nCtrl+Shift+N  تنزيل فيديو\nCtrl+V  إضافة عناوين URL من الحافظة\nCtrl+F  بحث\nCtrl+A  تحديد الكل\nDelete  إزالة المحدد\nF5  تحديث\nEnter  فتح الملف\nمسافة  إيقاف مؤقت / استئناف\nAlt+Home / Alt+End  نقل إلى الأعلى / الأسفل\nCtrl+Shift+D  إضافة رابط الحافظة من أي مكان"),
+    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+C  Copy address\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF2  Rename\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom", "Ctrl+N  تنزيل جديد\nCtrl+Shift+N  تنزيل فيديو\nCtrl+V  إضافة عناوين URL من الحافظة\nCtrl+C  نسخ العنوان\nCtrl+F  بحث\nCtrl+A  تحديد الكل\nDelete  إزالة المحدد\nF2  إعادة تسمية\nF5  تحديث\nEnter  فتح الملف\nمسافة  إيقاف مؤقت / استئناف\nAlt+Home / Alt+End  نقل إلى الأعلى / الأسفل"),
     ("Custom...", "مخصّص..."),
     ("DRM-protected content is not supported.", "المحتوى المحمي بتقنية DRM غير مدعوم."),
     ("Dark", "داكن"),
@@ -564,7 +565,7 @@ static AR: &[(&str, &str)] = &[
     ("Playlist items must look like 1-10,15.", "يجب أن تكون عناصر قائمة التشغيل بالصيغة 1-10,15."),
     ("Preparing resolutions...", "جارٍ تحضير الدقات..."),
     ("Preparing the download...", "جارٍ تحضير التنزيل..."),
-    ("Press Ctrl+N for a new download or drop a link on the window. Even in the background, Ctrl+Shift+D adds the clipboard's link. In the browser, the SSDownload button over a video lets you pick the quality.", "اضغط Ctrl+N لبدء تنزيل جديد، أو أفلِت رابطًا على النافذة. حتى والتطبيق في الخلفية، يضيف Ctrl+Shift+D رابط الحافظة. وفي المتصفح، يتيح لك زر SSDownload فوق الفيديو اختيار الجودة."),
+    ("Press Ctrl+N for a new download or drop a link on the window. In the browser, the SSDownload button over a video lets you pick the quality.", "اضغط Ctrl+N لبدء تنزيل جديد، أو أفلِت رابطًا على النافذة. في المتصفح، يتيح لك زر SSDownload فوق الفيديو اختيار الجودة."),
     ("Press Ctrl+N for a new download.", "اضغط Ctrl+N لبدء تنزيل جديد."),
     ("Priority", "الأولوية"),
     ("Priority:", "الأولوية:"),
@@ -663,10 +664,10 @@ static AR: &[(&str, &str)] = &[
     ("SSDownload setup", "إعداد SSDownload"),
     ("SSDownload update", "تحديث SSDownload"),
     ("SSDownload update error", "خطأ في تحديث SSDownload"),
-    ("Safely extracting the verified LGPL archive", "جارٍ فك ضغط أرشيف LGPL المتحقَّق منه بأمان"),
     ("Safely extracting the verified archive", "جارٍ فك ضغط الأرشيف المتحقَّق منه بأمان"),
     ("Save", "حفظ"),
     ("Save policy", "حفظ السياسة"),
+    ("Saving the downloads.", "جارٍ حفظ التنزيلات."),
     ("Scan site links", "فحص روابط الموقع"),
     ("Scan within limits", "فحص ضمن الحدود"),
     ("Schedule", "الجدولة"),
@@ -797,6 +798,7 @@ static AR: &[(&str, &str)] = &[
     ("The active tool manifest could not be replaced atomically", "تعذّر استبدال manifest الأداة النشط بشكل ذرّي"),
     ("The active-job limit for this server is reached.", "تم الوصول إلى حد المهام النشطة لهذا الخادم."),
     ("The active-job or queue concurrency limit is reached.", "تم الوصول إلى حد المهام النشطة أو التزامن في قائمة الانتظار."),
+    ("The address could not be copied to the clipboard.", "تعذّر نسخ العنوان إلى الحافظة."),
     ("The address is invalid or unsupported", "العنوان غير صالح أو غير مدعوم"),
     ("The alert window class could not be registered", "تعذّر تسجيل فئة نافذة التنبيه"),
     ("The analysis has no resolution information.", "لا تتضمن نتيجة التحليل معلومات عن الدقة."),
@@ -887,7 +889,6 @@ static AR: &[(&str, &str)] = &[
     ("The connection timed out", "انتهت مهلة الاتصال"),
     ("The connection was reset by the peer", "أعاد الطرف الآخر ضبط الاتصال"),
     ("The converter archive could not be extracted", "تعذّر فك ضغط أرشيف المحوّل"),
-    ("The converter release does not include an upstream SHA-256 checksum file", "لا يتضمن إصدار المحوّل ملف المجموع الاختباري SHA-256 الأصلي"),
     ("The converter version information could not be retrieved", "تعذّر الحصول على معلومات إصدار المحوّل"),
     ("The converter was not found in its archive", "لم يُعثر على المحوّل في أرشيفه"),
     ("The cookie folder could not be created", "تعذّر إنشاء مجلد ملفات تعريف الارتباط"),
@@ -924,7 +925,6 @@ static AR: &[(&str, &str)] = &[
     ("The downloaded installer is not a valid Windows installer package.", "ملف المثبّت المُنزَّل ليس حزمة مثبّت صالحة لـ Windows."),
     ("The downloaded installer's SHA-256 does not match", "لا يتطابق SHA-256 لملف المثبّت المُنزَّل"),
     ("The downloaded stream has no readable audio", "لا يحتوي البث الذي تم تنزيله على صوت قابل للقراءة"),
-    ("The dropped text files exceed the combined 1 MiB limit.", "تتجاوز ملفات النص المُفلتة الحد الإجمالي البالغ 1 MiB."),
     ("The embedded public key is invalid", "المفتاح العام المضمَّن غير صالح"),
     ("The embedded public key is not 32 bytes", "المفتاح العام المضمَّن ليس 32 بايت"),
     ("The embedded public key is not an Ed25519 key", "المفتاح العام المضمَّن ليس مفتاح Ed25519"),
@@ -1007,6 +1007,7 @@ static AR: &[(&str, &str)] = &[
     ("The libcurl socket lifecycle hook could not be enabled", "تعذّر تفعيل خطاف دورة حياة مقبس libcurl"),
     ("The list file exceeds the 8 MiB limit.", "يتجاوز ملف القائمة الحد البالغ 8 MiB."),
     ("The live recording was finished, but nothing had been recorded yet", "انتهى التسجيل المباشر، لكن لم يُسجَّل أي جزء بعد"),
+    ("The live source did not come back; the file holds what was recorded until then", "لم يعد مصدر البث المباشر؛ يحتوي الملف على ما سُجّل حتى ذلك الحين"),
     ("The local communication thread could not be started", "تعذّر بدء خيط الاتصال المحلي"),
     ("The local media proxy address could not be read", "تعذّرت قراءة عنوان الخادم الوكيل المحلي للوسائط"),
     ("The local media proxy could not be set to listening mode", "تعذّر وضع الخادم الوكيل المحلي للوسائط في وضع الاستماع"),
@@ -1449,8 +1450,8 @@ static AR: &[(&str, &str)] = &[
     ("Video", "الفيديو"),
     ("Video - quality, tracks, subtitles", "الفيديو - الجودة، والمسارات، والترجمات"),
     ("Video and audio inspection is disabled for your usage purpose.", "فحص الفيديو والصوت معطّل لغرض الاستخدام الخاص بك."),
-    ("Video and audio support could not be downloaded · Tools > Install media support", "تعذّر تنزيل دعم الفيديو والصوت · الأدوات > تثبيت دعم الوسائط"),
-    ("Video and audio support could not be downloaded. Try again via Tools > Install media support.", "تعذّر تنزيل دعم الفيديو والصوت. حاول مرة أخرى عبر الأدوات > تثبيت دعم الوسائط."),
+    ("Video and audio support could not be installed or updated · Tools > Install or update media support", "تعذّر تثبيت دعم الفيديو والصوت أو تحديثه · الأدوات > تثبيت دعم الوسائط أو تحديثه"),
+    ("Video and audio support could not be installed or updated. Try again via Tools > Install or update media support.", "تعذّر تثبيت دعم الفيديو والصوت أو تحديثه. حاول مرة أخرى عبر الأدوات > تثبيت دعم الوسائط أو تحديثه."),
     ("Video and audio support is not ready yet; the app downloads the required components itself.", "دعم الفيديو والصوت غير جاهز بعد؛ يقوم التطبيق بتنزيل المكونات المطلوبة بنفسه."),
     ("Video and audio support is ready.", "دعم الفيديو والصوت جاهز."),
     ("Video download", "تنزيل فيديو"),
@@ -1564,7 +1565,7 @@ static ES: &[(&str, &str)] = &[
     ("&File", "&Archivo"),
     ("&Help", "Ay&uda"),
     ("&Import list...", "&Importar lista..."),
-    ("&Install media support...", "Instalar com&patibilidad multimedia..."),
+    ("&Install or update media support...", "Instalar o actualizar com&patibilidad multimedia..."),
     ("&Keyboard shortcuts", "Atajos de &teclado"),
     ("&Larger details pane", "&Ampliar el panel de detalles"),
     ("&Media tools...", "Herramientas &multimedia..."),
@@ -1632,6 +1633,7 @@ static ES: &[(&str, &str)] = &[
     ("Add only the selected candidates", "Añadir solo candidatos seleccionados"),
     ("Add subtitle", "Añadir subtítulo"),
     ("Add the clipboard's link from anywhere with Ctrl+Shift+D", "Añadir el enlace del portapapeles desde cualquier lugar con Ctrl+Shift+D"),
+    ("Add the clipboard's link with Ctrl+Shift+D (another program uses the key now)", "Añadir el enlace del portapapeles con Ctrl+Shift+D (ahora lo usa otro programa)"),
     ("Address copied to the clipboard.", "Dirección copiada al portapapeles."),
     ("Advanced", "Avanzado"),
     ("Advanced - queues, rules, crawler, sync, logs", "Avanzado - colas, reglas, rastreador, sincronización, registros"),
@@ -1644,6 +1646,7 @@ static ES: &[(&str, &str)] = &[
     ("An event batch must contain 1–50 events", "Un lote de eventos debe contener entre 1 y 50 eventos"),
     ("An explicit restart is required for a cancelled transfer", "Se requiere un reinicio explícito para una transferencia cancelada"),
     ("An update check is already running.", "Ya hay una búsqueda de actualizaciones en curso."),
+    ("Another program uses Ctrl+Shift+D, so it does not add the clipboard's link.", "Otro programa usa Ctrl+Shift+D, por lo que no añade el enlace del portapapeles."),
     ("App and extension bridge protocol or capability versions differ", "El protocolo del puente o la versión de capacidades de la aplicación y de la extensión no coinciden"),
     ("Apply", "Aplicar"),
     ("Archives", "Archivos"),
@@ -1720,7 +1723,6 @@ static ES: &[(&str, &str)] = &[
     ("Continue", "Continuar"),
     ("Continue / Download", "Continuar / Descargar"),
     ("Continues from the previous session", "Continúa desde la sesión anterior"),
-    ("Continuing with the new speed limit", "Continuando con el nuevo límite de velocidad"),
     ("Cookie permission was not granted", "No se concedió el permiso de cookies"),
     ("Cookies from different browser cookie stores cannot be combined in one media request", "No se pueden combinar cookies de distintos almacenes de cookies del navegador en una misma solicitud multimedia"),
     ("Cookies from different partitions cannot be combined in one media request", "No se pueden combinar cookies de particiones distintas en una misma solicitud multimedia"),
@@ -1750,7 +1752,7 @@ static ES: &[(&str, &str)] = &[
     ("Create a diagnostic package", "Crear un paquete de diagnóstico"),
     ("Create a diagnostic package and report this error", "Crear un paquete de diagnóstico e informar de este error"),
     ("Credentials in HTTP addresses are not supported; use the authorization header", "No se admiten credenciales en direcciones HTTP; hay que usar el encabezado de autorización"),
-    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom\nCtrl+Shift+D  Add the clipboard link from anywhere", "Ctrl+N  Nueva descarga\nCtrl+Shift+N  Descargar vídeo\nCtrl+V  Añadir URL desde el portapapeles\nCtrl+F  Buscar\nCtrl+A  Seleccionar todo\nDelete  Quitar lo seleccionado\nF5  Actualizar\nEnter  Abrir archivo\nSpace  Pausar / reanudar\nAlt+Home / Alt+End  Mover al principio / al final\nCtrl+Shift+D  Añadir el enlace del portapapeles desde cualquier lugar"),
+    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+C  Copy address\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF2  Rename\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom", "Ctrl+N  Nueva descarga\nCtrl+Shift+N  Descargar vídeo\nCtrl+V  Añadir URL desde el portapapeles\nCtrl+C  Copiar dirección\nCtrl+F  Buscar\nCtrl+A  Seleccionar todo\nDelete  Quitar lo seleccionado\nF2  Cambiar nombre\nF5  Actualizar\nEnter  Abrir archivo\nSpace  Pausar / reanudar\nAlt+Home / Alt+End  Mover al principio / al final"),
     ("Custom...", "Personalizado..."),
     ("DRM-protected content is not supported.", "El contenido protegido por DRM no es compatible."),
     ("Dark", "Oscuro"),
@@ -2086,7 +2088,7 @@ static ES: &[(&str, &str)] = &[
     ("Playlist items must look like 1-10,15.", "Los elementos de la lista de reproducción deben tener el formato 1-10,15."),
     ("Preparing resolutions...", "Preparando resoluciones..."),
     ("Preparing the download...", "Preparando la descarga..."),
-    ("Press Ctrl+N for a new download or drop a link on the window. Even in the background, Ctrl+Shift+D adds the clipboard's link. In the browser, the SSDownload button over a video lets you pick the quality.", "Con Ctrl+N se inicia una nueva descarga o se puede soltar un enlace en la ventana. Incluso en segundo plano, Ctrl+Shift+D añade el enlace del portapapeles. En el navegador, el botón de SSDownload sobre un vídeo permite elegir la calidad."),
+    ("Press Ctrl+N for a new download or drop a link on the window. In the browser, the SSDownload button over a video lets you pick the quality.", "Con Ctrl+N se inicia una nueva descarga o se puede soltar un enlace en la ventana. En el navegador, el botón de SSDownload sobre un vídeo permite elegir la calidad."),
     ("Press Ctrl+N for a new download.", "Con Ctrl+N se inicia una nueva descarga."),
     ("Priority", "Prioridad"),
     ("Priority:", "Prioridad:"),
@@ -2185,10 +2187,10 @@ static ES: &[(&str, &str)] = &[
     ("SSDownload setup", "Instalación de SSDownload"),
     ("SSDownload update", "Actualización de SSDownload"),
     ("SSDownload update error", "Error de actualización de SSDownload"),
-    ("Safely extracting the verified LGPL archive", "Extrayendo de forma segura el archivo LGPL verificado"),
     ("Safely extracting the verified archive", "Extrayendo de forma segura el archivo verificado"),
     ("Save", "Guardar"),
     ("Save policy", "Guardar política"),
+    ("Saving the downloads.", "Guardando las descargas."),
     ("Scan site links", "Analizar enlaces del sitio"),
     ("Scan within limits", "Analizar dentro de límites"),
     ("Schedule", "Programación"),
@@ -2319,6 +2321,7 @@ static ES: &[(&str, &str)] = &[
     ("The active tool manifest could not be replaced atomically", "No se pudo reemplazar de forma atómica el manifiesto de herramientas activo"),
     ("The active-job limit for this server is reached.", "Se alcanzó el límite de tareas activas para este servidor."),
     ("The active-job or queue concurrency limit is reached.", "Se alcanzó el límite de simultaneidad de tareas activas o de la cola."),
+    ("The address could not be copied to the clipboard.", "No se pudo copiar la dirección al portapapeles."),
     ("The address is invalid or unsupported", "La dirección no es válida o no es compatible"),
     ("The alert window class could not be registered", "No se pudo registrar la clase de la ventana de alerta"),
     ("The analysis has no resolution information.", "El análisis no tiene información de resolución."),
@@ -2409,7 +2412,6 @@ static ES: &[(&str, &str)] = &[
     ("The connection timed out", "Se agotó el tiempo de espera de la conexión"),
     ("The connection was reset by the peer", "El otro extremo ha restablecido la conexión"),
     ("The converter archive could not be extracted", "No se pudo extraer el archivo del conversor"),
-    ("The converter release does not include an upstream SHA-256 checksum file", "La versión del conversor no incluye el archivo de suma de comprobación SHA-256 del proyecto original"),
     ("The converter version information could not be retrieved", "No se pudo obtener la información de versión del conversor"),
     ("The converter was not found in its archive", "No se ha encontrado el conversor en su archivo"),
     ("The cookie folder could not be created", "No se pudo crear la carpeta de cookies"),
@@ -2446,7 +2448,6 @@ static ES: &[(&str, &str)] = &[
     ("The downloaded installer is not a valid Windows installer package.", "El instalador descargado no es un paquete de instalación de Windows válido."),
     ("The downloaded installer's SHA-256 does not match", "El SHA-256 del instalador descargado no coincide"),
     ("The downloaded stream has no readable audio", "El flujo descargado no tiene audio legible"),
-    ("The dropped text files exceed the combined 1 MiB limit.", "Los archivos de texto arrastrados superan el límite combinado de 1 MiB."),
     ("The embedded public key is invalid", "La clave pública incrustada no es válida"),
     ("The embedded public key is not 32 bytes", "La clave pública incrustada no tiene 32 bytes"),
     ("The embedded public key is not an Ed25519 key", "La clave pública incrustada no es una clave Ed25519"),
@@ -2529,6 +2530,7 @@ static ES: &[(&str, &str)] = &[
     ("The libcurl socket lifecycle hook could not be enabled", "No se pudo activar el gancho del ciclo de vida del socket de libcurl"),
     ("The list file exceeds the 8 MiB limit.", "El archivo de lista supera el límite de 8 MiB."),
     ("The live recording was finished, but nothing had been recorded yet", "La grabación en directo ha terminado, pero todavía no se había grabado nada"),
+    ("The live source did not come back; the file holds what was recorded until then", "El origen en directo no volvió; el archivo contiene lo grabado hasta entonces"),
     ("The local communication thread could not be started", "No se pudo iniciar el hilo de comunicación local"),
     ("The local media proxy address could not be read", "No se pudo leer la dirección del proxy multimedia local"),
     ("The local media proxy could not be set to listening mode", "No se pudo poner el proxy multimedia local en modo de escucha"),
@@ -2971,8 +2973,8 @@ static ES: &[(&str, &str)] = &[
     ("Video", "Vídeo"),
     ("Video - quality, tracks, subtitles", "Vídeo - calidad, pistas, subtítulos"),
     ("Video and audio inspection is disabled for your usage purpose.", "El análisis de vídeo y audio está desactivado para el modo de uso actual."),
-    ("Video and audio support could not be downloaded · Tools > Install media support", "No se ha podido descargar la compatibilidad con vídeo y audio · Herramientas > Instalar compatibilidad multimedia"),
-    ("Video and audio support could not be downloaded. Try again via Tools > Install media support.", "No se ha podido descargar la compatibilidad con vídeo y audio. Volver a intentarlo desde Herramientas > Instalar compatibilidad multimedia."),
+    ("Video and audio support could not be installed or updated · Tools > Install or update media support", "No se ha podido instalar o actualizar la compatibilidad con vídeo y audio · Herramientas > Instalar o actualizar compatibilidad multimedia"),
+    ("Video and audio support could not be installed or updated. Try again via Tools > Install or update media support.", "No se ha podido instalar o actualizar la compatibilidad con vídeo y audio. Volver a intentarlo desde Herramientas > Instalar o actualizar compatibilidad multimedia."),
     ("Video and audio support is not ready yet; the app downloads the required components itself.", "La compatibilidad con vídeo y audio todavía no está lista; la aplicación descarga por sí misma los componentes necesarios."),
     ("Video and audio support is ready.", "La compatibilidad con vídeo y audio está lista."),
     ("Video download", "Descargar vídeo"),
@@ -3086,7 +3088,7 @@ static PT: &[(&str, &str)] = &[
     ("&File", "&Arquivo"),
     ("&Help", "Aj&uda"),
     ("&Import list...", "&Importar lista..."),
-    ("&Install media support...", "&Instalar suporte a mídia..."),
+    ("&Install or update media support...", "&Instalar ou atualizar suporte a mídia..."),
     ("&Keyboard shortcuts", "&Atalhos de teclado"),
     ("&Larger details pane", "&Aumentar o painel de detalhes"),
     ("&Media tools...", "Ferramentas de &mídia..."),
@@ -3154,6 +3156,7 @@ static PT: &[(&str, &str)] = &[
     ("Add only the selected candidates", "Adicionar apenas os selecionados"),
     ("Add subtitle", "Adicionar legenda"),
     ("Add the clipboard's link from anywhere with Ctrl+Shift+D", "Adicione o link da área de transferência de qualquer lugar com Ctrl+Shift+D"),
+    ("Add the clipboard's link with Ctrl+Shift+D (another program uses the key now)", "Adicionar o link da área de transferência com Ctrl+Shift+D (em uso por outro programa)"),
     ("Address copied to the clipboard.", "Endereço copiado para a área de transferência."),
     ("Advanced", "Avançado"),
     ("Advanced - queues, rules, crawler, sync, logs", "Avançado - filas, regras, rastreador, sincronização, logs"),
@@ -3166,6 +3169,7 @@ static PT: &[(&str, &str)] = &[
     ("An event batch must contain 1–50 events", "Um lote de eventos deve conter de 1 a 50 eventos"),
     ("An explicit restart is required for a cancelled transfer", "É necessário um reinício explícito para uma transferência cancelada"),
     ("An update check is already running.", "Uma verificação de atualização já está em andamento."),
+    ("Another program uses Ctrl+Shift+D, so it does not add the clipboard's link.", "Outro programa usa Ctrl+Shift+D, por isso ele não adiciona o link da área de transferência."),
     ("App and extension bridge protocol or capability versions differ", "O protocolo da ponte ou a versão de recursos do aplicativo e da extensão são diferentes"),
     ("Apply", "Aplicar"),
     ("Archives", "Arquivos compactados"),
@@ -3242,7 +3246,6 @@ static PT: &[(&str, &str)] = &[
     ("Continue", "Continuar"),
     ("Continue / Download", "Continuar / Baixar"),
     ("Continues from the previous session", "Continua da sessão anterior"),
-    ("Continuing with the new speed limit", "Continuando com o novo limite de velocidade"),
     ("Cookie permission was not granted", "A permissão de cookies não foi concedida"),
     ("Cookies from different browser cookie stores cannot be combined in one media request", "Cookies de armazenamentos de cookies diferentes do navegador não podem ser combinados em uma mesma solicitação de mídia"),
     ("Cookies from different partitions cannot be combined in one media request", "Cookies de partições diferentes não podem ser combinados em uma mesma solicitação de mídia"),
@@ -3272,7 +3275,7 @@ static PT: &[(&str, &str)] = &[
     ("Create a diagnostic package", "Criar um pacote de diagnóstico"),
     ("Create a diagnostic package and report this error", "Crie um pacote de diagnóstico e informe este erro"),
     ("Credentials in HTTP addresses are not supported; use the authorization header", "Credenciais em endereços HTTP não são suportadas; use o cabeçalho de autorização"),
-    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom\nCtrl+Shift+D  Add the clipboard link from anywhere", "Ctrl+N  Novo download\nCtrl+Shift+N  Download de vídeo\nCtrl+V  Adicionar URLs da área de transferência\nCtrl+F  Pesquisar\nCtrl+A  Selecionar tudo\nDelete  Remover selecionados\nF5  Atualizar\nEnter  Abrir arquivo\nSpace  Pausar / retomar\nAlt+Home / Alt+End  Mover para o início / para o fim\nCtrl+Shift+D  Adicionar o link da área de transferência de qualquer lugar"),
+    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+C  Copy address\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF2  Rename\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom", "Ctrl+N  Novo download\nCtrl+Shift+N  Download de vídeo\nCtrl+V  Adicionar URLs da área de transferência\nCtrl+C  Copiar endereço\nCtrl+F  Pesquisar\nCtrl+A  Selecionar tudo\nDelete  Remover selecionados\nF2  Renomear\nF5  Atualizar\nEnter  Abrir arquivo\nSpace  Pausar / retomar\nAlt+Home / Alt+End  Mover para o início / para o fim"),
     ("Custom...", "Personalizado..."),
     ("DRM-protected content is not supported.", "Conteúdo protegido por DRM não é suportado."),
     ("Dark", "Escuro"),
@@ -3608,7 +3611,7 @@ static PT: &[(&str, &str)] = &[
     ("Playlist items must look like 1-10,15.", "Os itens da playlist devem ter a forma 1-10,15."),
     ("Preparing resolutions...", "Preparando resoluções..."),
     ("Preparing the download...", "Preparando o download..."),
-    ("Press Ctrl+N for a new download or drop a link on the window. Even in the background, Ctrl+Shift+D adds the clipboard's link. In the browser, the SSDownload button over a video lets you pick the quality.", "Pressione Ctrl+N para um novo download ou solte um link na janela. Mesmo em segundo plano, Ctrl+Shift+D adiciona o link da área de transferência. No navegador, o botão do SSDownload sobre um vídeo permite escolher a qualidade."),
+    ("Press Ctrl+N for a new download or drop a link on the window. In the browser, the SSDownload button over a video lets you pick the quality.", "Pressione Ctrl+N para um novo download ou solte um link na janela. No navegador, o botão do SSDownload sobre um vídeo permite escolher a qualidade."),
     ("Press Ctrl+N for a new download.", "Pressione Ctrl+N para um novo download."),
     ("Priority", "Prioridade"),
     ("Priority:", "Prioridade:"),
@@ -3707,10 +3710,10 @@ static PT: &[(&str, &str)] = &[
     ("SSDownload setup", "Configuração do SSDownload"),
     ("SSDownload update", "Atualização do SSDownload"),
     ("SSDownload update error", "Erro na atualização do SSDownload"),
-    ("Safely extracting the verified LGPL archive", "Extraindo com segurança o arquivo LGPL verificado"),
     ("Safely extracting the verified archive", "Extraindo com segurança o arquivo verificado"),
     ("Save", "Salvar"),
     ("Save policy", "Salvar política"),
+    ("Saving the downloads.", "Salvando os downloads."),
     ("Scan site links", "Varrer links do site"),
     ("Scan within limits", "Varrer dentro dos limites"),
     ("Schedule", "Agendamento"),
@@ -3841,6 +3844,7 @@ static PT: &[(&str, &str)] = &[
     ("The active tool manifest could not be replaced atomically", "Não foi possível substituir o manifesto de ferramentas ativo de forma atômica"),
     ("The active-job limit for this server is reached.", "O limite de tarefas ativas deste servidor foi atingido."),
     ("The active-job or queue concurrency limit is reached.", "O limite de tarefas ativas ou de concorrência da fila foi atingido."),
+    ("The address could not be copied to the clipboard.", "Não foi possível copiar o endereço para a área de transferência."),
     ("The address is invalid or unsupported", "O endereço é inválido ou não suportado"),
     ("The alert window class could not be registered", "Não foi possível registrar a classe da janela de alerta"),
     ("The analysis has no resolution information.", "A análise não tem informações de resolução."),
@@ -3931,7 +3935,6 @@ static PT: &[(&str, &str)] = &[
     ("The connection timed out", "A conexão expirou"),
     ("The connection was reset by the peer", "A conexão foi redefinida pelo outro lado"),
     ("The converter archive could not be extracted", "Não foi possível extrair o arquivo do conversor"),
-    ("The converter release does not include an upstream SHA-256 checksum file", "A versão do conversor não inclui um arquivo de soma de verificação SHA-256 upstream"),
     ("The converter version information could not be retrieved", "Não foi possível obter as informações de versão do conversor"),
     ("The converter was not found in its archive", "O conversor não foi encontrado no arquivo dele"),
     ("The cookie folder could not be created", "Não foi possível criar a pasta de cookies"),
@@ -3968,7 +3971,6 @@ static PT: &[(&str, &str)] = &[
     ("The downloaded installer is not a valid Windows installer package.", "O instalador baixado não é um pacote de instalação do Windows válido."),
     ("The downloaded installer's SHA-256 does not match", "O SHA-256 do instalador baixado não corresponde"),
     ("The downloaded stream has no readable audio", "O fluxo baixado não tem áudio legível"),
-    ("The dropped text files exceed the combined 1 MiB limit.", "Os arquivos de texto soltos excedem o limite combinado de 1 MiB."),
     ("The embedded public key is invalid", "A chave pública incorporada é inválida"),
     ("The embedded public key is not 32 bytes", "A chave pública incorporada não tem 32 bytes"),
     ("The embedded public key is not an Ed25519 key", "A chave pública incorporada não é uma chave Ed25519"),
@@ -4051,6 +4053,7 @@ static PT: &[(&str, &str)] = &[
     ("The libcurl socket lifecycle hook could not be enabled", "Não foi possível ativar o gancho do ciclo de vida do soquete do libcurl"),
     ("The list file exceeds the 8 MiB limit.", "O arquivo de lista excede o limite de 8 MiB."),
     ("The live recording was finished, but nothing had been recorded yet", "A gravação ao vivo foi concluída, mas ainda não havia nada gravado"),
+    ("The live source did not come back; the file holds what was recorded until then", "A origem ao vivo não voltou; o arquivo contém o que foi gravado até então"),
     ("The local communication thread could not be started", "Não foi possível iniciar a thread de comunicação local"),
     ("The local media proxy address could not be read", "Não foi possível ler o endereço do proxy de mídia local"),
     ("The local media proxy could not be set to listening mode", "Não foi possível colocar o proxy de mídia local em modo de escuta"),
@@ -4493,8 +4496,8 @@ static PT: &[(&str, &str)] = &[
     ("Video", "Vídeo"),
     ("Video - quality, tracks, subtitles", "Vídeo - qualidade, faixas, legendas"),
     ("Video and audio inspection is disabled for your usage purpose.", "A análise de vídeo e áudio está desativada para a sua finalidade de uso."),
-    ("Video and audio support could not be downloaded · Tools > Install media support", "Não foi possível baixar o suporte a vídeo e áudio · Ferramentas > Instalar suporte a mídia"),
-    ("Video and audio support could not be downloaded. Try again via Tools > Install media support.", "Não foi possível baixar o suporte a vídeo e áudio. Tente novamente por Ferramentas > Instalar suporte a mídia."),
+    ("Video and audio support could not be installed or updated · Tools > Install or update media support", "Não foi possível instalar ou atualizar o suporte a vídeo e áudio · Ferramentas > Instalar ou atualizar suporte a mídia"),
+    ("Video and audio support could not be installed or updated. Try again via Tools > Install or update media support.", "Não foi possível instalar ou atualizar o suporte a vídeo e áudio. Tente novamente por Ferramentas > Instalar ou atualizar suporte a mídia."),
     ("Video and audio support is not ready yet; the app downloads the required components itself.", "O suporte a vídeo e áudio ainda não está pronto; o aplicativo baixa os componentes necessários por conta própria."),
     ("Video and audio support is ready.", "O suporte a vídeo e áudio está pronto."),
     ("Video download", "Download de vídeo"),
@@ -4608,7 +4611,7 @@ static FR: &[(&str, &str)] = &[
     ("&File", "&Fichier"),
     ("&Help", "&Aide"),
     ("&Import list...", "&Importer la liste..."),
-    ("&Install media support...", "Installer la prise en charge des &médias..."),
+    ("&Install or update media support...", "Installer ou mettre à jour la prise en charge des &médias..."),
     ("&Keyboard shortcuts", "Raccourcis &clavier"),
     ("&Larger details pane", "&Agrandir le volet de détails"),
     ("&Media tools...", "&Outils multimédias..."),
@@ -4676,6 +4679,7 @@ static FR: &[(&str, &str)] = &[
     ("Add only the selected candidates", "Ajouter uniquement la sélection"),
     ("Add subtitle", "Ajouter un sous-titre"),
     ("Add the clipboard's link from anywhere with Ctrl+Shift+D", "Ajoutez le lien du presse-papiers depuis n'importe où avec Ctrl+Shift+D"),
+    ("Add the clipboard's link with Ctrl+Shift+D (another program uses the key now)", "Ajouter le lien du presse-papiers avec Ctrl+Shift+D (utilisé par un autre programme)"),
     ("Address copied to the clipboard.", "Adresse copiée dans le presse-papiers."),
     ("Advanced", "Avancé"),
     ("Advanced - queues, rules, crawler, sync, logs", "Avancé - files d'attente, règles, exploration, synchro, journaux"),
@@ -4688,6 +4692,7 @@ static FR: &[(&str, &str)] = &[
     ("An event batch must contain 1–50 events", "Un lot d'événements doit contenir de 1 à 50 événements"),
     ("An explicit restart is required for a cancelled transfer", "Un redémarrage explicite est nécessaire pour un transfert annulé"),
     ("An update check is already running.", "Une recherche de mise à jour est déjà en cours."),
+    ("Another program uses Ctrl+Shift+D, so it does not add the clipboard's link.", "Un autre programme utilise Ctrl+Shift+D, qui n'ajoute donc pas le lien du presse-papiers."),
     ("App and extension bridge protocol or capability versions differ", "Le protocole de relais ou la version des fonctions de l'application et de l'extension diffèrent"),
     ("Apply", "Appliquer"),
     ("Archives", "Archives"),
@@ -4764,7 +4769,6 @@ static FR: &[(&str, &str)] = &[
     ("Continue", "Continuer"),
     ("Continue / Download", "Continuer / Télécharger"),
     ("Continues from the previous session", "Reprend depuis la session précédente"),
-    ("Continuing with the new speed limit", "Poursuite avec la nouvelle limite de vitesse"),
     ("Cookie permission was not granted", "L'autorisation des cookies n'a pas été accordée"),
     ("Cookies from different browser cookie stores cannot be combined in one media request", "Des cookies provenant de magasins de cookies de navigateurs différents ne peuvent pas être combinés dans une même requête média"),
     ("Cookies from different partitions cannot be combined in one media request", "Des cookies provenant de partitions différentes ne peuvent pas être combinés dans une même requête média"),
@@ -4794,7 +4798,7 @@ static FR: &[(&str, &str)] = &[
     ("Create a diagnostic package", "Créer une archive de diagnostic"),
     ("Create a diagnostic package and report this error", "Créez une archive de diagnostic et signalez cette erreur"),
     ("Credentials in HTTP addresses are not supported; use the authorization header", "Les identifiants dans les adresses HTTP ne sont pas pris en charge ; utilisez l'en-tête d'autorisation"),
-    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom\nCtrl+Shift+D  Add the clipboard link from anywhere", "Ctrl+N  Nouveau téléchargement\nCtrl+Shift+N  Télécharger une vidéo\nCtrl+V  Ajouter des URL depuis le presse-papiers\nCtrl+F  Rechercher\nCtrl+A  Tout sélectionner\nDelete  Supprimer la sélection\nF5  Actualiser\nEnter  Ouvrir le fichier\nSpace  Mettre en pause / reprendre\nAlt+Home / Alt+End  Déplacer en haut / en bas\nCtrl+Shift+D  Ajouter le lien du presse-papiers depuis n'importe où"),
+    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+C  Copy address\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF2  Rename\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom", "Ctrl+N  Nouveau téléchargement\nCtrl+Shift+N  Télécharger une vidéo\nCtrl+V  Ajouter des URL depuis le presse-papiers\nCtrl+C  Copier l'adresse\nCtrl+F  Rechercher\nCtrl+A  Tout sélectionner\nDelete  Supprimer la sélection\nF2  Renommer\nF5  Actualiser\nEnter  Ouvrir le fichier\nSpace  Mettre en pause / reprendre\nAlt+Home / Alt+End  Déplacer en haut / en bas"),
     ("Custom...", "Personnalisé..."),
     ("DRM-protected content is not supported.", "Les contenus protégés par DRM ne sont pas pris en charge."),
     ("Dark", "Sombre"),
@@ -5130,7 +5134,7 @@ static FR: &[(&str, &str)] = &[
     ("Playlist items must look like 1-10,15.", "Les éléments de la liste de lecture doivent ressembler à 1-10,15."),
     ("Preparing resolutions...", "Préparation des résolutions..."),
     ("Preparing the download...", "Préparation du téléchargement..."),
-    ("Press Ctrl+N for a new download or drop a link on the window. Even in the background, Ctrl+Shift+D adds the clipboard's link. In the browser, the SSDownload button over a video lets you pick the quality.", "Appuyez sur Ctrl+N pour un nouveau téléchargement ou déposez un lien sur la fenêtre. Même en arrière-plan, Ctrl+Shift+D ajoute le lien du presse-papiers. Dans le navigateur, le bouton SSDownload situé sur une vidéo permet de choisir la qualité."),
+    ("Press Ctrl+N for a new download or drop a link on the window. In the browser, the SSDownload button over a video lets you pick the quality.", "Appuyez sur Ctrl+N pour un nouveau téléchargement ou déposez un lien sur la fenêtre. Dans le navigateur, le bouton SSDownload situé sur une vidéo permet de choisir la qualité."),
     ("Press Ctrl+N for a new download.", "Appuyez sur Ctrl+N pour un nouveau téléchargement."),
     ("Priority", "Priorité"),
     ("Priority:", "Priorité :"),
@@ -5229,10 +5233,10 @@ static FR: &[(&str, &str)] = &[
     ("SSDownload setup", "Configuration de SSDownload"),
     ("SSDownload update", "Mise à jour de SSDownload"),
     ("SSDownload update error", "Erreur de mise à jour de SSDownload"),
-    ("Safely extracting the verified LGPL archive", "Extraction sécurisée de l'archive LGPL vérifiée"),
     ("Safely extracting the verified archive", "Extraction sécurisée de l'archive vérifiée"),
     ("Save", "Enregistrer"),
     ("Save policy", "Enregistrer"),
+    ("Saving the downloads.", "Enregistrement des téléchargements."),
     ("Scan site links", "Analyser les liens du site"),
     ("Scan within limits", "Analyser dans les limites"),
     ("Schedule", "Planification"),
@@ -5363,6 +5367,7 @@ static FR: &[(&str, &str)] = &[
     ("The active tool manifest could not be replaced atomically", "Le manifeste d'outils actif n'a pas pu être remplacé de manière atomique"),
     ("The active-job limit for this server is reached.", "La limite de tâches actives pour ce serveur est atteinte."),
     ("The active-job or queue concurrency limit is reached.", "La limite de tâches actives ou de concurrence de la file d'attente est atteinte."),
+    ("The address could not be copied to the clipboard.", "L'adresse n'a pas pu être copiée dans le presse-papiers."),
     ("The address is invalid or unsupported", "L'adresse est invalide ou non prise en charge"),
     ("The alert window class could not be registered", "La classe de la fenêtre d'alerte n'a pas pu être enregistrée"),
     ("The analysis has no resolution information.", "L'analyse ne contient aucune information de résolution."),
@@ -5453,7 +5458,6 @@ static FR: &[(&str, &str)] = &[
     ("The connection timed out", "La connexion a expiré"),
     ("The connection was reset by the peer", "La connexion a été réinitialisée par le correspondant"),
     ("The converter archive could not be extracted", "L'archive du convertisseur n'a pas pu être extraite"),
-    ("The converter release does not include an upstream SHA-256 checksum file", "La version du convertisseur ne comprend pas de fichier de somme de contrôle SHA-256 amont"),
     ("The converter version information could not be retrieved", "Les informations de version du convertisseur n'ont pas pu être récupérées"),
     ("The converter was not found in its archive", "Le convertisseur est introuvable dans son archive"),
     ("The cookie folder could not be created", "Le dossier des cookies n'a pas pu être créé"),
@@ -5490,7 +5494,6 @@ static FR: &[(&str, &str)] = &[
     ("The downloaded installer is not a valid Windows installer package.", "Le programme d'installation téléchargé n'est pas un paquet d'installation Windows valide."),
     ("The downloaded installer's SHA-256 does not match", "Le SHA-256 du programme d'installation téléchargé ne correspond pas"),
     ("The downloaded stream has no readable audio", "Le flux téléchargé ne contient pas d'audio lisible"),
-    ("The dropped text files exceed the combined 1 MiB limit.", "Les fichiers texte déposés dépassent la limite combinée de 1 MiB."),
     ("The embedded public key is invalid", "La clé publique intégrée est invalide"),
     ("The embedded public key is not 32 bytes", "La clé publique intégrée ne fait pas 32 octets"),
     ("The embedded public key is not an Ed25519 key", "La clé publique intégrée n'est pas une clé Ed25519"),
@@ -5573,6 +5576,7 @@ static FR: &[(&str, &str)] = &[
     ("The libcurl socket lifecycle hook could not be enabled", "Le crochet du cycle de vie des sockets libcurl n'a pas pu être activé"),
     ("The list file exceeds the 8 MiB limit.", "Le fichier de liste dépasse la limite de 8 MiB."),
     ("The live recording was finished, but nothing had been recorded yet", "L'enregistrement en direct a été terminé, mais rien n'avait encore été enregistré"),
+    ("The live source did not come back; the file holds what was recorded until then", "La source en direct n'est pas revenue ; le fichier contient ce qui a été enregistré jusque-là"),
     ("The local communication thread could not be started", "Le thread de communication locale n'a pas pu être démarré"),
     ("The local media proxy address could not be read", "L'adresse du proxy média local n'a pas pu être lue"),
     ("The local media proxy could not be set to listening mode", "Le proxy média local n'a pas pu être passé en mode écoute"),
@@ -6015,8 +6019,8 @@ static FR: &[(&str, &str)] = &[
     ("Video", "Vidéo"),
     ("Video - quality, tracks, subtitles", "Vidéo - qualité, pistes, sous-titres"),
     ("Video and audio inspection is disabled for your usage purpose.", "L'analyse vidéo et audio est désactivée pour votre mode d'utilisation."),
-    ("Video and audio support could not be downloaded · Tools > Install media support", "La prise en charge vidéo et audio n'a pas pu être téléchargée · Outils > Installer la prise en charge des médias"),
-    ("Video and audio support could not be downloaded. Try again via Tools > Install media support.", "La prise en charge vidéo et audio n'a pas pu être téléchargée. Réessayez via Outils > Installer la prise en charge des médias."),
+    ("Video and audio support could not be installed or updated · Tools > Install or update media support", "La prise en charge vidéo et audio n'a pas pu être installée ou mise à jour · Outils > Installer ou mettre à jour la prise en charge des médias"),
+    ("Video and audio support could not be installed or updated. Try again via Tools > Install or update media support.", "La prise en charge vidéo et audio n'a pas pu être installée ou mise à jour. Réessayez via Outils > Installer ou mettre à jour la prise en charge des médias."),
     ("Video and audio support is not ready yet; the app downloads the required components itself.", "La prise en charge vidéo et audio n'est pas encore prête ; l'application télécharge elle-même les composants nécessaires."),
     ("Video and audio support is ready.", "La prise en charge vidéo et audio est prête."),
     ("Video download", "Téléchargement vidéo"),
@@ -6130,7 +6134,7 @@ static DE: &[(&str, &str)] = &[
     ("&File", "&Datei"),
     ("&Help", "&Hilfe"),
     ("&Import list...", "Liste &importieren..."),
-    ("&Install media support...", "Medienunterstützung &installieren..."),
+    ("&Install or update media support...", "Medienunterstützung &installieren oder aktualisieren..."),
     ("&Keyboard shortcuts", "&Tastenkombinationen"),
     ("&Larger details pane", "Detailbereich &vergrößern"),
     ("&Media tools...", "&Medienwerkzeuge..."),
@@ -6198,6 +6202,7 @@ static DE: &[(&str, &str)] = &[
     ("Add only the selected candidates", "Nur gewählte Kandidaten hinzufügen"),
     ("Add subtitle", "Untertitel hinzufügen"),
     ("Add the clipboard's link from anywhere with Ctrl+Shift+D", "Link aus der Zwischenablage von überall mit Ctrl+Shift+D hinzufügen"),
+    ("Add the clipboard's link with Ctrl+Shift+D (another program uses the key now)", "Zwischenablage-Link mit Ctrl+Shift+D hinzufügen (von anderem Programm belegt)"),
     ("Address copied to the clipboard.", "Adresse in die Zwischenablage kopiert."),
     ("Advanced", "Erweitert"),
     ("Advanced - queues, rules, crawler, sync, logs", "Erweitert - Warteschlangen, Regeln, Crawler, Sync, Protokolle"),
@@ -6210,6 +6215,7 @@ static DE: &[(&str, &str)] = &[
     ("An event batch must contain 1–50 events", "Ein Ereignisstapel muss 1–50 Ereignisse enthalten"),
     ("An explicit restart is required for a cancelled transfer", "Für eine abgebrochene Übertragung ist ein ausdrücklicher Neustart erforderlich"),
     ("An update check is already running.", "Die Update-Prüfung läuft bereits."),
+    ("Another program uses Ctrl+Shift+D, so it does not add the clipboard's link.", "Ein anderes Programm verwendet Ctrl+Shift+D, daher wird der Link aus der Zwischenablage damit nicht hinzugefügt."),
     ("App and extension bridge protocol or capability versions differ", "Bridge-Protokoll oder Funktionsversion von App und Erweiterung weichen voneinander ab"),
     ("Apply", "Übernehmen"),
     ("Archives", "Archive"),
@@ -6286,7 +6292,6 @@ static DE: &[(&str, &str)] = &[
     ("Continue", "Fortfahren"),
     ("Continue / Download", "Fortfahren / Herunterladen"),
     ("Continues from the previous session", "Wird aus der vorherigen Sitzung fortgesetzt"),
-    ("Continuing with the new speed limit", "Wird mit dem neuen Geschwindigkeitslimit fortgesetzt"),
     ("Cookie permission was not granted", "Die Cookie-Berechtigung wurde nicht erteilt"),
     ("Cookies from different browser cookie stores cannot be combined in one media request", "Cookies aus verschiedenen Browser-Cookie-Speichern können nicht in einer Medienanfrage kombiniert werden"),
     ("Cookies from different partitions cannot be combined in one media request", "Cookies aus verschiedenen Partitionen können nicht in einer Medienanfrage kombiniert werden"),
@@ -6316,7 +6321,7 @@ static DE: &[(&str, &str)] = &[
     ("Create a diagnostic package", "Diagnosepaket erstellen"),
     ("Create a diagnostic package and report this error", "Diagnosepaket erstellen und diesen Fehler melden"),
     ("Credentials in HTTP addresses are not supported; use the authorization header", "Anmeldedaten in HTTP-Adressen werden nicht unterstützt; verwenden Sie den Autorisierungs-Header"),
-    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom\nCtrl+Shift+D  Add the clipboard link from anywhere", "Ctrl+N  Neuer Download\nCtrl+Shift+N  Video herunterladen\nCtrl+V  URLs aus der Zwischenablage hinzufügen\nCtrl+F  Suchen\nCtrl+A  Alle auswählen\nDelete  Ausgewählte entfernen\nF5  Aktualisieren\nEnter  Datei öffnen\nSpace  Pausieren / fortsetzen\nAlt+Home / Alt+End  Ganz nach oben / unten verschieben\nCtrl+Shift+D  Link aus der Zwischenablage von überall hinzufügen"),
+    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+C  Copy address\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF2  Rename\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom", "Ctrl+N  Neuer Download\nCtrl+Shift+N  Video herunterladen\nCtrl+V  URLs aus der Zwischenablage hinzufügen\nCtrl+C  Adresse kopieren\nCtrl+F  Suchen\nCtrl+A  Alle auswählen\nDelete  Ausgewählte entfernen\nF2  Umbenennen\nF5  Aktualisieren\nEnter  Datei öffnen\nSpace  Pausieren / fortsetzen\nAlt+Home / Alt+End  Ganz nach oben / unten verschieben"),
     ("Custom...", "Benutzerdefiniert..."),
     ("DRM-protected content is not supported.", "DRM-geschützte Inhalte werden nicht unterstützt."),
     ("Dark", "Dunkel"),
@@ -6652,7 +6657,7 @@ static DE: &[(&str, &str)] = &[
     ("Playlist items must look like 1-10,15.", "Playlist-Elemente müssen im Format 1-10,15 angegeben werden."),
     ("Preparing resolutions...", "Auflösungen werden vorbereitet..."),
     ("Preparing the download...", "Download wird vorbereitet..."),
-    ("Press Ctrl+N for a new download or drop a link on the window. Even in the background, Ctrl+Shift+D adds the clipboard's link. In the browser, the SSDownload button over a video lets you pick the quality.", "Drücken Sie Ctrl+N für einen neuen Download oder ziehen Sie einen Link auf das Fenster. Auch im Hintergrund fügt Ctrl+Shift+D den Link aus der Zwischenablage hinzu. Im Browser können Sie über die SSDownload-Schaltfläche auf einem Video die Qualität auswählen."),
+    ("Press Ctrl+N for a new download or drop a link on the window. In the browser, the SSDownload button over a video lets you pick the quality.", "Drücken Sie Ctrl+N für einen neuen Download oder ziehen Sie einen Link auf das Fenster. Im Browser können Sie über die SSDownload-Schaltfläche auf einem Video die Qualität auswählen."),
     ("Press Ctrl+N for a new download.", "Drücken Sie Ctrl+N für einen neuen Download."),
     ("Priority", "Priorität"),
     ("Priority:", "Priorität:"),
@@ -6751,10 +6756,10 @@ static DE: &[(&str, &str)] = &[
     ("SSDownload setup", "SSDownload-Einrichtung"),
     ("SSDownload update", "SSDownload-Update"),
     ("SSDownload update error", "SSDownload-Update-Fehler"),
-    ("Safely extracting the verified LGPL archive", "Das geprüfte LGPL-Archiv wird sicher entpackt"),
     ("Safely extracting the verified archive", "Das geprüfte Archiv wird sicher entpackt"),
     ("Save", "Speichern"),
     ("Save policy", "Richtlinie speichern"),
+    ("Saving the downloads.", "Die Downloads werden gespeichert."),
     ("Scan site links", "Website-Links durchsuchen"),
     ("Scan within limits", "Im Limit durchsuchen"),
     ("Schedule", "Zeitplan"),
@@ -6885,6 +6890,7 @@ static DE: &[(&str, &str)] = &[
     ("The active tool manifest could not be replaced atomically", "Das aktive Werkzeugmanifest konnte nicht atomar ersetzt werden"),
     ("The active-job limit for this server is reached.", "Das Limit aktiver Aufträge für diesen Server ist erreicht."),
     ("The active-job or queue concurrency limit is reached.", "Das Limit für aktive Aufträge oder die Gleichzeitigkeit der Warteschlange ist erreicht."),
+    ("The address could not be copied to the clipboard.", "Die Adresse konnte nicht in die Zwischenablage kopiert werden."),
     ("The address is invalid or unsupported", "Die Adresse ist ungültig oder wird nicht unterstützt"),
     ("The alert window class could not be registered", "Die Fensterklasse für Hinweise konnte nicht registriert werden"),
     ("The analysis has no resolution information.", "Die Analyse enthält keine Auflösungsinformationen."),
@@ -6975,7 +6981,6 @@ static DE: &[(&str, &str)] = &[
     ("The connection timed out", "Zeitüberschreitung bei der Verbindung"),
     ("The connection was reset by the peer", "Die Verbindung wurde von der Gegenstelle zurückgesetzt"),
     ("The converter archive could not be extracted", "Das Archiv des Konverters konnte nicht entpackt werden"),
-    ("The converter release does not include an upstream SHA-256 checksum file", "Das Release des Konverters enthält keine Upstream-SHA-256-Prüfsummendatei"),
     ("The converter version information could not be retrieved", "Die Versionsinformationen des Konverters konnten nicht abgerufen werden"),
     ("The converter was not found in its archive", "Der Konverter wurde in seinem Archiv nicht gefunden"),
     ("The cookie folder could not be created", "Der Cookie-Ordner konnte nicht erstellt werden"),
@@ -7012,7 +7017,6 @@ static DE: &[(&str, &str)] = &[
     ("The downloaded installer is not a valid Windows installer package.", "Die heruntergeladene Installationsdatei ist kein gültiges Windows-Installationspaket."),
     ("The downloaded installer's SHA-256 does not match", "Die SHA-256-Prüfsumme der heruntergeladenen Installationsdatei stimmt nicht überein"),
     ("The downloaded stream has no readable audio", "Der heruntergeladene Stream enthält kein lesbares Audio"),
-    ("The dropped text files exceed the combined 1 MiB limit.", "Die abgelegten Textdateien überschreiten das gemeinsame Limit von 1 MiB."),
     ("The embedded public key is invalid", "Der eingebettete öffentliche Schlüssel ist ungültig"),
     ("The embedded public key is not 32 bytes", "Der eingebettete öffentliche Schlüssel ist nicht 32 Byte lang"),
     ("The embedded public key is not an Ed25519 key", "Der eingebettete öffentliche Schlüssel ist kein Ed25519-Schlüssel"),
@@ -7095,6 +7099,7 @@ static DE: &[(&str, &str)] = &[
     ("The libcurl socket lifecycle hook could not be enabled", "Der Lebenszyklus-Hook des libcurl-Sockets konnte nicht aktiviert werden"),
     ("The list file exceeds the 8 MiB limit.", "Die Listendatei überschreitet das Limit von 8 MiB."),
     ("The live recording was finished, but nothing had been recorded yet", "Die Live-Aufnahme wurde beendet, aber es war noch nichts aufgenommen"),
+    ("The live source did not come back; the file holds what was recorded until then", "Die Live-Quelle kam nicht zurück; die Datei enthält, was bis dahin aufgenommen wurde"),
     ("The local communication thread could not be started", "Der Thread für die lokale Kommunikation konnte nicht gestartet werden"),
     ("The local media proxy address could not be read", "Die Adresse des lokalen Medien-Proxys konnte nicht gelesen werden"),
     ("The local media proxy could not be set to listening mode", "Der lokale Medien-Proxy konnte nicht in den Abhörmodus versetzt werden"),
@@ -7537,8 +7542,8 @@ static DE: &[(&str, &str)] = &[
     ("Video", "Video"),
     ("Video - quality, tracks, subtitles", "Video - Qualität, Spuren, Untertitel"),
     ("Video and audio inspection is disabled for your usage purpose.", "Die Video- und Audioanalyse ist für Ihren Verwendungszweck deaktiviert."),
-    ("Video and audio support could not be downloaded · Tools > Install media support", "Video- und Audiounterstützung konnte nicht heruntergeladen werden · Extras > Medienunterstützung installieren"),
-    ("Video and audio support could not be downloaded. Try again via Tools > Install media support.", "Video- und Audiounterstützung konnte nicht heruntergeladen werden. Versuchen Sie es erneut über Extras > Medienunterstützung installieren."),
+    ("Video and audio support could not be installed or updated · Tools > Install or update media support", "Video- und Audiounterstützung konnte nicht installiert oder aktualisiert werden · Extras > Medienunterstützung installieren oder aktualisieren"),
+    ("Video and audio support could not be installed or updated. Try again via Tools > Install or update media support.", "Video- und Audiounterstützung konnte nicht installiert oder aktualisiert werden. Versuchen Sie es erneut über Extras > Medienunterstützung installieren oder aktualisieren."),
     ("Video and audio support is not ready yet; the app downloads the required components itself.", "Video- und Audiounterstützung ist noch nicht bereit; die App lädt die benötigten Komponenten selbst herunter."),
     ("Video and audio support is ready.", "Video- und Audiounterstützung ist bereit."),
     ("Video download", "Video-Download"),
@@ -7652,7 +7657,7 @@ static ID: &[(&str, &str)] = &[
     ("&File", "&File"),
     ("&Help", "Bantuan (&H)"),
     ("&Import list...", "&Impor daftar..."),
-    ("&Install media support...", "Pasang dukungan media (&I)..."),
+    ("&Install or update media support...", "Pasang atau perbarui dukungan media (&I)..."),
     ("&Keyboard shortcuts", "Pintasan papan tombol (&K)"),
     ("&Larger details pane", "Panel detail lebih besar (&L)"),
     ("&Media tools...", "Alat media (&M)..."),
@@ -7720,6 +7725,7 @@ static ID: &[(&str, &str)] = &[
     ("Add only the selected candidates", "Tambahkan hanya kandidat yang dipilih"),
     ("Add subtitle", "Tambah subjudul"),
     ("Add the clipboard's link from anywhere with Ctrl+Shift+D", "Tambahkan tautan papan klip dari mana saja dengan Ctrl+Shift+D"),
+    ("Add the clipboard's link with Ctrl+Shift+D (another program uses the key now)", "Tambahkan tautan dari papan klip dengan Ctrl+Shift+D (sedang dipakai program lain)"),
     ("Address copied to the clipboard.", "Alamat disalin ke papan klip."),
     ("Advanced", "Lanjutan"),
     ("Advanced - queues, rules, crawler, sync, logs", "Lanjutan - antrean, aturan, crawler, sinkronisasi, log"),
@@ -7732,6 +7738,7 @@ static ID: &[(&str, &str)] = &[
     ("An event batch must contain 1–50 events", "Batch peristiwa harus berisi 1–50 peristiwa"),
     ("An explicit restart is required for a cancelled transfer", "Perlu mulai ulang secara eksplisit untuk transfer yang dibatalkan"),
     ("An update check is already running.", "Pemeriksaan pembaruan sudah berjalan."),
+    ("Another program uses Ctrl+Shift+D, so it does not add the clipboard's link.", "Program lain memakai Ctrl+Shift+D, jadi tautan dari papan klip tidak ditambahkan."),
     ("App and extension bridge protocol or capability versions differ", "Protokol atau versi kemampuan jembatan aplikasi dan ekstensi berbeda"),
     ("Apply", "Terapkan"),
     ("Archives", "Arsip"),
@@ -7808,7 +7815,6 @@ static ID: &[(&str, &str)] = &[
     ("Continue", "Lanjutkan"),
     ("Continue / Download", "Lanjutkan / Unduh"),
     ("Continues from the previous session", "Melanjutkan dari sesi sebelumnya"),
-    ("Continuing with the new speed limit", "Melanjutkan dengan batas kecepatan baru"),
     ("Cookie permission was not granted", "Izin cookie tidak diberikan"),
     ("Cookies from different browser cookie stores cannot be combined in one media request", "Cookie dari penyimpanan cookie browser yang berbeda tidak dapat digabungkan dalam satu permintaan media"),
     ("Cookies from different partitions cannot be combined in one media request", "Cookie dari partisi berbeda tidak dapat digabungkan dalam satu permintaan media"),
@@ -7838,7 +7844,7 @@ static ID: &[(&str, &str)] = &[
     ("Create a diagnostic package", "Buat paket diagnostik"),
     ("Create a diagnostic package and report this error", "Buat paket diagnostik dan laporkan kesalahan ini"),
     ("Credentials in HTTP addresses are not supported; use the authorization header", "Kredensial dalam alamat HTTP tidak didukung; gunakan header otorisasi"),
-    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom\nCtrl+Shift+D  Add the clipboard link from anywhere", "Ctrl+N  Unduhan baru\nCtrl+Shift+N  Unduh video\nCtrl+V  Tambahkan URL dari papan klip\nCtrl+F  Cari\nCtrl+A  Pilih semua\nDelete  Hapus yang dipilih\nF5  Segarkan\nEnter  Buka file\nSpace  Jeda / lanjutkan\nAlt+Home / Alt+End  Pindah ke atas / bawah\nCtrl+Shift+D  Tambahkan tautan papan klip dari mana saja"),
+    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+C  Copy address\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF2  Rename\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom", "Ctrl+N  Unduhan baru\nCtrl+Shift+N  Unduh video\nCtrl+V  Tambahkan URL dari papan klip\nCtrl+C  Salin alamat\nCtrl+F  Cari\nCtrl+A  Pilih semua\nDelete  Hapus yang dipilih\nF2  Ganti nama\nF5  Segarkan\nEnter  Buka file\nSpace  Jeda / lanjutkan\nAlt+Home / Alt+End  Pindah ke atas / bawah"),
     ("Custom...", "Kustom..."),
     ("DRM-protected content is not supported.", "Konten yang dilindungi DRM tidak didukung."),
     ("Dark", "Gelap"),
@@ -8174,7 +8180,7 @@ static ID: &[(&str, &str)] = &[
     ("Playlist items must look like 1-10,15.", "Item daftar putar harus berbentuk seperti 1-10,15."),
     ("Preparing resolutions...", "Menyiapkan resolusi..."),
     ("Preparing the download...", "Menyiapkan unduhan..."),
-    ("Press Ctrl+N for a new download or drop a link on the window. Even in the background, Ctrl+Shift+D adds the clipboard's link. In the browser, the SSDownload button over a video lets you pick the quality.", "Tekan Ctrl+N untuk unduhan baru atau lepaskan tautan ke jendela. Bahkan saat berjalan di latar belakang, Ctrl+Shift+D menambahkan tautan dari papan klip. Di browser, tombol SSDownload di atas video memungkinkan Anda memilih kualitas."),
+    ("Press Ctrl+N for a new download or drop a link on the window. In the browser, the SSDownload button over a video lets you pick the quality.", "Tekan Ctrl+N untuk unduhan baru atau lepaskan tautan ke jendela. Di browser, tombol SSDownload di atas video memungkinkan Anda memilih kualitas."),
     ("Press Ctrl+N for a new download.", "Tekan Ctrl+N untuk unduhan baru."),
     ("Priority", "Prioritas"),
     ("Priority:", "Prioritas:"),
@@ -8273,10 +8279,10 @@ static ID: &[(&str, &str)] = &[
     ("SSDownload setup", "Penyiapan SSDownload"),
     ("SSDownload update", "Pembaruan SSDownload"),
     ("SSDownload update error", "Kesalahan pembaruan SSDownload"),
-    ("Safely extracting the verified LGPL archive", "Mengekstrak arsip LGPL terverifikasi dengan aman"),
     ("Safely extracting the verified archive", "Mengekstrak arsip terverifikasi dengan aman"),
     ("Save", "Simpan"),
     ("Save policy", "Simpan"),
+    ("Saving the downloads.", "Menyimpan unduhan."),
     ("Scan site links", "Pindai tautan situs"),
     ("Scan within limits", "Pindai dalam batas"),
     ("Schedule", "Jadwal"),
@@ -8407,6 +8413,7 @@ static ID: &[(&str, &str)] = &[
     ("The active tool manifest could not be replaced atomically", "Manifest alat aktif tidak dapat diganti secara atomik"),
     ("The active-job limit for this server is reached.", "Batas tugas aktif untuk server ini tercapai."),
     ("The active-job or queue concurrency limit is reached.", "Batas tugas aktif atau konkurensi antrean tercapai."),
+    ("The address could not be copied to the clipboard.", "Alamat tidak dapat disalin ke papan klip."),
     ("The address is invalid or unsupported", "Alamat tidak valid atau tidak didukung"),
     ("The alert window class could not be registered", "Kelas jendela peringatan tidak dapat didaftarkan"),
     ("The analysis has no resolution information.", "Analisis tidak memiliki informasi resolusi."),
@@ -8497,7 +8504,6 @@ static ID: &[(&str, &str)] = &[
     ("The connection timed out", "Koneksi habis waktu"),
     ("The connection was reset by the peer", "Koneksi direset oleh peer"),
     ("The converter archive could not be extracted", "Arsip konverter tidak dapat diekstrak"),
-    ("The converter release does not include an upstream SHA-256 checksum file", "Rilis konverter tidak menyertakan file checksum SHA-256 upstream"),
     ("The converter version information could not be retrieved", "Informasi versi konverter tidak dapat diambil"),
     ("The converter was not found in its archive", "Konverter tidak ditemukan di arsipnya"),
     ("The cookie folder could not be created", "Folder cookie tidak dapat dibuat"),
@@ -8534,7 +8540,6 @@ static ID: &[(&str, &str)] = &[
     ("The downloaded installer is not a valid Windows installer package.", "Penginstal yang diunduh bukan paket penginstal Windows yang valid."),
     ("The downloaded installer's SHA-256 does not match", "SHA-256 penginstal yang diunduh tidak cocok"),
     ("The downloaded stream has no readable audio", "Aliran yang diunduh tidak memiliki audio yang dapat dibaca"),
-    ("The dropped text files exceed the combined 1 MiB limit.", "File teks yang dilepas melebihi batas gabungan 1 MiB."),
     ("The embedded public key is invalid", "Kunci publik tertanam tidak valid"),
     ("The embedded public key is not 32 bytes", "Kunci publik tertanam bukan 32 byte"),
     ("The embedded public key is not an Ed25519 key", "Kunci publik tertanam bukan kunci Ed25519"),
@@ -8617,6 +8622,7 @@ static ID: &[(&str, &str)] = &[
     ("The libcurl socket lifecycle hook could not be enabled", "Hook siklus hidup soket libcurl tidak dapat diaktifkan"),
     ("The list file exceeds the 8 MiB limit.", "File daftar melebihi batas 8 MiB."),
     ("The live recording was finished, but nothing had been recorded yet", "Rekaman langsung diselesaikan, tetapi belum ada yang direkam"),
+    ("The live source did not come back; the file holds what was recorded until then", "Sumber siaran langsung tidak kembali; file berisi rekaman hingga saat itu"),
     ("The local communication thread could not be started", "Thread komunikasi lokal tidak dapat dimulai"),
     ("The local media proxy address could not be read", "Alamat proxy media lokal tidak dapat dibaca"),
     ("The local media proxy could not be set to listening mode", "Proxy media lokal tidak dapat diatur ke mode mendengarkan"),
@@ -9059,8 +9065,8 @@ static ID: &[(&str, &str)] = &[
     ("Video", "Video"),
     ("Video - quality, tracks, subtitles", "Video - kualitas, trek, subjudul"),
     ("Video and audio inspection is disabled for your usage purpose.", "Pemeriksaan video dan audio dinonaktifkan untuk tujuan penggunaan Anda."),
-    ("Video and audio support could not be downloaded · Tools > Install media support", "Dukungan video dan audio tidak dapat diunduh · Alat > Pasang dukungan media"),
-    ("Video and audio support could not be downloaded. Try again via Tools > Install media support.", "Dukungan video dan audio tidak dapat diunduh. Coba lagi melalui Alat > Pasang dukungan media."),
+    ("Video and audio support could not be installed or updated · Tools > Install or update media support", "Dukungan video dan audio tidak dapat dipasang atau diperbarui · Alat > Pasang atau perbarui dukungan media"),
+    ("Video and audio support could not be installed or updated. Try again via Tools > Install or update media support.", "Dukungan video dan audio tidak dapat dipasang atau diperbarui. Coba lagi melalui Alat > Pasang atau perbarui dukungan media."),
     ("Video and audio support is not ready yet; the app downloads the required components itself.", "Dukungan video dan audio belum siap; aplikasi mengunduh komponen yang diperlukan sendiri."),
     ("Video and audio support is ready.", "Dukungan video dan audio siap."),
     ("Video download", "Unduhan video"),
@@ -9174,7 +9180,7 @@ static RO: &[(&str, &str)] = &[
     ("&File", "&Fișier"),
     ("&Help", "Ajutor (&H)"),
     ("&Import list...", "&Importați listă..."),
-    ("&Install media support...", "&Instalați suport media..."),
+    ("&Install or update media support...", "&Instalați sau actualizați suportul media..."),
     ("&Keyboard shortcuts", "Scurtături de tastatură (&K)"),
     ("&Larger details pane", "&Lărgiți panoul de detalii"),
     ("&Media tools...", "Unelte &media..."),
@@ -9242,6 +9248,7 @@ static RO: &[(&str, &str)] = &[
     ("Add only the selected candidates", "Adăugați doar candidații selectați"),
     ("Add subtitle", "Adăugați subtitrare"),
     ("Add the clipboard's link from anywhere with Ctrl+Shift+D", "Adăugați linkul din clipboard de oriunde cu Ctrl+Shift+D"),
+    ("Add the clipboard's link with Ctrl+Shift+D (another program uses the key now)", "Adăugați linkul din clipboard cu Ctrl+Shift+D (folosit acum de alt program)"),
     ("Address copied to the clipboard.", "Adresă copiată în clipboard."),
     ("Advanced", "Avansat"),
     ("Advanced - queues, rules, crawler, sync, logs", "Avansat - cozi, reguli, crawler, sincronizare, jurnale"),
@@ -9254,6 +9261,7 @@ static RO: &[(&str, &str)] = &[
     ("An event batch must contain 1–50 events", "Un lot de evenimente trebuie să conțină 1-50 de evenimente"),
     ("An explicit restart is required for a cancelled transfer", "Pentru un transfer anulat este necesară o repornire explicită"),
     ("An update check is already running.", "Rulează deja o verificare de actualizări."),
+    ("Another program uses Ctrl+Shift+D, so it does not add the clipboard's link.", "Alt program folosește Ctrl+Shift+D, așa că nu adaugă linkul din clipboard."),
     ("App and extension bridge protocol or capability versions differ", "Versiunile de protocol sau de capabilități ale punții aplicație-extensie diferă"),
     ("Apply", "Aplicați"),
     ("Archives", "Arhive"),
@@ -9330,7 +9338,6 @@ static RO: &[(&str, &str)] = &[
     ("Continue", "Continuați"),
     ("Continue / Download", "Continuați / Descărcați"),
     ("Continues from the previous session", "Continuă din sesiunea anterioară"),
-    ("Continuing with the new speed limit", "Se continuă cu noua limită de viteză"),
     ("Cookie permission was not granted", "Permisiunea pentru cookie-uri nu a fost acordată"),
     ("Cookies from different browser cookie stores cannot be combined in one media request", "Cookie-urile din depozite de cookie-uri diferite ale browserului nu pot fi combinate într-o singură cerere media"),
     ("Cookies from different partitions cannot be combined in one media request", "Cookie-urile din partiții diferite nu pot fi combinate într-o singură cerere media"),
@@ -9360,7 +9367,7 @@ static RO: &[(&str, &str)] = &[
     ("Create a diagnostic package", "Creați un pachet de diagnostic"),
     ("Create a diagnostic package and report this error", "Creați un pachet de diagnostic și raportați această eroare"),
     ("Credentials in HTTP addresses are not supported; use the authorization header", "Datele de autentificare din adresele HTTP nu sunt acceptate; folosiți antetul de autorizare"),
-    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom\nCtrl+Shift+D  Add the clipboard link from anywhere", "Ctrl+N  Descărcare nouă\nCtrl+Shift+N  Descărcați video\nCtrl+V  Adăugați URL-uri din clipboard\nCtrl+F  Căutare\nCtrl+A  Selectați tot\nDelete  Eliminați selecția\nF5  Reîmprospătați\nEnter  Deschideți fișierul\nSpace  Pauză / reluare\nAlt+Home / Alt+End  În sus / în jos\nCtrl+Shift+D  Adăugați linkul din clipboard de oriunde"),
+    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+C  Copy address\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF2  Rename\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom", "Ctrl+N  Descărcare nouă\nCtrl+Shift+N  Descărcați video\nCtrl+V  Adăugați URL-uri din clipboard\nCtrl+C  Copiați adresa\nCtrl+F  Căutare\nCtrl+A  Selectați tot\nDelete  Eliminați selecția\nF2  Redenumiți\nF5  Reîmprospătați\nEnter  Deschideți fișierul\nSpace  Pauză / reluare\nAlt+Home / Alt+End  În sus / în jos"),
     ("Custom...", "Personalizat..."),
     ("DRM-protected content is not supported.", "Conținutul protejat prin DRM nu este acceptat."),
     ("Dark", "Întunecat"),
@@ -9696,7 +9703,7 @@ static RO: &[(&str, &str)] = &[
     ("Playlist items must look like 1-10,15.", "Elementele listei de redare trebuie să arate ca 1-10,15."),
     ("Preparing resolutions...", "Se pregătesc rezoluțiile..."),
     ("Preparing the download...", "Se pregătește descărcarea..."),
-    ("Press Ctrl+N for a new download or drop a link on the window. Even in the background, Ctrl+Shift+D adds the clipboard's link. In the browser, the SSDownload button over a video lets you pick the quality.", "Apăsați Ctrl+N pentru o descărcare nouă sau trageți un link pe fereastră. Chiar și în fundal, Ctrl+Shift+D adaugă linkul din clipboard. În browser, butonul SSDownload de pe un videoclip vă permite să alegeți calitatea."),
+    ("Press Ctrl+N for a new download or drop a link on the window. In the browser, the SSDownload button over a video lets you pick the quality.", "Apăsați Ctrl+N pentru o descărcare nouă sau trageți un link pe fereastră. În browser, butonul SSDownload de pe un videoclip vă permite să alegeți calitatea."),
     ("Press Ctrl+N for a new download.", "Apăsați Ctrl+N pentru o descărcare nouă."),
     ("Priority", "Prioritate"),
     ("Priority:", "Prioritate:"),
@@ -9795,10 +9802,10 @@ static RO: &[(&str, &str)] = &[
     ("SSDownload setup", "Configurarea SSDownload"),
     ("SSDownload update", "Actualizare SSDownload"),
     ("SSDownload update error", "Eroare de actualizare SSDownload"),
-    ("Safely extracting the verified LGPL archive", "Se extrage în siguranță arhiva LGPL verificată"),
     ("Safely extracting the verified archive", "Se extrage în siguranță arhiva verificată"),
     ("Save", "Salvați"),
     ("Save policy", "Salvați"),
+    ("Saving the downloads.", "Se salvează descărcările."),
     ("Scan site links", "Scanați linkurile site-ului"),
     ("Scan within limits", "Scanați în limitele stabilite"),
     ("Schedule", "Programați"),
@@ -9929,6 +9936,7 @@ static RO: &[(&str, &str)] = &[
     ("The active tool manifest could not be replaced atomically", "Manifestul uneltelor active nu a putut fi înlocuit atomic"),
     ("The active-job limit for this server is reached.", "S-a atins limita de activități active pentru acest server."),
     ("The active-job or queue concurrency limit is reached.", "S-a atins limita de activități active sau de concurență a cozii."),
+    ("The address could not be copied to the clipboard.", "Adresa nu a putut fi copiată în clipboard."),
     ("The address is invalid or unsupported", "Adresa este invalidă sau neacceptată"),
     ("The alert window class could not be registered", "Clasa ferestrei de alertă nu a putut fi înregistrată"),
     ("The analysis has no resolution information.", "Analiza nu conține informații despre rezoluție."),
@@ -10019,7 +10027,6 @@ static RO: &[(&str, &str)] = &[
     ("The connection timed out", "Conexiunea a expirat"),
     ("The connection was reset by the peer", "Conexiunea a fost resetată de partener"),
     ("The converter archive could not be extracted", "Arhiva convertorului nu a putut fi extrasă"),
-    ("The converter release does not include an upstream SHA-256 checksum file", "Lansarea convertorului nu include un fișier de sume de control SHA-256 upstream"),
     ("The converter version information could not be retrieved", "Informațiile despre versiunea convertorului nu au putut fi obținute"),
     ("The converter was not found in its archive", "Convertorul nu a fost găsit în arhiva sa"),
     ("The cookie folder could not be created", "Dosarul de cookie-uri nu a putut fi creat"),
@@ -10056,7 +10063,6 @@ static RO: &[(&str, &str)] = &[
     ("The downloaded installer is not a valid Windows installer package.", "Fișierul de instalare descărcat nu este un pachet de instalare Windows valid."),
     ("The downloaded installer's SHA-256 does not match", "SHA-256 al fișierului de instalare descărcat nu corespunde"),
     ("The downloaded stream has no readable audio", "Fluxul descărcat nu are audio lizibil"),
-    ("The dropped text files exceed the combined 1 MiB limit.", "Fișierele text trase depășesc limita totală de 1 MiB."),
     ("The embedded public key is invalid", "Cheia publică încorporată este invalidă"),
     ("The embedded public key is not 32 bytes", "Cheia publică încorporată nu are 32 de octeți"),
     ("The embedded public key is not an Ed25519 key", "Cheia publică încorporată nu este o cheie Ed25519"),
@@ -10139,6 +10145,7 @@ static RO: &[(&str, &str)] = &[
     ("The libcurl socket lifecycle hook could not be enabled", "Cârligul ciclului de viață al socketului libcurl nu a putut fi activat"),
     ("The list file exceeds the 8 MiB limit.", "Fișierul listă depășește limita de 8 MiB."),
     ("The live recording was finished, but nothing had been recorded yet", "Înregistrarea live s-a încheiat, dar nu fusese înregistrat nimic"),
+    ("The live source did not come back; the file holds what was recorded until then", "Sursa live nu a revenit; fișierul conține ce s-a înregistrat până atunci"),
     ("The local communication thread could not be started", "Firul de comunicație locală nu a putut fi pornit"),
     ("The local media proxy address could not be read", "Adresa proxy media locală nu a putut fi citită"),
     ("The local media proxy could not be set to listening mode", "Proxy-ul media local nu a putut fi setat în modul de ascultare"),
@@ -10581,8 +10588,8 @@ static RO: &[(&str, &str)] = &[
     ("Video", "Video"),
     ("Video - quality, tracks, subtitles", "Video - calitate, piste, subtitrări"),
     ("Video and audio inspection is disabled for your usage purpose.", "Inspecția video și audio este dezactivată pentru scopul dvs. de utilizare."),
-    ("Video and audio support could not be downloaded · Tools > Install media support", "Suportul video și audio nu a putut fi descărcat · Unelte > Instalați suport media"),
-    ("Video and audio support could not be downloaded. Try again via Tools > Install media support.", "Suportul video și audio nu a putut fi descărcat. Încercați din nou din Unelte > Instalați suport media."),
+    ("Video and audio support could not be installed or updated · Tools > Install or update media support", "Suportul video și audio nu a putut fi instalat sau actualizat · Unelte > Instalați sau actualizați suportul media"),
+    ("Video and audio support could not be installed or updated. Try again via Tools > Install or update media support.", "Suportul video și audio nu a putut fi instalat sau actualizat. Încercați din nou din Unelte > Instalați sau actualizați suportul media."),
     ("Video and audio support is not ready yet; the app downloads the required components itself.", "Suportul video și audio nu este încă pregătit; aplicația descarcă singură componentele necesare."),
     ("Video and audio support is ready.", "Suportul video și audio este pregătit."),
     ("Video download", "Descărcare video"),
@@ -10696,7 +10703,7 @@ static ZH: &[(&str, &str)] = &[
     ("&File", "文件(&F)"),
     ("&Help", "帮助(&H)"),
     ("&Import list...", "导入列表(&I)..."),
-    ("&Install media support...", "安装媒体支持(&I)..."),
+    ("&Install or update media support...", "安装或更新媒体支持(&I)..."),
     ("&Keyboard shortcuts", "键盘快捷键(&K)"),
     ("&Larger details pane", "放大详细信息窗格(&L)"),
     ("&Media tools...", "媒体工具(&M)..."),
@@ -10764,6 +10771,7 @@ static ZH: &[(&str, &str)] = &[
     ("Add only the selected candidates", "仅添加选定的候选项"),
     ("Add subtitle", "添加字幕"),
     ("Add the clipboard's link from anywhere with Ctrl+Shift+D", "在任意位置用 Ctrl+Shift+D 添加剪贴板中的链接"),
+    ("Add the clipboard's link with Ctrl+Shift+D (another program uses the key now)", "使用 Ctrl+Shift+D 添加剪贴板中的链接（该快捷键正被其他程序使用）"),
     ("Address copied to the clipboard.", "地址已复制到剪贴板。"),
     ("Advanced", "高级"),
     ("Advanced - queues, rules, crawler, sync, logs", "高级 - 队列、规则、爬虫、同步、日志"),
@@ -10776,6 +10784,7 @@ static ZH: &[(&str, &str)] = &[
     ("An event batch must contain 1–50 events", "事件批次必须包含 1–50 个事件"),
     ("An explicit restart is required for a cancelled transfer", "已取消的传输需要显式重新开始"),
     ("An update check is already running.", "更新检查已在进行中。"),
+    ("Another program uses Ctrl+Shift+D, so it does not add the clipboard's link.", "Ctrl+Shift+D 正被其他程序使用，因此不会添加剪贴板中的链接。"),
     ("App and extension bridge protocol or capability versions differ", "应用与扩展的桥接协议或能力版本不一致"),
     ("Apply", "应用"),
     ("Archives", "压缩包"),
@@ -10852,7 +10861,6 @@ static ZH: &[(&str, &str)] = &[
     ("Continue", "继续"),
     ("Continue / Download", "继续 / 下载"),
     ("Continues from the previous session", "从上次会话继续"),
-    ("Continuing with the new speed limit", "正在按新的速度限制继续"),
     ("Cookie permission was not granted", "未授予 Cookie 权限"),
     ("Cookies from different browser cookie stores cannot be combined in one media request", "来自不同浏览器 Cookie 存储的 Cookie 不能合并到一个媒体请求中"),
     ("Cookies from different partitions cannot be combined in one media request", "来自不同分区的 Cookie 不能合并到一个媒体请求中"),
@@ -10882,7 +10890,7 @@ static ZH: &[(&str, &str)] = &[
     ("Create a diagnostic package", "创建诊断包"),
     ("Create a diagnostic package and report this error", "创建诊断包并报告此错误"),
     ("Credentials in HTTP addresses are not supported; use the authorization header", "不支持在 HTTP 地址中使用凭据；请使用授权请求头"),
-    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom\nCtrl+Shift+D  Add the clipboard link from anywhere", "Ctrl+N  新建下载\nCtrl+Shift+N  下载视频\nCtrl+V  从剪贴板添加 URL\nCtrl+F  搜索\nCtrl+A  全选\nDelete  移除所选项\nF5  刷新\nEnter  打开文件\nSpace  暂停 / 继续\nAlt+Home / Alt+End  移到顶部 / 底部\nCtrl+Shift+D  在任意位置添加剪贴板链接"),
+    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+C  Copy address\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF2  Rename\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom", "Ctrl+N  新建下载\nCtrl+Shift+N  下载视频\nCtrl+V  从剪贴板添加 URL\nCtrl+C  复制地址\nCtrl+F  搜索\nCtrl+A  全选\nDelete  移除所选项\nF2  重命名\nF5  刷新\nEnter  打开文件\nSpace  暂停 / 继续\nAlt+Home / Alt+End  移到顶部 / 底部"),
     ("Custom...", "自定义..."),
     ("DRM-protected content is not supported.", "不支持受 DRM 保护的内容。"),
     ("Dark", "深色"),
@@ -11218,7 +11226,7 @@ static ZH: &[(&str, &str)] = &[
     ("Playlist items must look like 1-10,15.", "播放列表项格式应类似 1-10,15。"),
     ("Preparing resolutions...", "正在准备分辨率..."),
     ("Preparing the download...", "正在准备下载..."),
-    ("Press Ctrl+N for a new download or drop a link on the window. Even in the background, Ctrl+Shift+D adds the clipboard's link. In the browser, the SSDownload button over a video lets you pick the quality.", "按 Ctrl+N 新建下载，或将链接拖到窗口。即使处于后台，Ctrl+Shift+D 也可添加剪贴板中的链接。在浏览器中，视频上的 SSDownload 按钮可选择画质。"),
+    ("Press Ctrl+N for a new download or drop a link on the window. In the browser, the SSDownload button over a video lets you pick the quality.", "按 Ctrl+N 新建下载，或将链接拖到窗口。在浏览器中，视频上的 SSDownload 按钮可选择画质。"),
     ("Press Ctrl+N for a new download.", "按 Ctrl+N 新建下载。"),
     ("Priority", "优先级"),
     ("Priority:", "优先级："),
@@ -11317,10 +11325,10 @@ static ZH: &[(&str, &str)] = &[
     ("SSDownload setup", "SSDownload 安装"),
     ("SSDownload update", "SSDownload 更新"),
     ("SSDownload update error", "SSDownload 更新错误"),
-    ("Safely extracting the verified LGPL archive", "正在安全解压已验证的 LGPL 压缩包"),
     ("Safely extracting the verified archive", "正在安全解压已验证的压缩包"),
     ("Save", "保存"),
     ("Save policy", "保存策略"),
+    ("Saving the downloads.", "正在保存下载。"),
     ("Scan site links", "扫描网站链接"),
     ("Scan within limits", "在限制范围内扫描"),
     ("Schedule", "计划"),
@@ -11451,6 +11459,7 @@ static ZH: &[(&str, &str)] = &[
     ("The active tool manifest could not be replaced atomically", "无法原子替换活动工具清单"),
     ("The active-job limit for this server is reached.", "已达此服务器的活动任务上限。"),
     ("The active-job or queue concurrency limit is reached.", "已达活动任务或队列并发上限。"),
+    ("The address could not be copied to the clipboard.", "无法将地址复制到剪贴板。"),
     ("The address is invalid or unsupported", "地址无效或不受支持"),
     ("The alert window class could not be registered", "无法注册警报窗口类"),
     ("The analysis has no resolution information.", "分析结果没有分辨率信息。"),
@@ -11541,7 +11550,6 @@ static ZH: &[(&str, &str)] = &[
     ("The connection timed out", "连接超时"),
     ("The connection was reset by the peer", "连接被对端重置"),
     ("The converter archive could not be extracted", "无法解压转换器压缩包"),
-    ("The converter release does not include an upstream SHA-256 checksum file", "转换器版本不包含上游 SHA-256 校验和文件"),
     ("The converter version information could not be retrieved", "无法获取转换器版本信息"),
     ("The converter was not found in its archive", "压缩包中未找到转换器"),
     ("The cookie folder could not be created", "无法创建 Cookie 文件夹"),
@@ -11578,7 +11586,6 @@ static ZH: &[(&str, &str)] = &[
     ("The downloaded installer is not a valid Windows installer package.", "下载的安装程序不是有效的 Windows 安装程序包。"),
     ("The downloaded installer's SHA-256 does not match", "下载的安装程序的 SHA-256 不匹配"),
     ("The downloaded stream has no readable audio", "下载的流没有可读取的音频"),
-    ("The dropped text files exceed the combined 1 MiB limit.", "拖入的文本文件超过合计 1 MiB 限制。"),
     ("The embedded public key is invalid", "内嵌的公钥无效"),
     ("The embedded public key is not 32 bytes", "内嵌的公钥不是 32 字节"),
     ("The embedded public key is not an Ed25519 key", "内嵌的公钥不是 Ed25519 密钥"),
@@ -11661,6 +11668,7 @@ static ZH: &[(&str, &str)] = &[
     ("The libcurl socket lifecycle hook could not be enabled", "无法启用 libcurl 套接字生命周期钩子"),
     ("The list file exceeds the 8 MiB limit.", "列表文件超出 8 MiB 限制。"),
     ("The live recording was finished, but nothing had been recorded yet", "直播录制已结束，但尚未录制到任何内容"),
+    ("The live source did not come back; the file holds what was recorded until then", "直播源未恢复；文件包含此前录制的内容"),
     ("The local communication thread could not be started", "无法启动本地通信线程"),
     ("The local media proxy address could not be read", "无法读取本地媒体代理地址"),
     ("The local media proxy could not be set to listening mode", "无法将本地媒体代理设为监听模式"),
@@ -12103,8 +12111,8 @@ static ZH: &[(&str, &str)] = &[
     ("Video", "视频"),
     ("Video - quality, tracks, subtitles", "视频 - 画质、轨道、字幕"),
     ("Video and audio inspection is disabled for your usage purpose.", "当前使用用途已禁用视频和音频检测。"),
-    ("Video and audio support could not be downloaded · Tools > Install media support", "无法下载视频和音频支持 · 工具 > 安装媒体支持"),
-    ("Video and audio support could not be downloaded. Try again via Tools > Install media support.", "无法下载视频和音频支持。请通过 工具 > 安装媒体支持 重试。"),
+    ("Video and audio support could not be installed or updated · Tools > Install or update media support", "无法安装或更新视频和音频支持 · 工具 > 安装或更新媒体支持"),
+    ("Video and audio support could not be installed or updated. Try again via Tools > Install or update media support.", "无法安装或更新视频和音频支持。请通过 工具 > 安装或更新媒体支持 重试。"),
     ("Video and audio support is not ready yet; the app downloads the required components itself.", "视频和音频支持尚未就绪；应用会自行下载所需组件。"),
     ("Video and audio support is ready.", "视频和音频支持已就绪。"),
     ("Video download", "视频下载"),
@@ -12493,14 +12501,14 @@ macro_rules! __ui_template_ar {
     ("SSDownload is up to date; version {0} is in use.") => {
         "SSDownload محدَّث؛ الإصدار {0} قيد الاستخدام."
     };
+    ("SSDownload shuts down the computer in {time}") => {
+        "يوقف SSDownload تشغيل الكمبيوتر بعد {time}"
+    };
     ("SSDownload started but local communication did not become ready: {first_error}") => {
         "بدأ SSDownload لكن الاتصال المحلي لم يصبح جاهزًا: {first_error}"
     };
     ("SSDownload tour ({0}/{1})") => {
         "جولة SSDownload ({0}/{1})"
-    };
-    ("SSDownload {0} is installing. The application will restart shortly. The installer file will move to the quarantine folder when the application reopens.") => {
-        "جارٍ تثبيت SSDownload {0}. سيُعاد تشغيل التطبيق قريبًا. سيُنقل ملف المثبّت إلى مجلد العزل عند إعادة فتح التطبيق."
     };
     ("SSDownload {new} is available. You have {current}.") => {
         "SSDownload {new} متاح. لديك الإصدار {current}."
@@ -12516,6 +12524,9 @@ macro_rules! __ui_template_ar {
     };
     ("Segment {0} of the {1} stream failed (attempts: {2})") => {
         "فشل المقطع {0} من بث {1} (عدد المحاولات: {2})"
+    };
+    ("Segments the source no longer had are missing in the recording: {0}") => {
+        "التسجيل تنقصه مقاطع لم تعد متوفرة لدى المصدر: {0}"
     };
     ("Settings could not be saved: {e:#}") => {
         "تعذّر حفظ الإعدادات: {e:#}"
@@ -12535,6 +12546,9 @@ macro_rules! __ui_template_ar {
     ("Speed limit for the {0} selected downloads (KiB/s, 0 = global limit):") => {
         "حد السرعة للتنزيلات المحددة: {0} (KiB/s، 0 = الحد العام):"
     };
+    ("Starting in {time}: {program}") => {
+        "البدء بعد {time}: {program}"
+    };
     ("Startup setting could not be applied: {error}") => {
         "تعذّر تطبيق إعداد بدء التشغيل: {error}"
     };
@@ -12550,8 +12564,8 @@ macro_rules! __ui_template_ar {
     ("The SSDownload browser extension is older than this app (the extension speaks protocol {version}, the app {supported}). The browser updates it on its own; to update it now, turn on Developer mode on the browser's extensions page and click Update.") => {
         "إضافة SSDownload للمتصفح أقدم من هذا التطبيق (بروتوكول الإضافة: {version}، وبروتوكول التطبيق: {supported}). يحدّثها المتصفح تلقائيًا؛ ولتحديثها الآن، فعّل «وضع مطوّر البرامج» في صفحة الإضافات، ثم انقر «تحديث»."
     };
-    ("The SSDownload{version} update could not be installed; the current version was restarted.\n\nReason: {reason}\n\nYou can retry the update from the Help menu.") => {
-        "تعذّر تثبيت تحديث SSDownload{version}؛ تمت إعادة تشغيل الإصدار الحالي.\n\nالسبب: {reason}\n\nيمكنك إعادة محاولة التحديث من قائمة المساعدة."
+    ("The SSDownload{version} update could not be installed; the current version stays in use.\n\nReason: {reason}\n\nYou can retry the update from the Help menu.") => {
+        "تعذّر تثبيت تحديث SSDownload{version}؛ يبقى الإصدار الحالي قيد الاستخدام.\n\nالسبب: {reason}\n\nيمكنك إعادة محاولة التحديث من قائمة المساعدة."
     };
     ("The Windows download source mark could not be written: {0}") => {
         "تعذّرت كتابة علامة مصدر تنزيل Windows: {0}"
@@ -12787,6 +12801,9 @@ macro_rules! __ui_template_ar {
     ("The recorded part of the live stream could not be written to a file: {0}") => {
         "تعذّرت كتابة الجزء المسجَّل من البث المباشر إلى ملف: {0}"
     };
+    ("The recording was interrupted; at these points a part of the stream can be missing or repeated: {0}") => {
+        "انقطع التسجيل؛ قد يكون جزء من البث مفقودًا أو مكررًا عند هذه النقاط: {0}"
+    };
     ("The report folder could not be opened: {error:#}") => {
         "تعذّر فتح مجلد التقرير: {error:#}"
     };
@@ -12828,6 +12845,9 @@ macro_rules! __ui_template_ar {
     };
     ("The setup helper could not be started: {error}") => {
         "تعذّر بدء أداة مساعدة الإعداد: {error}"
+    };
+    ("The source also has manual subtitles in {0}, so the automatic ones cannot be downloaded together with another manual subtitle. Choose the manual subtitles for {0}.") => {
+        "يحتوي المصدر أيضًا على ترجمة يدوية بلغة {0}، لذلك لا يمكن تنزيل الترجمة التلقائية مع ترجمة يدوية أخرى. اختر الترجمة اليدوية للغة {0}."
     };
     ("The source kept dropping fragments; the stream was restarted {0} times and integrity could not be ensured. Try the source again later.") => {
         "استمر المصدر في إسقاط المقاطع؛ أُعيد بدء البث {0} مرة ولم يمكن ضمان السلامة. جرّب المصدر مرة أخرى لاحقًا."
@@ -12888,6 +12908,12 @@ macro_rules! __ui_template_ar {
     };
     ("The {0} queue has finished.") => {
         "انتهت قائمة الانتظار {0}."
+    };
+    ("These playlist items are missing: {0}") => {
+        "عناصر القائمة هذه مفقودة: {0}"
+    };
+    ("These playlist items do not have all chosen subtitles: {0}") => {
+        "عناصر القائمة هذه لا تحتوي على كل الترجمات المختارة: {0}"
     };
     ("This SSDownload app is older than the browser extension (the extension speaks protocol {version}, the app {supported}). Update the app: Help → Check for updates.") => {
         "تطبيق SSDownload هذا أقدم من إضافة المتصفح (بروتوكول الإضافة: {version}، وبروتوكول التطبيق: {supported}). حدّث التطبيق: المساعدة ← التحقق من التحديثات."
@@ -12988,6 +13014,9 @@ macro_rules! __ui_template_ar {
     ("{0} was modified or corrupted") => {
         "تم تعديل {0} أو إتلافه"
     };
+    ("{0}%") => {
+        "{0}%"
+    };
     ("{0}{1}{2}\r\nSource: {3}{live_note}{playlist_note}{status}") => {
         "{0}{1}{2}\r\nالمصدر: {3}{live_note}{playlist_note}{status}"
     };
@@ -13011,6 +13040,9 @@ macro_rules! __ui_template_ar {
     };
     ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
         "العناوين الموجودة بالفعل في قائمة التنزيلات: {duplicates}.\n\nهل تريد استخدام المهام الموجودة، أم تنزيل نسخ جديدة؟"
+    };
+    ("{error:#} · If the site used to work, get the newest components with Tools > Install or update media support.") => {
+        "{error:#} · إذا كان الموقع يعمل سابقًا، فاحصل على أحدث المكونات عبر الأدوات > تثبيت دعم الوسائط أو تحديثه."
     };
     ("{id}: not in the queue\r\n") => {
         "{id}: ليست في قائمة الانتظار\r\n"
@@ -13392,14 +13424,14 @@ macro_rules! __ui_template_es {
     ("SSDownload is up to date; version {0} is in use.") => {
         "SSDownload está actualizado; la versión {0} está en uso."
     };
+    ("SSDownload shuts down the computer in {time}") => {
+        "SSDownload apagará el equipo en {time}"
+    };
     ("SSDownload started but local communication did not become ready: {first_error}") => {
         "SSDownload se inició, pero la comunicación local no estuvo lista: {first_error}"
     };
     ("SSDownload tour ({0}/{1})") => {
         "Recorrido de SSDownload ({0}/{1})"
-    };
-    ("SSDownload {0} is installing. The application will restart shortly. The installer file will move to the quarantine folder when the application reopens.") => {
-        "Se está instalando SSDownload {0}. La aplicación se reiniciará en breve. El archivo del instalador se moverá a la carpeta de cuarentena cuando la aplicación se vuelva a abrir."
     };
     ("SSDownload {new} is available. You have {current}.") => {
         "SSDownload {new} está disponible. Tiene la versión {current}."
@@ -13415,6 +13447,9 @@ macro_rules! __ui_template_es {
     };
     ("Segment {0} of the {1} stream failed (attempts: {2})") => {
         "No se pudo descargar el segmento {0} del flujo {1} (intentos: {2})"
+    };
+    ("Segments the source no longer had are missing in the recording: {0}") => {
+        "Faltan en la grabación segmentos que el origen ya no tenía: {0}"
     };
     ("Settings could not be saved: {e:#}") => {
         "No se pudo guardar la configuración: {e:#}"
@@ -13434,6 +13469,9 @@ macro_rules! __ui_template_es {
     ("Speed limit for the {0} selected downloads (KiB/s, 0 = global limit):") => {
         "Límite de velocidad para las {0} descargas seleccionadas (KiB/s, 0 = límite global):"
     };
+    ("Starting in {time}: {program}") => {
+        "Se iniciará en {time}: {program}"
+    };
     ("Startup setting could not be applied: {error}") => {
         "No se pudo aplicar la configuración de inicio: {error}"
     };
@@ -13449,8 +13487,8 @@ macro_rules! __ui_template_es {
     ("The SSDownload browser extension is older than this app (the extension speaks protocol {version}, the app {supported}). The browser updates it on its own; to update it now, turn on Developer mode on the browser's extensions page and click Update.") => {
         "La extensión del navegador SSDownload es más antigua que esta aplicación (la extensión usa el protocolo {version}, la aplicación {supported}). El navegador la actualiza por sí mismo; para actualizarla ahora, activar el Modo de desarrollador en la página de extensiones del navegador y hacer clic en Actualizar."
     };
-    ("The SSDownload{version} update could not be installed; the current version was restarted.\n\nReason: {reason}\n\nYou can retry the update from the Help menu.") => {
-        "No se pudo instalar la actualización de SSDownload{version}; se reinició la versión actual.\n\nMotivo: {reason}\n\nSe puede reintentar la actualización desde el menú Ayuda."
+    ("The SSDownload{version} update could not be installed; the current version stays in use.\n\nReason: {reason}\n\nYou can retry the update from the Help menu.") => {
+        "No se pudo instalar la actualización de SSDownload{version}; la versión actual sigue en uso.\n\nMotivo: {reason}\n\nSe puede reintentar la actualización desde el menú Ayuda."
     };
     ("The Windows download source mark could not be written: {0}") => {
         "No se pudo escribir la marca de origen de descarga de Windows: {0}"
@@ -13686,6 +13724,9 @@ macro_rules! __ui_template_es {
     ("The recorded part of the live stream could not be written to a file: {0}") => {
         "No se pudo escribir en un archivo la parte grabada del flujo en directo: {0}"
     };
+    ("The recording was interrupted; at these points a part of the stream can be missing or repeated: {0}") => {
+        "La grabación se interrumpió; en estos puntos puede faltar o repetirse una parte de la emisión: {0}"
+    };
     ("The report folder could not be opened: {error:#}") => {
         "No se pudo abrir la carpeta de informes: {error:#}"
     };
@@ -13727,6 +13768,9 @@ macro_rules! __ui_template_es {
     };
     ("The setup helper could not be started: {error}") => {
         "No se ha podido iniciar el asistente de instalación: {error}"
+    };
+    ("The source also has manual subtitles in {0}, so the automatic ones cannot be downloaded together with another manual subtitle. Choose the manual subtitles for {0}.") => {
+        "El origen también tiene subtítulos manuales en {0}, por lo que los automáticos no se pueden descargar junto con otro subtítulo manual. Elija los subtítulos manuales para {0}."
     };
     ("The source kept dropping fragments; the stream was restarted {0} times and integrity could not be ensured. Try the source again later.") => {
         "El origen seguía perdiendo fragmentos; el flujo se ha reiniciado {0} veces y no se ha podido garantizar la integridad. Volver a intentarlo con el origen más tarde."
@@ -13787,6 +13831,12 @@ macro_rules! __ui_template_es {
     };
     ("The {0} queue has finished.") => {
         "La cola {0} ha terminado."
+    };
+    ("These playlist items are missing: {0}") => {
+        "Faltan estos elementos de la lista: {0}"
+    };
+    ("These playlist items do not have all chosen subtitles: {0}") => {
+        "Estos elementos de la lista no tienen todos los subtítulos elegidos: {0}"
     };
     ("This SSDownload app is older than the browser extension (the extension speaks protocol {version}, the app {supported}). Update the app: Help → Check for updates.") => {
         "Esta aplicación SSDownload es más antigua que la extensión del navegador (la extensión usa el protocolo {version}, la aplicación {supported}). Actualizar la aplicación: Ayuda → Buscar actualizaciones."
@@ -13887,6 +13937,9 @@ macro_rules! __ui_template_es {
     ("{0} was modified or corrupted") => {
         "{0} se ha modificado o está dañado"
     };
+    ("{0}%") => {
+        "{0} %"
+    };
     ("{0}{1}{2}\r\nSource: {3}{live_note}{playlist_note}{status}") => {
         "{0}{1}{2}\r\nOrigen: {3}{live_note}{playlist_note}{status}"
     };
@@ -13910,6 +13963,9 @@ macro_rules! __ui_template_es {
     };
     ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
         "{duplicates} direcciones ya están en la lista de descargas.\n\n¿Usar las tareas existentes o descargar copias nuevas?"
+    };
+    ("{error:#} · If the site used to work, get the newest components with Tools > Install or update media support.") => {
+        "{error:#} · Si el sitio funcionaba antes, obtenga los componentes más recientes desde Herramientas > Instalar o actualizar compatibilidad multimedia."
     };
     ("{id}: not in the queue\r\n") => {
         "{id}: no está en la cola\r\n"
@@ -14291,14 +14347,14 @@ macro_rules! __ui_template_pt {
     ("SSDownload is up to date; version {0} is in use.") => {
         "O SSDownload está atualizado; a versão {0} está em uso."
     };
+    ("SSDownload shuts down the computer in {time}") => {
+        "O computador será desligado em {time}"
+    };
     ("SSDownload started but local communication did not become ready: {first_error}") => {
         "O SSDownload foi iniciado, mas a comunicação local não ficou pronta: {first_error}"
     };
     ("SSDownload tour ({0}/{1})") => {
         "Tour do SSDownload ({0}/{1})"
-    };
-    ("SSDownload {0} is installing. The application will restart shortly. The installer file will move to the quarantine folder when the application reopens.") => {
-        "O SSDownload {0} está sendo instalado. O aplicativo será reiniciado em breve. O arquivo do instalador será movido para a pasta de quarentena quando o aplicativo for reaberto."
     };
     ("SSDownload {new} is available. You have {current}.") => {
         "SSDownload {new} está disponível. Você usa a versão {current}."
@@ -14314,6 +14370,9 @@ macro_rules! __ui_template_pt {
     };
     ("Segment {0} of the {1} stream failed (attempts: {2})") => {
         "O segmento {0} do fluxo {1} falhou (tentativas: {2})"
+    };
+    ("Segments the source no longer had are missing in the recording: {0}") => {
+        "Faltam na gravação segmentos que a origem já não tinha: {0}"
     };
     ("Settings could not be saved: {e:#}") => {
         "Não foi possível salvar as configurações: {e:#}"
@@ -14333,6 +14392,9 @@ macro_rules! __ui_template_pt {
     ("Speed limit for the {0} selected downloads (KiB/s, 0 = global limit):") => {
         "Limite de velocidade para os {0} downloads selecionados (KiB/s, 0 = limite geral):"
     };
+    ("Starting in {time}: {program}") => {
+        "Iniciando em {time}: {program}"
+    };
     ("Startup setting could not be applied: {error}") => {
         "A configuração de inicialização não pôde ser aplicada: {error}"
     };
@@ -14348,8 +14410,8 @@ macro_rules! __ui_template_pt {
     ("The SSDownload browser extension is older than this app (the extension speaks protocol {version}, the app {supported}). The browser updates it on its own; to update it now, turn on Developer mode on the browser's extensions page and click Update.") => {
         "A extensão do navegador SSDownload é mais antiga que este aplicativo (a extensão usa o protocolo {version}; o aplicativo, o {supported}). O navegador a atualiza sozinho; para atualizá-la agora, ative o Modo do desenvolvedor na página de extensões do navegador e clique em Atualizar."
     };
-    ("The SSDownload{version} update could not be installed; the current version was restarted.\n\nReason: {reason}\n\nYou can retry the update from the Help menu.") => {
-        "A atualização do SSDownload{version} não pôde ser instalada; a versão atual foi reiniciada.\n\nMotivo: {reason}\n\nVocê pode tentar a atualização novamente pelo menu Ajuda."
+    ("The SSDownload{version} update could not be installed; the current version stays in use.\n\nReason: {reason}\n\nYou can retry the update from the Help menu.") => {
+        "A atualização do SSDownload{version} não pôde ser instalada; a versão atual continua em uso.\n\nMotivo: {reason}\n\nVocê pode tentar a atualização novamente pelo menu Ajuda."
     };
     ("The Windows download source mark could not be written: {0}") => {
         "Não foi possível gravar a marca de origem do download do Windows: {0}"
@@ -14585,6 +14647,9 @@ macro_rules! __ui_template_pt {
     ("The recorded part of the live stream could not be written to a file: {0}") => {
         "Não foi possível gravar em um arquivo a parte gravada da transmissão ao vivo: {0}"
     };
+    ("The recording was interrupted; at these points a part of the stream can be missing or repeated: {0}") => {
+        "A gravação foi interrompida; nestes pontos uma parte da transmissão pode faltar ou se repetir: {0}"
+    };
     ("The report folder could not be opened: {error:#}") => {
         "Não foi possível abrir a pasta do relatório: {error:#}"
     };
@@ -14626,6 +14691,9 @@ macro_rules! __ui_template_pt {
     };
     ("The setup helper could not be started: {error}") => {
         "Não foi possível iniciar o auxiliar de configuração: {error}"
+    };
+    ("The source also has manual subtitles in {0}, so the automatic ones cannot be downloaded together with another manual subtitle. Choose the manual subtitles for {0}.") => {
+        "A origem também tem legendas manuais em {0}, portanto as automáticas não podem ser baixadas junto com outra legenda manual. Escolha as legendas manuais para {0}."
     };
     ("The source kept dropping fragments; the stream was restarted {0} times and integrity could not be ensured. Try the source again later.") => {
         "A fonte continuou perdendo segmentos; o fluxo foi reiniciado {0} vezes e a integridade não pôde ser garantida. Tente a fonte novamente mais tarde."
@@ -14686,6 +14754,12 @@ macro_rules! __ui_template_pt {
     };
     ("The {0} queue has finished.") => {
         "A fila {0} foi concluída."
+    };
+    ("These playlist items are missing: {0}") => {
+        "Faltam estes itens da playlist: {0}"
+    };
+    ("These playlist items do not have all chosen subtitles: {0}") => {
+        "Estes itens da playlist não têm todas as legendas escolhidas: {0}"
     };
     ("This SSDownload app is older than the browser extension (the extension speaks protocol {version}, the app {supported}). Update the app: Help → Check for updates.") => {
         "Este aplicativo SSDownload é mais antigo que a extensão do navegador (a extensão usa o protocolo {version}; o aplicativo, o {supported}). Atualize o aplicativo: Ajuda → Verificar atualizações."
@@ -14786,6 +14860,9 @@ macro_rules! __ui_template_pt {
     ("{0} was modified or corrupted") => {
         "{0} foi modificado ou corrompido"
     };
+    ("{0}%") => {
+        "{0}%"
+    };
     ("{0}{1}{2}\r\nSource: {3}{live_note}{playlist_note}{status}") => {
         "{0}{1}{2}\r\nFonte: {3}{live_note}{playlist_note}{status}"
     };
@@ -14809,6 +14886,9 @@ macro_rules! __ui_template_pt {
     };
     ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
         "{duplicates} endereços já estão na lista de downloads.\n\nUsar as tarefas existentes ou baixar novas cópias?"
+    };
+    ("{error:#} · If the site used to work, get the newest components with Tools > Install or update media support.") => {
+        "{error:#} · Se o site funcionava antes, obtenha os componentes mais recentes em Ferramentas > Instalar ou atualizar suporte a mídia."
     };
     ("{id}: not in the queue\r\n") => {
         "{id}: não está na fila\r\n"
@@ -15190,14 +15270,14 @@ macro_rules! __ui_template_fr {
     ("SSDownload is up to date; version {0} is in use.") => {
         "SSDownload est à jour ; la version {0} est utilisée."
     };
+    ("SSDownload shuts down the computer in {time}") => {
+        "L'ordinateur sera éteint dans {time}"
+    };
     ("SSDownload started but local communication did not become ready: {first_error}") => {
         "SSDownload a démarré mais la communication locale n'a pas été établie : {first_error}"
     };
     ("SSDownload tour ({0}/{1})") => {
         "Visite de SSDownload ({0}/{1})"
-    };
-    ("SSDownload {0} is installing. The application will restart shortly. The installer file will move to the quarantine folder when the application reopens.") => {
-        "SSDownload {0} est en cours d'installation. L'application redémarrera sous peu. Le fichier d'installation sera déplacé dans le dossier de quarantaine à la réouverture de l'application."
     };
     ("SSDownload {new} is available. You have {current}.") => {
         "SSDownload {new} est disponible. Vous utilisez la version {current}."
@@ -15213,6 +15293,9 @@ macro_rules! __ui_template_fr {
     };
     ("Segment {0} of the {1} stream failed (attempts: {2})") => {
         "Le segment {0} du flux {1} a échoué (tentatives : {2})"
+    };
+    ("Segments the source no longer had are missing in the recording: {0}") => {
+        "Il manque dans l'enregistrement des segments que la source n'avait plus : {0}"
     };
     ("Settings could not be saved: {e:#}") => {
         "Les paramètres n'ont pas pu être enregistrés : {e:#}"
@@ -15232,6 +15315,9 @@ macro_rules! __ui_template_fr {
     ("Speed limit for the {0} selected downloads (KiB/s, 0 = global limit):") => {
         "Limite de vitesse pour les {0} téléchargements sélectionnés (KiB/s, 0 = limite globale) :"
     };
+    ("Starting in {time}: {program}") => {
+        "Démarrage dans {time} : {program}"
+    };
     ("Startup setting could not be applied: {error}") => {
         "Le paramètre de démarrage n'a pas pu être appliqué : {error}"
     };
@@ -15247,8 +15333,8 @@ macro_rules! __ui_template_fr {
     ("The SSDownload browser extension is older than this app (the extension speaks protocol {version}, the app {supported}). The browser updates it on its own; to update it now, turn on Developer mode on the browser's extensions page and click Update.") => {
         "L’extension SSDownload du navigateur est plus ancienne que cette application (l’extension utilise le protocole {version}, l’application le protocole {supported}). Le navigateur la met à jour de lui-même ; pour la mettre à jour tout de suite, activez « Mode développeur » sur la page des extensions du navigateur, puis cliquez sur « Mettre à jour »."
     };
-    ("The SSDownload{version} update could not be installed; the current version was restarted.\n\nReason: {reason}\n\nYou can retry the update from the Help menu.") => {
-        "La mise à jour SSDownload{version} n'a pas pu être installée ; la version actuelle a été redémarrée.\n\nRaison : {reason}\n\nVous pouvez réessayer la mise à jour depuis le menu Aide."
+    ("The SSDownload{version} update could not be installed; the current version stays in use.\n\nReason: {reason}\n\nYou can retry the update from the Help menu.") => {
+        "La mise à jour SSDownload{version} n'a pas pu être installée ; la version actuelle reste utilisée.\n\nRaison : {reason}\n\nVous pouvez réessayer la mise à jour depuis le menu Aide."
     };
     ("The Windows download source mark could not be written: {0}") => {
         "La marque de source de téléchargement Windows n'a pas pu être écrite : {0}"
@@ -15484,6 +15570,9 @@ macro_rules! __ui_template_fr {
     ("The recorded part of the live stream could not be written to a file: {0}") => {
         "La partie enregistrée du direct n'a pas pu être écrite dans un fichier : {0}"
     };
+    ("The recording was interrupted; at these points a part of the stream can be missing or repeated: {0}") => {
+        "L'enregistrement a été interrompu ; à ces endroits, une partie du flux peut manquer ou se répéter : {0}"
+    };
     ("The report folder could not be opened: {error:#}") => {
         "Le dossier du rapport n'a pas pu être ouvert : {error:#}"
     };
@@ -15525,6 +15614,9 @@ macro_rules! __ui_template_fr {
     };
     ("The setup helper could not be started: {error}") => {
         "L'assistant d'installation n'a pas pu être démarré : {error}"
+    };
+    ("The source also has manual subtitles in {0}, so the automatic ones cannot be downloaded together with another manual subtitle. Choose the manual subtitles for {0}.") => {
+        "La source a aussi des sous-titres manuels en {0} ; les sous-titres automatiques ne peuvent donc pas être téléchargés avec un autre sous-titre manuel. Choisissez les sous-titres manuels pour {0}."
     };
     ("The source kept dropping fragments; the stream was restarted {0} times and integrity could not be ensured. Try the source again later.") => {
         "La source a continuellement perdu des fragments ; le flux a été redémarré {0} fois et l'intégrité n'a pas pu être garantie. Réessayez la source plus tard."
@@ -15585,6 +15677,12 @@ macro_rules! __ui_template_fr {
     };
     ("The {0} queue has finished.") => {
         "La file d'attente {0} est terminée."
+    };
+    ("These playlist items are missing: {0}") => {
+        "Ces éléments de la playlist manquent : {0}"
+    };
+    ("These playlist items do not have all chosen subtitles: {0}") => {
+        "Ces éléments de la playlist n'ont pas tous les sous-titres choisis : {0}"
     };
     ("This SSDownload app is older than the browser extension (the extension speaks protocol {version}, the app {supported}). Update the app: Help → Check for updates.") => {
         "Cette application SSDownload est plus ancienne que l’extension du navigateur (l’extension utilise le protocole {version}, l’application le protocole {supported}). Mettez à jour l’application : Aide → Rechercher les mises à jour."
@@ -15685,6 +15783,9 @@ macro_rules! __ui_template_fr {
     ("{0} was modified or corrupted") => {
         "{0} a été modifié ou corrompu"
     };
+    ("{0}%") => {
+        "{0} %"
+    };
     ("{0}{1}{2}\r\nSource: {3}{live_note}{playlist_note}{status}") => {
         "{0}{1}{2}\r\nSource : {3}{live_note}{playlist_note}{status}"
     };
@@ -15708,6 +15809,9 @@ macro_rules! __ui_template_fr {
     };
     ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
         "{duplicates} adresses figurent déjà dans la liste des téléchargements.\n\nUtiliser les tâches existantes ou télécharger de nouvelles copies ?"
+    };
+    ("{error:#} · If the site used to work, get the newest components with Tools > Install or update media support.") => {
+        "{error:#} · Si le site fonctionnait auparavant, obtenez les composants les plus récents via Outils > Installer ou mettre à jour la prise en charge des médias."
     };
     ("{id}: not in the queue\r\n") => {
         "{id} : absent de la file d'attente\r\n"
@@ -16089,14 +16193,14 @@ macro_rules! __ui_template_de {
     ("SSDownload is up to date; version {0} is in use.") => {
         "SSDownload ist aktuell; Version {0} wird verwendet."
     };
+    ("SSDownload shuts down the computer in {time}") => {
+        "Der Computer wird in {time} ausgeschaltet"
+    };
     ("SSDownload started but local communication did not become ready: {first_error}") => {
         "SSDownload wurde gestartet, die lokale Kommunikation ist aber nicht bereit: {first_error}"
     };
     ("SSDownload tour ({0}/{1})") => {
         "SSDownload-Rundgang ({0}/{1})"
-    };
-    ("SSDownload {0} is installing. The application will restart shortly. The installer file will move to the quarantine folder when the application reopens.") => {
-        "SSDownload {0} wird installiert. Die Anwendung wird in Kürze neu gestartet. Die Installationsdatei wird beim erneuten Öffnen der Anwendung in den Quarantäne-Ordner verschoben."
     };
     ("SSDownload {new} is available. You have {current}.") => {
         "SSDownload {new} ist verfügbar. Sie verwenden {current}."
@@ -16112,6 +16216,9 @@ macro_rules! __ui_template_de {
     };
     ("Segment {0} of the {1} stream failed (attempts: {2})") => {
         "Segment {0} des Streams {1} ist fehlgeschlagen (Versuche: {2})"
+    };
+    ("Segments the source no longer had are missing in the recording: {0}") => {
+        "In der Aufnahme fehlen Segmente, die die Quelle nicht mehr hatte: {0}"
     };
     ("Settings could not be saved: {e:#}") => {
         "Einstellungen konnten nicht gespeichert werden: {e:#}"
@@ -16131,6 +16238,9 @@ macro_rules! __ui_template_de {
     ("Speed limit for the {0} selected downloads (KiB/s, 0 = global limit):") => {
         "Geschwindigkeitslimit für die {0} ausgewählten Downloads (KiB/s, 0 = globales Limit):"
     };
+    ("Starting in {time}: {program}") => {
+        "Start in {time}: {program}"
+    };
     ("Startup setting could not be applied: {error}") => {
         "Die Starteinstellung konnte nicht angewendet werden: {error}"
     };
@@ -16146,8 +16256,8 @@ macro_rules! __ui_template_de {
     ("The SSDownload browser extension is older than this app (the extension speaks protocol {version}, the app {supported}). The browser updates it on its own; to update it now, turn on Developer mode on the browser's extensions page and click Update.") => {
         "Die SSDownload-Browser-Erweiterung ist älter als diese App (die Erweiterung nutzt Protokoll {version}, die App {supported}). Der Browser aktualisiert sie selbst; um sie jetzt zu aktualisieren, aktivieren Sie auf der Erweiterungsseite des Browsers den Entwicklermodus und klicken Sie auf Aktualisieren."
     };
-    ("The SSDownload{version} update could not be installed; the current version was restarted.\n\nReason: {reason}\n\nYou can retry the update from the Help menu.") => {
-        "Das Update auf SSDownload{version} konnte nicht installiert werden; die aktuelle Version wurde neu gestartet.\n\nGrund: {reason}\n\nSie können das Update über das Menü „Hilfe“ erneut versuchen."
+    ("The SSDownload{version} update could not be installed; the current version stays in use.\n\nReason: {reason}\n\nYou can retry the update from the Help menu.") => {
+        "Das Update auf SSDownload{version} konnte nicht installiert werden; die aktuelle Version bleibt in Verwendung.\n\nGrund: {reason}\n\nSie können das Update über das Menü „Hilfe“ erneut versuchen."
     };
     ("The Windows download source mark could not be written: {0}") => {
         "Die Windows-Markierung der Download-Quelle konnte nicht geschrieben werden: {0}"
@@ -16383,6 +16493,9 @@ macro_rules! __ui_template_de {
     ("The recorded part of the live stream could not be written to a file: {0}") => {
         "Der aufgenommene Teil des Live-Streams konnte nicht in eine Datei geschrieben werden: {0}"
     };
+    ("The recording was interrupted; at these points a part of the stream can be missing or repeated: {0}") => {
+        "Die Aufnahme wurde unterbrochen; an diesen Stellen kann ein Teil des Streams fehlen oder doppelt sein: {0}"
+    };
     ("The report folder could not be opened: {error:#}") => {
         "Der Berichtsordner konnte nicht geöffnet werden: {error:#}"
     };
@@ -16424,6 +16537,9 @@ macro_rules! __ui_template_de {
     };
     ("The setup helper could not be started: {error}") => {
         "Der Einrichtungshelfer konnte nicht gestartet werden: {error}"
+    };
+    ("The source also has manual subtitles in {0}, so the automatic ones cannot be downloaded together with another manual subtitle. Choose the manual subtitles for {0}.") => {
+        "Die Quelle hat auch manuelle Untertitel in {0}, daher lassen sich die automatischen nicht zusammen mit einem anderen manuellen Untertitel herunterladen. Wählen Sie für {0} die manuellen Untertitel."
     };
     ("The source kept dropping fragments; the stream was restarted {0} times and integrity could not be ensured. Try the source again later.") => {
         "Die Quelle hat wiederholt Fragmente verloren; der Stream wurde {0} Mal neu gestartet und die Integrität konnte nicht sichergestellt werden. Versuchen Sie es später erneut."
@@ -16484,6 +16600,12 @@ macro_rules! __ui_template_de {
     };
     ("The {0} queue has finished.") => {
         "Die Warteschlange {0} ist abgeschlossen."
+    };
+    ("These playlist items are missing: {0}") => {
+        "Diese Einträge der Playlist fehlen: {0}"
+    };
+    ("These playlist items do not have all chosen subtitles: {0}") => {
+        "Diese Einträge der Playlist haben nicht alle gewählten Untertitel: {0}"
     };
     ("This SSDownload app is older than the browser extension (the extension speaks protocol {version}, the app {supported}). Update the app: Help → Check for updates.") => {
         "Diese SSDownload-App ist älter als die Browser-Erweiterung (die Erweiterung nutzt Protokoll {version}, die App {supported}). Aktualisieren Sie die App: Hilfe → Nach Updates suchen."
@@ -16584,6 +16706,9 @@ macro_rules! __ui_template_de {
     ("{0} was modified or corrupted") => {
         "{0} wurde verändert oder ist beschädigt"
     };
+    ("{0}%") => {
+        "{0} %"
+    };
     ("{0}{1}{2}\r\nSource: {3}{live_note}{playlist_note}{status}") => {
         "{0}{1}{2}\r\nQuelle: {3}{live_note}{playlist_note}{status}"
     };
@@ -16607,6 +16732,9 @@ macro_rules! __ui_template_de {
     };
     ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
         "{duplicates} Adressen befinden sich bereits in der Downloadliste.\n\nVorhandene Aufträge verwenden oder neue Kopien herunterladen?"
+    };
+    ("{error:#} · If the site used to work, get the newest components with Tools > Install or update media support.") => {
+        "{error:#} · Wenn die Website früher funktioniert hat, holen Sie die neuesten Komponenten über Extras > Medienunterstützung installieren oder aktualisieren."
     };
     ("{id}: not in the queue\r\n") => {
         "{id}: nicht in der Warteschlange\r\n"
@@ -16988,14 +17116,14 @@ macro_rules! __ui_template_id {
     ("SSDownload is up to date; version {0} is in use.") => {
         "SSDownload sudah mutakhir; versi {0} sedang digunakan."
     };
+    ("SSDownload shuts down the computer in {time}") => {
+        "Komputer dimatikan dalam {time}"
+    };
     ("SSDownload started but local communication did not become ready: {first_error}") => {
         "SSDownload dimulai tetapi komunikasi lokal tidak menjadi siap: {first_error}"
     };
     ("SSDownload tour ({0}/{1})") => {
         "Tur SSDownload ({0}/{1})"
-    };
-    ("SSDownload {0} is installing. The application will restart shortly. The installer file will move to the quarantine folder when the application reopens.") => {
-        "SSDownload {0} sedang dipasang. Aplikasi akan segera dimulai ulang. File penginstal akan dipindahkan ke folder karantina saat aplikasi dibuka kembali."
     };
     ("SSDownload {new} is available. You have {current}.") => {
         "SSDownload {new} tersedia. Anda memiliki {current}."
@@ -17011,6 +17139,9 @@ macro_rules! __ui_template_id {
     };
     ("Segment {0} of the {1} stream failed (attempts: {2})") => {
         "Segmen {0} dari aliran {1} gagal (percobaan: {2})"
+    };
+    ("Segments the source no longer had are missing in the recording: {0}") => {
+        "Segmen yang sudah tidak ada di sumber hilang dari rekaman: {0}"
     };
     ("Settings could not be saved: {e:#}") => {
         "Pengaturan tidak dapat disimpan: {e:#}"
@@ -17030,6 +17161,9 @@ macro_rules! __ui_template_id {
     ("Speed limit for the {0} selected downloads (KiB/s, 0 = global limit):") => {
         "Batas kecepatan untuk {0} unduhan yang dipilih (KiB/s, 0 = batas global):"
     };
+    ("Starting in {time}: {program}") => {
+        "Mulai dalam {time}: {program}"
+    };
     ("Startup setting could not be applied: {error}") => {
         "Pengaturan startup tidak dapat diterapkan: {error}"
     };
@@ -17045,8 +17179,8 @@ macro_rules! __ui_template_id {
     ("The SSDownload browser extension is older than this app (the extension speaks protocol {version}, the app {supported}). The browser updates it on its own; to update it now, turn on Developer mode on the browser's extensions page and click Update.") => {
         "Ekstensi browser SSDownload lebih lama daripada aplikasi ini (ekstensi menggunakan protokol {version}, aplikasi {supported}). Browser memperbaruinya sendiri; untuk memperbarui sekarang, aktifkan Developer mode di halaman ekstensi browser dan klik Update."
     };
-    ("The SSDownload{version} update could not be installed; the current version was restarted.\n\nReason: {reason}\n\nYou can retry the update from the Help menu.") => {
-        "Pembaruan SSDownload{version} tidak dapat dipasang; versi saat ini dimulai ulang.\n\nAlasan: {reason}\n\nAnda dapat mencoba lagi pembaruan dari menu Bantuan."
+    ("The SSDownload{version} update could not be installed; the current version stays in use.\n\nReason: {reason}\n\nYou can retry the update from the Help menu.") => {
+        "Pembaruan SSDownload{version} tidak dapat dipasang; versi saat ini tetap digunakan.\n\nAlasan: {reason}\n\nAnda dapat mencoba lagi pembaruan dari menu Bantuan."
     };
     ("The Windows download source mark could not be written: {0}") => {
         "Tanda sumber unduhan Windows tidak dapat ditulis: {0}"
@@ -17282,6 +17416,9 @@ macro_rules! __ui_template_id {
     ("The recorded part of the live stream could not be written to a file: {0}") => {
         "Bagian aliran langsung yang direkam tidak dapat ditulis ke file: {0}"
     };
+    ("The recording was interrupted; at these points a part of the stream can be missing or repeated: {0}") => {
+        "Rekaman terputus; pada titik-titik ini sebagian siaran mungkin hilang atau berulang: {0}"
+    };
     ("The report folder could not be opened: {error:#}") => {
         "Folder laporan tidak dapat dibuka: {error:#}"
     };
@@ -17323,6 +17460,9 @@ macro_rules! __ui_template_id {
     };
     ("The setup helper could not be started: {error}") => {
         "Pembantu penyiapan tidak dapat dimulai: {error}"
+    };
+    ("The source also has manual subtitles in {0}, so the automatic ones cannot be downloaded together with another manual subtitle. Choose the manual subtitles for {0}.") => {
+        "Sumber juga memiliki subtitle manual dalam {0}, jadi subtitle otomatis tidak dapat diunduh bersama subtitle manual lain. Pilih subtitle manual untuk {0}."
     };
     ("The source kept dropping fragments; the stream was restarted {0} times and integrity could not be ensured. Try the source again later.") => {
         "Sumber terus menjatuhkan fragmen; aliran dimulai ulang {0} kali dan integritas tidak dapat dipastikan. Coba sumber lagi nanti."
@@ -17383,6 +17523,12 @@ macro_rules! __ui_template_id {
     };
     ("The {0} queue has finished.") => {
         "Antrean {0} telah selesai."
+    };
+    ("These playlist items are missing: {0}") => {
+        "Item playlist ini tidak ada: {0}"
+    };
+    ("These playlist items do not have all chosen subtitles: {0}") => {
+        "Item playlist ini tidak memiliki semua subtitle yang dipilih: {0}"
     };
     ("This SSDownload app is older than the browser extension (the extension speaks protocol {version}, the app {supported}). Update the app: Help → Check for updates.") => {
         "Aplikasi SSDownload ini lebih lama daripada ekstensi browser (ekstensi menggunakan protokol {version}, aplikasi {supported}). Perbarui aplikasi: Bantuan → Periksa pembaruan."
@@ -17483,6 +17629,9 @@ macro_rules! __ui_template_id {
     ("{0} was modified or corrupted") => {
         "{0} dimodifikasi atau rusak"
     };
+    ("{0}%") => {
+        "{0}%"
+    };
     ("{0}{1}{2}\r\nSource: {3}{live_note}{playlist_note}{status}") => {
         "{0}{1}{2}\r\nSumber: {3}{live_note}{playlist_note}{status}"
     };
@@ -17506,6 +17655,9 @@ macro_rules! __ui_template_id {
     };
     ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
         "{duplicates} alamat sudah ada di daftar unduhan.\n\nGunakan tugas yang ada, atau unduh salinan baru?"
+    };
+    ("{error:#} · If the site used to work, get the newest components with Tools > Install or update media support.") => {
+        "{error:#} · Jika situs ini dulu berfungsi, dapatkan komponen terbaru melalui Alat > Pasang atau perbarui dukungan media."
     };
     ("{id}: not in the queue\r\n") => {
         "{id}: tidak ada di antrean\r\n"
@@ -17887,14 +18039,14 @@ macro_rules! __ui_template_ro {
     ("SSDownload is up to date; version {0} is in use.") => {
         "SSDownload este actualizat; versiunea {0} este în uz."
     };
+    ("SSDownload shuts down the computer in {time}") => {
+        "SSDownload oprește computerul în {time}"
+    };
     ("SSDownload started but local communication did not become ready: {first_error}") => {
         "SSDownload a pornit, dar comunicația locală nu a devenit disponibilă: {first_error}"
     };
     ("SSDownload tour ({0}/{1})") => {
         "Turul SSDownload ({0}/{1})"
-    };
-    ("SSDownload {0} is installing. The application will restart shortly. The installer file will move to the quarantine folder when the application reopens.") => {
-        "SSDownload {0} se instalează. Aplicația se va reporni în scurt timp. Fișierul de instalare va fi mutat în dosarul de carantină la redeschiderea aplicației."
     };
     ("SSDownload {new} is available. You have {current}.") => {
         "SSDownload {new} este disponibil. Aveți {current}."
@@ -17910,6 +18062,9 @@ macro_rules! __ui_template_ro {
     };
     ("Segment {0} of the {1} stream failed (attempts: {2})") => {
         "Segmentul {0} al fluxului {1} a eșuat (încercări: {2})"
+    };
+    ("Segments the source no longer had are missing in the recording: {0}") => {
+        "Din înregistrare lipsesc segmente pe care sursa nu le mai avea: {0}"
     };
     ("Settings could not be saved: {e:#}") => {
         "Setările nu au putut fi salvate: {e:#}"
@@ -17929,6 +18084,9 @@ macro_rules! __ui_template_ro {
     ("Speed limit for the {0} selected downloads (KiB/s, 0 = global limit):") => {
         "Limită de viteză pentru cele {0} descărcări selectate (KiB/s, 0 = limita globală):"
     };
+    ("Starting in {time}: {program}") => {
+        "Pornește în {time}: {program}"
+    };
     ("Startup setting could not be applied: {error}") => {
         "Setarea de pornire nu a putut fi aplicată: {error}"
     };
@@ -17944,8 +18102,8 @@ macro_rules! __ui_template_ro {
     ("The SSDownload browser extension is older than this app (the extension speaks protocol {version}, the app {supported}). The browser updates it on its own; to update it now, turn on Developer mode on the browser's extensions page and click Update.") => {
         "Extensia de browser SSDownload este mai veche decât această aplicație (extensia folosește protocolul {version}, aplicația {supported}). Browserul o actualizează singur; pentru a o actualiza acum, activați Modul dezvoltator pe pagina de extensii a browserului și faceți clic pe Actualizare."
     };
-    ("The SSDownload{version} update could not be installed; the current version was restarted.\n\nReason: {reason}\n\nYou can retry the update from the Help menu.") => {
-        "Actualizarea SSDownload{version} nu a putut fi instalată; versiunea curentă a fost repornită.\n\nMotiv: {reason}\n\nPuteți reîncerca actualizarea din meniul Ajutor."
+    ("The SSDownload{version} update could not be installed; the current version stays in use.\n\nReason: {reason}\n\nYou can retry the update from the Help menu.") => {
+        "Actualizarea SSDownload{version} nu a putut fi instalată; versiunea curentă rămâne în uz.\n\nMotiv: {reason}\n\nPuteți reîncerca actualizarea din meniul Ajutor."
     };
     ("The Windows download source mark could not be written: {0}") => {
         "Marcajul sursei de descărcare Windows nu a putut fi scris: {0}"
@@ -18181,6 +18339,9 @@ macro_rules! __ui_template_ro {
     ("The recorded part of the live stream could not be written to a file: {0}") => {
         "Partea înregistrată a fluxului live nu a putut fi scrisă într-un fișier: {0}"
     };
+    ("The recording was interrupted; at these points a part of the stream can be missing or repeated: {0}") => {
+        "Înregistrarea a fost întreruptă; în aceste puncte o parte din flux poate lipsi sau se poate repeta: {0}"
+    };
     ("The report folder could not be opened: {error:#}") => {
         "Dosarul raportului nu a putut fi deschis: {error:#}"
     };
@@ -18222,6 +18383,9 @@ macro_rules! __ui_template_ro {
     };
     ("The setup helper could not be started: {error}") => {
         "Asistentul de configurare nu a putut fi pornit: {error}"
+    };
+    ("The source also has manual subtitles in {0}, so the automatic ones cannot be downloaded together with another manual subtitle. Choose the manual subtitles for {0}.") => {
+        "Sursa are și subtitrări manuale în {0}, așa că cele automate nu pot fi descărcate împreună cu altă subtitrare manuală. Alegeți subtitrările manuale pentru {0}."
     };
     ("The source kept dropping fragments; the stream was restarted {0} times and integrity could not be ensured. Try the source again later.") => {
         "Sursa a pierdut în mod repetat fragmente; fluxul a fost repornit de {0} ori și integritatea nu a putut fi asigurată. Încercați din nou sursa mai târziu."
@@ -18282,6 +18446,12 @@ macro_rules! __ui_template_ro {
     };
     ("The {0} queue has finished.") => {
         "Coada {0} s-a încheiat."
+    };
+    ("These playlist items are missing: {0}") => {
+        "Lipsesc aceste elemente din playlist: {0}"
+    };
+    ("These playlist items do not have all chosen subtitles: {0}") => {
+        "Aceste elemente din playlist nu au toate subtitrările alese: {0}"
     };
     ("This SSDownload app is older than the browser extension (the extension speaks protocol {version}, the app {supported}). Update the app: Help → Check for updates.") => {
         "Această aplicație SSDownload este mai veche decât extensia de browser (extensia folosește protocolul {version}, aplicația {supported}). Actualizați aplicația: Ajutor → Verificați actualizările."
@@ -18382,6 +18552,9 @@ macro_rules! __ui_template_ro {
     ("{0} was modified or corrupted") => {
         "{0} a fost modificat sau corupt"
     };
+    ("{0}%") => {
+        "{0} %"
+    };
     ("{0}{1}{2}\r\nSource: {3}{live_note}{playlist_note}{status}") => {
         "{0}{1}{2}\r\nSursă: {3}{live_note}{playlist_note}{status}"
     };
@@ -18405,6 +18578,9 @@ macro_rules! __ui_template_ro {
     };
     ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
         "{duplicates} adrese sunt deja în lista de descărcări.\n\nFolosiți activitățile existente sau descărcați copii noi?"
+    };
+    ("{error:#} · If the site used to work, get the newest components with Tools > Install or update media support.") => {
+        "{error:#} · Dacă site-ul funcționa înainte, obțineți cele mai noi componente din Unelte > Instalați sau actualizați suportul media."
     };
     ("{id}: not in the queue\r\n") => {
         "{id}: nu este în coadă\r\n"
@@ -18786,14 +18962,14 @@ macro_rules! __ui_template_zh {
     ("SSDownload is up to date; version {0} is in use.") => {
         "SSDownload 已是最新版本；当前使用 {0} 版。"
     };
+    ("SSDownload shuts down the computer in {time}") => {
+        "SSDownload 将在 {time} 后关闭计算机"
+    };
     ("SSDownload started but local communication did not become ready: {first_error}") => {
         "SSDownload 已启动，但本地通信未就绪：{first_error}"
     };
     ("SSDownload tour ({0}/{1})") => {
         "SSDownload 导览（{0}/{1}）"
-    };
-    ("SSDownload {0} is installing. The application will restart shortly. The installer file will move to the quarantine folder when the application reopens.") => {
-        "SSDownload {0} 正在安装。应用即将重启。应用重新打开后，安装文件将移至隔离文件夹。"
     };
     ("SSDownload {new} is available. You have {current}.") => {
         "SSDownload {new} 已可用。当前为 {current}。"
@@ -18809,6 +18985,9 @@ macro_rules! __ui_template_zh {
     };
     ("Segment {0} of the {1} stream failed (attempts: {2})") => {
         "{1} 流的第 {0} 段失败（尝试次数：{2}）"
+    };
+    ("Segments the source no longer had are missing in the recording: {0}") => {
+        "录制内容缺少源中已不存在的分段：{0}"
     };
     ("Settings could not be saved: {e:#}") => {
         "设置无法保存：{e:#}"
@@ -18828,6 +19007,9 @@ macro_rules! __ui_template_zh {
     ("Speed limit for the {0} selected downloads (KiB/s, 0 = global limit):") => {
         "{0} 个所选下载的速度限制 (KiB/s，0 = 全局限制)："
     };
+    ("Starting in {time}: {program}") => {
+        "{time} 后启动：{program}"
+    };
     ("Startup setting could not be applied: {error}") => {
         "无法应用启动设置：{error}"
     };
@@ -18843,8 +19025,8 @@ macro_rules! __ui_template_zh {
     ("The SSDownload browser extension is older than this app (the extension speaks protocol {version}, the app {supported}). The browser updates it on its own; to update it now, turn on Developer mode on the browser's extensions page and click Update.") => {
         "SSDownload 浏览器扩展比此应用旧（扩展使用协议 {version}，应用使用 {supported}）。浏览器会自动更新它；如需立即更新，请在浏览器的扩展页面开启开发者模式并点击更新。"
     };
-    ("The SSDownload{version} update could not be installed; the current version was restarted.\n\nReason: {reason}\n\nYou can retry the update from the Help menu.") => {
-        "无法安装 SSDownload{version} 更新；已重启当前版本。\n\n原因：{reason}\n\n你可以从帮助菜单重试更新。"
+    ("The SSDownload{version} update could not be installed; the current version stays in use.\n\nReason: {reason}\n\nYou can retry the update from the Help menu.") => {
+        "无法安装 SSDownload{version} 更新；将继续使用当前版本。\n\n原因：{reason}\n\n你可以从帮助菜单重试更新。"
     };
     ("The Windows download source mark could not be written: {0}") => {
         "无法写入 Windows 下载来源标记：{0}"
@@ -19080,6 +19262,9 @@ macro_rules! __ui_template_zh {
     ("The recorded part of the live stream could not be written to a file: {0}") => {
         "直播流已录制的部分无法写入文件：{0}"
     };
+    ("The recording was interrupted; at these points a part of the stream can be missing or repeated: {0}") => {
+        "录制曾中断；在以下位置，部分直播内容可能缺失或重复：{0}"
+    };
     ("The report folder could not be opened: {error:#}") => {
         "无法打开报告文件夹：{error:#}"
     };
@@ -19121,6 +19306,9 @@ macro_rules! __ui_template_zh {
     };
     ("The setup helper could not be started: {error}") => {
         "无法启动安装助手：{error}"
+    };
+    ("The source also has manual subtitles in {0}, so the automatic ones cannot be downloaded together with another manual subtitle. Choose the manual subtitles for {0}.") => {
+        "源中也有 {0} 的手动字幕，因此其自动字幕不能与其他手动字幕一起下载。请为 {0} 选择手动字幕。"
     };
     ("The source kept dropping fragments; the stream was restarted {0} times and integrity could not be ensured. Try the source again later.") => {
         "源不断丢失分片；流已重启 {0} 次，无法保证完整性。请稍后重试该源。"
@@ -19181,6 +19369,12 @@ macro_rules! __ui_template_zh {
     };
     ("The {0} queue has finished.") => {
         "{0} 队列已完成。"
+    };
+    ("These playlist items are missing: {0}") => {
+        "播放列表缺少以下项目：{0}"
+    };
+    ("These playlist items do not have all chosen subtitles: {0}") => {
+        "以下播放列表项目没有全部所选字幕：{0}"
     };
     ("This SSDownload app is older than the browser extension (the extension speaks protocol {version}, the app {supported}). Update the app: Help → Check for updates.") => {
         "此 SSDownload 应用低于浏览器扩展的版本（扩展使用的协议为 {version}，应用为 {supported}）。请更新应用：帮助 → 检查更新。"
@@ -19281,6 +19475,9 @@ macro_rules! __ui_template_zh {
     ("{0} was modified or corrupted") => {
         "{0} 已被修改或损坏"
     };
+    ("{0}%") => {
+        "{0}%"
+    };
     ("{0}{1}{2}\r\nSource: {3}{live_note}{playlist_note}{status}") => {
         "{0}{1}{2}\r\n来源：{3}{live_note}{playlist_note}{status}"
     };
@@ -19304,6 +19501,9 @@ macro_rules! __ui_template_zh {
     };
     ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
         "{duplicates} 个地址已在下载列表中。\n\n使用现有任务，还是下载新副本？"
+    };
+    ("{error:#} · If the site used to work, get the newest components with Tools > Install or update media support.") => {
+        "{error:#} · 如果该网站以前可用，请通过 工具 > 安装或更新媒体支持 获取最新组件。"
     };
     ("{id}: not in the queue\r\n") => {
         "{id}：不在队列中\r\n"

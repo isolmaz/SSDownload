@@ -22,7 +22,7 @@
 ## Features
 
 - **Downloads** over up to 16 connections per file (8 by default). A download resumes only when the server proves the file is unchanged, and a finished file never overwrites an existing one. A file downloaded over HTTP(S) is checked against the SHA-256 its source publishes, when there is one.
-- **Video and audio** from the page you are watching: choose the quality, container, audio and subtitle tracks, or save as MP3. Every result is checked with ffprobe and FFmpeg before it is published. Live streams are recorded, from their beginning where the site keeps it, and a live video recording can be finished early with what was recorded so far.
+- **Video and audio** from the page you are watching: choose the quality, container, audio and subtitle tracks, or save as MP3. Every result is checked with ffprobe and FFmpeg before it is published. Live streams are recorded, from their beginning where the site keeps it, and a live recording can be finished early with what was recorded so far.
 - **Browser extension** for Chrome, Edge and Firefox: a download button on videos, right-click entries and optional download takeover.
 - **Queue:** drag to reorder, pause and resume, speed limits, a mini panel, completion cards and tray controls.
 - **Themes:** Classic (the default) and Modern, each in light and dark or following Windows' light or dark mode.
@@ -41,7 +41,7 @@
 
 1. Download **`SSDownload-<version>-Setup.exe`** (or the portable ZIP) from the [latest release](https://github.com/isolmaz/SSDownload/releases/latest) and run it. No administrator rights are needed. Package managers work too: `winget install isolmaz.SSDownload` runs the same Setup (a release reaches winget a few days later, after Microsoft's review), and `scoop bucket add isolmaz https://github.com/isolmaz/scoop-bucket` followed by `scoop install isolmaz/ssdownload` installs the portable copy.
 2. The installer adds the browser extension to Chrome and Edge. The next time you open the browser, click **Enable extension** on its "New extension added" notice. No notice? Add it from the [Chrome Web Store](https://chromewebstore.google.com/detail/hgndggnlfpnflkmnbddmcnfniamckham), or use **Tools → Browser setup** to load the bundled copy without the store. In Firefox, add it from [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/ssdownload/); the app registers the connection to Firefox.
-3. The installer downloads media support (yt-dlp, FFmpeg, Deno), each file verified against its published SHA-256. Without a connection, the app installs it on its first start instead.
+3. On its first start the app downloads media support (yt-dlp, FFmpeg, Deno), each file verified against its published SHA-256.
 
 The builds are not code-signed yet, so SmartScreen may warn on first run. The release page lists the SHA-256 of every file. Installed copies update themselves after you accept the signed update.
 
@@ -70,6 +70,6 @@ The Firefox add-on in `browser\firefox` is generated from the Chrome and Edge so
 
 ## License
 
-[MIT](LICENSE.txt). yt-dlp, FFmpeg and Deno are not bundled; the app downloads them from their GitHub releases (FFmpeg from the BtbN builds). See [THIRD-PARTY-NOTICES.txt](https://github.com/isolmaz/SSDownload/blob/main/THIRD-PARTY-NOTICES.txt).
+[MIT](LICENSE.txt). yt-dlp, FFmpeg and Deno are not bundled; the app downloads them from their GitHub releases (FFmpeg from [FFmpeg-Builds](https://github.com/FFmpeg-Builds/FFmpeg-Builds)). The Setup and the ZIP contain the licenses of the linked libraries in [THIRD-PARTY-NOTICES.txt](https://github.com/isolmaz/SSDownload/blob/main/THIRD-PARTY-NOTICES.txt); **Help → About → Licenses** opens them.
 
 Download only content you have the right to download. DRM-protected streams are not supported.
