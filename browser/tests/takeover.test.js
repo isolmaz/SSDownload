@@ -142,6 +142,19 @@ test("a file that answers a form stays in the browser, also behind a redirect", 
   assert.deepEqual(h.downloads.calls, [], "the browser's downloads are not touched");
 });
 
+for (const firefox of [false, true]) test(`a download carries SameSite=Strict cookies only within its page's site (${firefox ? "Firefox" : "Chrome"})`, async () => {
+  const page = "https://www.site.example/files";
+  const storeId = firefox ? "firefox-default" : "0";
+  const cookie = (name, domain, sameSite, hostOnly = true) => ({ name, value: "v", domain, path: "/", secure: true, hostOnly, sameSite, storeId });
+  const h = await openBrowser({ firefox, tabs: [{ id: 7, url: page, title: "Files" }] });
+  await h.click(h.entry("Allow session cookies for this site"));
+  h.cookies.push(cookie("lax", "files.example", "lax"), cookie("strict", "files.example", "strict"),
+    cookie("shared", ".site.example", "lax", false), cookie("own", "cdn.site.example", "strict"));
+  await h.downloads.start({ url: "https://files.example/a.zip", referrer: page });
+  await h.downloads.start({ url: "https://cdn.site.example/b.zip", referrer: page });
+  assert.deepEqual(h.adds().map(request => request.session_cookies.map(({ name }) => name).sort()), [["lax"], ["own", "shared"]]);
+});
+
 // ---- a worker that stops before the desktop has answered
 
 const FILM = { url: "https://files.example/film.mkv", filename: "C:\\Users\\me\\Downloads\\film.mkv", bytesReceived: 4096 };

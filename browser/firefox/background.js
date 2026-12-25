@@ -1219,6 +1219,16 @@ async function frameStillShows(tabId, frameId, item) {
   const shown = safeUrl(frame.url)?.origin;
   return !safeUrl(item.pageUrl) || (!!shown && [item.pageUrl, item.url].some(value => safeUrl(value)?.origin === shown));
 }
+// Whether an address is on a site: on its host or below it, with the same scheme.
+function inSite(url, site) {
+  const target = safeUrl(url), top = safeUrl(site);
+  return Boolean(target && top) && target.protocol === top.protocol && sameOrParentHost(target.hostname, top.hostname);
+}
+// What a page's own requests (not navigations) carry to another site. Firefox sends a cookie
+// without a SameSite attribute there, Chrome does not.
+function sentCrossSite(cookie) {
+  return cookie.sameSite === "no_restriction" || (isFirefoxRuntime && cookie.sameSite !== "lax" && cookie.sameSite !== "strict");
+}
 // Firefox exposes no URL's site, but its cookies.getAll refuses a partition key without a
 // cross-site ancestor for a URL cross-site to topLevelSite, judged by its own public suffix list.
 // Any other failure is an error, never a silently dropped cookie.
@@ -1340,6 +1350,7 @@ async function recordedConsent(site, tabId) {
 // The site whose consent decides over a source's cookies: its page's, which in an embedded player
 // is not the tab's.
 function consentSite(item) { return siteOf(item.pageUrl) || siteOf(item.url); }
+function cookieKey(cookie) { return JSON.stringify([cookie.name, cookie.domain, cookie.path, cookie.partition_key]); }
 function scopedCookie(cookie, storeId, partitionKey) {
   return { name: cookie.name, value: cookie.value, domain: cookie.domain, path: cookie.path || "/", secure: Boolean(cookie.secure),
     http_only: Boolean(cookie.httpOnly), host_only: Boolean(cookie.hostOnly), expires: cookie.expirationDate || null,
@@ -1350,6 +1361,10 @@ function scopedCookie(cookie, storeId, partitionKey) {
 // a site without consent never touches the cookie API; once a scope exists, a store
 // or partition that cannot be verified is an explicit error, never a silent empty
 // export for a site the user granted.
+// Only cookies the browser would send with the request itself are exported. A document's own
+// request to its site carries all of them, one to another site only those `sentCrossSite`. A
+// clicked link (`openedBy`, the document that holds it) and a navigation another site's page
+// started carry all but SameSite=Strict ones, and to another site none of this page's partition.
 async function sessionMetadata(tabId, item) {
   const observed = item.requestHeaders || {};
   const headers = {};
@@ -1372,34 +1387,43 @@ async function sessionMetadata(tabId, item) {
     error.code = "SSD-EXT-005";
     throw error;
   }
-  let partition, query, inPartition, sendsUnpartitioned = async () => true;
+  const link = "openedBy" in item, frame = frames.get(`${tabId}\n${frameId}`);
+  // Every site is another one to a document with an opaque origin, also that of the page around
+  // it. Its own address (that page's for about:srcdoc) is no request it made.
+  if (!link && frame?.opaque && item.url !== frame.url) return { headers, referer };
+  let partition, query, inPartition, sameSite;
   if (typeof api.cookies?.getPartitionKey === "function") {
     const partitionResult = await invoke(api.cookies, "getPartitionKey", { tabId, frameId });
     partition = query = partitionResult?.partitionKey || partitionResult;
     inPartition = cookie => samePartition(cookie.partitionKey, partition);
+    sameSite = async url => inSite(url, partition.topLevelSite);
   } else if (isFirefoxRuntime) {
     partition = await firefoxFramePartition(tabId, frameId, storeId);
     // Firefox rejects hasCrossSiteAncestor:false for a URL cross-site to topLevelSite.
     query = { topLevelSite: partition.topLevelSite };
     inPartition = cookie => inFirefoxPartition(cookie, partition);
-    // Total Cookie Protection keeps a host's unpartitioned cookies out of requests made under a
-    // site cross-site to it; such a target gets only the partition's cookies.
-    sendsUnpartitioned = target => firefoxSameSite(target, partition.topLevelSite, storeId);
+    sameSite = url => firefoxSameSite(url, partition.topLevelSite, storeId);
   } else {
     throw new Error(t("partitionedScopeUnverifiable"));
   }
   if (!partitionSite(partition)) throw new Error(t("partitionScopeUntransferable"));
+  const opener = link ? item.openedBy : item.pageUrl;
+  const fromSite = !link && !safeUrl(opener) || await sameSite(opener);
   const cookies = new Map();
   for (const target of cookieTargets(item)) {
-    const ordinary = await sendsUnpartitioned(target) ? await invoke(api.cookies, "getAll", { url: target, storeId }) : [];
-    const partitioned = await invoke(api.cookies, "getAll", { url: target, storeId, partitionKey: query });
+    const own = await sameSite(target);
+    const sent = cookie => own && fromSite || (own || link ? cookie.sameSite !== "strict" : sentCrossSite(cookie));
+    // Total Cookie Protection keeps a host's unpartitioned cookies out of requests a page of
+    // another site makes; such a target gets only the partition's cookies.
+    const ordinary = own || link || !isFirefoxRuntime ? await invoke(api.cookies, "getAll", { url: target, storeId }) : [];
+    const partitioned = own || !link ? await invoke(api.cookies, "getAll", { url: target, storeId, partitionKey: query }) : [];
     // Only the partitioned query's partitioned cookies count, so whether an unpartitioned cookie
     // travels is decided by the ordinary query alone.
     for (const cookie of [...ordinary, ...partitioned.filter(cookie => cookie?.partitionKey)]) {
       if (cookie?.storeId !== storeId || !cookieMatchesTarget(cookie, target)) continue;
-      if (cookie.partitionKey && !inPartition(cookie)) continue;
+      if (cookie.partitionKey && !inPartition(cookie) || !sent(cookie)) continue;
       const value = scopedCookie(cookie, storeId, cookie.partitionKey ? partitionSite({ topLevelSite: cookie.partitionKey.topLevelSite }) : null);
-      cookies.set(JSON.stringify([value.name, value.domain, value.path, value.partition_key]), value);
+      cookies.set(cookieKey(value), value);
       if (cookies.size > 500) throw new Error(t("cookieLimit"));
     }
   }
@@ -1435,7 +1459,7 @@ async function mediaRequest(tabId, item, session, kind, pageHtml) {
   // The picker's error report carries the acted-on document's own markup when the page
   // could produce it; a page that answered nothing leaves the field out entirely.
   if (pageHtml) request.page_html = pageHtml;
-  if (session.session_cookies?.length) request.session_cookies = session.session_cookies;
+  const jar = new Map((session.session_cookies || []).map(cookie => [cookieKey(cookie), cookie]));
   const identity = item.candidateId || item.videoId;
   if (identity) request.source_identity = { video_id: identity, frame_id: item.frameId || 0, document_id: item.documentId || null, page_url: item.pageUrl || null };
   const tracks = (item.tracks || []).filter(track => ["subtitles", "captions"].includes(track.kind) && safeUrl(track.url) && track.language);
@@ -1444,8 +1468,9 @@ async function mediaRequest(tabId, item, session, kind, pageHtml) {
     const access = await sessionMetadata(tabId, { ...item, url: track.url, requestHeaders: context?.requestHeaders || {}, requestContext: context || item.requestContext, requestChain: [] });
     (request.external_subtitles ||= []).push({ url: track.url, language: track.language, label: track.label || track.language,
       kind: track.kind, is_default: Boolean(track.isDefault), headers: access.headers, referer: access.referer });
-    if (access.session_cookies?.length) (request.session_cookies ||= []).push(...access.session_cookies);
+    for (const cookie of access.session_cookies || []) jar.set(cookieKey(cookie), cookie);
   }
+  if (jar.size) request.session_cookies = [...jar.values()];
   return request;
 }
 // Opens the native picker for one explicit candidate. The candidate list is never
@@ -1463,7 +1488,7 @@ async function openMediaPicker(tabId, item, frameId, requestedKind) {
   const request = await mediaRequest(tabId, source, session, kind, await pageHtmlFor(tabId, frame));
   const launch_id = launchIdFor(tabId, source, frame);
   try {
-    const response = await sendNative({ type: "browser_media", launch_id, session_consent: Boolean(session.session_cookies?.length), request });
+    const response = await sendNative({ type: "browser_media", launch_id, session_consent: Boolean(request.session_cookies?.length), request });
     if (!response.ok) throw new Error(String(response.message || "") || t("pickerOpenFailed"));
     logEvent("ext.media.open", { level: "info", outcome: "ok", host: urlHost(source.url) });
     return response;
@@ -1480,7 +1505,10 @@ async function sha256(parts) {
 // repeated click cannot queue the same job twice.
 async function contextAdd(tabId, target, kind, pageUrl, label, frameId) {
   noteHandoff();
-  const session = await sessionMetadata(tabId, { url: target, pageUrl });
+  // A link in a frame is opened by the frame's document, not by the tab's page.
+  const frame = frames.get(`${tabId}\n${frameId || 0}`);
+  const openedBy = frame ? (frame.opaque ? null : frame.url) : (frameId ? null : pageUrl);
+  const session = await sessionMetadata(tabId, { url: target, pageUrl, openedBy });
   const request = { url: target, kind, headers: session.headers, referer: session.referer, page_url: pageUrl || null, playlist: false,
     container: kind === "video" ? "mp4" : null, filename: kind === "file" ? fileName(label) : baseFilename({ url: target, filename: label }) };
   // A plain file link is an address the user pointed at, not a page handoff: the markup
@@ -1936,7 +1964,7 @@ async function handleContentMessage(message, sender) {
       : (otherDocument || moved ? null : previous?.playerSignals ?? null);
     const pending = pendingCapabilities.get(key);
     const siteNames=(Array.isArray(message.siteNames)?message.siteNames:[]).filter(name=>typeof name==="string").slice(0,4).map(name=>name.slice(0,120));
-    frames.set(key, {tabId, frameId, documentId, url:frameUrl, players,responseStatus,playerSignals,
+    frames.set(key, {tabId, frameId, documentId, url:frameUrl, opaque:sender.origin==="null", players,responseStatus,playerSignals,
       pageTitle:String(message.pageTitle||"").slice(0,180), tabTitle:String(sender.tab.title||"").slice(0,180), tabHost:urlHost(sender.tab.url)||"", siteNames,
       observationCapabilities:(!otherDocument ? previous?.observationCapabilities : null)
         || (pending?.documentId === documentId ? pending.capabilities : null),
@@ -2265,6 +2293,15 @@ async function regularCookieStore() {
   if (stores.length !== 1) throw consentError(t("takeoverStoreUnverifiable"));
   return stores[0].id;
 }
+// Whether the page that started a download is on the site of its address.
+async function sameSiteDownload(target, page, jar, storeId) {
+  if (isFirefoxRuntime) return firefoxSameSite(target, page, storeId);
+  // Chrome tells an address's site only for a tab. Two hosts share one when one is below the other
+  // or when a cookie of the download's host covers the page's too: no cookie covers a public suffix.
+  const from = new URL(page);
+  return inSite(target, page) || inSite(page, target) || (from.protocol === new URL(target).protocol
+    && jar.some(cookie => cookie?.hostOnly === false && cookieMatchesTarget(cookie, target) && sameOrParentHost(from.hostname, String(cookie.domain).replace(/^\./, "").toLowerCase())));
+}
 // The cookies a takeover hands over, or null when the download's page has no recorded consent.
 // The page is the download's referrer and only its site counts: a download without a referrer
 // carries no cookies, because the page that starts a download controls whether it has one and a
@@ -2275,7 +2312,8 @@ async function regularCookieStore() {
 // exporting nothing. A top-level download has no embedding context, so only unpartitioned cookies
 // are read. The app attaches cookies only to requests on the origin of the address it is given,
 // so the first address of a redirect chain, which is all Chrome reports besides the final one, is
-// a cookie target only when it shares that origin.
+// a cookie target only when it shares that origin. The browser keeps SameSite=Strict cookies from
+// a download that another site's page started, so they are left out there (`sameSiteDownload`).
 async function takeoverCookies(item, address) {
   const site = siteOf(item.referrer);
   const scopes = site ? await recordedConsent(site) : null;
@@ -2286,10 +2324,12 @@ async function takeoverCookies(item, address) {
   const chain = first && first.origin === new URL(address).origin ? [{ url: first.href }] : [];
   const cookies = new Map();
   for (const target of cookieTargets({ url: address, requestChain: chain })) {
-    for (const cookie of await invoke(api.cookies, "getAll", { url: target, storeId })) {
-      if (cookie?.storeId !== storeId || cookie.partitionKey || !cookieMatchesTarget(cookie, target)) continue;
+    const jar = await invoke(api.cookies, "getAll", { url: target, storeId });
+    const own = await sameSiteDownload(target, site, jar, storeId);
+    for (const cookie of jar) {
+      if (cookie?.storeId !== storeId || cookie.partitionKey || !cookieMatchesTarget(cookie, target) || (cookie.sameSite === "strict" && !own)) continue;
       const value = scopedCookie(cookie, storeId, null);
-      cookies.set(JSON.stringify([value.name, value.domain, value.path]), value);
+      cookies.set(cookieKey(value), value);
       if (cookies.size > 500) throw consentError(t("cookieLimit"));
     }
   }

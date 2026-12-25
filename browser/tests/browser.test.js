@@ -860,7 +860,7 @@ test("cookies travel only after an explicit gesture records consent for the site
   assert.equal(before.action.session_consent, false);
   assert.equal(before.action.request.session_cookies, undefined);
   await h.menu("ssdownload-session-grant");
-  vm.runInContext('browser.cookies.getAll = async () => [{ name: "sid", value: "v", domain: "cdn.example", path: "/", storeId: "0", secure: true }]', h.context);
+  vm.runInContext('browser.cookies.getAll = async () => [{ name: "sid", value: "v", domain: "cdn.example", path: "/", storeId: "0", secure: true, sameSite: "no_restriction" }]', h.context);
   const after = await open();
   assert.equal(after.action.session_consent, true);
   assert.equal(after.action.request.session_cookies.length, 1);
