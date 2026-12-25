@@ -7727,11 +7727,18 @@ fn ranges_that_are_refused_leave_what_an_earlier_attempt_kept() {
         let directory = TempDir::new("refused-ranges");
         let output = directory.0.join("payload.bin");
         let first = TransferControl::default();
-        fetch(&request_for(&server), &output, &first, 2, 2, &mut |progress| {
-            if progress.downloaded > 0 {
-                first.cancel();
-            }
-        })
+        fetch(
+            &request_for(&server),
+            &output,
+            &first,
+            2,
+            2,
+            &mut |progress| {
+                if progress.downloaded > 0 {
+                    first.cancel();
+                }
+            },
+        )
         .unwrap_err();
         let kept = retained_bytes(&output);
         assert!(kept.is_some_and(|kept| kept > 0), "{status}: {kept:?}");

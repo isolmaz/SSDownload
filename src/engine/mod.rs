@@ -5647,8 +5647,9 @@ fn occupied_space(job: &Job) -> u64 {
 /// The disk space a job still needs, as far as its size is known. What its unfinished file
 /// occupies is not needed again: a volume without sparse files gives it all of its size at once.
 fn needed_space(job: &Job, occupied: u64) -> u64 {
-    job.total
-        .map_or(0, |total| total.saturating_sub(job.downloaded.max(occupied)))
+    job.total.map_or(0, |total| {
+        total.saturating_sub(job.downloaded.max(occupied))
+    })
 }
 
 /// The disk space that has to be free for a job to start: what it still needs, but at least
