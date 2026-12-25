@@ -1832,7 +1832,6 @@
   "Select all listed links": "Alle aufgelisteten Links auswählen",
   "Links selected: {0} of {1}": "Ausgewählte Links: {0} von {1}",
   "The page has more links than the list holds.": "Die Seite hat mehr Links, als in die Liste passen.",
-  "The links could not be added because of an unexpected error.": "Die Links konnten wegen eines unerwarteten Fehlers nicht hinzugefügt werden.",
   "File types to take over:": "Zu übernehmende Dateitypen:",
   "Sites left to the browser:": "Dem Browser überlassene Websites:",
   "Segments the source no longer had are missing in the recording: {0}": "In der Aufnahme fehlen Segmente, die die Quelle nicht mehr hatte: {0}",

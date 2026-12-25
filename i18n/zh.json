@@ -1832,7 +1832,6 @@
   "Select all listed links": "选择列出的所有链接",
   "Links selected: {0} of {1}": "已选链接：{0} / {1}",
   "The page has more links than the list holds.": "该页面的链接多于列表可容纳的数量。",
-  "The links could not be added because of an unexpected error.": "由于意外错误，无法添加链接。",
   "File types to take over:": "要接管的文件类型：",
   "Sites left to the browser:": "留给浏览器的网站：",
   "Segments the source no longer had are missing in the recording: {0}": "录制内容缺少源中已不存在的分段：{0}",

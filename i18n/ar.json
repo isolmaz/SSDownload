@@ -1832,7 +1832,6 @@
   "Select all listed links": "تحديد كل الروابط المعروضة",
   "Links selected: {0} of {1}": "الروابط المحددة: {0} من {1}",
   "The page has more links than the list holds.": "تحتوي الصفحة على روابط أكثر مما تتسع له القائمة.",
-  "The links could not be added because of an unexpected error.": "تعذّرت إضافة الروابط بسبب خطأ غير متوقع.",
   "File types to take over:": "أنواع الملفات المراد اعتراضها:",
   "Sites left to the browser:": "المواقع المتروكة للمتصفح:",
   "Segments the source no longer had are missing in the recording: {0}": "التسجيل تنقصه مقاطع لم تعد متوفرة لدى المصدر: {0}",

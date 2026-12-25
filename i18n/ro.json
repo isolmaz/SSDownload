@@ -1832,7 +1832,6 @@
   "Select all listed links": "Selectați toate linkurile afișate",
   "Links selected: {0} of {1}": "Linkuri selectate: {0} din {1}",
   "The page has more links than the list holds.": "Pagina are mai multe linkuri decât încap în listă.",
-  "The links could not be added because of an unexpected error.": "Linkurile nu au putut fi adăugate din cauza unei erori neașteptate.",
   "File types to take over:": "Tipuri de fișiere de preluat:",
   "Sites left to the browser:": "Site-uri lăsate browserului:",
   "Segments the source no longer had are missing in the recording: {0}": "Din înregistrare lipsesc segmente pe care sursa nu le mai avea: {0}",

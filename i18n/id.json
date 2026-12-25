@@ -1832,7 +1832,6 @@
   "Select all listed links": "Pilih semua tautan yang ditampilkan",
   "Links selected: {0} of {1}": "Tautan dipilih: {0} dari {1}",
   "The page has more links than the list holds.": "Halaman ini memiliki lebih banyak tautan daripada yang dapat dimuat daftar.",
-  "The links could not be added because of an unexpected error.": "Tautan tidak dapat ditambahkan karena kesalahan tak terduga.",
   "File types to take over:": "Jenis file yang diambil alih:",
   "Sites left to the browser:": "Situs yang diserahkan ke browser:",
   "Segments the source no longer had are missing in the recording: {0}": "Segmen yang sudah tidak ada di sumber hilang dari rekaman: {0}",
