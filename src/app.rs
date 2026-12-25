@@ -43,6 +43,10 @@ struct UiState {
     show_window_seq: u64,
     /// Browser hand-overs whose download window the main window has not opened yet.
     job_views: Vec<String>,
+    /// Browser hand-overs that wait for the user in a New download window, oldest first.
+    browser_asks: Vec<AddRequest>,
+    /// The request ids of the hand-overs whose window added nothing, newest last.
+    refused_asks: Vec<String>,
     quit_requested: bool,
     /// Current browser handoff. The native picker opens from this and ends with it.
     media_launch: Option<MediaLaunch>,
@@ -164,6 +168,8 @@ impl App {
                     next_message: 1,
                     show_window_seq: 0,
                     job_views: Vec::new(),
+                    browser_asks: Vec::new(),
+                    refused_asks: Vec::new(),
                     quit_requested: false,
                     media_launch: None,
                     launch_seq: 0,
@@ -292,6 +298,73 @@ impl App {
     pub(crate) fn take_job_views(&self) -> Vec<String> {
         let mut ui = self.inner.ui.lock().unwrap_or_else(|e| e.into_inner());
         std::mem::take(&mut ui.job_views)
+    }
+    /// Keeps a browser hand-over for its New download window, once however often it is sent.
+    /// Returns the job when one was made of it already.
+    fn ask_about(&self, request: &AddRequest) -> Result<Option<String>> {
+        self.inner.engine.preview(request)?;
+        let same = |other: &AddRequest| other.request_id == request.request_id;
+        let snapshot = self.inner.engine.snapshot();
+        if let Some(job) = snapshot.jobs.iter().find(|job| same(&job.request)) {
+            return Ok(Some(job.id.clone()));
+        }
+        let mut ui = self.inner.ui.lock().unwrap_or_else(|e| e.into_inner());
+        ui.refused_asks
+            .retain(|id| request.request_id.as_ref() != Some(id));
+        if !ui.browser_asks.iter().any(same) {
+            ui.browser_asks.push(request.clone());
+        }
+        Ok(None)
+    }
+    /// The oldest browser hand-over that waits for its New download window.
+    pub(crate) fn browser_ask(&self) -> Option<AddRequest> {
+        let ui = self.inner.ui.lock().unwrap_or_else(|e| e.into_inner());
+        ui.browser_asks.first().cloned()
+    }
+    /// The New download window of a browser hand-over has closed. When it added no job, the
+    /// extension learns that the download was refused and leaves it to the browser.
+    pub(crate) fn end_browser_ask(&self, request_id: Option<&str>) {
+        let Some(request_id) = request_id else {
+            return;
+        };
+        let snapshot = self.inner.engine.snapshot();
+        let added = AddJobStatus::of(&snapshot.jobs, request_id).found;
+        let mut ui = self.inner.ui.lock().unwrap_or_else(|e| e.into_inner());
+        ui.browser_asks
+            .retain(|request| request.request_id.as_deref() != Some(request_id));
+        if !added {
+            ui.refused_asks.push(request_id.to_owned());
+            // The extension asks about at most 100 of its downloads.
+            if ui.refused_asks.len() > 100 {
+                ui.refused_asks.remove(0);
+            }
+        }
+    }
+    /// What became of the hand-over `request_id`: a job, a window that still waits for the user, or
+    /// a refusal.
+    fn add_status(&self, jobs: &[Job], request_id: &str) -> AddJobStatus {
+        let mut status = AddJobStatus::of(jobs, request_id);
+        if !status.found {
+            let ui = self.inner.ui.lock().unwrap_or_else(|e| e.into_inner());
+            let waits = ui
+                .browser_asks
+                .iter()
+                .any(|request| request.request_id.as_deref() == Some(request_id));
+            if waits {
+                status.state = Some(JobState::Queued);
+            } else if ui.refused_asks.iter().any(|id| id == request_id) {
+                status.state = Some(JobState::Failed);
+            }
+            status.found = status.state.is_some();
+        }
+        status
+    }
+    /// The folder a new download goes to unless the user chooses another.
+    pub(crate) fn folder_for(&self, request: &AddRequest) -> std::path::PathBuf {
+        self.inner
+            .engine
+            .preview(request)
+            .unwrap_or_else(|_| self.inner.engine.snapshot().settings.download_dir)
     }
     /// Ends a browser handoff once its picker closes, so the next click starts fresh.
     pub(crate) fn clear_media_launch(&self, launch_seq: u64) {
@@ -491,6 +564,17 @@ impl App {
                     if let Some(original) = &request.original_url {
                         validate_url(original, false)?;
                     }
+                    if browser
+                        && request.starts_now()
+                        && self.inner.engine.snapshot().settings.ask_browser_downloads
+                    {
+                        request
+                            .request_id
+                            .get_or_insert_with(|| uuid::Uuid::new_v4().to_string());
+                        result.request_id = request.request_id.clone();
+                        result.job_ids.extend(self.ask_about(request)?);
+                        return Ok(result);
+                    }
                     result.request_id = request.request_id.clone();
                     result.job_ids = self.inner.engine.add(request.clone())?;
                     if let [id] = result.job_ids.as_slice() {
@@ -569,7 +653,7 @@ impl App {
                     result.add_status = Some(
                         request_ids
                             .iter()
-                            .map(|request_id| AddJobStatus::of(&jobs, request_id))
+                            .map(|request_id| self.add_status(&jobs, request_id))
                             .collect(),
                     );
                     return Ok(result);
@@ -744,6 +828,9 @@ impl App {
                 self.inner.engine.set_open_when_done(&id, value)?
             }
             Action::Rename { id, name } => self.inner.engine.rename(&id, &name)?,
+            Action::ChangeFolder { ids, folder } => {
+                self.inner.engine.change_folder(ids, &folder)?
+            }
             Action::RetryFailed => self.inner.engine.retry_failed()?,
             Action::ResumeAll => self.inner.engine.resume_all()?,
             Action::ClearCompleted => self.inner.engine.clear_completed()?,
@@ -2138,6 +2225,86 @@ mod tests {
             std::env::temp_dir().join(format!("ssdownload-app-test-{}", uuid::Uuid::new_v4()));
         let paths = AppPaths::new(root.clone()).unwrap();
         (App::open(paths).unwrap(), root)
+    }
+
+    #[test]
+    fn a_browser_download_waits_for_the_user_when_the_folder_is_asked() {
+        let (app, root) = isolated_app();
+        let mut settings = app.snapshot().settings;
+        settings.ask_browser_downloads = true;
+        settings.usage_modes = UsageModes {
+            video: false,
+            file: true,
+            audio: false,
+        };
+        app.update_settings_quiet(settings).unwrap();
+        let hand_over = |id: &str, kind: DownloadKind| {
+            app.dispatch_result(Action::BrowserAdd {
+                request: AddRequest {
+                    url: "http://127.0.0.1:9/a.zip".into(),
+                    kind,
+                    request_id: Some(id.into()),
+                    ..Default::default()
+                },
+            })
+        };
+        let status = |id: &str| {
+            app.dispatch_result(Action::AddStatus {
+                request_ids: vec![id.into()],
+            })
+            .unwrap()
+            .add_status
+            .unwrap()
+            .remove(0)
+        };
+        let waiting = || app.browser_ask().and_then(|request| request.request_id);
+
+        for _ in 0..2 {
+            assert!(hand_over("one", DownloadKind::File)
+                .unwrap()
+                .job_ids
+                .is_empty());
+        }
+        assert!(app.snapshot().jobs.is_empty());
+        assert!(app.take_job_views().is_empty());
+        assert_eq!(waiting().as_deref(), Some("one"));
+        assert_eq!(status("one").state, Some(JobState::Queued));
+
+        // The window closes without a download: the extension gives the file back to the browser.
+        app.end_browser_ask(Some("one"));
+        assert_eq!(waiting(), None);
+        let refused = status("one");
+        assert_eq!(refused.state, Some(JobState::Failed));
+        assert!(refused.found && !refused.received);
+        assert!(app.snapshot().jobs.is_empty());
+
+        // Sent again and accepted, with a folder and a later start.
+        hand_over("one", DownloadKind::File).unwrap();
+        let request = app.browser_ask().unwrap();
+        app.dispatch(Action::Add {
+            request: AddRequest {
+                directory: Some(root.join("chosen")),
+                start_at: Some(chrono::Utc::now().timestamp() + 3_600),
+                ..request
+            },
+        })
+        .unwrap();
+        app.end_browser_ask(Some("one"));
+        assert_eq!(waiting(), None);
+        assert_eq!(status("one").state, Some(JobState::Scheduled));
+        let job = app.snapshot().jobs[0].id.clone();
+        assert_eq!(
+            hand_over("one", DownloadKind::File).unwrap().job_ids,
+            [job]
+        );
+
+        // What a download could not start with is refused at once, without a window.
+        assert!(hand_over("two", DownloadKind::Audio).is_err());
+        assert_eq!(waiting(), None);
+        assert!(!status("two").found);
+
+        app.shutdown();
+        cleanup(root);
     }
 
     /// Regression: the crawler reserved governor capacity but never set the request URL,

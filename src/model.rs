@@ -709,6 +709,8 @@ pub struct Settings {
     pub completion_sound: bool,
     /// The extension hands ordinary browser downloads over to SSDownload.
     pub browser_takeover: bool,
+    /// A browser download that would start now opens the New download window instead.
+    pub ask_browser_downloads: bool,
     /// The program started for each finished file; empty: none.
     pub file_program: PathBuf,
     /// The arguments of `file_program` as on a command line; `{file}` is the path of the file.
@@ -839,6 +841,7 @@ impl Default for Settings {
             keep_awake: true,
             completion_sound: true,
             browser_takeover: false,
+            ask_browser_downloads: false,
             file_program: PathBuf::new(),
             file_program_arguments: "{file}".into(),
             history_days: 0,
@@ -1841,6 +1844,12 @@ pub enum Action {
     Rename {
         id: String,
         name: String,
+    },
+    /// Moves the listed downloads, none of them running or complete, to another folder with what
+    /// they have downloaded.
+    ChangeFolder {
+        ids: Vec<String>,
+        folder: PathBuf,
     },
     /// Retries every failed job.
     RetryFailed,

@@ -743,6 +743,16 @@ impl Engine {
         }
         self.request(|reply| Command::Add(Box::new(request), reply))
     }
+    /// Why `add` would refuse `request`, if it would, and the folder it would save to.
+    pub(crate) fn preview(&self, request: &AddRequest) -> Result<PathBuf> {
+        let settings = self.snapshot().settings;
+        let mut request = request.clone();
+        let url = check_request(&settings, &mut request)?;
+        Ok(request
+            .directory
+            .take()
+            .unwrap_or_else(|| default_folder(&settings, &request, &url)))
+    }
     pub fn pause(&self, id: &str) -> Result<()> {
         self.pause_jobs(vec![id.into()])
     }
@@ -1147,36 +1157,8 @@ impl Actor {
     }
 
     fn add(&mut self, mut request: AddRequest) -> Result<Vec<String>> {
-        crate::validation::validate_url(&request.url, false)?;
-        let url = transfer::validate_source_url(&request.url)?;
-        request.url = url.to_string();
-        request.publish_as = None;
-        validate_request_headers(&request)?;
-        crate::validation::validate_headers(&request.headers)?;
-        if request
-            .connections
-            .is_some_and(|v| v == 0 || v > crate::validation::MAX_CONNECTIONS)
-        {
-            bail!(
-                "{}",
-                crate::i18n::ui(
-                    "Bağlantı sayısı 1–16 olmalıdır",
-                    "Connection count must be between 1 and 16"
-                )
-            )
-        }
-        media::validate_options(&request)?;
-        if request.queue_id.is_none() {
-            request.queue_id = Some(DEFAULT_QUEUE_ID.into());
-        }
-        crate::validation::validate_new_job(&self.settings, &request)?;
+        let url = check_request(&self.settings, &mut request)?;
         if let Some(key) = &request.request_id {
-            if key.is_empty() || key.len() > 128 {
-                bail!(
-                    "{}",
-                    crate::i18n::ui("Geçersiz istek kimliği", "Invalid request id")
-                );
-            }
             if let Some(existing) = self
                 .jobs
                 .values()
@@ -1201,19 +1183,9 @@ impl Actor {
                 return Ok(vec![existing.id.clone()]);
             }
         }
-        if let Some(checksum) = request.checksum.as_deref() {
-            checksum_hex(checksum)?;
-        }
         let id = Uuid::new_v4().to_string();
         if request.request_id.is_none() {
             request.request_id = Some(id.clone());
-        }
-        if request
-            .directory
-            .as_deref()
-            .is_some_and(|directory| !is_safe_folder(directory))
-        {
-            bail!("{}", unsafe_folder_text());
         }
         let directory = request
             .directory
@@ -5068,6 +5040,55 @@ impl Actor {
             self.publish();
         }
     }
+}
+
+/// The checks of a request before a job is made of it. The address gets the form the job keeps, and
+/// a request without a queue goes to the default one.
+fn check_request(settings: &Settings, request: &mut AddRequest) -> Result<Url> {
+    crate::validation::validate_url(&request.url, false)?;
+    let url = transfer::validate_source_url(&request.url)?;
+    request.url = url.to_string();
+    request.publish_as = None;
+    validate_request_headers(request)?;
+    crate::validation::validate_headers(&request.headers)?;
+    if request
+        .connections
+        .is_some_and(|v| v == 0 || v > crate::validation::MAX_CONNECTIONS)
+    {
+        bail!(
+            "{}",
+            crate::i18n::ui(
+                "Bağlantı sayısı 1–16 olmalıdır",
+                "Connection count must be between 1 and 16"
+            )
+        )
+    }
+    media::validate_options(request)?;
+    if request.queue_id.is_none() {
+        request.queue_id = Some(DEFAULT_QUEUE_ID.into());
+    }
+    crate::validation::validate_new_job(settings, request)?;
+    if request
+        .request_id
+        .as_ref()
+        .is_some_and(|key| key.is_empty() || key.len() > 128)
+    {
+        bail!(
+            "{}",
+            crate::i18n::ui("Geçersiz istek kimliği", "Invalid request id")
+        );
+    }
+    if let Some(checksum) = request.checksum.as_deref() {
+        checksum_hex(checksum)?;
+    }
+    if request
+        .directory
+        .as_deref()
+        .is_some_and(|directory| !is_safe_folder(directory))
+    {
+        bail!("{}", unsafe_folder_text());
+    }
+    Ok(url)
 }
 
 /// Downloads the file of `job` and publishes it. `settings` are read when the file is finished.
