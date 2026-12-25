@@ -397,5 +397,4 @@ pub(super) unsafe fn colour_link_list(dlg: &DialogUi) {
     SendMessageW(f.list, LVM_SETBKCOLOR, 0, back as isize);
     SendMessageW(f.list, LVM_SETTEXTBKCOLOR, 0, back as isize);
     SendMessageW(f.list, LVM_SETTEXTCOLOR, 0, fore as isize);
-    InvalidateRect(f.list, null(), 1);
 }

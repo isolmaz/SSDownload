@@ -1934,11 +1934,9 @@ unsafe extern "system" fn main_proc(
             0
         }
         WM_SETTINGCHANGE => {
-            refresh_apps_use_light_theme();
-            apply_dark_mode(hwnd, settings_dark(&ui.snapshot.settings));
-            if modern() {
-                refresh_main_surfaces(ui);
-            }
+            read_windows_colours();
+            let dark = settings_dark(&ui.snapshot.settings);
+            apply_main_scheme(ui, dark);
             0
         }
         WM_DISPLAYCHANGE => {
@@ -3100,13 +3098,19 @@ unsafe fn create_main_controls(ui: &mut MainUi) {
     AddClipboardFormatListener(ui.hwnd);
     add_tray(ui);
     SetTimer(ui.hwnd, TIMER_REFRESH, 350, None);
-    apply_dark_mode(ui.hwnd, settings_dark(&ui.snapshot.settings));
-    if modern() {
-        refresh_main_surfaces(ui);
-    }
+    let dark = settings_dark(&ui.snapshot.settings);
+    apply_main_scheme(ui, dark);
     layout_main(ui);
     name_main_controls(ui);
     refresh(ui, true);
+}
+
+unsafe fn apply_main_scheme(ui: &mut MainUi, dark: bool) {
+    apply_scheme(ui.hwnd, dark, || {
+        if modern() {
+            refresh_main_surfaces(ui);
+        }
+    });
 }
 
 /// The Classic main window: system buttons, a labelled search box, the
@@ -5668,10 +5672,7 @@ unsafe fn refresh(ui: &mut MainUi, force_rows: bool) {
         show_countdown(ui.hwnd, &ui.app);
     }
     if snapshot.settings.color_mode() != ui.snapshot.settings.color_mode() {
-        apply_dark_mode(ui.hwnd, settings_dark(&snapshot.settings));
-        if modern() {
-            refresh_main_surfaces(ui);
-        }
+        apply_main_scheme(ui, settings_dark(&snapshot.settings));
     }
     if link_on_watching_turned_on(
         &ui.snapshot.settings,
@@ -9969,9 +9970,7 @@ unsafe extern "system" fn dialog_proc(
             0
         }
         WM_SETTINGCHANGE => {
-            // The scroll bar shows only in the light scheme, so a new scheme lays the page out
-            // again.
-            refresh_apps_use_light_theme();
+            read_windows_colours();
             apply_dialog_scheme(dlg, settings_dark(&dlg.app.snapshot().settings));
             0
         }
@@ -10101,14 +10100,12 @@ unsafe fn paint_again(hwnd: HWND) {
     );
 }
 
-/// The layout goes by the settings and comes first, so the one repaint in the new colours is the
-/// last.
 unsafe fn apply_dialog_scheme(dlg: &DialogUi, dark: bool) {
-    if dark != scheme_dark(dlg.hwnd) {
+    apply_scheme(dlg.hwnd, dark, || {
+        colour_link_list(dlg);
+        // The scroll bar shows only in the light scheme and takes room from the page.
         layout_dialog(dlg);
-    }
-    apply_dark_mode(dlg.hwnd, dark);
-    colour_link_list(dlg);
+    });
 }
 
 /// Fluent's field labels carry no colon, so Modern drops a trailing one.
@@ -10346,9 +10343,7 @@ unsafe fn create_dialog_controls(dlg: &mut DialogUi) {
     } else if matches!(dlg.kind, DialogKind::Wizard(_)) {
         fit_first_label(dlg);
     }
-    apply_dark_mode(dlg.hwnd, settings_dark(&dlg.app.snapshot().settings));
-    colour_link_list(dlg);
-    layout_dialog(dlg);
+    apply_dialog_scheme(dlg, settings_dark(&dlg.app.snapshot().settings));
     if let DialogKind::Rename(f) = &dlg.kind {
         // Selected once the field has its width: an edit control scrolls the
         // caret into view, and in the 10 px field the controls are created with

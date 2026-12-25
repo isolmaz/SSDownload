@@ -1820,7 +1820,7 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
                 .map(|(kind, _)| *kind)
                 == Some(DownloadKind::Audio);
             // A loaded thumbnail takes the right end of the summary row.
-            let thumb_w = if IsWindowVisible(f.thumbnail) != 0 {
+            let thumb_w = if thumbnail_shown(f) {
                 s(100) + s(ADD_GROUP_GAP)
             } else {
                 0
@@ -1925,7 +1925,7 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
                 }
             };
             // A loaded thumbnail takes the right end of the summary row.
-            let thumb_w = if IsWindowVisible(f.thumbnail) != 0 {
+            let thumb_w = if thumbnail_shown(f) {
                 scale(100, dlg.dpi) + gap
             } else {
                 0
@@ -2813,6 +2813,12 @@ unsafe fn bar_start(dlg: &DialogUi, h: i32, buttons: &[(i32, i32)]) {
         );
         left += width + s(DIALOG_GAP);
     }
+}
+
+/// Whether the media picker has a picture. IsWindowVisible answers no while the window around it
+/// is hidden or does not paint.
+unsafe fn thumbnail_shown(f: &MediaFields) -> bool {
+    GetWindowLongPtrW(f.thumbnail, GWL_STYLE) as u32 & WS_VISIBLE != 0
 }
 
 /// The media picker's field labels, in the order they are created.

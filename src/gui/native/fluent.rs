@@ -234,6 +234,18 @@ pub(super) unsafe fn card_palette(hwnd: HWND) -> MainPalette {
 /// Accent shades last read from Windows, packed `dark1 << 32 | light2`; 0 until read.
 static ACCENT: AtomicU64 = AtomicU64::new(0);
 
+/// The accent shades the windows paint with.
+pub(super) unsafe fn accent_shades() -> AccentShades {
+    let packed = ACCENT.load(Ordering::Relaxed);
+    if packed == 0 {
+        return read_accent_shades();
+    }
+    AccentShades {
+        dark1: (packed >> 32) as u32 & 0x00ff_ffff,
+        light2: packed as u32 & 0x00ff_ffff,
+    }
+}
+
 /// The palette the main window paints with right now: Fluent in either scheme,
 /// system colours while high contrast is on.
 pub(super) unsafe fn main_palette(hwnd: HWND) -> MainPalette {
@@ -244,16 +256,7 @@ pub(super) unsafe fn main_palette(hwnd: HWND) -> MainPalette {
 /// been stamped with its scheme.
 pub(super) unsafe fn scheme_palette(dark: bool) -> MainPalette {
     if !high_contrast() {
-        let packed = ACCENT.load(Ordering::Relaxed);
-        let accent = if packed == 0 {
-            read_accent_shades()
-        } else {
-            AccentShades {
-                dark1: (packed >> 32) as u32 & 0x00ff_ffff,
-                light2: packed as u32 & 0x00ff_ffff,
-            }
-        };
-        return fluent_palette(dark, accent);
+        return fluent_palette(dark, accent_shades());
     }
     system_palette(&SystemColours {
         window: GetSysColor(COLOR_WINDOW),
@@ -3444,21 +3447,11 @@ unsafe fn paint_pinned_bar(dlg: &DialogUi, item: &DRAWITEMSTRUCT, palette: &Main
 }
 
 /// Re-applies everything that follows the scheme or the accent: the caption
-/// colour, the accent shades, the list colours and the subthemes of the list
-/// and the tooltip.
+/// colour, the list colours and the subthemes of the list and the tooltip.
 pub(super) unsafe fn refresh_main_surfaces(ui: &mut MainUi) {
-    read_accent_shades();
     let palette = main_palette(ui.hwnd);
     let dark = scheme_dark(ui.hwnd);
     let contrast = high_contrast();
-    // DWMWA_CAPTION_COLOR; Windows 10 ignores it. High contrast restores the default.
-    let caption: u32 = if contrast { 0xffff_ffff } else { palette.base };
-    DwmSetWindowAttribute(
-        ui.hwnd,
-        35,
-        &caption as *const _ as *const c_void,
-        size_of::<u32>() as u32,
-    );
     let dark_theme = wide("DarkMode_Explorer");
     if !ui.tooltip.is_null() {
         SetWindowTheme(
@@ -3486,6 +3479,14 @@ pub(super) unsafe fn refresh_main_surfaces(ui: &mut MainUi) {
     // The theme change re-measured the filter box from its font; the layout
     // brings it back to the command row's height.
     layout_main(ui);
+    // DWMWA_CAPTION_COLOR; Windows 10 ignores it. High contrast restores the default.
+    let caption: u32 = if contrast { 0xffff_ffff } else { palette.base };
+    DwmSetWindowAttribute(
+        ui.hwnd,
+        35,
+        &caption as *const _ as *const c_void,
+        size_of::<u32>() as u32,
+    );
     RedrawWindow(
         ui.hwnd,
         null(),
