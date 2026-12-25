@@ -1152,7 +1152,9 @@ fn an_mp4_download_takes_the_stream_mp4_can_hold_over_a_taller_one_it_cannot() {
     // MKV holds any codec: the tool keeps choosing by size.
     assert_eq!(
         format_selector(&video_request("mkv", Some(720)), &info).unwrap(),
-        "bestvideo[height<=720]/best[height<=720]/bestvideo[height<=?720]/best[height<=?720]"
+        "bestvideo[aspect_ratio<1][width<=720]/best[aspect_ratio<1][width<=720]\
+         /bestvideo[height<=720]/best[height<=720]\
+         /bestvideo[height<=?720]/best[height<=?720]"
     );
 }
 
