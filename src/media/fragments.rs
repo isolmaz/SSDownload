@@ -97,6 +97,14 @@ fn appended_until(
     reached
 }
 
+/// Whether the tool's own downloader writes `stream`: beside the file it keeps an index and the
+/// fragments. FFmpeg, which records a live stream, leaves neither.
+pub(super) fn comes_in_fragments(names: &[String], stream: &str) -> bool {
+    let rests = names.iter().filter_map(|name| name.strip_prefix(stream));
+    let mut rests = rests.filter(|rest| *rest == ".ytdl" || rest.starts_with(FRAGMENT_MARK));
+    rests.next().is_some()
+}
+
 /// Fails where the work folder holds an unfinished file that a new download would delete although
 /// it can be a live recording: one that neither the tool's index nor its fragments explain, in a
 /// folder of a version that kept no record of fragments.

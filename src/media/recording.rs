@@ -146,14 +146,20 @@ impl LiveRun {
     }
 
     /// The last run of a job that recorded a live stream with version 1.12.1 or an older one, which
-    /// kept no record of it. Of a playlist only an MPEG-TS file is sure to be a recording.
+    /// kept no record of it. Of a playlist only an MPEG-TS file that FFmpeg wrote is sure to be a
+    /// recording.
     fn unrecorded(workspace: &Path, playlist: bool) -> Result<Option<Self>> {
         if workspace.join(MEDIA_SOURCE_FILE).exists() {
             return Ok(None);
         }
         let mut files = recorded_files(workspace, playlist)?;
         if playlist {
-            files.retain(|name| is_part(name) && is_mpeg_ts(&workspace.join(name)));
+            let names = file_names(workspace)?;
+            files.retain(|name| {
+                name.strip_suffix(".part")
+                    .is_some_and(|stream| !comes_in_fragments(&names, stream))
+                    && is_mpeg_ts(&workspace.join(name))
+            });
         }
         let entries = files.iter().map(|name| entry_of(name).to_owned());
         let run = Self {
@@ -161,7 +167,7 @@ impl LiveRun {
                 is_live: true,
                 ..MediaInfo::default()
             },
-            from_start: left_an_index(workspace),
+            from_start: !playlist && left_an_index(workspace),
             entries: entries.collect(),
             ..Self::default()
         };
@@ -224,7 +230,7 @@ impl LiveRun {
     /// Prepares the work folder for this run: sets aside what the run before it recorded.
     pub(super) fn start(&self, workspace: &Path, playlist: bool) -> Result<()> {
         let earlier = Self::read(workspace).unwrap_or_else(|| Self {
-            from_start: left_an_index(workspace),
+            from_start: !playlist && left_an_index(workspace),
             ..self.clone()
         });
         set_aside(workspace, playlist, &earlier)?;
@@ -1220,6 +1226,32 @@ mod tests {
         assert_eq!(
             contents(&folder),
             pairs(&[("recording-001-now-media.mp4.part", "recorded")])
+        );
+    }
+
+    #[test]
+    fn an_item_an_earlier_version_left_unfinished_is_no_recording() {
+        let folder = TempDir::new("recording");
+        let mut packets = [0u8; 377];
+        [0, 188, 376].map(|at| packets[at] = 0x47);
+        for name in ["001 - Clip.mp4.part", "002 - Channel.mp4.part"] {
+            fs::write(folder.0.join(name), packets).unwrap();
+        }
+        write(&folder, &[("001 - Clip.mp4.ytdl", "{}")]);
+
+        let run = LiveRun::unrecorded(&folder.0, true).unwrap().unwrap();
+
+        assert_eq!(run.entries, BTreeSet::from(["002".to_owned()]));
+        run.adopt(&folder.0, true).unwrap();
+        let mut names = file_names(&folder.0).unwrap();
+        names.retain(|name| name != LIVE_RUN_FILE);
+        assert_eq!(
+            names,
+            [
+                "001 - Clip.mp4.part",
+                "001 - Clip.mp4.ytdl",
+                "recording-001-now-002 - Channel.mp4.part",
+            ]
         );
     }
 
