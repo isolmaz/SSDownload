@@ -6751,7 +6751,6 @@ unsafe fn begin_source_refresh(ui: &MainUi) {
     if targets.is_empty() {
         return;
     }
-    let total = targets.len();
     let mut opened = 0usize;
     let mut failures: Vec<String> = Vec::new();
     for id in targets {
@@ -6831,30 +6830,30 @@ unsafe fn begin_source_refresh(ui: &MainUi) {
             refresh_title,
             MB_OK | MB_ICONERROR,
         );
-    } else if total == 1 {
+    } else {
         message(
             ui.hwnd,
-            crate::i18n::ui(
-                "İlgili sayfa açıldı. Tarayıcıdaki SSDownload düğmesi bu bekleyen işe güvenli biçimde bağlanacaktır.",
-                "The related page was opened. The SSDownload button in the browser will safely link it to this pending job.",
-            ),
+            &refresh_pages_text(opened),
             refresh_title,
             MB_OK | MB_ICONINFORMATION,
         );
-    } else if opened > 0 {
-        message(
-            ui.hwnd,
-            &format!(
-                "{} {}",
-                opened,
-                crate::i18n::ui(
-                    "kaynak yenileme sayfası açıldı. Tarayıcıdaki SSDownload düğmesi bekleyen işlere güvenli biçimde bağlanacaktır.",
-                    "source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.",
-                )
-            ),
-            refresh_title,
-            MB_OK | MB_ICONINFORMATION,
-        );
+    }
+}
+
+/// What the user is told once the pages of `opened` downloads are open in the browser.
+fn refresh_pages_text(opened: usize) -> String {
+    if opened == 1 {
+        crate::i18n::ui(
+            "İlgili sayfa açıldı. Tarayıcıdaki SSDownload düğmesi bu bekleyen işe güvenli biçimde bağlanacaktır.",
+            "The related page was opened. The SSDownload button in the browser will safely link it to this pending job.",
+        )
+        .to_owned()
+    } else {
+        crate::i18n::ui_format!(
+            "{count} kaynak yenileme sayfası açıldı. Tarayıcıdaki SSDownload düğmesi bekleyen işlere güvenli biçimde bağlanacaktır.",
+            "{count} source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.",
+            count = opened
+        )
     }
 }
 

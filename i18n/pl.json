@@ -1613,7 +1613,7 @@
   "runtime": "środowisko uruchomieniowe",
   "selected": "zazn.",
   "selected audio": "wybrany dźwięk",
-  "source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.": "× otwarto stronę odświeżania źródła. Przycisk SSDownload w przeglądarce bezpiecznie powiąże je z oczekującymi zadaniami.",
+  "{count} source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.": "Otwarte strony odświeżania źródła: {count}. Przycisk SSDownload w przeglądarce bezpiecznie powiąże je z oczekującymi zadaniami.",
   "ssdownload-list.txt": "ssdownload-list.txt",
   "ssdownload.exe was not found next to this program": "nie znaleziono ssdownload.exe obok tego programu",
   "sub-playlist": "podplaylista",

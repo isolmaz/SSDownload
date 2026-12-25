@@ -1613,7 +1613,7 @@
   "runtime": "بيئة التشغيل",
   "selected": "محدد",
   "selected audio": "الصوت المحدد",
-  "source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.": "تم فتح صفحات تحديث المصدر. سيربطها زر SSDownload في المتصفح بأمان بالمهام المعلّقة.",
+  "{count} source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.": "صفحات تحديث المصدر التي فُتحت: {count}. سيربطها زر SSDownload في المتصفح بأمان بالمهام المعلّقة.",
   "ssdownload-list.txt": "ssdownload-list.txt",
   "ssdownload.exe was not found next to this program": "لم يُعثر على ssdownload.exe بجانب هذا البرنامج",
   "sub-playlist": "قائمة التشغيل الفرعية",

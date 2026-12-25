@@ -1714,7 +1714,7 @@
   "runtime": "runtime",
   "selected": "dipilih",
   "selected audio": "audio yang dipilih",
-  "source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.": "halaman penyegaran sumber dibuka. Tombol SSDownload di browser akan menautkannya dengan aman ke tugas tertunda.",
+  "{count} source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.": "{count} halaman penyegaran sumber dibuka. Tombol SSDownload di browser akan menautkannya dengan aman ke tugas tertunda.",
   "ssdownload-list.txt": "ssdownload-list.txt",
   "ssdownload.exe was not found next to this program": "ssdownload.exe tidak ditemukan di samping program ini",
   "sub-playlist": "sub-daftar putar",

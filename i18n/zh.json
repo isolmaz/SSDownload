@@ -1714,7 +1714,7 @@
   "runtime": "运行时间",
   "selected": "已选择",
   "selected audio": "已选音频",
-  "source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.": "已打开源刷新页面。浏览器中的 SSDownload 按钮会将它们安全地关联到待处理任务。",
+  "{count} source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.": "已打开 {count} 个源刷新页面。浏览器中的 SSDownload 按钮会将它们安全地关联到待处理任务。",
   "ssdownload-list.txt": "ssdownload-list.txt",
   "ssdownload.exe was not found next to this program": "未在此程序旁边找到 ssdownload.exe",
   "sub-playlist": "子播放列表",

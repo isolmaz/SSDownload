@@ -1714,7 +1714,7 @@
   "runtime": "runtime",
   "selected": "selectat",
   "selected audio": "audio selectat",
-  "source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.": "paginile de reîmprospătare a sursei au fost deschise. Butonul SSDownload din browser le va asocia în siguranță activităților în așteptare.",
+  "{count} source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.": "Pagini de reîmprospătare a sursei deschise: {count}. Butonul SSDownload din browser le va asocia în siguranță activităților în așteptare.",
   "ssdownload-list.txt": "ssdownload-list.txt",
   "ssdownload.exe was not found next to this program": "ssdownload.exe nu a fost găsit lângă acest program",
   "sub-playlist": "sub-listă de redare",

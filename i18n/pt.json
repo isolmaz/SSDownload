@@ -1613,7 +1613,7 @@
   "runtime": "ambiente de execução",
   "selected": "selecionado",
   "selected audio": "áudio selecionado",
-  "source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.": "páginas de atualização da fonte foram abertas. O botão do SSDownload no navegador vai vinculá-las com segurança às tarefas pendentes.",
+  "{count} source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.": "{count} páginas de atualização da fonte foram abertas. O botão do SSDownload no navegador vai vinculá-las com segurança às tarefas pendentes.",
   "ssdownload-list.txt": "ssdownload-list.txt",
   "ssdownload.exe was not found next to this program": "ssdownload.exe não foi encontrado ao lado deste programa",
   "sub-playlist": "sub-playlist",

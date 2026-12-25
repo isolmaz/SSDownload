@@ -1559,7 +1559,6 @@ static AR: &[(&str, &str)] = &[
     ("runtime", "بيئة التشغيل"),
     ("selected", "محدد"),
     ("selected audio", "الصوت المحدد"),
-    ("source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.", "تم فتح صفحات تحديث المصدر. سيربطها زر SSDownload في المتصفح بأمان بالمهام المعلّقة."),
     ("ssdownload-list.txt", "ssdownload-list.txt"),
     ("ssdownload.exe was not found next to this program", "لم يُعثر على ssdownload.exe بجانب هذا البرنامج"),
     ("sub-playlist", "قائمة التشغيل الفرعية"),
@@ -3121,7 +3120,6 @@ static ES: &[(&str, &str)] = &[
     ("runtime", "entorno de ejecución"),
     ("selected", "seleccionadas"),
     ("selected audio", "audio seleccionado"),
-    ("source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.", "se han abierto las páginas de actualización del origen. El botón de SSDownload del navegador las vinculará de forma segura a las tareas pendientes."),
     ("ssdownload-list.txt", "ssdownload-list.txt"),
     ("ssdownload.exe was not found next to this program", "No se ha encontrado ssdownload.exe junto a este programa"),
     ("sub-playlist", "sublista"),
@@ -4683,7 +4681,6 @@ static PT: &[(&str, &str)] = &[
     ("runtime", "ambiente de execução"),
     ("selected", "selecionado"),
     ("selected audio", "áudio selecionado"),
-    ("source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.", "páginas de atualização da fonte foram abertas. O botão do SSDownload no navegador vai vinculá-las com segurança às tarefas pendentes."),
     ("ssdownload-list.txt", "ssdownload-list.txt"),
     ("ssdownload.exe was not found next to this program", "ssdownload.exe não foi encontrado ao lado deste programa"),
     ("sub-playlist", "sub-playlist"),
@@ -6245,7 +6242,6 @@ static FR: &[(&str, &str)] = &[
     ("runtime", "environnement d'exécution"),
     ("selected", "sélectionné"),
     ("selected audio", "audio sélectionné"),
-    ("source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.", "les pages d'actualisation de la source ont été ouvertes. Le bouton SSDownload du navigateur les reliera en toute sécurité aux tâches en attente."),
     ("ssdownload-list.txt", "ssdownload-list.txt"),
     ("ssdownload.exe was not found next to this program", "ssdownload.exe est introuvable à côté de ce programme"),
     ("sub-playlist", "sous-liste de lecture"),
@@ -7807,7 +7803,6 @@ static DE: &[(&str, &str)] = &[
     ("runtime", "Laufzeitumgebung"),
     ("selected", "ausgewählt"),
     ("selected audio", "ausgewähltes Audio"),
-    ("source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.", "Seiten zur Aktualisierung der Quelle wurden geöffnet. Die SSDownload-Schaltfläche im Browser verknüpft sie sicher mit den ausstehenden Aufträgen."),
     ("ssdownload-list.txt", "ssdownload-list.txt"),
     ("ssdownload.exe was not found next to this program", "ssdownload.exe wurde neben diesem Programm nicht gefunden"),
     ("sub-playlist", "Unter-Playlist"),
@@ -9369,7 +9364,6 @@ static ID: &[(&str, &str)] = &[
     ("runtime", "runtime"),
     ("selected", "dipilih"),
     ("selected audio", "audio yang dipilih"),
-    ("source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.", "halaman penyegaran sumber dibuka. Tombol SSDownload di browser akan menautkannya dengan aman ke tugas tertunda."),
     ("ssdownload-list.txt", "ssdownload-list.txt"),
     ("ssdownload.exe was not found next to this program", "ssdownload.exe tidak ditemukan di samping program ini"),
     ("sub-playlist", "sub-daftar putar"),
@@ -10931,7 +10925,6 @@ static RO: &[(&str, &str)] = &[
     ("runtime", "runtime"),
     ("selected", "selectat"),
     ("selected audio", "audio selectat"),
-    ("source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.", "paginile de reîmprospătare a sursei au fost deschise. Butonul SSDownload din browser le va asocia în siguranță activităților în așteptare."),
     ("ssdownload-list.txt", "ssdownload-list.txt"),
     ("ssdownload.exe was not found next to this program", "ssdownload.exe nu a fost găsit lângă acest program"),
     ("sub-playlist", "sub-listă de redare"),
@@ -12493,7 +12486,6 @@ static ZH: &[(&str, &str)] = &[
     ("runtime", "运行时间"),
     ("selected", "已选择"),
     ("selected audio", "已选音频"),
-    ("source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.", "已打开源刷新页面。浏览器中的 SSDownload 按钮会将它们安全地关联到待处理任务。"),
     ("ssdownload-list.txt", "ssdownload-list.txt"),
     ("ssdownload.exe was not found next to this program", "未在此程序旁边找到 ssdownload.exe"),
     ("sub-playlist", "子播放列表"),
@@ -14055,7 +14047,6 @@ static PL: &[(&str, &str)] = &[
     ("runtime", "środowisko uruchomieniowe"),
     ("selected", "zazn."),
     ("selected audio", "wybrany dźwięk"),
-    ("source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.", "× otwarto stronę odświeżania źródła. Przycisk SSDownload w przeglądarce bezpiecznie powiąże je z oczekującymi zadaniami."),
     ("ssdownload-list.txt", "ssdownload-list.txt"),
     ("ssdownload.exe was not found next to this program", "nie znaleziono ssdownload.exe obok tego programu"),
     ("sub-playlist", "podplaylista"),
@@ -14954,6 +14945,9 @@ macro_rules! __ui_template_ar {
     };
     ("{count} downloads added to the queue.") => {
         "تمت إضافة التنزيلات: {count} إلى قائمة الانتظار."
+    };
+    ("{count} source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.") => {
+        "صفحات تحديث المصدر التي فُتحت: {count}. سيربطها زر SSDownload في المتصفح بأمان بالمهام المعلّقة."
     };
     ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
         "العناوين الموجودة بالفعل في قائمة التنزيلات: {duplicates}.\n\nهل تريد استخدام المهام الموجودة، أم تنزيل نسخ جديدة؟"
@@ -15920,6 +15914,9 @@ macro_rules! __ui_template_es {
     ("{count} downloads added to the queue.") => {
         "{count} descargas añadidas a la cola."
     };
+    ("{count} source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.") => {
+        "Se han abierto {count} páginas de actualización del origen. El botón de SSDownload del navegador las vinculará de forma segura a las tareas pendientes."
+    };
     ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
         "{duplicates} direcciones ya están en la lista de descargas.\n\n¿Usar las tareas existentes o descargar copias nuevas?"
     };
@@ -16884,6 +16881,9 @@ macro_rules! __ui_template_pt {
     };
     ("{count} downloads added to the queue.") => {
         "{count} downloads adicionados à fila."
+    };
+    ("{count} source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.") => {
+        "{count} páginas de atualização da fonte foram abertas. O botão do SSDownload no navegador vai vinculá-las com segurança às tarefas pendentes."
     };
     ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
         "{duplicates} endereços já estão na lista de downloads.\n\nUsar as tarefas existentes ou baixar novas cópias?"
@@ -17850,6 +17850,9 @@ macro_rules! __ui_template_fr {
     ("{count} downloads added to the queue.") => {
         "{count} téléchargements ajoutés à la file d'attente."
     };
+    ("{count} source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.") => {
+        "{count} pages d'actualisation de la source ont été ouvertes. Le bouton SSDownload du navigateur les reliera en toute sécurité aux tâches en attente."
+    };
     ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
         "{duplicates} adresses figurent déjà dans la liste des téléchargements.\n\nUtiliser les tâches existantes ou télécharger de nouvelles copies ?"
     };
@@ -18814,6 +18817,9 @@ macro_rules! __ui_template_de {
     };
     ("{count} downloads added to the queue.") => {
         "{count} Downloads zur Warteschlange hinzugefügt."
+    };
+    ("{count} source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.") => {
+        "{count} Seiten zur Aktualisierung der Quelle wurden geöffnet. Die SSDownload-Schaltfläche im Browser verknüpft sie sicher mit den ausstehenden Aufträgen."
     };
     ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
         "{duplicates} Adressen befinden sich bereits in der Downloadliste.\n\nVorhandene Aufträge verwenden oder neue Kopien herunterladen?"
@@ -19780,6 +19786,9 @@ macro_rules! __ui_template_id {
     ("{count} downloads added to the queue.") => {
         "{count} unduhan ditambahkan ke antrean."
     };
+    ("{count} source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.") => {
+        "{count} halaman penyegaran sumber dibuka. Tombol SSDownload di browser akan menautkannya dengan aman ke tugas tertunda."
+    };
     ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
         "{duplicates} alamat sudah ada di daftar unduhan.\n\nGunakan tugas yang ada, atau unduh salinan baru?"
     };
@@ -20744,6 +20753,9 @@ macro_rules! __ui_template_ro {
     };
     ("{count} downloads added to the queue.") => {
         "{count} descărcări adăugate în coadă."
+    };
+    ("{count} source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.") => {
+        "Pagini de reîmprospătare a sursei deschise: {count}. Butonul SSDownload din browser le va asocia în siguranță activităților în așteptare."
     };
     ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
         "{duplicates} adrese sunt deja în lista de descărcări.\n\nFolosiți activitățile existente sau descărcați copii noi?"
@@ -21710,6 +21722,9 @@ macro_rules! __ui_template_zh {
     ("{count} downloads added to the queue.") => {
         "已将 {count} 个下载添加到队列。"
     };
+    ("{count} source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.") => {
+        "已打开 {count} 个源刷新页面。浏览器中的 SSDownload 按钮会将它们安全地关联到待处理任务。"
+    };
     ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
         "{duplicates} 个地址已在下载列表中。\n\n使用现有任务，还是下载新副本？"
     };
@@ -22674,6 +22689,9 @@ macro_rules! __ui_template_pl {
     };
     ("{count} downloads added to the queue.") => {
         "Dodano pobrań do kolejki: {count}."
+    };
+    ("{count} source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.") => {
+        "Otwarte strony odświeżania źródła: {count}. Przycisk SSDownload w przeglądarce bezpiecznie powiąże je z oczekującymi zadaniami."
     };
     ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
         "Adresy już na liście pobierania: {duplicates}.\n\nUżyć istniejących zadań czy pobrać nowe kopie?"
