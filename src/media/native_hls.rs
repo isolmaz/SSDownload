@@ -374,6 +374,7 @@ fn merge(
     let staged = workspace.join(format!("media.native.temp.{container}"));
     let _ = fs::remove_file(&staged);
     let bytes = joins.iter().map(Join::stored_bytes).sum();
+    require_space(&staged, bytes).map_err(disk_error)?;
     if let Some(reason) = merge_streams(
         request,
         &files,
@@ -508,6 +509,9 @@ fn extract_audio(
     );
     let staged = workspace.join(format!("media.native.temp.{}", output.extension));
     let _ = fs::remove_file(&staged);
+    // The stream can hold a video, which is left out: sound takes up to 320 kbit a second.
+    let needed = received.min((length * 40_000.0) as u64);
+    require_space(&staged, needed).map_err(disk_error)?;
     let mut args = [
         "-v",
         "error",
@@ -2001,6 +2005,59 @@ mod tests {
         };
         assert!(!declined(&site_cookie, &session));
         assert!(!declined(&separate(), &video));
+    }
+
+    #[test]
+    fn joined_streams_that_have_no_room_for_their_copy_stay_and_no_tool_starts() {
+        let folder = crate::test_http::TempDir::new("native-space");
+        let (ffprobe, ffmpeg) = (folder.0.join("ffprobe.cmd"), folder.0.join("ffmpeg.cmd"));
+        let codec = "@echo {\"streams\":[{\"codec_name\":\"aac\"}]}\r\n";
+        fs::write(&ffprobe, codec).unwrap();
+        let start = "@echo started> \"%~dp0started\"\r\n@exit /b 1\r\n";
+        fs::write(&ffmpeg, start).unwrap();
+        let started = folder.0.join("started");
+        let tools = tools::VerifiedTools::staged("yt-dlp".into(), "deno".into(), ffmpeg, ffprobe);
+        let control = TransferControl::default();
+        let request = AddRequest {
+            kind: DownloadKind::Video,
+            ..AddRequest::default()
+        };
+        let mut streams = native_streams(&separate(), &request).unwrap();
+        let joins = ["video", "audio"].map(|role| Join {
+            joined: folder.0.join(format!("media.native-{role}.part")),
+            state: Mutex::new(JoinState {
+                next: 0,
+                length: 1 << 60,
+                ready: Vec::new(),
+                appending: false,
+            }),
+        });
+        let refused = |copied: Result<PathBuf>| {
+            let error = copied.unwrap_err();
+            let code = crate::error_codes::code_of(&error);
+            assert_eq!(code, Some(crate::error_codes::TRF_006), "{error:#}");
+            assert!(disk_is_full(&error), "{error:#}");
+            assert!(!started.exists());
+        };
+
+        refused(merge(
+            &streams, &joins, &folder.0, &request, &tools, &control,
+        ));
+
+        let audio = AddRequest {
+            kind: DownloadKind::Audio,
+            ..AddRequest::default()
+        };
+        let mut convert = |seconds: f64| {
+            streams[1].length = Some(seconds);
+            let (stream, join) = (&streams[1], &joins[1]);
+            let progress = &mut |_| {};
+            extract_audio(stream, join, &folder.0, &audio, &tools, &control, progress)
+        };
+        refused(convert(1e15));
+        // Ten seconds of sound take little room, however large the video beside them is.
+        assert!(!disk_is_full(&convert(10.0).unwrap_err()));
+        assert!(started.exists());
     }
 
     fn single(format: Value) -> PinnedMediaSource {

@@ -848,7 +848,11 @@ pub(super) fn join_recording(
     }
     if to_join > 0 {
         fs::create_dir_all(&joined)?;
-        require_space(&joined, to_join)?;
+        if let Err(error) = require_space(&joined, to_join) {
+            if left_to_the_next_attempt(job, &error) {
+                return Err(error);
+            }
+        }
         for runs in entries.into_values().filter(|runs| !runs.is_empty()) {
             let stem = runs[0].stem().to_owned();
             let parts = join_runs(job, &workspace, &joined, runs, run, &mut recording.warnings)?;

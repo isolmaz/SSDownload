@@ -1101,10 +1101,15 @@ pub(super) fn machine_error(reason: &str, error: anyhow::Error) -> anyhow::Error
     std::io::Error::new(kind, error).into()
 }
 
-/// `crate::output::require_space` with an error that `disk_is_full` knows.
+/// `crate::output::require_space` with an error that `disk_is_full` knows where the space is known
+/// and too little.
 pub(super) fn require_space(output: &Path, required: u64) -> Result<()> {
-    crate::output::require_space(output, required)
-        .map_err(|error| std::io::Error::new(std::io::ErrorKind::StorageFull, error).into())
+    crate::output::require_space(output, required).map_err(|error| {
+        if error.is::<std::io::Error>() {
+            return error;
+        }
+        std::io::Error::new(std::io::ErrorKind::StorageFull, error).into()
+    })
 }
 
 pub(super) fn disk_is_full(error: &anyhow::Error) -> bool {

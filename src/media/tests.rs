@@ -6228,6 +6228,62 @@ fn a_conversion_that_was_cut_off_gives_way_to_the_download_it_reads() {
     );
 }
 
+/// The app was closed before the download was copied into its container.
+#[test]
+fn a_finished_download_is_deleted_only_where_it_is_the_reason_that_it_cannot_be_copied() {
+    let damaged = ">&2 echo Invalid data found when processing input\r\nexit /b 1\r\n";
+    let transport_stream = "echo mpegts\r\nexit /b 0\r\n";
+    let full = ">&2 echo Error writing trailer: No space left on device\r\nexit /b 1\r\n";
+    let refused = ">&2 echo Cannot allocate memory\r\nexit /b 1\r\n";
+    // Windows ends a program it has no memory for with this status.
+    let ended = "exit /b -1073741523\r\n";
+    for (ffprobe, ffmpeg, kept) in [
+        (transport_stream, damaged, false),
+        (transport_stream, full, true),
+        (transport_stream, refused, true),
+        (transport_stream, ended, true),
+        (refused, damaged, true),
+    ] {
+        let scripted = ScriptedTools::new(&[]);
+        for (tool, answer) in [("ffprobe.cmd", ffprobe), ("ffmpeg.cmd", ffmpeg)] {
+            fs::write(scripted.root.join(tool), format!("@echo off\r\n{answer}")).unwrap();
+        }
+        let request = hls_request();
+        let output = scripted.root.join("film");
+        let plan = OutputPlan::new(&output, &request, None).unwrap();
+        let download = plan.workspace.join("media.mp4");
+        fs::write(&download, b"downloaded").unwrap();
+        let job = MediaJob {
+            request: &request,
+            output: &output,
+            toolchain: &scripted.tools,
+            control: &TransferControl::default(),
+            network: &NetworkGovernor::new(2),
+            id: "job-1",
+        };
+
+        let completed = complete_finished_files(&job, &plan);
+
+        assert_eq!(completed.is_err(), kept, "{ffprobe}, {ffmpeg}");
+        assert_eq!(download.exists(), kept, "{ffprobe}, {ffmpeg}");
+        if ffmpeg == full {
+            assert!(disk_is_full(&completed.unwrap_err()));
+        }
+    }
+}
+
+/// Only a space that is known and too small is a full disk.
+#[test]
+fn a_drive_that_does_not_answer_is_not_a_full_one() {
+    let missing = std::env::temp_dir().join(format!("ssdownload-gone-{}", uuid::Uuid::new_v4()));
+    let error = require_space(&missing.join("film.mp4"), 1).unwrap_err();
+    assert!(!disk_is_full(&error), "{error:#}");
+    assert!(error.is::<std::io::Error>(), "{error:#}");
+
+    let full = require_space(&std::env::temp_dir().join("film.mp4"), u64::MAX).unwrap_err();
+    assert!(disk_is_full(&full), "{full:#}");
+}
+
 #[test]
 fn only_a_verdict_on_the_file_counts_against_it() {
     use crate::error_codes::{coded_default, MED_011, TRF_012};

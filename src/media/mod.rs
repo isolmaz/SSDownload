@@ -2080,6 +2080,9 @@ fn remux_into_container(
         Duration::from_secs(60),
         control,
     )?;
+    if let Some(reason) = machine_failure(&probed) {
+        return Err(unchecked(&reason));
+    }
     let format_name = String::from_utf8_lossy(&probed.stdout);
     // A file ffprobe cannot read is left for the verification to report.
     if !probed.status.success() || container_matches_extension(format_name.trim(), extension) {
@@ -2124,20 +2127,28 @@ fn remux_into_container(
         Ok(result) => result,
         Err(error) => {
             let _ = fs::remove_file(&staged);
-            return Err(unfinished_merge(error, timeout));
+            let too_slow = crate::error_codes::code_of(&error) == Some(crate::error_codes::MED_011);
+            let error = unfinished_merge(error, timeout);
+            // How long the copy takes says nothing of the file.
+            return Err(if too_slow {
+                machine_error("", error)
+            } else {
+                error
+            });
         }
     };
     if !result.status.success() || !result.stderr.trim().is_empty() {
         let _ = fs::remove_file(&staged);
-        crate::bail_code!(
-            crate::error_codes::TRF_002,
-            "{}",
-            crate::i18n::ui_format!(
-                "Tarayıcı medya akışları kayıpsız birleştirilemedi: {0}",
-                "The browser media streams could not be merged losslessly: {0}",
-                bounded_tail(&result.stderr, 4096)
-            )
+        let reason = bounded_tail(&result.stderr, 4096);
+        let message = crate::i18n::ui_format!(
+            "Tarayıcı medya akışları kayıpsız birleştirilemedi: {0}",
+            "The browser media streams could not be merged losslessly: {0}",
+            reason
         );
+        return Err(match machine_failure(&result) {
+            Some(reason) => machine_error(&reason, anyhow!(message)),
+            None => crate::error_codes::coded(crate::error_codes::TRF_002, message),
+        });
     }
     if let Err(error) = fs::rename(&staged, output) {
         let _ = fs::remove_file(&staged);
