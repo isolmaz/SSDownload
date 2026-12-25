@@ -3476,6 +3476,8 @@ mod hls_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod verify_tests;
+#[cfg(test)]
 mod output_validation_tests {
     use super::*;
 

@@ -898,4 +898,193 @@ mod tests {
         assert!(validate_probe(&probe("vp9", "mp2"), &request, &info).is_err());
         assert!(validate_probe(&probe("vp8", "mp3"), &request, &info).is_err());
     }
+
+    #[test]
+    fn a_codec_string_of_a_playlist_matches_the_name_ffprobe_gives_that_codec() {
+        for (listed, found) in [
+            ("avc3.64001f", "h264"),
+            ("avc1.64001f", "h264"),
+            ("vp08.00.41.08", "vp8"),
+            ("mp4a.40.34", "mp3"),
+            ("mp4a.6B", "mp3"),
+            ("mp4a.69", "mp3"),
+            ("mp4a.40.2", "aac"),
+            ("mp4a.a5", "ac3"),
+            ("mp4a.a6", "eac3"),
+        ] {
+            assert!(codec_equivalent(listed, found), "{listed} is {found}");
+        }
+        for (listed, found) in [
+            ("avc3.64001f", "hevc"),
+            ("vp08.00.41.08", "vp9"),
+            ("mp4a.40.34", "aac"),
+            ("mp4a.40.2", "mp3"),
+        ] {
+            assert!(!codec_equivalent(listed, found), "{listed} is not {found}");
+        }
+    }
+
+    /// An embedded cover as ffprobe lists it.
+    fn cover(index: u64, height: u32) -> Value {
+        json!({"index": index, "codec_type": "video", "codec_name": "mjpeg", "height": height,
+               "disposition": {"default": 0, "attached_pic": 1}})
+    }
+
+    fn output(streams: Value) -> Value {
+        json!({"streams": streams, "format": {"duration": "10"}})
+    }
+
+    #[test]
+    fn a_cover_is_not_a_video_of_the_output() {
+        let song = AddRequest {
+            kind: DownloadKind::Audio,
+            ..AddRequest::default()
+        };
+        let film = AddRequest {
+            kind: DownloadKind::Video,
+            container: Some("mp4".into()),
+            max_height: Some(360),
+            ..AddRequest::default()
+        };
+        let accepted = |request: &AddRequest, streams: Value| {
+            validate_probe(&output(streams), request, &MediaInfo::default()).is_ok()
+        };
+        let audio = json!({"index": 0, "codec_type": "audio", "codec_name": "aac"});
+        let video = json!({"index": 1, "codec_type": "video", "codec_name": "h264", "height": 360});
+
+        assert!(accepted(&song, json!([audio, cover(1, 3000)])));
+        assert!(accepted(&film, json!([audio, video, cover(2, 3000)])));
+        // Moving pictures in an audio file, and a cover in place of the video, are still wrong.
+        assert!(!accepted(&song, json!([audio, video])));
+        assert!(!accepted(&song, json!([audio, video, cover(2, 3000)])));
+        assert!(!accepted(&film, json!([audio, cover(1, 360)])));
+
+        let decoded = decoded_streams(
+            &output(json!([audio, cover(1, 3000)])),
+            &SourceLengths::default(),
+        );
+        assert_eq!(
+            decoded.iter().map(|stream| stream.index).collect::<Vec<_>>(),
+            [0]
+        );
+    }
+
+    /// Whether an output with this video stream is published when `id` was chosen from `formats`.
+    fn published(formats: &Value, id: &str, video: Value) -> bool {
+        let info = media_info_from_json(&json!({"duration": 10, "formats": formats})).unwrap();
+        let request = AddRequest {
+            kind: DownloadKind::Video,
+            video_format_id: Some(id.into()),
+            ..AddRequest::default()
+        };
+        let audio = json!({"codec_type": "audio", "codec_name": "aac"});
+        validate_probe(&output(json!([video, audio])), &request, &info).is_ok()
+    }
+
+    #[test]
+    fn a_frame_rate_is_wrong_only_where_another_offered_quality_has_it() {
+        let format = |id: &str, height: u32, fps: u32| {
+            json!({"format_id": id, "height": height, "fps": fps,
+                   "vcodec": "avc1.640028", "acodec": "none"})
+        };
+        let video = |height: u32, average: &str, lowest: &str| {
+            json!({"codec_type": "video", "codec_name": "h264", "height": height,
+                   "avg_frame_rate": average, "r_frame_rate": lowest})
+        };
+        // A 30 fps clip without 3 % of its frames, and one whose timestamps give no usable rate.
+        let only = json!([format("1080p30", 1080, 30)]);
+        assert!(published(&only, "1080p30", video(1080, "52350/1799", "30/1")));
+        assert!(published(&only, "1080p30", video(1080, "52350/1799", "90000/1")));
+
+        let both = json!([
+            format("720p30", 720, 30),
+            format("1080p30", 1080, 30),
+            format("1080p60", 1080, 60)
+        ]);
+        assert!(published(&both, "1080p60", video(1080, "60/1", "60/1")));
+        assert!(!published(&both, "1080p60", video(1080, "30/1", "30/1")));
+        // The rate alone does not make a 1080p output the 720p quality.
+        let other_height = json!([format("720p30", 720, 30), format("1080p60", 1080, 60)]);
+        assert!(published(&other_height, "1080p60", video(1080, "30/1", "30/1")));
+        assert!(!published(&other_height, "1080p60", video(720, "30/1", "30/1")));
+    }
+
+    #[test]
+    fn a_nominal_height_is_wrong_only_where_another_offered_quality_has_the_real_one() {
+        let format = |id: &str, height: u32| {
+            json!({"format_id": id, "height": height, "vcodec": "avc1.640028", "acodec": "none"})
+        };
+        let video = |height: u32| {
+            json!({"codec_type": "video", "codec_name": "h264", "height": height})
+        };
+        let formats = json!([format("480p", 480), format("720p", 720), format("1080p", 1080)]);
+        // A wide film sold as 1080p.
+        assert!(published(&formats, "1080p", video(800)));
+        assert!(published(&formats, "1080p", video(1088)));
+        assert!(!published(&formats, "1080p", video(720)));
+        assert!(!published(&formats, "720p", video(1080)));
+
+        let info = media_info_from_json(&json!({"duration": 10, "formats": formats})).unwrap();
+        let audio = json!({"codec_type": "audio", "codec_name": "aac"});
+        let accepted = |request: AddRequest, height: u32| {
+            validate_probe(&output(json!([video(height), audio])), &request, &info).is_ok()
+        };
+        let exact = || AddRequest {
+            kind: DownloadKind::Video,
+            exact_height: Some(1080),
+            ..AddRequest::default()
+        };
+        let limit = || AddRequest {
+            kind: DownloadKind::Video,
+            max_height: Some(720),
+            ..AddRequest::default()
+        };
+        assert!(accepted(exact(), 800));
+        assert!(!accepted(exact(), 720));
+        assert!(accepted(limit(), 816));
+        assert!(!accepted(limit(), 1080));
+    }
+
+    #[test]
+    fn an_hdr_label_is_wrong_only_where_the_output_is_an_offered_sdr_quality() {
+        let format = |id: &str, codec: &str, range: &str| {
+            json!({"format_id": id, "height": 1080, "vcodec": codec, "acodec": "none",
+                   "dynamic_range": range})
+        };
+        let video = |pixels: &str, transfer: &str| {
+            json!({"codec_type": "video", "codec_name": "av1", "height": 1080,
+                   "pix_fmt": pixels, "color_transfer": transfer})
+        };
+        let formats = json!([
+            format("sdr", "av01.0.08M.08", "SDR"),
+            format("hdr", "av01.0.09M.10.0.110.01.01.01.0", "HDR10")
+        ]);
+        assert!(published(&formats, "hdr", video("yuv420p10le", "smpte2084")));
+        // Ten-bit video without an HDR transfer, which extractors label HDR10 all the same.
+        assert!(published(&formats, "hdr", video("yuv420p10le", "unknown")));
+        assert!(!published(&formats, "hdr", video("yuv420p", "bt709")));
+    }
+
+    #[test]
+    fn a_length_the_playlists_declare_outranks_the_whole_minutes_of_the_page() {
+        let info = MediaInfo {
+            duration: Some(1800.0),
+            duration_tolerance: Some(6.25),
+            declared_video_durations: vec![1752.4],
+            declared_audio_durations: vec![1752.4],
+            ..MediaInfo::default()
+        };
+        let request = AddRequest {
+            kind: DownloadKind::Video,
+            ..AddRequest::default()
+        };
+        let lasting = |seconds: &str| {
+            json!({"streams": [
+                {"codec_type": "video", "codec_name": "h264", "duration": seconds},
+                {"codec_type": "audio", "codec_name": "aac", "duration": seconds}
+            ], "format": {"duration": seconds}})
+        };
+        assert!(validate_probe(&lasting("1752.4"), &request, &info).is_ok());
+        assert!(validate_probe(&lasting("1740.4"), &request, &info).is_err());
+    }
 }

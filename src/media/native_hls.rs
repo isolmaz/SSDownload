@@ -4226,11 +4226,24 @@ mod tests {
         cookies: &[ScopedCookie],
         workspace: &Path,
     ) -> (Vec<Join>, Option<anyhow::Error>) {
+        work_alone_after(0, streams, cookies, workspace)
+    }
+
+    /// `work_alone` where every segment has already failed `attempts` times.
+    fn work_alone_after(
+        attempts: u32,
+        streams: &[NativeStream],
+        cookies: &[ScopedCookie],
+        workspace: &Path,
+    ) -> (Vec<Join>, Option<anyhow::Error>) {
         let joins = streams
             .iter()
             .map(|stream| Join::resume(workspace, stream).unwrap())
             .collect::<Vec<_>>();
         let shared = Shared::new(streams, &joins, 1);
+        for task in shared.lock().queues.iter_mut().flatten() {
+            task.attempt = attempts;
+        }
         let (control, network) = (TransferControl::default(), NetworkGovernor::new(8));
         let received = streams
             .iter()
@@ -4290,6 +4303,101 @@ mod tests {
             "{error:#}"
         );
         assert_eq!(source.log().len(), 1);
+    }
+
+    #[test]
+    fn a_segment_whose_transfer_breaks_off_leaves_an_error_the_job_is_retried_for() {
+        use crate::test_http::{Config, CutBody, Server, TempDir};
+        let server = Server::start(Config {
+            size: 2000,
+            cut_body: Some(CutBody {
+                after_bytes: 500,
+                responses: usize::MAX,
+            }),
+            ..Config::default()
+        });
+        let workspace = TempDir::new("native-broken-off");
+
+        let (_, failure) = work_alone_after(
+            SEGMENT_ATTEMPTS - 1,
+            &[stream_on(&server, "a", 1)],
+            &[],
+            &workspace.0,
+        );
+
+        let error = failure.expect("the last try of the segment failed");
+        assert!(crate::engine::retryable_error(&error), "{error:#}");
+        assert_eq!(
+            crate::transfer::network_code(&error),
+            Some(crate::error_codes::NET_008),
+            "{error:#}"
+        );
+    }
+
+    #[test]
+    fn a_segment_the_server_refuses_access_to_soon_asks_for_a_renewed_source() {
+        use crate::test_http::{Config, Document, Server, TempDir};
+        let refused = |status: u16| {
+            let server = Server::start(Config {
+                documents: vec![Document {
+                    path: "/a/0.ts".into(),
+                    status,
+                    headers: Vec::new(),
+                    body: Vec::new(),
+                    unframed: false,
+                }],
+                ..Config::default()
+            });
+            let workspace = TempDir::new("native-refused-access");
+            let (_, failure) = work_alone(&[stream_on(&server, "a", 1)], &[], &workspace.0);
+            let status = failure.and_then(|error| crate::transfer::http_status(&error));
+            (status, server.log().len())
+        };
+        thread::scope(|scope| {
+            for status in [401, 403, 410] {
+                scope.spawn(move || {
+                    assert_eq!(refused(status), (Some(u32::from(status)), 3), "{status}");
+                });
+            }
+        });
+    }
+
+    #[test]
+    fn the_speed_limit_is_shared_by_the_requests_under_way_and_not_by_every_worker() {
+        use crate::test_http::{Config, Server, TempDir};
+        let server = Server::start(Config {
+            size: 2000,
+            ..Config::default()
+        });
+        let workspace = TempDir::new("native-limit-share");
+        // The streams share a host that takes two connections, so two of the four workers wait.
+        let streams = [
+            NativeStream {
+                role: "video",
+                ..stream_on(&server, "v", 6)
+            },
+            stream_on(&server, "a", 6),
+        ];
+        let request = AddRequest {
+            connections: Some(2),
+            ..AddRequest::default()
+        };
+        let control = TransferControl::default();
+        control.set_speed_limit(100 << 20);
+
+        fetch_segments(
+            &streams,
+            &workspace.0,
+            &request,
+            &control,
+            &NetworkGovernor::new(2),
+            &mut |_| {},
+        )
+        .unwrap();
+
+        let shares = control.paced_by.lock().unwrap().clone();
+        assert!(!shares.is_empty());
+        assert!(shares.iter().all(|share| *share <= 2), "{shares:?}");
     }
 
     fn moved(path: &str, location: String) -> crate::test_http::Document {

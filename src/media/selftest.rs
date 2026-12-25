@@ -542,7 +542,10 @@ mod tests {
     #[test]
     fn every_failure_is_reported_in_the_language_of_the_interface() {
         let table = english_reasons();
-        for code in ["tr", "ar", "de", "es", "fr", "pt"] {
+        for code in crate::i18n::LANGUAGES.iter().map(|info| info.code) {
+            if code == "en" {
+                continue;
+            }
             crate::i18n::with_language(code, || {
                 for (fault, reason) in &table {
                     let text = failure_text(*fault);

@@ -1495,3 +1495,80 @@ pub(super) fn load_pinned_source_for_request(
     }
     Ok(None)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_http::{Config, Document, Server};
+    use serde_json::json;
+
+    /// What the analysis of a source with one finished HLS playlist at `address` captures.
+    fn captured(address: String) -> Result<MediaSourceCapture> {
+        let inspection = json!({"id": "film", "duration": 10.0, "formats": [
+            {"format_id": "hls", "url": address, "protocol": "m3u8_native", "ext": "mp4",
+             "height": 720, "vcodec": "avc1.64001f", "acodec": "mp4a.40.2"}
+        ]});
+        let request = AddRequest {
+            url: address,
+            kind: DownloadKind::Video,
+            ..AddRequest::default()
+        };
+        let info = media_info_from_json(&inspection)?;
+        capture_media_source(
+            &request,
+            &inspection,
+            &info,
+            "hls",
+            &TransferControl::default(),
+            &NetworkGovernor::new(4),
+        )
+    }
+
+    /// A server with one playlist at each path.
+    fn playlists(bodies: &[(&str, String)]) -> Server {
+        Server::start(Config {
+            documents: bodies
+                .iter()
+                .map(|(path, body)| Document {
+                    path: (*path).into(),
+                    status: 200,
+                    headers: Vec::new(),
+                    body: body.clone().into_bytes(),
+                    unframed: false,
+                })
+                .collect(),
+            ..Config::default()
+        })
+    }
+
+    #[test]
+    fn a_playlist_with_missing_parts_or_variables_is_refused_before_the_download() {
+        let listed = |tag: &str, segment: &str| {
+            let server = playlists(&[(
+                "/film.m3u8",
+                format!(
+                    "#EXTM3U\n#EXT-X-VERSION:8\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\n0.ts\n\
+                     {tag}\n#EXTINF:4.0,\n{segment}\n#EXT-X-ENDLIST\n"
+                ),
+            )]);
+            captured(server.url("/film.m3u8"))
+        };
+        let variable = "#EXT-X-DEFINE:NAME=\"cdn\",VALUE=\"cdn.example\"";
+        for (tag, segment) in [
+            ("#EXT-X-GAP", "1.ts"),
+            (variable, "{$cdn}/1.ts"),
+            (variable, "https://{$cdn}/1.ts"),
+        ] {
+            let error = listed(tag, segment)
+                .err()
+                .unwrap_or_else(|| panic!("{tag} with {segment} was accepted"));
+            assert_eq!(
+                crate::error_codes::code_of(&error),
+                Some(crate::error_codes::MED_014),
+                "{tag}: {error:#}"
+            );
+        }
+        // A variable that no address uses changes nothing.
+        assert!(listed(variable, "1.ts").unwrap().evidence.is_some());
+    }
+}
