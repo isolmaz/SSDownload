@@ -4970,6 +4970,59 @@ fn a_recording_is_finished_without_asking_its_address_what_it_is() {
 }
 
 #[test]
+fn closing_the_app_does_not_complete_a_playlist_that_is_being_analysed() {
+    let ends = |playlist: bool, state: JobState| {
+        let request = AddRequest {
+            playlist,
+            ..Default::default()
+        };
+        ends_with_the_app(&request, state)
+    };
+    assert!(!ends(true, JobState::Connecting));
+    assert!(ends(true, JobState::Downloading));
+    // A recording of its own has no items to come.
+    assert!(ends(false, JobState::Connecting));
+    assert!(ends(false, JobState::Downloading));
+}
+
+#[test]
+fn a_recording_or_a_playlist_is_not_replaced_by_a_file_of_the_browser() {
+    let set_ups: [fn(&mut Job); 2] = [
+        |job| {
+            job.browser_transfer_authorized = true;
+            job.live = true;
+        },
+        |job| {
+            job.browser_transfer_authorized = true;
+            job.request.kind = DownloadKind::Video;
+            job.request.playlist = true;
+        },
+    ];
+    for (index, set_up) in set_ups.into_iter().enumerate() {
+        let name = format!("browser-kept-{index}");
+        let url = format!("https://example.test/{name}.bin");
+        let (root, paths, id) = browser_quota_job(&name, url, set_up);
+        let engine = Engine::open(paths).unwrap();
+        let started_at = process_started_at(unsafe {
+            windows_sys::Win32::System::Threading::GetCurrentProcess()
+        })
+        .unwrap();
+        for restart in [false, true] {
+            let refused = engine
+                .begin_browser_transfer(&id, std::process::id(), started_at, restart)
+                .unwrap_err();
+            assert!(
+                format!("{refused:#}").contains("SSD-TRF-014"),
+                "{refused:#}"
+            );
+        }
+        assert_eq!(job_state(&engine, &id), JobState::Paused);
+        engine.shutdown();
+        fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[test]
 fn the_error_of_a_job_that_holds_a_recording_names_the_way_to_it() {
     let message = |live: bool, kept: u64| {
         let control = TransferControl::default();

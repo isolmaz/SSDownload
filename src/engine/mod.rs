@@ -2812,7 +2812,10 @@ impl Actor {
                 crate::i18n::ui("İş bulunamadı", "Job not found")
             );
         };
+        // The file of the browser would take the place of what a recording or a playlist has.
         if job.state == JobState::Completed
+            || job.live
+            || job.request.playlist
             || job.remove_requested.is_some()
             || self.active.contains_key(id)
             || self.moving.contains_key(id)
@@ -5030,8 +5033,12 @@ impl Actor {
         let now = Utc::now().timestamp();
         let mut changed = Vec::new();
         for (id, active) in &mut self.active {
-            let live = keepable_recording(active);
-            if live {
+            if keepable_recording(active)
+                && self
+                    .jobs
+                    .get(id)
+                    .is_some_and(|job| ends_with_the_app(&job.request, job.state))
+            {
                 active.control.finish_recording();
             } else {
                 active.control.cancel();
@@ -5235,6 +5242,13 @@ fn run_job(
     } else {
         Ok(result)
     }
+}
+
+/// Whether closing the app may end what a job of `request` in `state` records. Until its first
+/// report a run may still be analysing its source, and a playlist would be complete without the
+/// items still to come.
+fn ends_with_the_app(request: &AddRequest, state: JobState) -> bool {
+    !request.playlist || state != JobState::Connecting
 }
 
 /// Whether `active` records a live stream that can be ended now and kept.
