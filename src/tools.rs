@@ -2731,6 +2731,91 @@ mod tests {
     }
 
     #[test]
+    fn a_set_is_activated_although_a_scanner_still_holds_its_files_for_a_moment() {
+        let paths = test_paths();
+        install_active(&paths, "old", 1_000);
+        let (cleanup, manifest) = stage_candidate(&paths, "new");
+        let hold = |file: PathBuf| {
+            fs::OpenOptions::new()
+                .read(true)
+                .share_mode(windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ)
+                .open(file)
+                .unwrap()
+        };
+        let program = hold(cleanup.path.join("deno").join("deno.exe"));
+        let record = hold(paths.tools_dir.join(MANIFEST_FILE));
+        let scan = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(150));
+            drop(program);
+            thread::sleep(Duration::from_millis(500));
+            drop(record);
+        });
+
+        let installed = install_candidate(
+            &paths,
+            cleanup,
+            manifest,
+            outcome(Fault::None),
+            Previous::KeptReported,
+            &TransferControl::default(),
+            &mut |_| {},
+        );
+
+        scan.join().unwrap();
+        installed.unwrap();
+        assert_eq!(active_id(&paths), "new");
+    }
+
+    #[test]
+    fn the_state_of_the_installed_set_is_told_without_reading_its_files() {
+        let paths = test_paths();
+        install_active(&paths, "set", 1_000);
+        let deno = paths
+            .tools_dir
+            .join("versions")
+            .join("set")
+            .join("deno")
+            .join("deno.exe");
+        let unreadable = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&deno)
+            .unwrap();
+
+        let state = status(&paths);
+
+        drop(unreadable);
+        assert!(state.iter().all(|tool| tool.installed), "{state:?}");
+        fs::remove_file(&deno).unwrap();
+        let state = status(&paths);
+        assert!(state.iter().all(|tool| !tool.installed), "{state:?}");
+    }
+
+    #[test]
+    fn a_changed_tool_is_refused_at_its_first_use_and_its_set_then_counts_as_missing() {
+        let paths = test_paths();
+        install_active(&paths, "set", 1_000);
+        let deno = paths
+            .tools_dir
+            .join("versions")
+            .join("set")
+            .join("deno")
+            .join("deno.exe");
+        fs::write(deno, b"changed").unwrap();
+
+        let error = verified_toolchain(&paths, &TransferControl::default())
+            .err()
+            .expect("a changed program is not run");
+
+        assert_eq!(
+            crate::error_codes::code_of(&error),
+            Some(crate::error_codes::TOL_002),
+            "{error:#}"
+        );
+        assert!(status(&paths).iter().all(|tool| !tool.installed));
+    }
+
+    #[test]
     fn a_set_that_fails_the_self_test_in_any_way_leaves_the_active_set_in_use() {
         for fault in Fault::FAILING {
             let paths = test_paths();
@@ -3257,6 +3342,14 @@ mod tests {
             asset.name,
             format!("ffmpeg-n{pinned}-latest-win64-lgpl-shared-{pinned}.zip")
         );
+    }
+
+    #[test]
+    fn ffmpeg_9_is_installed_in_its_newest_minor_version() {
+        let names = btbn_assets(&["8.1", "9.1", "9.2", "10.0"], true);
+        let asset = choose_ffmpeg_asset(&release_from("latest", false, false, &names)).unwrap();
+        assert_eq!(asset.name, "ffmpeg-n9.2-latest-win64-lgpl-shared-9.2.zip");
+        assert_eq!(ffmpeg_fallback_notice(&asset.name), None);
     }
 
     #[test]

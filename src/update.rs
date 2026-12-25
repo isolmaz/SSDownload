@@ -1816,6 +1816,22 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_install_is_reported_without_claiming_that_the_app_was_restarted() {
+        let root = temp_root("marker-text");
+        let paths = AppPaths::new(root.clone()).unwrap();
+        // What the helper writes when the application did not end in time: it was never closed.
+        fs::write(
+            root.join(INSTALL_FAILURE_MARKER),
+            r#"{"version":"9.9.9","reason":"the process is not stopped in the specified time-out"}"#,
+        )
+        .unwrap();
+        let message = crate::i18n::with_language("en", || take_install_failure(&paths)).unwrap();
+        assert!(message.contains("time-out"), "{message}");
+        assert!(!message.contains("restarted"), "{message}");
+        fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
     fn only_the_registered_install_folder_counts_as_the_installed_copy() {
         let installed = temp_root("installed");
         let portable = temp_root("portable");
@@ -1939,6 +1955,43 @@ mod tests {
             "{error:#}"
         );
         server.join().unwrap();
+        fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn a_setup_download_that_stops_moving_is_given_up() {
+        use std::io::{Read as _, Write as _};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/Setup.exe", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buffer = [0u8; 2048];
+            let _ = stream.read(&mut buffer);
+            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1000000\r\n\r\nMZ");
+            // Silent until the client gives up; the limit only ends a test that failed.
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(20)));
+            let _ = stream.read(&mut buffer);
+        });
+        let root = temp_root("stalled");
+        let error = download_setup(
+            &UpdateManifest {
+                version: "9.9.9".into(),
+                url,
+                sha256: "0".repeat(64),
+            },
+            &root.join("Setup.exe"),
+            &NetworkGovernor::new(4),
+            &mut |_, _| {},
+            true,
+        )
+        .expect_err("the download never ends");
+        server.join().unwrap();
+        assert!(
+            error
+                .downcast_ref::<curl::Error>()
+                .is_some_and(curl::Error::is_operation_timedout),
+            "{error:#}"
+        );
         fs::remove_dir_all(root).ok();
     }
 
