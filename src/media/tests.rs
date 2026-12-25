@@ -5444,7 +5444,8 @@ fn the_tool_names_an_address_the_way_it_was_given() {
 
 /// Media tools that are scripts. The yt-dlp answers its calls in turn from `answers` (a call
 /// beyond them fails) and keeps the configuration each call received on its standard input, which
-/// is where the address it works on is given.
+/// is where the address it works on is given. FFmpeg and ffprobe answer as they do to a file that
+/// is no media.
 struct ScriptedTools {
     root: PathBuf,
     tools: Arc<tools::VerifiedTools>,
@@ -5488,11 +5489,19 @@ impl ScriptedTools {
         script.push_str(":failure\r\n>&2 echo ERROR: the download stops here\r\nexit /b 1\r\n");
         let yt_dlp = root.join("yt-dlp.cmd");
         fs::write(&yt_dlp, script).unwrap();
+        let [ffmpeg, ffprobe] =
+            [("ffmpeg.cmd", -1094995529), ("ffprobe.cmd", 1)].map(|(name, code)| {
+                let answer = format!(
+                    "@>&2 echo Invalid data found when processing input\r\n@exit /b {code}\r\n"
+                );
+                fs::write(root.join(name), answer).unwrap();
+                root.join(name)
+            });
         let tools = Arc::new(tools::VerifiedTools::staged(
             yt_dlp,
             "deno".into(),
-            "ffmpeg".into(),
-            "ffprobe".into(),
+            ffmpeg,
+            ffprobe,
         ));
         Self { root, tools }
     }
