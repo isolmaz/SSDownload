@@ -263,6 +263,9 @@ impl ProxyConfig {
     /// Applies the proxy to a libcurl handle about to fetch from `host`.
     pub(crate) fn apply(&self, easy: &mut curl::easy::Easy, host: &str, ftp: bool) {
         apply_upstream(easy, self.upstream_for(host), ftp);
+        // The choice is made. A handle without a list takes the one of the environment
+        // (`NO_PROXY`), and that wins over the proxy.
+        let _ = easy.noproxy("");
     }
 
     /// Applies the proxy to a libcurl handle that starts at `host` and follows redirects on its
@@ -857,6 +860,14 @@ mod tests {
     /// What a handle fetches that starts at `url` and follows redirects while the proxy is
     /// `config`; the test hosts are all on this computer.
     fn fetch_with_redirects(config: &ProxyConfig, url: &str, servers: &[(&str, u16)]) {
+        fetch(url, servers, |easy, host| {
+            easy.follow_location(true).unwrap();
+            config.apply_with_redirects(easy, host);
+        });
+    }
+
+    /// Fetches `url` with a handle that `set_up` prepares for its host.
+    fn fetch(url: &str, servers: &[(&str, u16)], set_up: impl FnOnce(&mut curl::easy::Easy, &str)) {
         let mut hosts = curl::easy::List::new();
         for (host, port) in servers {
             hosts.append(&format!("{host}:{port}:127.0.0.1")).unwrap();
@@ -864,21 +875,70 @@ mod tests {
         let mut easy = curl::easy::Easy::new();
         easy.url(url).unwrap();
         easy.resolve(hosts).unwrap();
-        easy.follow_location(true).unwrap();
         easy.timeout(Duration::from_secs(15)).unwrap();
         let url = url::Url::parse(url).unwrap();
-        config.apply_with_redirects(&mut easy, url.host_str().unwrap());
+        set_up(&mut easy, url.host_str().unwrap());
         easy.perform().unwrap();
         assert_eq!(easy.response_code().unwrap(), 200);
     }
 
+    fn bind() -> (std::net::TcpListener, u16) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        (listener, port)
+    }
+
+    #[test]
+    fn the_proxy_variables_of_the_environment_change_nothing() {
+        // The tests share the environment of their process, so a child gets the variables.
+        if std::env::var("NO_PROXY").as_deref() != Ok("cdn.example") {
+            let name = "proxy::tests::the_proxy_variables_of_the_environment_change_nothing";
+            let child = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", name])
+                .env("NO_PROXY", "cdn.example")
+                .env("http_proxy", "http://127.0.0.1:9")
+                .output()
+                .unwrap();
+            let report = String::from_utf8_lossy(&child.stdout);
+            assert!(report.contains("1 passed"), "{report}");
+            return;
+        }
+
+        let (proxy, port) = bind();
+        let config = ProxyConfig {
+            upstream: http_proxy("127.0.0.1", port),
+            bypass: vec!["*.corp.example".into()],
+        };
+        let request = answer_one(proxy, EMPTY_ANSWER);
+        fetch(
+            "http://cdn.example/a",
+            &[("cdn.example", 80)],
+            |easy, host| config.apply(easy, host, false),
+        );
+        let request = request.join().unwrap();
+        assert!(
+            request.starts_with("GET http://cdn.example/a "),
+            "{request}"
+        );
+
+        // A bypassed host and the choice of no proxy stay direct.
+        for (config, host) in [
+            (&config, "files.corp.example"),
+            (&ProxyConfig::default(), "files.example"),
+        ] {
+            let (server, port) = bind();
+            let request = answer_one(server, EMPTY_ANSWER);
+            let url = format!("http://{host}:{port}/a");
+            fetch(&url, &[(host, port)], |easy, host| {
+                config.apply(easy, host, false)
+            });
+            let request = request.join().unwrap();
+            assert!(request.starts_with("GET /a "), "{host}: {request}");
+        }
+    }
+
     #[test]
     fn a_handle_that_follows_redirects_keeps_to_the_bypass_list() {
-        let bind = || {
-            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-            let port = listener.local_addr().unwrap().port();
-            (listener, port)
-        };
         let redirect = |to: &str| {
             format!(
                 "HTTP/1.1 302 Found\r\nLocation: {to}\r\n\
