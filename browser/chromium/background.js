@@ -1204,7 +1204,7 @@ function samePartition(left, right) {
 }
 function partitionSite(partition) {
   const value = partition?.topLevelSite;
-  if (typeof value !== "string" || Boolean(partition?.hasCrossSiteAncestor)) return null;
+  if (typeof value !== "string") return null;
   try {
     const parsed = new URL(value);
     return /^https?:$/.test(parsed.protocol) && !parsed.username && !parsed.password && parsed.pathname === "/" && !parsed.search && !parsed.hash ? parsed.origin : null;
@@ -1255,7 +1255,7 @@ function frameAddress(url) {
 }
 // Firefox has no cookies.getPartitionKey. A frame whose ancestors are all same-site with the
 // top document has no cross-site ancestor; any other frame may have one, so it is reported as
-// one and its partition is refused.
+// one and gets no cookie of its partition.
 async function firefoxFramePartition(tabId, frameId, storeId) {
   if (typeof api.webNavigation?.getAllFrames !== "function") throw new Error(t("partitionedScopeUnverifiable"));
   const frames = new Map((await invoke(api.webNavigation, "getAllFrames", { tabId }) || []).map(frame => [frame.frameId, frame]));
@@ -1277,7 +1277,7 @@ function sameOrParentHost(host, parent) {
 // cookie of a host cross-site to that site, which a first-party frame still sends; on a
 // same-site host it marks a cookie of a cross-site embed, which this frame never sends.
 function inFirefoxPartition(cookie, partition) {
-  const key = cookie.partitionKey, site = safeUrl(partitionSite({ topLevelSite: key?.topLevelSite })), top = safeUrl(partition?.topLevelSite);
+  const key = cookie.partitionKey, site = safeUrl(partitionSite(key)), top = safeUrl(partition?.topLevelSite);
   if (!site || !top || site.protocol !== top.protocol || !sameOrParentHost(top.hostname, site.hostname)) return false;
   return !key.hasCrossSiteAncestor || !sameOrParentHost(String(cookie.domain || "").replace(/^\./, "").toLowerCase(), site.hostname);
 }
@@ -1411,22 +1411,26 @@ async function sessionMetadata(tabId, item) {
     throw new Error(t("partitionedScopeUnverifiable"));
   }
   if (!partitionSite(partition)) throw new Error(t("partitionScopeUntransferable"));
+  // Every request of a frame with a cross-site ancestor is one to another site, also to its own
+  // host or the tab's. The cookies of its partition stay in the browser: the app's partition key
+  // cannot say that there is such an ancestor.
+  const embedded = Boolean(partition.hasCrossSiteAncestor);
   const opener = link ? item.openedBy : item.pageUrl;
   const fromSite = !link && !safeUrl(opener) || await sameSite(opener);
   const cookies = new Map();
   for (const target of cookieTargets(item)) {
-    const own = await sameSite(target);
+    const own = !embedded && await sameSite(target);
     const sent = cookie => own && fromSite || (own || link ? cookie.sameSite !== "strict" : sentCrossSite(cookie));
     // Total Cookie Protection keeps a host's unpartitioned cookies out of requests a page of
     // another site makes; such a target gets only the partition's cookies.
     const ordinary = own || link || !isFirefoxRuntime ? await invoke(api.cookies, "getAll", { url: target, storeId }) : [];
-    const partitioned = own || !link ? await invoke(api.cookies, "getAll", { url: target, storeId, partitionKey: query }) : [];
+    const partitioned = !embedded && (own || !link) ? await invoke(api.cookies, "getAll", { url: target, storeId, partitionKey: query }) : [];
     // Only the partitioned query's partitioned cookies count, so whether an unpartitioned cookie
     // travels is decided by the ordinary query alone.
     for (const cookie of [...ordinary, ...partitioned.filter(cookie => cookie?.partitionKey)]) {
       if (cookie?.storeId !== storeId || !cookieMatchesTarget(cookie, target)) continue;
       if (cookie.partitionKey && !inPartition(cookie) || !sent(cookie)) continue;
-      const value = scopedCookie(cookie, storeId, cookie.partitionKey ? partitionSite({ topLevelSite: cookie.partitionKey.topLevelSite }) : null);
+      const value = scopedCookie(cookie, storeId, cookie.partitionKey ? partitionSite(cookie.partitionKey) : null);
       cookies.set(cookieKey(value), value);
       if (cookies.size > 500) throw new Error(t("cookieLimit"));
     }

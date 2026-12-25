@@ -55,6 +55,26 @@ for (const firefox of [false, true]) {
     assert.equal(named(framed).includes("strict"), false, "the frame of another site opens the link");
   });
 
+  test(`${browser}: an allowed player of another site gets what its frame's requests carry`, async () => {
+    const embed = "https://player.example/embed";
+    const h = await openBrowser({ firefox, tabs: [{ id: 7, url: PAGE, title: "Film", frames: [{ frameId: 3, url: embed }] }] });
+    for (const domain of ["player.example", "site.example", "media.example"]) {
+      const cookie = { value: "v", domain, path: "/", secure: true, httpOnly: true, hostOnly: true, storeId: firefox ? "firefox-default" : "0" };
+      for (const [name, sameSite] of Object.entries(KINDS)) h.cookies.push({ ...cookie, name, sameSite });
+      for (const hasCrossSiteAncestor of [true, false]) h.cookies.push({ ...cookie, name: `partitioned-${hasCrossSiteAncestor}`, sameSite: "no_restriction",
+        partitionKey: { topLevelSite: "https://site.example", hasCrossSiteAncestor } });
+    }
+    await h.scan({ frame: 3, players: [{ id: "1", title: "Film", urls: ["https://player.example/film.mp4"], active: true }] });
+    await h.advance(1000);
+    await h.click(h.entry("Allow session cookies for player.example"), { frameId: 3, frameUrl: embed });
+    // The page around the frame makes every request of it one to another site, also those to its own site and to the page's.
+    for (const host of ["player.example", "site.example", "media.example"]) {
+      const request = await handOver(h, `https://${host}/film.mp4`, { frame: 3 });
+      assert.deepEqual((request.session_cookies || []).map(cookie => [cookie.name, cookie.domain, cookie.partition_key]), firefox ? [] : [["none", host, null]], host);
+      assert.equal(h.calls("browser_media").at(-1).session_consent, !firefox, host);
+    }
+  });
+
   test(`${browser}: a sandboxed frame gets no cookies of the page around it`, async () => {
     const video = "https://cdn.site.example/film.mp4";
     for (const url of ["about:srcdoc", "https://site.example/embed"]) {
