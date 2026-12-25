@@ -48,10 +48,16 @@ pub(super) struct LiveRun {
     /// The playlist entries recorded live, by the number the names of their files start with; the
     /// empty text stands for the one stream of any other job.
     pub(super) entries: BTreeSet<String>,
+    /// What identifies those playlist entries.
+    #[serde(skip_serializing_if = "EntryIds::is_empty")]
+    ids: EntryIds,
     /// What the source says for the finished file, sealed because it names addresses. Empty where
     /// nothing is to be written into it.
     #[serde(skip_serializing_if = "String::is_empty")]
     tags: String,
+    /// The number its files are set aside under, once that has begun.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    aside: Option<u32>,
 }
 
 impl LiveRun {
@@ -61,14 +67,16 @@ impl LiveRun {
         inspection: &Value,
         playlist: bool,
     ) -> Self {
-        let entries = if playlist {
-            playlist_entries(inspection)
+        let mut entries = BTreeSet::from([String::new()]);
+        let mut ids = EntryIds::new();
+        if playlist {
+            entries = playlist_entries(inspection)
                 .filter(|(_, entry)| live_value(entry))
                 .map(|(number, _)| number)
-                .collect()
-        } else {
-            BTreeSet::from([String::new()])
-        };
+                .collect();
+            ids = entry_ids(inspection);
+            ids.retain(|number, _| entries.contains(number));
+        }
         Self {
             info: MediaInfo {
                 webpage_url: String::new(),
@@ -78,7 +86,8 @@ impl LiveRun {
             },
             from_start,
             entries,
-            tags: String::new(),
+            ids,
+            ..Self::default()
         }
     }
 
@@ -99,29 +108,123 @@ impl LiveRun {
 
     fn read(workspace: &Path) -> Option<Self> {
         let record = fs::read(workspace.join(LIVE_RUN_FILE)).ok()?;
-        serde_json::from_slice(&record).ok()
+        let mut run: Self = serde_json::from_slice(&record).ok()?;
+        // The files of an entry follow it to another number, and so does what is recorded of it.
+        let now = recorded_ids(workspace);
+        let place = |number: &String, id: &String| {
+            let mut listed = now.iter().filter(|(_, entry)| *entry == id);
+            match now.get(number) == Some(id) {
+                true => number.clone(),
+                false => listed.next().map_or(number, |(place, _)| place).clone(),
+            }
+        };
+        let ids = run.ids.iter();
+        let places = ids.map(|(number, id)| (number.clone(), place(number, id)));
+        let places = places.collect::<BTreeMap<_, _>>();
+        if places.iter().any(|(number, place)| number != place) {
+            let place = |number: &String| places.get(number).unwrap_or(number).clone();
+            run.entries = run.entries.iter().map(place).collect();
+            let ids = run.ids.iter();
+            run.ids = ids
+                .map(|(number, id)| (place(number), id.clone()))
+                .collect();
+            // The texts are kept by number.
+            run.tags = String::new();
+        }
+        Some(run)
     }
 
-    /// The last live run that left something in the work folder of `output`, a job of one stream,
-    /// and the size of everything recorded there.
-    pub(super) fn earlier(output: &Path) -> Result<Option<(Self, u64)>> {
+    /// The entries the last live run recorded.
+    pub(super) fn recorded_entries(workspace: &Path) -> BTreeSet<String> {
+        Self::read(workspace).map_or_else(BTreeSet::new, |run| run.entries)
+    }
+
+    /// Drops the record of a live run that left nothing: what comes into the work folder from now
+    /// on is no recording.
+    pub(super) fn forget(workspace: &Path) {
+        let _ = fs::remove_file(workspace.join(LIVE_RUN_FILE));
+    }
+
+    /// The last run of a job that recorded a live stream with version 1.12.1 or an older one, which
+    /// kept no record of it. Of a playlist only an MPEG-TS file is sure to be a recording.
+    fn unrecorded(workspace: &Path, playlist: bool) -> Result<Option<Self>> {
+        if workspace.join(MEDIA_SOURCE_FILE).exists() {
+            return Ok(None);
+        }
+        let mut files = recorded_files(workspace, playlist)?;
+        if playlist {
+            files.retain(|name| is_part(name) && is_mpeg_ts(&workspace.join(name)));
+        }
+        let entries = files.iter().map(|name| entry_of(name).to_owned());
+        let run = Self {
+            info: MediaInfo {
+                is_live: true,
+                ..MediaInfo::default()
+            },
+            from_start: left_an_index(workspace),
+            entries: entries.collect(),
+            ..Self::default()
+        };
+        Ok((!run.entries.is_empty()).then_some(run))
+    }
+
+    /// Sets aside what `unrecorded` found, whose files can hold the same recording twice.
+    pub(super) fn adopt(&self, workspace: &Path, playlist: bool) -> Result<()> {
+        match Self::read(workspace) {
+            Some(_) => Ok(()),
+            None => self.start(workspace, playlist),
+        }
+    }
+
+    /// The last live run that left something in the work folder of `output` and the size of
+    /// everything recorded there. `was_live` says that the job is known to have recorded a live
+    /// stream when it last ran.
+    pub(super) fn earlier(
+        output: &Path,
+        playlist: bool,
+        was_live: bool,
+    ) -> Result<Option<(Self, u64)>> {
         let owner = crate::output::identity(output)?;
         let workspace = workspace_path(output, &owner);
         if !workspace.exists() {
             return Ok(None);
         }
         verify_workspace(&workspace, &owner)?;
-        let bytes = recorded_bytes(&workspace, false);
-        let run = Self::read(&workspace).filter(|_| bytes > 0);
-        Ok(run.map(|run| (run, bytes)))
+        let bytes = recorded_bytes(&workspace, playlist);
+        let run = match Self::read(&workspace) {
+            None if was_live => Self::unrecorded(&workspace, playlist)?,
+            run => run,
+        };
+        Ok(run.filter(|_| bytes > 0).map(|run| (run, bytes)))
+    }
+
+    /// Adds the playlist entries that earlier runs recorded and the source does not offer live any
+    /// more, and returns them: their recordings are over, and a download of such an entry would
+    /// write to the same names.
+    pub(super) fn end_recordings(&mut self, workspace: &Path) -> Result<BTreeSet<String>> {
+        let earlier = Self::read(workspace).unwrap_or_default();
+        let mut recorded = recorded_files(workspace, true)?;
+        recorded.retain(|name| earlier.entries.contains(entry_of(name)));
+        let names = file_names(workspace)?;
+        let aside = names.iter().filter_map(|name| set_aside_name(name));
+        let ended = recorded
+            .iter()
+            .map(String::as_str)
+            .chain(aside.map(|(_, _, original)| original))
+            .map(|name| entry_of(name).to_owned())
+            .filter(|entry| !self.entries.contains(entry))
+            .collect::<BTreeSet<_>>();
+        self.entries.extend(ended.iter().cloned());
+        let ids = earlier.ids.into_iter();
+        self.ids
+            .extend(ids.filter(|(number, _)| ended.contains(number)));
+        Ok(ended)
     }
 
     /// Prepares the work folder for this run: sets aside what the run before it recorded.
     pub(super) fn start(&self, workspace: &Path, playlist: bool) -> Result<()> {
-        // A version that kept no record left the index of a run from the beginning.
         let earlier = Self::read(workspace).unwrap_or_else(|| Self {
-            from_start: file_names(workspace)
-                .is_ok_and(|names| names.iter().any(|name| name.ends_with(".ytdl"))),
+            from_start: left_an_index(workspace),
             ..self.clone()
         });
         set_aside(workspace, playlist, &earlier)?;
@@ -129,7 +232,7 @@ impl LiveRun {
     }
 }
 
-fn file_names(workspace: &Path) -> Result<Vec<String>> {
+pub(super) fn file_names(workspace: &Path) -> Result<Vec<String>> {
     let mut names = Vec::new();
     for entry in fs::read_dir(workspace)? {
         if let Ok(name) = entry?.file_name().into_string() {
@@ -138,6 +241,12 @@ fn file_names(workspace: &Path) -> Result<Vec<String>> {
     }
     names.sort();
     Ok(names)
+}
+
+/// Whether a run that kept no record was one from the beginning of the stream: only the tool's own
+/// downloader makes such a run, and it leaves an index.
+fn left_an_index(workspace: &Path) -> bool {
+    file_names(workspace).is_ok_and(|names| names.iter().any(|name| name.ends_with(".ytdl")))
 }
 
 /// The number a playlist entry's files start with; empty for the files of any other job.
@@ -183,7 +292,7 @@ pub(super) fn recorded_files(workspace: &Path, playlist: bool) -> Result<Vec<Str
 
 /// The run, whether it started at the beginning of the stream, and the tool's own name of a file
 /// that is set aside.
-fn set_aside_name(name: &str) -> Option<(u32, bool, &str)> {
+pub(super) fn set_aside_name(name: &str) -> Option<(u32, bool, &str)> {
     let (number, rest) = name.strip_prefix(SET_ASIDE_PREFIX)?.split_once('-')?;
     let (start, original) = rest.split_once('-')?;
     let from_start = match start {
@@ -200,7 +309,7 @@ pub(super) fn is_set_aside(path: &Path) -> bool {
         .is_some_and(|name| set_aside_name(name).is_some())
 }
 
-fn name_set_aside(number: u32, from_start: bool, original: &str) -> String {
+pub(super) fn name_set_aside(number: u32, from_start: bool, original: &str) -> String {
     let start = if from_start { "start" } else { "now" };
     format!("{SET_ASIDE_PREFIX}{number:03}-{start}-{original}")
 }
@@ -229,7 +338,10 @@ fn set_aside(workspace: &Path, playlist: bool, run: &LiveRun) -> Result<()> {
         }
         files.retain(|name| !joined(name));
     }
-    let number = next_number(workspace)?;
+    if files.is_empty() {
+        return Ok(());
+    }
+    let number = reserve_number(workspace, run)?;
     for name in files {
         fs::rename(
             workspace.join(&name),
@@ -243,6 +355,29 @@ fn next_number(workspace: &Path) -> Result<u32> {
     let names = file_names(workspace)?;
     let numbers = names.iter().filter_map(|name| set_aside_name(name));
     Ok(numbers.map(|(number, _, _)| number).max().unwrap_or(0) + 1)
+}
+
+/// The number of the run whose files are not set aside, or not all of them.
+fn last_number(workspace: &Path) -> Result<u32> {
+    match LiveRun::read(workspace).and_then(|run| run.aside) {
+        Some(number) => Ok(number),
+        None => next_number(workspace),
+    }
+}
+
+/// Records the number of `run`, the last one, before the first of its files is renamed: a stop
+/// between two of them must not make two runs of it.
+fn reserve_number(workspace: &Path, run: &LiveRun) -> Result<u32> {
+    let number = last_number(workspace)?;
+    let record = LiveRun {
+        aside: Some(number),
+        ..run.clone()
+    };
+    crate::recovery::atomic_write(
+        &workspace.join(LIVE_RUN_FILE),
+        &serde_json::to_vec(&record)?,
+    )?;
+    Ok(number)
 }
 
 /// How the attempts at one live recording follow each other.
@@ -316,25 +451,41 @@ impl Reconnects {
             ));
         }
         if self.given_up {
-            warnings.push(
-                crate::i18n::ui(
-                    "Canlı kaynak geri gelmedi; dosya o ana kadar kaydedileni içeriyor",
-                    "The live source did not come back; the file holds what was recorded until then",
-                )
-                .into(),
-            );
+            warnings.push(source_gone());
         }
         warnings
     }
 }
 
-/// Whether the analysis failed because the site no longer has the stream, and not because the
-/// source could not be reached.
+/// What the user has to know of a recording whose source is gone without a word of its end.
+pub(super) fn source_gone() -> String {
+    crate::i18n::ui(
+        "Canlı kaynak geri gelmedi; dosya o ana kadar kaydedileni içeriyor",
+        "The live source did not come back; the file holds what was recorded until then",
+    )
+    .into()
+}
+
+/// Whether the analysis failed because the site says that the stream has ended. Any other failure
+/// can pass.
 pub(super) fn stream_is_over(error: &anyhow::Error) -> bool {
-    let text = format!("{error:#}");
+    const ENDS: [&str; 11] = [
+        "not currently live",
+        "not live",
+        "offline",
+        " ended",
+        " finished",
+        "is over",
+        "no longer",
+        "not broadcasting",
+        "not streaming",
+        "not on air",
+        "recording is not available",
+    ];
+    let text = format!("{error:#}").to_ascii_lowercase();
     crate::error_codes::code_of(error) == Some(crate::error_codes::MED_006)
         && !network_media_failure(&text)
-        && !text.to_ascii_lowercase().contains("unable to download")
+        && ENDS.iter().any(|end| text.contains(*end))
 }
 
 /// The request as it is downloaded from the stream's beginning. The picker chose its quality
@@ -421,13 +572,19 @@ fn recorded_runs(
             ));
         }
     }
-    let number = next_number(workspace)?;
+    let conversion = audio_conversion(request)?;
+    let number = last_number(workspace)?;
     for name in recorded_files(workspace, request.playlist)? {
         let entry = entry_of(&name);
         if !last.entries.contains(entry) {
-            // The tool leaves the sound of a live job as it came, so every file of an audio job is
-            // still to be converted, one that is not live among them. It is complete by itself.
-            if request.kind != DownloadKind::Audio || is_part(&name) {
+            // The tool leaves the sound of a live job as it came, so what is not in the chosen
+            // format is still to be converted, an item that is not live too. That one is complete
+            // by itself.
+            let converted = conversion.is_some_and(|format| {
+                let extension = Path::new(&name).extension();
+                extension.is_some_and(|extension| extension == format)
+            });
+            if request.kind != DownloadKind::Audio || is_part(&name) || converted {
                 continue;
             }
             files.retain(|(_, _, original, _)| entry_of(original) != entry);
@@ -452,7 +609,8 @@ fn recorded_runs(
 }
 
 /// Runs that started at the beginning of the stream hold the same from there on: only the longest
-/// of them is of use.
+/// of them is of use, and it comes before every run that started later. It holds those runs as well
+/// where the tool ended it by itself, which it does at the end of the stream.
 fn keep_longest_from_start(runs: &mut Vec<Run>) {
     let longest = runs
         .iter()
@@ -460,17 +618,57 @@ fn keep_longest_from_start(runs: &mut Vec<Run>) {
         .max_by_key(|run| run.bytes())
         .map(|run| run.number);
     runs.retain(|run| !run.from_start || Some(run.number) == longest);
+    runs.sort_by_key(|run| !run.from_start);
+    let later = runs.iter().skip(1).map(Run::bytes).sum::<u64>();
+    let whole = |run: &Run| {
+        let file = run.finished_file().filter(|file| !is_half(file));
+        run.from_start && file.is_some() && run.bytes() >= later
+    };
+    if runs.first().is_some_and(whole) {
+        runs.truncate(1);
+    }
 }
 
 /// Whether the files that are not set aside hold more of the stream than any earlier run.
 pub(super) fn outgrew_earlier_runs(workspace: &Path, request: &AddRequest, last: &LiveRun) -> bool {
-    let current = next_number(workspace).unwrap_or(1);
+    let current = last_number(workspace).unwrap_or(1);
     recorded_runs(workspace, request, last).is_ok_and(|entries| {
         entries.into_values().any(|mut runs| {
             keep_longest_from_start(&mut runs);
-            runs.last().is_some_and(|run| run.number == current)
+            runs.iter().any(|run| run.number == current)
         })
     })
+}
+
+/// Whether the tool finished only one stream of two and has not put them together
+/// (`<title>.f<format>.<type>`).
+fn is_half(path: &Path) -> bool {
+    let format = path
+        .file_stem()
+        .and_then(|stem| Path::new(stem).extension());
+    let format = format.and_then(|format| format.to_str());
+    format.is_some_and(|format| format.starts_with('f') && !format.contains(' '))
+}
+
+/// The playlist entries that the tool finished and that are not among the `recordings`. A lone
+/// file is one whatever its name looks like.
+pub(super) fn finished_entries(
+    workspace: &Path,
+    recordings: &BTreeSet<String>,
+) -> Result<Vec<PathBuf>> {
+    let names = recorded_files(workspace, true)?;
+    let alone = |name: &str| {
+        let same = names
+            .iter()
+            .filter(|other| entry_of(other) == entry_of(name));
+        same.count() == 1
+    };
+    let finished = names.iter().filter(|name| {
+        !is_part(name)
+            && (!is_half(Path::new(name)) || alone(name))
+            && !recordings.contains(entry_of(name))
+    });
+    Ok(finished.map(|name| workspace.join(name)).collect())
 }
 
 /// Joins what all runs recorded, each playlist entry for itself, and puts the joined files among
@@ -510,7 +708,7 @@ pub(super) fn join_recording(
         fs::create_dir_all(&joined)?;
         crate::output::require_space(&joined, to_join)?;
         for runs in entries.into_values().filter(|runs| !runs.is_empty()) {
-            let Some((file, gaps)) = join_runs(job, &workspace, &joined, &runs)? else {
+            let Some((file, gaps)) = join_runs(job, &workspace, &joined, &runs, run)? else {
                 continue;
             };
             completed.insert(file.clone());
@@ -540,18 +738,26 @@ struct Piece {
     /// How long it is without what is left out at its end.
     seconds: f64,
     cut: bool,
+    /// When its video and its audio end.
+    ends: [f64; 2],
 }
 
-/// Joins the runs of one stream. Returns the file and the times in it at which one run follows
-/// another, or `None` when the runs hold no sound or picture.
+/// Joins the runs of one stream, of which `last` was the last one. Returns the file and the times
+/// in it at which one run follows another, or `None` when the runs hold no sound or picture.
 fn join_runs(
     job: &MediaJob,
     workspace: &Path,
     joined: &Path,
     runs: &[Run],
+    last: &LiveRun,
 ) -> Result<Option<(PathBuf, Vec<String>)>> {
     let mut pieces = Vec::new();
     for run in runs {
+        // Beside a copy that outlives a crash, a file without the number of its run would count as
+        // a run of its own.
+        if run.files.iter().any(|(_, path)| !is_set_aside(path)) {
+            reserve_number(workspace, last)?;
+        }
         pieces.extend(copy_run(job, workspace, joined, run)?);
     }
     let Some(first) = pieces.first() else {
@@ -563,10 +769,16 @@ fn join_runs(
         .sum::<Result<u64>>()?;
     let mut gaps = Vec::new();
     let mut seconds = 0.0;
+    let mut ends = [0.0; 2];
     for piece in &pieces {
         if seconds > 0.0 {
             let at = seconds as u64;
             gaps.push(format!("{}:{:02}:{:02}", at / 3600, at / 60 % 60, at % 60));
+        }
+        for (end, of_piece) in ends.iter_mut().zip(piece.ends) {
+            if of_piece > 0.0 {
+                *end = seconds + of_piece.min(piece.seconds);
+            }
         }
         seconds += piece.seconds;
     }
@@ -598,20 +810,33 @@ fn join_runs(
         let args = live_recording_remux_args(input, &output, container, keep_seconds);
         (output, args)
     };
+    if job.request.kind == DownloadKind::Audio {
+        ends[0] = 0.0;
+    }
     write_recording(job, &args, &output, timeout)?;
+    let written = stream_ends(&recorded_streams(job, &output)?);
+    // Where one run follows another, the time of a few packets can be lost.
+    let allowed = 1.0 + 0.5 * pieces.len() as f64;
+    if ends
+        .iter()
+        .zip(written)
+        .any(|(end, written)| written + allowed < *end)
+    {
+        fs::remove_file(&output)?;
+        return Err(unwritten_recording("FFmpeg"));
+    }
     Ok(Some((output, gaps)))
 }
 
 /// Copies what one run recorded into one file beside it and deletes the run's own files once that
-/// file is on the disk, so that joining takes no more than the size of the recording once over.
+/// file is on the disk and holds as many packets as they do, so that joining takes no more than the
+/// size of the recording once over.
 /// The files of a run end at different moments (video and audio are recorded apart), and their own
 /// durations are unreliable (fragmented files carry the stream's absolute timestamps), so the copy
 /// is what tells how long the run is.
 fn copy_run(job: &MediaJob, workspace: &Path, joined: &Path, run: &Run) -> Result<Option<Piece>> {
     let mut files = run.files.clone();
     for (name, path) in &mut files {
-        // Beside a copy that outlives a crash, a file without the number of its run would count as
-        // a run of its own.
         if !is_set_aside(path) {
             let aside = workspace.join(name_set_aside(run.number, run.from_start, name));
             fs::rename(&*path, &aside)?;
@@ -644,11 +869,22 @@ fn copy_run(job: &MediaJob, workspace: &Path, joined: &Path, run: &Run) -> Resul
                 &staged,
                 copy_timeout(bytes),
             )?;
+            OpenOptions::new().write(true).open(&staged)?.sync_all()?;
             let streams = recorded_streams(job, &staged)?;
-            if streams.len() < expected {
+            let mut held = [0, 0];
+            for path in &readable {
+                for (sum, packets) in held.iter_mut().zip(packets(job, path)?) {
+                    *sum += packets;
+                }
+            }
+            // Pictures in front of the first keyframe are of no use and are not copied.
+            let short = |(held, copied): (&u64, u64)| copied + (held / 100).max(100) < *held;
+            if streams.len() < expected
+                || held.iter().zip(packets(job, &staged)?).any(short)
+                || (common_seconds(&streams).is_none() && bytes >= EMPTY_RUN_BYTES)
+            {
                 return Err(unwritten_recording("FFmpeg"));
             }
-            OpenOptions::new().write(true).open(&staged)?.sync_all()?;
             let cut = files.iter().any(|(name, _)| is_part(name));
             let end = if cut { CUT_SHORT } else { WHOLE };
             let name = format!("{}{end}", run.stem());
@@ -667,6 +903,7 @@ fn copy_run(job: &MediaJob, workspace: &Path, joined: &Path, run: &Run) -> Resul
         path: copy,
         seconds: if cut { seconds - 1.0 } else { seconds },
         cut,
+        ends: stream_ends(&streams),
     }))
 }
 
@@ -754,7 +991,7 @@ fn recording_audio_args(
     args
 }
 
-/// The audio and video streams of `file`; none where it cannot be read.
+/// The audio and video streams of `file`; none where it holds none.
 fn recorded_streams(job: &MediaJob, file: &Path) -> Result<Vec<Value>> {
     let mut args = ["-v", "error", "-show_streams", "-of", "json"]
         .map(str::to_string)
@@ -767,10 +1004,58 @@ fn recorded_streams(job: &MediaJob, file: &Path) -> Result<Vec<Value>> {
         Duration::from_secs(60),
         job.control,
     )?;
+    if let Some(reason) = machine_failure(&result) {
+        return Err(unwritten_recording(&reason));
+    }
     let probe: Value = serde_json::from_slice(&result.stdout).unwrap_or_default();
     let mut streams = probe["streams"].as_array().cloned().unwrap_or_default();
     streams.retain(|stream| matches!(stream["codec_type"].as_str(), Some("audio" | "video")));
+    if streams.is_empty() {
+        read_through(file)?;
+    }
     Ok(streams)
+}
+
+/// How many packets of video and of audio `file` holds, counted by reading all of it.
+fn packets(job: &MediaJob, file: &Path) -> Result<[u64; 2]> {
+    let mut args = ["-v", "error", "-count_packets", "-show_entries"]
+        .map(str::to_string)
+        .to_vec();
+    args.extend(["stream=codec_type,nb_read_packets", "-of", "json"].map(str::to_string));
+    args.push(file.to_string_lossy().into_owned());
+    let timeout = copy_timeout(path_bytes(file)?);
+    let result = run_capture(&job.toolchain.ffprobe, &args, b"", timeout, job.control)?;
+    if !result.status.success() {
+        return Err(unwritten_recording(&bounded_tail(
+            result.stderr.trim(),
+            4096,
+        )));
+    }
+    let probe: Value = serde_json::from_slice(&result.stdout)?;
+    let streams = probe["streams"].as_array().into_iter().flatten();
+    let mut counts = [0, 0];
+    for stream in streams {
+        let kind = match stream["codec_type"].as_str() {
+            Some("video") => 0,
+            Some("audio") => 1,
+            _ => continue,
+        };
+        let count = stream["nb_read_packets"].as_str();
+        counts[kind] += count.and_then(|count| count.parse().ok()).unwrap_or(0);
+    }
+    Ok(counts)
+}
+
+/// When the last video and the last audio stream end, counted from the first packet of all; zero
+/// for a kind that is not there.
+fn stream_ends(streams: &[Value]) -> [f64; 2] {
+    let spans = streams.iter().filter_map(stream_time_span);
+    let start = spans.map(|span| span.0).reduce(f64::min).unwrap_or(0.0);
+    ["video", "audio"].map(|kind| {
+        let of_kind = streams.iter().filter(|stream| stream["codec_type"] == kind);
+        let spans = of_kind.filter_map(stream_time_span);
+        spans.map(|span| span.1 - start).fold(0.0, f64::max)
+    })
 }
 
 /// How long all of `streams` run, from the earliest start to the end of the shortest.
@@ -789,6 +1074,8 @@ fn unwritten_recording(reason: &str) -> anyhow::Error {
     ))
 }
 
+/// Runs FFmpeg to write `output`. It ends without an error where an input could not be opened or
+/// read to its end, and only says so.
 fn write_recording(
     job: &MediaJob,
     args: &[String],
@@ -796,7 +1083,15 @@ fn write_recording(
     timeout: Duration,
 ) -> Result<()> {
     let written = match run_capture(&job.toolchain.ffmpeg, args, b"", timeout, job.control) {
-        Ok(result) if result.status.success() && path_bytes(output).unwrap_or(0) > 0 => Ok(()),
+        Ok(result) if result.status.success() && path_bytes(output).unwrap_or(0) > 0 => {
+            let unread = |line: &&str| {
+                line.contains("Error during demuxing") || line.contains("Impossible to open")
+            };
+            match result.stderr.lines().rev().find(unread) {
+                Some(line) => Err(unwritten_recording(line.trim())),
+                None => Ok(()),
+            }
+        }
         Ok(result) => Err(unwritten_recording(&bounded_tail(
             result.stderr.trim(),
             4096,
@@ -972,7 +1267,72 @@ mod tests {
             &[("media.mp4.part", "longer than the longest run")],
         );
         assert!(outgrew_earlier_runs(&folder.0, &request, &last));
-        assert_eq!(numbers(&last), [3, 4]);
+        assert_eq!(numbers(&last), [4, 3]);
+    }
+
+    #[test]
+    fn a_recording_from_the_beginning_comes_before_what_was_recorded_later() {
+        let folder = TempDir::new("recording");
+        write(
+            &folder,
+            &[
+                ("recording-001-start-media.mp4.part", "short"),
+                ("recording-002-now-media.mp4.part", "a later moment"),
+                (
+                    "recording-003-start-media.mp4.part",
+                    "the longest one from the beginning",
+                ),
+            ],
+        );
+        let request = AddRequest::default();
+        let numbers = |last: &LiveRun| {
+            let mut runs = recorded_runs(&folder.0, &request, last).unwrap();
+            let runs = runs.get_mut("").unwrap();
+            keep_longest_from_start(runs);
+            runs.iter().map(|run| run.number).collect::<Vec<_>>()
+        };
+        assert_eq!(numbers(&single(true)), [3, 2]);
+
+        // The tool ended this one by itself, so it holds the stream from its beginning to its end.
+        write(
+            &folder,
+            &[(
+                "media.mp4",
+                "the whole stream from its beginning to its end",
+            )],
+        );
+        assert_eq!(numbers(&single(true)), [4]);
+    }
+
+    #[test]
+    fn the_files_of_a_run_get_one_number_when_setting_them_aside_is_cut_off() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let folder = TempDir::new("recording");
+        single(false).start(&folder.0, false).unwrap();
+        write(
+            &folder,
+            &[
+                ("media.f1.mp4.part", "picture"),
+                ("media.f2.m4a.part", "sound"),
+            ],
+        );
+        let held = OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(folder.0.join("media.f2.m4a.part"))
+            .unwrap();
+        assert!(single(false).start(&folder.0, false).is_err());
+        drop(held);
+
+        single(false).start(&folder.0, false).unwrap();
+
+        assert_eq!(
+            contents(&folder),
+            pairs(&[
+                ("recording-001-now-media.f1.mp4.part", "picture"),
+                ("recording-001-now-media.f2.m4a.part", "sound"),
+            ])
+        );
     }
 
     #[test]
@@ -1031,13 +1391,18 @@ mod tests {
     #[test]
     fn a_stream_the_site_calls_over_is_told_from_a_source_out_of_reach() {
         let over = |line: &str| stream_is_over(&inspection_failure(&format!("ERROR: {line}"), &[]));
-        assert!(over(
-            "[site:stream] name: The channel is not currently live"
-        ));
+        for line in [
+            "[site:stream] name: The channel is not currently live",
+            "[site] name: This live event has ended.",
+            "[site] name: The channel is offline",
+        ] {
+            assert!(over(line), "{line}");
+        }
         for line in [
             "[generic] Unable to download webpage: HTTP Error 404: Not Found",
             "[site] name: Unable to download JSON metadata: ('Connection aborted.', timeout)",
             "[generic] live: Tunnel connection failed: 502 Bad Gateway",
+            "[site] name: Unable to extract the player response; please report this issue",
         ] {
             assert!(!over(line), "{line}");
         }
@@ -1049,6 +1414,7 @@ mod tests {
             path: path.into(),
             seconds: 9.5,
             cut,
+            ends: [9.5; 2],
         };
         let list = join_list(&[
             piece(r"\\?\C:\it's\a.mkv", true),

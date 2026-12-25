@@ -3716,9 +3716,10 @@ impl Actor {
                 job.state = state;
                 job.updated_at = Utc::now().timestamp();
                 // A downloader that starts again reports from the bytes it kept, fewer than this job
-                // may have counted; the count goes on from the most it has reached. A live
-                // recording cannot continue its file: a run that starts again records new content
-                // from zero, so the count follows its reports and every run counts in full.
+                // may have counted; the count goes on from the most it has reached. Every run of a
+                // live recording records new content into a file of its own, so the count follows
+                // its reports: they go on from what the runs before it recorded, or begin at zero
+                // in a playlist.
                 let counted = if job.live {
                     value.downloaded
                 } else {
@@ -4346,7 +4347,7 @@ impl Actor {
     }
 
     /// Sends the running jobs back to the queue while it cannot be saved. A live recording, which
-    /// could not go on afterwards, keeps running: the journal keeps its file.
+    /// would miss what the stream shows until then, keeps running: the journal keeps its file.
     fn stop_until_saved(&mut self) {
         for (id, active) in &mut self.active {
             if !matches!(active.desired, DesiredStop::None) || active.control.is_live() {
@@ -4522,6 +4523,9 @@ impl Actor {
         let generation = self.next_generation;
         self.next_generation = self.next_generation.wrapping_add(1).max(1);
         let control = TransferControl::default();
+        if job.live {
+            control.mark_live();
+        }
         #[cfg(test)]
         if tests::pretends_live(id) {
             control.mark_live();
@@ -4630,8 +4634,8 @@ impl Actor {
     }
 
     /// Sends the running jobs that no limit, window, quota or hold allows back to the queue. A
-    /// stopped live recording cannot continue, so only the user ends one: it is no candidate, and
-    /// counts against the limits as a transfer of the browser does.
+    /// stopped live recording misses what the stream shows until it goes on, so only the user ends
+    /// one: it is no candidate, and counts against the limits as a transfer of the browser does.
     fn enforce_running_limits(&mut self, local: &DateTime<Local>) {
         let now = local.timestamp();
         let limited = || {
@@ -5763,8 +5767,7 @@ fn volume_of(path: &Path) -> Option<String> {
 
 /// Divides the global limit among jobs with these own limits, all in bytes per second (0 = no
 /// limit). Each job gets an equal share; one whose own limit is lower keeps that, and the others
-/// divide what it leaves. Jobs with the same share get the very same number, because a changed
-/// limit makes a running media tool start again.
+/// divide what it leaves. Jobs with the same share get the very same number.
 fn split_speed_limit(global: u64, own: &[Option<u64>]) -> Vec<u64> {
     let mut limits = own.iter().map(|own| own.unwrap_or(0)).collect::<Vec<_>>();
     if global == 0 {

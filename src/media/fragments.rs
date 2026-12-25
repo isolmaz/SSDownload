@@ -97,6 +97,38 @@ fn appended_until(
     reached
 }
 
+/// Fails where the work folder holds an unfinished file that a new download would delete although
+/// it can be a live recording: one that neither the tool's index nor its fragments explain, in a
+/// folder of a version that kept no record of fragments.
+pub(super) fn keep_unexplained_part(workspace: &Path) -> Result<()> {
+    if workspace.join(RECORD_FILE).exists() {
+        return Ok(());
+    }
+    let names = file_names(workspace)?;
+    let unexplained = names.iter().find(|name| {
+        let path = workspace.join(name);
+        let Some(stream) = name.strip_suffix(".part").filter(|_| !is_set_aside(&path)) else {
+            return false;
+        };
+        let explains = |other: &String| {
+            let rest = other.strip_prefix(stream);
+            rest.is_some_and(|rest| rest == ".ytdl" || rest.starts_with(FRAGMENT_MARK))
+        };
+        !stream.starts_with("media.native-")
+            && !stream.contains(FRAGMENT_MARK)
+            && !names.iter().any(explains)
+            && fs::metadata(&path).is_ok_and(|part| part.len() > 0)
+    });
+    if let Some(name) = unexplained {
+        bail!(crate::i18n::ui_format!(
+            "Bu yarım dosya önceki bir sürümün canlı kaydı olabilir, bu yüzden silinmedi: {0}. Gerekiyorsa kopyalayın, sonra indirmeyi baştan başlatın.",
+            "This unfinished file can be a live recording of an earlier version, so it was not deleted: {0}. Copy it if you need it, then restart the download from the beginning.",
+            workspace.join(name).display()
+        ));
+    }
+    Ok(())
+}
+
 impl FragmentRecord {
     pub(super) fn open(workspace: &Path, skips_allowed: bool) -> Self {
         // Without a readable record nothing is known, and the unfinished streams start over.
@@ -111,6 +143,17 @@ impl FragmentRecord {
             skipped: BTreeSet::new(),
             checked_at: Instant::now(),
         }
+    }
+
+    /// Drops every recorded point. The names they are recorded under are about to belong to other
+    /// streams.
+    pub(super) fn forget(workspace: &Path) -> Result<()> {
+        let mut record = Self::open(workspace, false);
+        if record.streams.is_empty() {
+            return Ok(());
+        }
+        record.streams.clear();
+        record.save()
     }
 
     fn save(&self) -> Result<()> {
@@ -198,6 +241,9 @@ impl FragmentRecord {
     /// no recorded point is of use. `fragmented` says whether the streams of the job come in
     /// fragments, which a `.part` alone does not show. Returns the discarded files and bytes.
     pub(super) fn settle(&mut self, continues: bool, fragmented: bool) -> Result<(usize, u64)> {
+        if fragmented {
+            keep_unexplained_part(&self.workspace)?;
+        }
         let mut unfinished = self.streams.keys().cloned().collect::<BTreeSet<_>>();
         let mut fragments = Vec::new();
         for entry in fs::read_dir(&self.workspace)? {
@@ -219,6 +265,7 @@ impl FragmentRecord {
                 unfinished.insert(stream.to_owned());
             }
         }
+        let recordings = LiveRun::recorded_entries(&self.workspace);
         let (mut files, mut bytes) = (0, 0);
         for stream in unfinished {
             let part = self.workspace.join(format!("{stream}.part"));
@@ -241,8 +288,10 @@ impl FragmentRecord {
             }
             self.streams.remove(&stream);
             // Without its `.part` the stream was given its name, but nothing says that the file
-            // reached the disk.
-            for path in [part, state, self.workspace.join(&stream)] {
+            // reached the disk. A recording is kept all the same.
+            let named = self.workspace.join(&stream);
+            let named = (!recordings.contains(entry_of(&stream))).then_some(named);
+            for path in [part, state].into_iter().chain(named) {
                 if let Ok(discarded) = fs::metadata(&path) {
                     fs::remove_file(&path)?;
                     files += 1;
@@ -429,24 +478,32 @@ mod tests {
 
     #[test]
     fn a_stream_nothing_is_recorded_of_starts_over_and_a_finished_one_stays() {
-        // What a version that kept no fragment files left, at a stop and in the moment between
-        // the end of the stream and the new name of its file.
-        for state in [
-            Some(r#"{"downloader": {"current_fragment": {"index": 2}}}"#),
-            None,
-        ] {
-            let folder = folder(&[FIRST, SECOND], &[]);
-            fs::write(folder.0.join("media.f140.m4a"), b"the finished audio").unwrap();
-            if let Some(state) = state {
-                fs::write(folder.0.join("media.mp4.ytdl"), state).unwrap();
-            }
+        // What a version that kept no fragment files left at a stop.
+        let folder = folder(&[FIRST, SECOND], &[]);
+        fs::write(folder.0.join("media.f140.m4a"), b"the finished audio").unwrap();
+        fs::write(
+            folder.0.join("media.mp4.ytdl"),
+            r#"{"downloader": {"current_fragment": {"index": 2}}}"#,
+        )
+        .unwrap();
 
-            FragmentRecord::open(&folder.0, false)
-                .settle(true, true)
-                .unwrap();
+        FragmentRecord::open(&folder.0, false)
+            .settle(true, true)
+            .unwrap();
 
-            assert_eq!(names(&folder), ["media.f140.m4a"]);
-        }
+        assert_eq!(names(&folder), ["media.f140.m4a"]);
+    }
+
+    #[test]
+    fn a_file_that_can_be_a_recording_is_not_discarded() {
+        // FFmpeg, which records a live stream, leaves no index.
+        let folder = folder(&[FIRST, SECOND], &[]);
+
+        let settled = FragmentRecord::open(&folder.0, false).settle(true, true);
+
+        let error = settled.unwrap_err().to_string();
+        assert!(error.contains("media.mp4.part"), "{error}");
+        assert_eq!(names(&folder), ["media.mp4.part"]);
     }
 
     #[test]

@@ -1862,5 +1862,7 @@
   "The cover image could not be added to the file": "Das Coverbild konnte der Datei nicht hinzugefügt werden",
   "this file type cannot hold them": "dieser Dateityp kann sie nicht aufnehmen",
   "{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.": "{kind}-Downloads sind für Ihren Verwendungszweck deaktiviert. Aktivieren Sie sie unter Einstellungen > Verwendungszweck.",
-  "The folder of the download cannot be reached now; its files stay where they are": "Der Ordner des Downloads ist jetzt nicht erreichbar; seine Dateien bleiben an ihrem Ort"
+  "The folder of the download cannot be reached now; its files stay where they are": "Der Ordner des Downloads ist jetzt nicht erreichbar; seine Dateien bleiben an ihrem Ort",
+  "This unfinished file can be a live recording of an earlier version, so it was not deleted: {0}. Copy it if you need it, then restart the download from the beginning.": "Diese unfertige Datei kann eine Live-Aufnahme einer früheren Version sein und wurde deshalb nicht gelöscht: {0}. Kopieren Sie sie, falls Sie sie brauchen, und starten Sie den Download dann von vorn.",
+  "The file could not be checked because of a problem on this computer: {0}": "Die Datei konnte wegen eines Problems auf diesem Computer nicht geprüft werden: {0}"
 }

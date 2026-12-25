@@ -1862,5 +1862,7 @@
   "The cover image could not be added to the file": "Imaginea de copertă nu a putut fi adăugată în fișier",
   "this file type cannot hold them": "acest tip de fișier nu le acceptă",
   "{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.": "Descărcările {kind} sunt dezactivate pentru modul dvs. de utilizare. Activați-le în Setări > Mod de utilizare.",
-  "The folder of the download cannot be reached now; its files stay where they are": "Dosarul descărcării nu poate fi accesat acum; fișierele ei rămân la locul lor"
+  "The folder of the download cannot be reached now; its files stay where they are": "Dosarul descărcării nu poate fi accesat acum; fișierele ei rămân la locul lor",
+  "This unfinished file can be a live recording of an earlier version, so it was not deleted: {0}. Copy it if you need it, then restart the download from the beginning.": "Acest fișier neterminat poate fi o înregistrare live a unei versiuni anterioare, așa că nu a fost șters: {0}. Copiați-l dacă aveți nevoie de el, apoi reporniți descărcarea de la început.",
+  "The file could not be checked because of a problem on this computer: {0}": "Fișierul nu a putut fi verificat din cauza unei probleme pe acest computer: {0}"
 }

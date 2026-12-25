@@ -481,8 +481,6 @@ pub(crate) fn download(
     )
 }
 
-/// `download` with the media tools taken from `toolchain_of`, which is asked once the request is
-/// accepted.
 /// A media download with what every step of it needs.
 struct MediaJob<'a> {
     request: &'a AddRequest,
@@ -504,12 +502,16 @@ struct Finished<'a> {
     fragments: Option<Option<&'a PinnedMediaSource>>,
     /// What a playlist was to give.
     entries: Entries,
+    /// The entries that were recorded live; the empty text stands for a job of one stream.
+    recorded: BTreeSet<String>,
     /// Why the tool left entries out.
     errors: Vec<String>,
     /// What the source says of each file, to be written into it.
     tags: Tags,
 }
 
+/// `download` with the media tools taken from `toolchain_of`, which is asked once the request is
+/// accepted.
 fn download_with(
     toolchain_of: impl FnOnce(&TransferControl) -> Result<Arc<tools::VerifiedTools>>,
     request: &AddRequest,
@@ -572,17 +574,15 @@ fn attempt(
         id: job_id,
     } = *job;
     refuse_when_stopped(control)?;
-    let earlier = if request.playlist {
-        None
-    } else {
-        LiveRun::earlier(output)?
-    };
-    if let Some((run, _)) = &earlier {
+    let earlier = LiveRun::earlier(output, request.playlist, control.is_live())?;
+    // A playlist has other entries that are still to be downloaded.
+    let alone = earlier.as_ref().filter(|_| !request.playlist);
+    if let Some((run, _)) = alone {
         if reconnects.given_up || control.finish_requested() {
             return publish_recording(job, run, reconnects, progress).map(Some);
         }
     }
-    let earlier_bytes = earlier.as_ref().map_or(0, |(_, bytes)| *bytes);
+    let earlier_bytes = alone.map_or(0, |(_, bytes)| *bytes);
 
     let effective_referer = request.referer.as_deref();
     let items = request
@@ -590,7 +590,8 @@ fn attempt(
         .as_deref()
         .filter(|_| request.playlist);
     let mut entries = Entries::new();
-    let (mut info, source_capture, selector, failure_stages, from_start, live_run, tags) =
+    let mut ids = EntryIds::new();
+    let (mut info, source_capture, selector, failure_stages, from_start, mut live_run, tags) =
         if let Some((pinned, evidence)) = load_pinned_source_for_request(output, request)? {
             let info = media_info_from_json(&pinned.inspection)?;
             let from_start = from_start_formats(&pinned.inspection);
@@ -651,13 +652,13 @@ fn attempt(
             }
             if let Some((run, bytes)) = &earlier {
                 let over = match &inspected {
-                    Ok((_, info)) => !info.is_live,
+                    Ok((_, info)) => alone.is_some() && !info.is_live,
                     Err(error) => stream_is_over(error),
                 };
                 if over {
                     return publish_recording(job, run, reconnects, progress).map(Some);
                 }
-                if inspected.is_err() && !control.stop_requested() {
+                if alone.is_some() && inspected.is_err() && !control.stop_requested() {
                     reconnects.wait(Duration::ZERO, control, progress, *bytes);
                     return Ok(None);
                 }
@@ -678,10 +679,10 @@ fn attempt(
                 capture_media_source(request, &inspection, &info, &selector, control, network)?;
             if request.playlist {
                 entries = entry_infos(&inspection);
+                ids = entry_ids(&inspection);
             }
             let tags = tags_of(request, &inspection);
-            let mut live_run = info
-                .is_live
+            let mut live_run = (info.is_live || earlier.is_some())
                 .then(|| LiveRun::new(&info, from_start, &inspection, request.playlist));
             if let Some(run) = &mut live_run {
                 run.keep_tags(&tags)?;
@@ -719,6 +720,8 @@ fn attempt(
                 crate::error_codes::MED_009
             )),
         );
+    } else {
+        control.unmark_live();
     }
     // A live source has no end the app can predict: say so on every progress update instead of
     // the plain "Downloading media" that would read as a stuck download.
@@ -759,6 +762,28 @@ fn attempt(
     if let Some(pinned) = source_capture.pinned.as_ref() {
         output_plan.install_pinned_source(pinned)?;
     }
+    if request.playlist {
+        follow_entries(&output_plan.workspace, &entries, &ids)?;
+    }
+    let ended = match (&mut live_run, &earlier) {
+        (Some(run), Some((last, _))) if request.playlist => {
+            last.adopt(&output_plan.workspace, true)?;
+            run.end_recordings(&output_plan.workspace)?
+        }
+        (None, None) => {
+            LiveRun::forget(&output_plan.workspace);
+            BTreeSet::new()
+        }
+        _ => BTreeSet::new(),
+    };
+    let items = if ended.is_empty() {
+        items.map(str::to_owned)
+    } else {
+        Some(item_list(
+            entries.keys().filter(|number| !ended.contains(*number)),
+        ))
+    };
+    let nothing_left = !ended.is_empty() && items.as_deref() == Some("");
     let source_info = if source_capture.pinned.is_some() {
         Some(SourceInfoLease::from_pinned_workspace(
             &output_plan.workspace,
@@ -787,7 +812,7 @@ fn attempt(
         request.playlist,
     );
     if let Some(items) = items {
-        base_args.extend(["--playlist-items".into(), items.to_owned()]);
+        base_args.extend(["--playlist-items".into(), items]);
     }
     // Retain the tool's request trace only in bounded, redacted failure output so
     // an HTTP status can be tied to the selected media graph node.
@@ -976,6 +1001,9 @@ fn attempt(
     let mut stall_restarts = 0u32;
     let mut errors = Vec::new();
     loop {
+        if nothing_left {
+            break;
+        }
         if let Some(path) = native_output.take() {
             completed_files.insert(path.clone());
             last_path = Some(path);
@@ -1121,10 +1149,19 @@ fn attempt(
                         ));
                     }
                 }
-                // A skipped fragment leaves a permanent hole: discard this attempt's unfinished files
-                // so the next one downloads the affected stream again instead of resuming it.
-                let stderr = running.stderr_text();
-                if !live && fragment_loss(&stderr) {
+                let mut stderr = running.stderr_text();
+                // A loaded analysis gives the same addresses to every run, so a refusal is final.
+                let refusal = refused_fragment(&stderr)
+                    .filter(|_| source_info.is_some() && !status.success())
+                    .map(|answer| format!("\nERROR: {answer}"));
+                if let Some(refusal) = &refusal {
+                    stderr.push_str(refusal);
+                }
+                // A skipped fragment leaves a permanent hole. The segments of a recorded source are
+                // cut back to what is known to be whole before the next run; of any other source
+                // this attempt's unfinished files are discarded, so that the affected stream is
+                // downloaded again.
+                if !live && refusal.is_none() && fragment_loss(&stderr) {
                     // The tool's own account of the loss, which the restart below hides.
                     let visible = non_debug_lines(&stderr);
                     let lines = visible.lines().collect::<Vec<_>>();
@@ -1137,14 +1174,27 @@ fn attempt(
                             ),
                         ),
                     );
-                    let discarded = discard_attempt_outputs(&output_plan, &known_good)?;
-                    if discarded.0 > 0 {
+                    let cut_back = source_capture.pinned.is_some();
+                    let discarded = if cut_back {
+                        (0, 0)
+                    } else {
+                        discard_attempt_outputs(&output_plan, &known_good)?
+                    };
+                    if cut_back || discarded.0 > 0 {
                         fragment_restarts = fragment_restarts.saturating_add(1);
                         progress(TransferProgress {
                             ranges: None,
                             resumable: None,
                             phase_name: "restarting after a skipped fragment",
-                            phase: crate::i18n::ui_format!("Parça atlandı; atılan yarım dosyalar: {0} ({1:.1} MB). Akış baştan indiriliyor (deneme {2}, bağlantı sayısı: {3}).", "A fragment was skipped; unfinished files discarded: {0} ({1:.1} MB). The stream restarts (attempt {2}, connections: {3}).", discarded.0, discarded.1 as f64 / (1024.0 * 1024.0), fragment_restarts + 1, fragment_concurrency(request.connections, network.per_host_limit(), fragment_restarts)),
+                            phase: if cut_back {
+                                crate::i18n::ui_format!(
+                                    "Aktarım ilerlemedi; bağlantı yenileniyor ({0}).",
+                                    "The transfer stalled; reconnecting ({0}).",
+                                    fragment_restarts
+                                )
+                            } else {
+                                crate::i18n::ui_format!("Parça atlandı; atılan yarım dosyalar: {0} ({1:.1} MB). Akış baştan indiriliyor (deneme {2}, bağlantı sayısı: {3}).", "A fragment was skipped; unfinished files discarded: {0} ({1:.1} MB). The stream restarts (attempt {2}, connections: {3}).", discarded.0, discarded.1 as f64 / (1024.0 * 1024.0), fragment_restarts + 1, fragment_concurrency(request.connections, network.per_host_limit(), fragment_restarts))
+                            },
                             ..TransferProgress::default()
                         });
                         crate::logging::record_job(
@@ -1167,12 +1217,11 @@ fn attempt(
                     }
                 }
                 if !status.success() {
-                    let stderr = running.stderr_text();
                     // The tool goes on behind an entry of a playlist that fails. What a failed
                     // connection cost is left to the next attempt, and what the source refuses
                     // stays out.
-                    let recorded =
-                        live && recorded_bytes(&output_plan.workspace, request.playlist) > 0;
+                    let recorded = live_run.is_some()
+                        && recorded_bytes(&output_plan.workspace, request.playlist) > 0;
                     if request.playlist && (recorded || !completed_files.is_empty()) {
                         errors = tool_errors(&stderr, &secrets.redactions);
                         if !errors.iter().any(|error| connection_failed(error)) {
@@ -1226,12 +1275,26 @@ fn attempt(
         }
     }
 
+    if request.playlist {
+        // The tool knows nothing of the entries it finished before the list lost them.
+        let recorded = live_run.as_ref().map(|run| run.entries.clone());
+        let mut lost = finished_entries(&output_plan.workspace, &recorded.unwrap_or_default())?;
+        lost.retain(|path| {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            !entries.contains_key(entry_of(&name))
+        });
+        completed_files.extend(lost);
+    }
     let mut warnings = Vec::new();
     if let Some(run) = &live_run {
         let bytes = recorded_bytes(&output_plan.workspace, request.playlist);
         progress(processing_recording(bytes.saturating_sub(earlier_bytes)));
         warnings = join_recording(job, &output_plan, run, &mut completed_files, &mut last_path)?;
         warnings.extend(reconnects.warnings());
+        let unknown = |number: &String| entries.get(number).is_none_or(Option::is_none);
+        if ended.iter().any(unknown) {
+            warnings.push(source_gone());
+        }
     }
     // The app's own downloader has every listed segment, so a hole there is the source's.
     let pinned = source_capture.pinned.as_ref().filter(|_| !request.playlist);
@@ -1242,6 +1305,7 @@ fn attempt(
         warnings,
         fragments,
         entries,
+        recorded: live_run.map_or_else(BTreeSet::new, |run| run.entries),
         errors,
         tags,
     };
@@ -1271,8 +1335,19 @@ fn publish_recording(
 ) -> Result<TransferResult> {
     job.control.mark_live();
     let plan = OutputPlan::new(job.output, job.request, None)?;
-    progress(processing_recording(recorded_bytes(&plan.workspace, false)));
+    let playlist = job.request.playlist;
+    run.adopt(&plan.workspace, playlist)?;
+    progress(processing_recording(recorded_bytes(
+        &plan.workspace,
+        playlist,
+    )));
     let mut files = HashSet::new();
+    let mut entries = Entries::new();
+    if playlist {
+        files.extend(finished_entries(&plan.workspace, &run.entries)?);
+        let numbers = recorded_ids(&plan.workspace).into_keys();
+        entries.extend(numbers.map(|number| (number, None)));
+    }
     let mut last = None;
     let mut warnings = join_recording(job, &plan, run, &mut files, &mut last)?;
     warnings.extend(reconnects.warnings());
@@ -1284,6 +1359,8 @@ fn publish_recording(
         files,
         last,
         warnings,
+        entries,
+        recorded: run.entries.clone(),
         tags,
         ..Finished::default()
     };
@@ -1310,7 +1387,20 @@ fn publish_files(
         let file = plan.checked_output(&path)?;
         let name = file.file_name().unwrap_or_default().to_string_lossy();
         let number = entry_of(&name).to_owned();
-        let entry = missing.remove(&number).flatten();
+        let recorded = finished.recorded.contains(&number);
+        // A recording is as long as it is, whatever the source offers by now.
+        let as_recorded = |info: MediaInfo| MediaInfo {
+            is_live: true,
+            duration: None,
+            ..info
+        };
+        let mut entry = missing.remove(&number).flatten();
+        let mut own = None;
+        if recorded {
+            entry = entry.map(as_recorded);
+            own = Some(as_recorded(info.clone()));
+        }
+        let info = own.as_ref().unwrap_or(info);
         let tags = finished.tags.get(&number);
         let checked = match &entry {
             Some(entry) => {
@@ -1332,7 +1422,7 @@ fn publish_files(
                 passed.insert(path);
             }
             // What was recorded of a live stream cannot be downloaded again.
-            Check::Rejected(error) if info.is_live => return Err(error),
+            Check::Rejected(error) if recorded => return Err(error),
             Check::Rejected(error) if request.playlist => {
                 fs::remove_file(&file)?;
                 rejected.push((number, error));
@@ -1389,9 +1479,41 @@ enum Check {
 }
 
 /// Adds what the request asks for beside the download to `file` and checks it. An error means that
-/// the check could not be made and says nothing of the file. A file that does not pass with `tags`
-/// is checked as it was downloaded, and published without them if it passes.
+/// the check could not be made and says nothing of the file.
+///
+/// A tool that this computer keeps from its work can fail as it does on a damaged file. A check
+/// that fails is therefore repeated, and the file is called bad only if it does not pass either
+/// time and all of it can be read.
 fn check_file(
+    job: &MediaJob,
+    request: &AddRequest,
+    info: &MediaInfo,
+    tags: Option<&SourceTags>,
+    file: &Path,
+    fragments: Option<Option<&PinnedMediaSource>>,
+) -> Result<Check> {
+    let check = || check_once(job, request, info, tags, file, fragments);
+    let could_not_check =
+        |error: &anyhow::Error| error.chain().any(|cause| cause.is::<std::io::Error>());
+    let mut found = check();
+    let bad = matches!(found, Ok(Check::Rejected(_)));
+    let repeat = bad || found.as_ref().err().is_some_and(could_not_check);
+    if repeat && !job.control.stop_requested() {
+        found = check();
+    }
+    match found {
+        Ok(Check::Rejected(error)) if bad && !job.control.stop_requested() => {
+            read_through(file)?;
+            Ok(Check::Rejected(error))
+        }
+        Ok(Check::Rejected(error)) => Err(error),
+        found => found,
+    }
+}
+
+/// One check of `file`. A file that does not pass with `tags` is checked as it was downloaded, and
+/// published without them if it passes.
+fn check_once(
     job: &MediaJob,
     request: &AddRequest,
     info: &MediaInfo,
@@ -1406,73 +1528,96 @@ fn check_file(
         ..
     } = *job;
     let is = |error: &anyhow::Error, code| crate::error_codes::code_of(error) == Some(code);
+    let judged = |found: Result<Vec<String>>| match found {
+        Ok(found) => Ok(Check::Passed(found)),
+        Err(error) if judges_the_content(&error) => Ok(Check::Rejected(error)),
+        Err(error) => Err(error),
+    };
     let verify =
         |request: &AddRequest| verify_media_output(file, request, info, toolchain, control);
-    let postprocess = |request: &AddRequest, additions: Option<&Additions>| {
-        postprocess_selected_streams(file, request, info, additions, toolchain, control, network)
+    let without_labels = |asked: &mut AddRequest| {
+        asked.audio_language = None;
+        for track in &mut asked.audio_tracks {
+            track.language = None;
+        }
     };
-    let check = |additions: Option<&Additions>| -> Result<Result<Vec<String>>> {
-        let found = match postprocess(request, additions) {
-            Ok(Some(found)) => Ok(found),
-            Ok(None) => verify(request),
-            Err(error)
-                if is(&error, crate::error_codes::TRF_012)
-                    || is(&error, crate::error_codes::MED_016) =>
-            {
-                Err(error)
-            }
-            Err(error) => return Err(error),
-        };
-        Ok(match found {
-            // Only the label of the chosen audio is missing: the file is of use without it.
-            Err(error) if is(&error, crate::error_codes::MED_016) => {
-                let mut unlabelled = request.clone();
-                unlabelled.audio_language = None;
-                for track in &mut unlabelled.audio_tracks {
-                    track.language = None;
+    let check = |additions: Option<&Additions>| -> Result<Check> {
+        let mut asked = request.clone();
+        let mut label = None;
+        let (error, of_download) = loop {
+            let processed = postprocess_selected_streams(
+                file, &asked, info, additions, toolchain, control, network,
+            );
+            let (found, of_download) = match processed {
+                Ok(Processed::Unneeded) => (verify(&asked), true),
+                Ok(Processed::Output(found)) => (found, false),
+                Ok(Processed::WrongDownload(error)) => (Err(error), true),
+                // A copy that fails can have met damage in the download.
+                Err(error) if is(&error, crate::error_codes::TRF_002) => (Err(error), false),
+                Err(error) => return Err(error),
+            };
+            match found {
+                Ok(mut found) => {
+                    found.extend(label);
+                    return Ok(Check::Passed(found));
                 }
-                let found = match additions {
-                    Some(_) => postprocess(&unlabelled, additions).map(Option::unwrap_or_default),
-                    None => verify(&unlabelled),
-                };
-                found.map(|mut found| {
-                    found.push(error.to_string());
-                    found
-                })
+                // Only the label of the chosen audio is missing: the file is of use without it.
+                Err(error) if label.is_none() && is(&error, crate::error_codes::MED_016) => {
+                    without_labels(&mut asked);
+                    label = Some(error.to_string());
+                }
+                Err(error) => break (error, of_download),
             }
-            found => found,
-        })
+        };
+        if of_download {
+            return judged(Err(error));
+        }
+        // What was made of the download is wrong, which need not be the fault of the download.
+        without_labels(&mut asked);
+        asked.external_subtitles.clear();
+        match judged(verify(&asked))? {
+            Check::Passed(_) => Err(error),
+            rejected => Ok(rejected),
+        }
     };
-    let check_tagged = |tags: &SourceTags| -> Result<Option<Vec<String>>> {
+    let check_tagged = |tags: &SourceTags| -> Result<Option<Check>> {
         let Some(additions) = Additions::prepare(job, file, tags)? else {
             return Ok(None);
         };
-        let mut found = check(Some(&additions))??;
-        found.extend(additions.warning.clone());
-        Ok(Some(found))
+        Ok(Some(match check(Some(&additions))? {
+            Check::Passed(mut found) => {
+                found.extend(additions.warning.clone());
+                Check::Passed(found)
+            }
+            rejected => rejected,
+        }))
     };
-    let found = match tags.and_then(|tags| check_tagged(tags).transpose()) {
+    let checked = match tags.and_then(|tags| check_tagged(tags).transpose()) {
         None => check(None)?,
-        Some(Ok(found)) => Ok(found),
-        Some(Err(error)) if control.stop_requested() => return Err(error),
-        Some(Err(error)) => check(None)?.map(|mut found| {
-            found.push(tags_left_out(job, &error));
-            found
-        }),
+        Some(Ok(Check::Passed(found))) => Check::Passed(found),
+        Some(Ok(Check::Rejected(error)) | Err(error)) if control.stop_requested() => {
+            return Err(error);
+        }
+        Some(Ok(Check::Rejected(error)) | Err(error)) => match check(None)? {
+            Check::Passed(mut found) => {
+                found.push(tags_left_out(job, &error));
+                Check::Passed(found)
+            }
+            rejected => rejected,
+        },
     };
-    let found = found.and_then(|mut found| {
-        if let Some(pinned) = fragments {
-            let more = verify_segments_present(file, pinned, toolchain, control)?;
-            found.extend(more);
+    match (checked, fragments) {
+        (Check::Passed(mut found), Some(pinned)) => {
+            let segments = verify_segments_present(file, pinned, toolchain, control);
+            Ok(match judged(segments)? {
+                Check::Passed(more) => {
+                    found.extend(more);
+                    Check::Passed(found)
+                }
+                rejected => rejected,
+            })
         }
-        Ok(found)
-    });
-    match found {
-        Ok(found) => Ok(Check::Passed(found)),
-        Err(error) if judges_the_content(&error) && !control.stop_requested() => {
-            Ok(Check::Rejected(error))
-        }
-        Err(error) => Err(error),
+        (checked, _) => Ok(checked),
     }
 }
 
@@ -1728,7 +1873,9 @@ fn complete_finished_files(job: &MediaJob, plan: &OutputPlan) -> Result<()> {
     const AUDIO: [&str; 6] = ["mp3", "m4a", "opus", "ogg", "flac", "aac"];
     let request = job.request;
     let mut files = recorded_files(&plan.workspace, request.playlist)?;
-    files.retain(|name| !name.ends_with(".part"));
+    // A recording is completed when its runs are joined.
+    let recorded = LiveRun::recorded_entries(&plan.workspace);
+    files.retain(|name| !name.ends_with(".part") && !recorded.contains(entry_of(name)));
     let conversion = audio_conversion(request)?;
     let is_result = |extension: &str| match (request.kind == DownloadKind::Audio, conversion) {
         (true, Some(target)) => extension == target,
@@ -1752,15 +1899,21 @@ fn complete_finished_files(job: &MediaJob, plan: &OutputPlan) -> Result<()> {
     for name in finished {
         let path = plan.workspace.join(name);
         let extension = name.rsplit_once('.').map_or("", |(_, extension)| extension);
-        if let Err(error) =
-            remux_into_container(job.toolchain, &path, &path, extension, job.control)
-        {
-            if job.control.stop_requested()
-                || crate::error_codes::code_of(&error) != Some(crate::error_codes::TRF_002)
-            {
+        let repair = || remux_into_container(job.toolchain, &path, &path, extension, job.control);
+        let refused = |error: &anyhow::Error| {
+            !job.control.stop_requested()
+                && crate::error_codes::code_of(error) == Some(crate::error_codes::TRF_002)
+        };
+        let repaired = match repair() {
+            Err(error) if refused(&error) => repair(),
+            repaired => repaired,
+        };
+        if let Err(error) = repaired {
+            if !refused(&error) {
                 return Err(error);
             }
-            // What cannot be repaired is downloaded again.
+            // What cannot be repaired, though all of it can be read, is downloaded again.
+            read_through(&path)?;
             fs::remove_file(&path)?;
         }
     }
@@ -2516,6 +2669,19 @@ fn without_tracebacks(text: &str) -> (String, Option<&str>) {
 /// and neither is an earlier error of a run that ended another way.
 fn drm_protected(stderr: &str) -> bool {
     final_error_line(stderr).is_some_and(|line| line.to_ascii_lowercase().contains("drm protected"))
+}
+
+/// The answer of a source that refuses the tool a segment, where the tool gave a stream up for
+/// that: `HTTP Error 403: Forbidden`. The error it ends with names only the segment.
+fn refused_fragment(stderr: &str) -> Option<&str> {
+    let mut lines = stderr.lines().rev();
+    let (_, last) = lines.find_map(|line| line.split_once("Got error: "))?;
+    let answer = last.split(". ").next().unwrap_or(last);
+    let status = answer.strip_prefix("HTTP Error ")?;
+    let refused = ["401", "403", "410"]
+        .into_iter()
+        .any(|refusal| status.starts_with(refusal));
+    (refused && fragment_loss(stderr)).then_some(answer)
 }
 
 /// yt-dlp reports a hole in the stream instead of failing the download: "[download] fragment not

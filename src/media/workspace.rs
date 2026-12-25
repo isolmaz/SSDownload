@@ -378,6 +378,7 @@ pub(super) fn reconcile_media_workspace(
         // finished are of the same source; which segments its unfinished files hold is not known.
         Some(evidence) if !source_path.exists() => {
             ensure_same_request(workspace, fingerprint)?;
+            keep_unexplained_part(workspace)?;
             discard_unfinished_files(workspace)?;
             write_media_source_state(
                 workspace,

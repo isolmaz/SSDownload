@@ -961,6 +961,44 @@ pub(super) fn completed_file_bytes(files: &HashSet<PathBuf>) -> u64 {
         .filter_map(|p| fs::metadata(p).ok().map(|m| m.len()))
         .fold(0u64, u64::saturating_add)
 }
+/// What stopped a tool where that was this computer and not the file: the tool says that it was
+/// refused memory, space or access, or Windows ended it with an error of its own (an NTSTATUS).
+pub(super) fn machine_failure(result: &Captured) -> Option<String> {
+    const REFUSALS: [&str; 4] = [
+        "Cannot allocate memory",
+        "Permission denied",
+        "Input/output error",
+        "No space left on device",
+    ];
+    let refused = |line: &&str| REFUSALS.iter().any(|refusal| line.contains(*refusal));
+    if let Some(line) = result.stderr.lines().find(refused) {
+        return Some(line.trim().to_owned());
+    }
+    let status = result.status.code().unwrap_or_default() as u32;
+    (0xc000_0000..=0xc000_ffff)
+        .contains(&status)
+        .then(|| format!("NTSTATUS 0x{status:08x}"))
+}
+
+/// The error of a check that this computer did not let a tool finish, which says nothing of the
+/// file.
+pub(super) fn unchecked(reason: &str) -> anyhow::Error {
+    std::io::Error::other(crate::i18n::ui_format!(
+        "Dosya bu bilgisayardaki bir sorun yüzünden denetlenemedi: {0}",
+        "The file could not be checked because of a problem on this computer: {0}",
+        reason
+    ))
+    .into()
+}
+
+/// Reads `path` from its start to its end. A tool that is refused a part of a file can call the
+/// file damaged, or take it for a shorter one.
+pub(super) fn read_through(path: &Path) -> std::io::Result<()> {
+    let mut file = std::io::BufReader::with_capacity(1 << 20, fs::File::open(path)?);
+    std::io::copy(&mut file, &mut std::io::sink())?;
+    Ok(())
+}
+
 pub(super) fn path_bytes(path: &Path) -> Result<u64> {
     let metadata = fs::metadata(path).with_context(|| {
         crate::i18n::ui_format!(
