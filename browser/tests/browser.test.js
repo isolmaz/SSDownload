@@ -43,6 +43,11 @@ function backgroundHarness({ native = async request => request?.action?.type==="
     headers: event(), beforeHeaders: event(), removed: event(), updated: event(), installed: event(), startup: event(),
     menu: event(), message: event(), activated: event(), alarm: event(), download: event(), suspend: event()
   };
+  // The browser lists a download before it announces it.
+  events.download.addListener = listener => events.download.listeners.push(item => {
+    if (!downloadItems.has(item.id)) downloadItems.set(item.id, { id: item.id, state: item.state, paused: false, canResume: false });
+    return listener(item);
+  });
   const storage = { session: { ...session }, local: { ...local } };
   const logs = [];
   const nativeRequests = [];
@@ -98,7 +103,6 @@ function backgroundHarness({ native = async request => request?.action?.type==="
       onCreated: events.download,
       async pause(id) {
         noteDownloadCall("pause", id);
-        if (!downloadItems.has(id)) downloadItems.set(id, { id, state: "in_progress", paused: false, canResume: false });
         const item = chromeItem(id);
         if (item.state !== "in_progress") throw new Error("Download must be in progress");
         item.paused = true;
@@ -1561,7 +1565,6 @@ for (const [label, reply] of [
   ["bytes have arrived", jobStatus("downloading", { received: true })],
   ["the job completed", jobStatus("completed", { received: true })],
   ["the job completed an empty file", jobStatus("completed")],
-  ["the job failed after bytes arrived", jobStatus("failed", { received: true, error_code: "SSD-NET-001" })],
 ]) {
   test(`the browser copy is cancelled and erased once ${label}`, async () => {
     const h = backgroundHarness({ native: statusNative({ answer: () => reply }) });
@@ -1606,8 +1609,10 @@ for (const [label, reply, code] of [
   ["failed with another code", jobStatus("failed", { error_code: "SSD-STO-001" }), "SSD-STO-001"],
   ["failed without a code", jobStatus("failed"), undefined],
   ["is waiting for a new source address", jobStatus("awaiting_source", { error_code: "SSD-NET-004" }), "SSD-NET-004"],
+  ["failed after bytes arrived", jobStatus("failed", { received: true, error_code: "SSD-NET-001" }), "SSD-NET-001"],
+  ["is waiting for a new source address after bytes arrived", jobStatus("awaiting_source", { received: true }), undefined],
 ]) {
-  test(`a job that ${label} before its first byte hands the download back to the browser`, async () => {
+  test(`a job that ${label} hands the download back to the browser`, async () => {
     const h = backgroundHarness({ native: statusNative({ answer: () => reply }) });
     await handOver(h);
     await poll(h);
@@ -1894,14 +1899,14 @@ test("a failing download search does not make the copy the user's: it stays trac
   assert.deepEqual(plain(h.storage.local.takeovers), []);
 });
 
-test("a copy that cannot be remembered is cancelled and erased like an older desktop's, not left paused", async () => {
+test("a copy that cannot be remembered goes on in the browser: the job has not received the file yet", async () => {
   const h = backgroundHarness({ native: statusNative() });
   h.failures.takeoverStore = true;
   h.events.download.listeners.at(-1)(takeoverItem());
-  await h.waitFor(() => h.downloadCalls.some(call => call.method === "erase"));
+  await h.waitFor(() => h.downloadCalls.length > 1);
   await h.settle();
-  assert.deepEqual(downloadMethods(h), ["pause", "cancel", "erase"]);
-  assert.equal(h.downloadItems.has(41), false);
+  assert.deepEqual(downloadMethods(h), ["pause", "resume"]);
+  assert.equal(h.downloadItems.get(41).paused, false);
   assert.equal(h.storage.local.takeovers, undefined);
   assert.deepEqual(statusRequests(h), []);
   assert.deepEqual(pendingPolls(h), []);

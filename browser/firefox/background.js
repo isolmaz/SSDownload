@@ -2322,16 +2322,18 @@ async function takeOverDownload(item) {
   const offer = { downloadId: item.id, startTime: item.startTime, requestId: request.request_id, host };
   try { await changeCopies("takeoverOffers", list => [...list, offer].slice(-TAKEOVER_LIMIT)); } catch (_) { return; }
   if (!await claimBrowserCopy(item.id)) { await dropOffer(offer); return; }
-  let accepted = false;
+  let accepted = false, asked = false;
   try {
     const response = await sendNative({ type: "add", request });
     accepted = response.ok;
+    // A desktop that asks the user first names the request alone, and no job.
+    asked = typeof response.result?.request_id === "string" && !response.result.job_ids?.length;
     if (!accepted) refused(replyCode(response) || undefined);
   } catch (error) { failed(error); }
   if (accepted) {
     logEvent("ext.takeover.ok", { level: "info", outcome: "ok", host });
     noteHandoff();
-    if (state.addStatus === true) await holdBrowserCopy(item, request.request_id, host);
+    if (state.addStatus === true) await holdBrowserCopy(item, request.request_id, host, asked);
     else await discardBrowserCopy(item.id);
   } else if (!isFirefoxRuntime) {
     try { await invoke(api.downloads, "resume", item.id); } catch (_) {}
@@ -2339,11 +2341,12 @@ async function takeOverDownload(item) {
   await dropOffer(offer);
 }
 // Only a download that still runs is handed over: one that has finished, or that the user
-// cancelled or paused meanwhile, is the browser's. Chrome refuses to pause any other.
+// cancelled or paused meanwhile, is the browser's.
 async function claimBrowserCopy(downloadId) {
   try {
-    if (isFirefoxRuntime) return (await invoke(api.downloads, "search", { id: downloadId }))[0]?.state === "in_progress";
-    await invoke(api.downloads, "pause", downloadId);
+    const [item] = await invoke(api.downloads, "search", { id: downloadId });
+    if (item?.state !== "in_progress" || item.paused === true) return false;
+    if (!isFirefoxRuntime) await invoke(api.downloads, "pause", downloadId);
     return true;
   } catch (_) { return false; }
 }
@@ -2352,7 +2355,8 @@ async function discardBrowserCopy(downloadId) {
 }
 
 // The browser copies that wait for the desktop's job to receive the file, as
-// { downloadId, startTime, requestId, host } in storage.local, oldest first and at most
+// { downloadId, startTime, requestId, host } in storage.local, with `asked` while the desktop still
+// asks the user about the download, which it forgets when it closes; oldest first and at most
 // TAKEOVER_LIMIT, the most request ids one `add_status` question may carry: a worker restart finds
 // them again, and the one that falls off the end stays in the browser as it is. A copy waits as
 // long as its job does (queued, scheduled, held, paused). Chrome cancels its paused downloads when
@@ -2387,12 +2391,12 @@ function releaseTakeover(downloadId) {
   return updateTakeovers(list => list.some(entry => entry.downloadId === downloadId) ? list.filter(entry => entry.downloadId !== downloadId) : list);
 }
 // Keeps the browser copy of a download the desktop accepted until its job has the file.
-async function holdBrowserCopy({ id: downloadId, startTime }, requestId, host) {
+async function holdBrowserCopy({ id: downloadId, startTime }, requestId, host, asked = false) {
   try {
-    await rememberTakeover({ downloadId, startTime, requestId, host });
+    await rememberTakeover({ downloadId, startTime, requestId, host, ...(asked ? { asked } : {}) });
   } catch (_) {
-    // Nothing would remember a paused copy, so it follows the older desktops' way.
-    if (!isFirefoxRuntime) await discardBrowserCopy(downloadId);
+    // Nothing would remember a paused copy, and the job has not received the file yet.
+    if (!isFirefoxRuntime) await invoke(api.downloads, "resume", downloadId).catch(() => {});
     return;
   }
   wakeTakeovers();
@@ -2415,8 +2419,9 @@ async function settleOffers() {
     if (response.ok === true && Array.isArray(response.result?.add_status)) answers = response.result.add_status;
   } catch (_) {}
   for (const offer of offers) {
+    const answer = answers.find(status => status?.request_id === offer.requestId);
     try {
-      if (answers.some(answer => answer?.request_id === offer.requestId && answer.found === true)) await rememberTakeover(offer);
+      if (answer?.found === true) await rememberTakeover(typeof answer.state === "string" ? offer : { ...offer, asked: true });
       else if (!isFirefoxRuntime && await browserCopyHeld(offer)) await invoke(api.downloads, "resume", offer.downloadId);
     } catch (_) {}
     await dropOffer(offer);
@@ -2437,15 +2442,16 @@ async function browserCopyHeld({ downloadId, startTime, host }) {
   } catch (_) { return true; }
 }
 // What the desktop's answer for one copy means for the browser's copy: "wait" for an answer
-// that is missing or unreadable and for a job that has not received a byte yet; "forget" for a
-// job the user removed, which they may have cancelled on purpose; "erase" once the job has the
-// file; "resume" for a job that ended, or waits for a new address, without a byte.
-function takeoverVerdict(status) {
+// that is missing or unreadable, while the user is asked and for a job that has not received a
+// byte yet; "forget" for a job the user removed, which they may have cancelled on purpose; "erase"
+// once the job receives the file or has it; "resume" for a job that failed or waits for a new
+// address, whatever it had received, and for a question (`asked`) that ended without a job.
+function takeoverVerdict(status, asked) {
   if (typeof status?.found !== "boolean") return "wait";
-  if (!status.found || status.state === "cancelled") return "forget";
-  if (status.received === true || status.state === "completed") return "erase";
+  if (!status.found) return asked ? "resume" : "forget";
+  if (status.state === "cancelled") return "forget";
   if (status.state === "failed" || status.state === "awaiting_source") return "resume";
-  return "wait";
+  return status.received === true || status.state === "completed" ? "erase" : "wait";
 }
 async function noticeTakeoverReturned() {
   try {
@@ -2456,15 +2462,21 @@ async function noticeTakeoverReturned() {
 // The browser's copy is erased or resumed before its entry is dropped, so a worker that stops in
 // between finds the entry again and decides the same way.
 async function settleTakeover(entry, status) {
-  const verdict = takeoverVerdict(status);
-  if (verdict === "wait") return;
+  const verdict = takeoverVerdict(status, entry.asked === true);
+  if (verdict === "wait") {
+    // A state is a job's: the user has confirmed the download.
+    if (entry.asked && typeof status?.state === "string") {
+      await updateTakeovers(list => list.map(known => known.requestId === entry.requestId ? { ...known, asked: false } : known));
+    }
+    return;
+  }
   // Without its start time a copy in Firefox is not certain enough to be deleted.
   const certain = !isFirefoxRuntime || !!entry.startTime;
   if (verdict === "erase" && certain) await discardBrowserCopy(entry.downloadId);
   if (verdict === "resume") {
     try {
       if (!isFirefoxRuntime || !certain) await invoke(api.downloads, "resume", entry.downloadId);
-      logEvent("ext.takeover.returned", { level: "warn", outcome: "failed", code: status.error_code, host: entry.host, detail: `state=${status.state}` });
+      logEvent("ext.takeover.returned", { level: "warn", outcome: "failed", code: status.error_code, host: entry.host, detail: `state=${status.state ?? "unconfirmed"}` });
       await noticeTakeoverReturned();
     } catch (_) {}
   }
@@ -2481,14 +2493,17 @@ async function checkTakeovers() {
       else await releaseTakeover(entry.downloadId);
     } catch (_) {}
   }
-  let answers = null;
+  let answers = null, closed = false;
   if (held.length) {
     try {
       const response = await sendNative({ type: "add_status", request_ids: held.map(entry => entry.requestId) });
       if (response.ok === true && Array.isArray(response.result?.add_status)) answers = response.result.add_status;
+      closed = response.ok !== true && replyCode(response) === "SSD-BRG-005";
     } catch (_) {}
     for (const entry of held) {
-      try { await settleTakeover(entry, answers?.find(answer => answer?.request_id === entry.requestId)); } catch (_) {}
+      // A closed desktop keeps its jobs, but no window still asks about this download.
+      const status = closed && entry.asked ? { found: false } : answers?.find(answer => answer?.request_id === entry.requestId);
+      try { await settleTakeover(entry, status); } catch (_) {}
     }
   }
   return { waiting: (await updateTakeovers(list => list)).length, unreachable: held.length > 0 && answers === null };

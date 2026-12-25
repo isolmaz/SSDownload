@@ -31,6 +31,17 @@ for (const [label, download] of [
   assert.deepEqual([h.adds(), h.downloads.calls], [[], []]);
 });
 
+test("a download the user paused while the desktop was asked what it takes stays the browser's", async () => {
+  const h = await openBrowser();
+  await h.advance(120000);
+  Object.defineProperty(h.desktop, "capabilities", { get() { for (const { id } of h.downloads.list()) h.downloads.change(id, { paused: true, canResume: true }); return {}; } });
+  h.desktop.add = refuse;
+  await h.downloads.start({ url: "https://files.example/film.mkv" });
+  assert.deepEqual(h.adds(), []);
+  assert.deepEqual(h.downloads.calls, []);
+  assert.deepEqual(states(h), [["https://files.example/film.mkv", "in_progress", true]]);
+});
+
 test("a taken-over download names the address it was redirected from beside the final one", async () => {
   const h = await openBrowser();
   await h.downloads.start({ url: "https://files.example/get?id=7", finalUrl: "https://cdn.example/clip.mkv?sig=a" });
@@ -167,6 +178,71 @@ for (const firefox of [false, true]) test(`a download the desktop took over goes
   h.desktop.status = received;
   await h.advance(60000);
   assert.deepEqual(states(h), []);
+});
+
+// ---- a download the user is asked about in the app first
+
+// The app's window ends with the app: only a job survives it.
+const askFirst = ({ request_id }) => ({ ok: true, message: "OK", result: { request_id } });
+const windowOpen = () => ({ found: true, received: false });
+const queued = () => ({ found: true, state: "queued", received: false });
+const unknown = () => ({ found: false, received: false });
+const RETURNED = ["SSDownload could not receive this file, so the browser continues the download."];
+async function askedAbout(options) {
+  const h = await openBrowser(options);
+  Object.assign(h.desktop, { add: askFirst, status: windowOpen });
+  await h.downloads.start(FILM);
+  assert.equal(h.adds().length, 1);
+  return h;
+}
+
+for (const [label, end] of [
+  ["was closed and started again", h => { h.desktop.status = unknown; }],
+  ["is closed", h => { h.desktop.running = false; }]
+]) for (const [when, wait] of [["at once", 0], ["after a while", 60000]]) test(`a download the app was asking about goes on in the browser when the app ${label} ${when}`, async () => {
+  const h = await askedAbout();
+  await h.advance(wait);
+  assert.deepEqual(states(h), [[FILM.url, "in_progress", true]], "the window is open");
+  end(h);
+  await h.advance(60000);
+  assert.deepEqual(states(h), [[FILM.url, "in_progress", false]]);
+  assert.deepEqual(h.notices(), RETURNED);
+  assert.deepEqual(h.storage.local.takeovers, []);
+});
+
+test("a download the user confirmed in the app waits for its job like any other", async () => {
+  const h = await askedAbout();
+  await h.advance(5000);
+  h.desktop.status = queued;
+  await h.advance(60000);
+  h.desktop.running = false;
+  await h.advance(120000);
+  assert.deepEqual(states(h), [[FILM.url, "in_progress", true]], "a closed app keeps its jobs");
+  Object.assign(h.desktop, { running: true, status: unknown });
+  await h.advance(60000);
+  assert.deepEqual(states(h), [[FILM.url, "in_progress", true]], "the user removed the job, perhaps on purpose");
+  assert.deepEqual(h.notices(), []);
+});
+
+test("a job that the app named at once and that is gone leaves the copy as it is", async () => {
+  const h = await openBrowser();
+  h.desktop.add = ({ request_id }) => ({ ok: true, message: "OK", result: { request_id, job_ids: ["job"] } });
+  h.desktop.status = unknown;
+  await h.downloads.start(FILM);
+  await h.advance(60000);
+  assert.deepEqual(states(h), [[FILM.url, "in_progress", true]]);
+  assert.deepEqual(h.notices(), []);
+});
+
+test("a worker that never heard that the app asks the user learns it from the first question", async () => {
+  const h = await stoppedWhileAsking();
+  h.desktop.status = windowOpen;
+  await h.restart();
+  await h.settle();
+  assert.deepEqual(states(h), [[FILM.url, "in_progress", true]]);
+  h.desktop.status = unknown;
+  await h.advance(60000);
+  assert.deepEqual(states(h), [[FILM.url, "in_progress", false]]);
 });
 
 // ---- Firefox
