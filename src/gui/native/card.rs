@@ -2938,6 +2938,7 @@ mod tests {
             CardAction::Expand => "expand",
             CardAction::Pin => "pin",
             CardAction::Close => "close",
+            CardAction::CancelCountdown => "cancel",
         }
     }
 

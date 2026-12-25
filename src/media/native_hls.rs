@@ -26,6 +26,10 @@ const FREE_REFUSALS: u32 = 2;
 /// segments, the waits between its tries span at least 390 s, as between 30 tries after other
 /// failures. Those of a segment that is never refused span 420 s.
 const SEGMENT_ATTEMPTS: u32 = 30 + FREE_REFUSALS;
+/// How often a segment is asked for while the server refuses access to it (401, 403 or 410). Its
+/// address has expired or needs another session, which waiting does not change, so the download
+/// soon ends with that status and the job asks for a renewed source.
+const ACCESS_ATTEMPTS: u32 = 3;
 const MAX_BACKOFF: Duration = Duration::from_secs(15);
 /// Longest server-requested pause honoured for one segment.
 const MAX_SEGMENT_RETRY_AFTER: Duration = Duration::from_secs(60);
@@ -327,7 +331,7 @@ fn fetch_segments(
         control,
         network,
         received: &received,
-        workers: workers as u64,
+        transfers: AtomicU64::new(0),
     };
     thread::scope(|scope| {
         for _ in 0..workers {
@@ -369,13 +373,12 @@ fn merge(
     let output = workspace.join(format!("media.{container}"));
     let staged = workspace.join(format!("media.native.temp.{container}"));
     let _ = fs::remove_file(&staged);
-    // At least ten minutes, and enough for a slow disk to copy a large film at 20 MB/s.
-    let bytes = joins.iter().map(Join::stored_bytes).sum::<u64>();
+    let bytes = joins.iter().map(Join::stored_bytes).sum();
     if let Some(reason) = merge_streams(
         request,
         &files,
         &staged,
-        Duration::from_secs((bytes / (20 << 20)).max(10 * 60)),
+        copy_timeout(bytes),
         tools,
         control,
     )? {
@@ -396,10 +399,10 @@ fn merge(
 /// What yt-dlp's audio extraction makes of audio in one codec: the output's file type, FFmpeg's
 /// codec options, and whether they encode the audio again or copy it.
 #[derive(Debug, PartialEq)]
-struct AudioOutput {
-    extension: &'static str,
+pub(super) struct AudioOutput {
+    pub(super) extension: &'static str,
     label: &'static str,
-    codec: &'static [&'static str],
+    pub(super) codec: &'static [&'static str],
     encodes: bool,
 }
 
@@ -407,7 +410,7 @@ struct AudioOutput {
 /// as `conversion`, `None` for the best audio: the codec's own file type where one takes it
 /// unchanged, MP3 otherwise. The quality is the one the app asks yt-dlp for: VBR 0 for MP3,
 /// yt-dlp's default (5 of 10) for the rest.
-fn audio_output(conversion: Option<&str>, codec: &str) -> AudioOutput {
+pub(super) fn audio_output(conversion: Option<&str>, codec: &str) -> AudioOutput {
     let output = |extension, label, codec, encodes| AudioOutput {
         extension,
         label,
@@ -451,7 +454,7 @@ fn audio_output(conversion: Option<&str>, codec: &str) -> AudioOutput {
 }
 
 /// The codec of the first audio stream of `path`, as ffprobe names it.
-fn audio_codec(
+pub(super) fn audio_codec(
     path: &Path,
     tools: &tools::VerifiedTools,
     control: &TransferControl,
@@ -633,7 +636,13 @@ struct JoinState {
     next: usize,
     length: u64,
     ready: Vec<bool>,
+    /// Whether a worker appends segments right now, which it does without the lock.
+    appending: bool,
 }
+
+/// How many bytes are appended before they are flushed. The segments of a batch stay on disk
+/// until then, so this is also the space a join takes on top.
+const APPEND_BATCH: u64 = 64 << 20;
 
 impl Join {
     fn resume(workspace: &Path, stream: &NativeStream) -> Result<Self> {
@@ -671,6 +680,7 @@ impl Join {
                 next,
                 length,
                 ready,
+                appending: false,
             }),
         };
         join.append_ready()?;
@@ -730,24 +740,42 @@ impl Join {
         self.append_ready()
     }
 
-    /// Appends every finished segment that follows the joined ones, in playlist order.
+    /// Appends every finished segment that follows the joined ones, in playlist order. One worker
+    /// at a time does, also for the segments that finish meanwhile. The segments of a batch are
+    /// flushed together, then the index counts them, and only then their files go.
     fn append_ready(&self) -> Result<()> {
         let mut state = self.lock();
-        while state.next < state.ready.len() && state.ready[state.next] {
-            let segment = segment_path(&self.joined, state.next);
+        if state.appending {
+            return Ok(());
+        }
+        loop {
+            let (first, start) = (state.next, state.length);
+            let finished = state.ready[first..].iter().take_while(|ready| **ready);
+            let end = first + finished.count();
+            state.appending = first < end;
+            if !state.appending {
+                return Ok(());
+            }
+            drop(state);
             let mut target = OpenOptions::new().write(true).open(&self.joined)?;
-            target.seek(SeekFrom::Start(state.length))?;
-            let copied = std::io::copy(&mut File::open(&segment)?, &mut target)?;
+            target.seek(SeekFrom::Start(start))?;
+            let (mut next, mut length) = (first, start);
+            while next < end && length - start < APPEND_BATCH {
+                let mut segment = File::open(segment_path(&self.joined, next))?;
+                length += std::io::copy(&mut segment, &mut target)?;
+                next += 1;
+            }
             target.sync_data()?;
-            state.next += 1;
-            state.length += copied;
             crate::recovery::atomic_write(
                 &index_path(&self.joined),
-                format!("{} {}", state.next, state.length).as_bytes(),
+                format!("{next} {length}").as_bytes(),
             )?;
-            fs::remove_file(&segment)?;
+            state = self.lock();
+            (state.next, state.length) = (next, length);
+            for index in first..next {
+                fs::remove_file(segment_path(&self.joined, index))?;
+            }
         }
-        Ok(())
     }
 }
 
@@ -785,6 +813,8 @@ struct Task {
     /// segments leave it as it is, so that a segment its host keeps refusing backs off however the
     /// others fare.
     refused: u32,
+    /// How often the server refused access to the segment.
+    denied: u32,
     not_before: Instant,
     /// When the task was last handed to a worker.
     sent: Instant,
@@ -1003,6 +1033,7 @@ impl Shared {
                         index,
                         attempt: 0,
                         refused: 0,
+                        denied: 0,
                         not_before: now,
                         sent: now,
                     })
@@ -1286,11 +1317,28 @@ enum Settled {
     Failed,
 }
 
-fn file_retry(error: &std::io::Error) -> Fetched {
-    Fetched::Retry {
+/// What a failure to write a segment means: a full disk ends the download at once, and anything
+/// else, such as a file a virus scanner holds for a moment, is tried again.
+fn file_failure(error: std::io::Error) -> Result<Fetched> {
+    if error.kind() == std::io::ErrorKind::StorageFull {
+        return Err(disk_error(error.into()));
+    }
+    Ok(Fetched::Retry {
         status: None,
         retry_after: None,
-        reason: format!("local file: {error}"),
+        cause: anyhow!(error).context("local file"),
+    })
+}
+
+/// `error` with the message and code of a full disk where that is what it is.
+fn disk_error(error: anyhow::Error) -> anyhow::Error {
+    let full = error
+        .downcast_ref::<std::io::Error>()
+        .is_some_and(|error| error.kind() == std::io::ErrorKind::StorageFull);
+    if full {
+        crate::error_codes::with_code(error, crate::error_codes::TRF_006)
+    } else {
+        error
     }
 }
 
@@ -1307,7 +1355,8 @@ struct WorkerContext<'a> {
     network: &'a NetworkGovernor,
     /// Each stream's bytes on disk and those of the 200 answers in flight.
     received: &'a [AtomicU64],
-    workers: u64,
+    /// How many requests are under way; they share the speed limit.
+    transfers: AtomicU64,
 }
 
 enum Fetched {
@@ -1316,7 +1365,9 @@ enum Fetched {
     Retry {
         status: Option<u32>,
         retry_after: Option<Duration>,
-        reason: String,
+        /// Typed where the engine judges the failure by its type: an HTTP status, or an error of
+        /// curl or of the disk.
+        cause: anyhow::Error,
     },
 }
 
@@ -1369,24 +1420,30 @@ impl WorkerContext<'_> {
                 Ok(Fetched::Done) => {
                     self.shared.settle(host, Settled::Done { sent: task.sent });
                     if let Err(error) = join.mark_ready(task.index) {
-                        self.shared.fail(error);
+                        self.shared.fail(disk_error(error));
                     }
                 }
                 Ok(Fetched::Retry {
                     status,
                     retry_after,
-                    reason,
-                }) if task.attempt + 1 < SEGMENT_ATTEMPTS => {
+                    cause,
+                }) => {
+                    task.attempt += 1;
+                    task.denied += u32::from(matches!(status, Some(401 | 403 | 410)));
+                    if task.attempt >= SEGMENT_ATTEMPTS || task.denied >= ACCESS_ATTEMPTS {
+                        self.shared.settle(host, Settled::Failed);
+                        self.shared.fail(segment_failure(stream, &task, cause));
+                        continue;
+                    }
                     let throttled = matches!(status, Some(429 | 503));
                     if throttled {
                         self.control.mark_throttled();
                     }
-                    task.attempt += 1;
                     crate::logging::record(
                         crate::logging::Event::warn("media.segment_retry")
                             .host(self.shared.host_names[host].clone())
                             .detail(format!(
-                                "{} segment {} attempt {}: {reason}",
+                                "{} segment {} attempt {}: {cause:#}",
                                 stream.role, task.index, task.attempt
                             )),
                     );
@@ -1399,19 +1456,11 @@ impl WorkerContext<'_> {
                         },
                     );
                 }
-                Ok(Fetched::Retry { status, reason, .. }) => {
-                    self.shared.settle(host, Settled::Failed);
-                    self.shared
-                        .fail(segment_failure(stream, task.index, status, &reason));
-                }
                 Ok(Fetched::Redirect(_)) => {
+                    task.attempt += 1;
                     self.shared.settle(host, Settled::Failed);
-                    self.shared.fail(segment_failure(
-                        stream,
-                        task.index,
-                        None,
-                        "too many redirects",
-                    ));
+                    let cause = anyhow!("too many redirects");
+                    self.shared.fail(segment_failure(stream, &task, cause));
                 }
                 Err(error) => {
                     self.shared.settle(host, Settled::Failed);
@@ -1468,7 +1517,7 @@ impl WorkerContext<'_> {
         let partial = partial_path(segment);
         let mut file = match File::create(&partial) {
             Ok(file) => file,
-            Err(error) => return Ok(file_retry(&error)),
+            Err(error) => return file_failure(error),
         };
         // Each request sets its options again on a kept handle; a reset would also remove the
         // handle's socket accounting.
@@ -1525,7 +1574,7 @@ impl WorkerContext<'_> {
                 }
                 crate::transfer::throttle(
                     self.control,
-                    self.workers,
+                    self.transfers.load(Ordering::Relaxed),
                     &mut started,
                     &mut cost,
                     data.len() as u64,
@@ -1533,7 +1582,10 @@ impl WorkerContext<'_> {
                 Ok(data.len())
             })?;
             transfer.progress_function(|_, _, _, _| !self.control.stop_requested())?;
-            transfer.perform()
+            self.transfers.fetch_add(1, Ordering::Relaxed);
+            let performed = transfer.perform();
+            self.transfers.fetch_sub(1, Ordering::Relaxed);
+            performed
         };
         drop(file);
         let header = |name: &str| {
@@ -1562,20 +1614,23 @@ impl WorkerContext<'_> {
         received.fetch_sub(counted, Ordering::Relaxed);
         let _ = fs::remove_file(&partial);
         if let Some(error) = write_error.or(renamed) {
-            return Ok(file_retry(&error));
+            return file_failure(error);
         }
         if self.control.stop_requested() {
             return Ok(Fetched::Retry {
                 status: None,
                 retry_after: None,
-                reason: "stopped".into(),
+                cause: anyhow!("stopped"),
             });
         }
         if let Err(error) = performed {
             return Ok(Fetched::Retry {
                 status: None,
                 retry_after: None,
-                reason: easy.network_error().unwrap_or_else(|| error.to_string()),
+                cause: match easy.network_error() {
+                    Some(failure) => anyhow!(easy.reported_error(error)).context(failure),
+                    None => anyhow!(easy.reported_error(error)),
+                },
             });
         }
         if matches!(status, 301 | 302 | 303 | 307 | 308) {
@@ -1587,39 +1642,30 @@ impl WorkerContext<'_> {
             retry_after: header("retry-after")
                 .as_deref()
                 .and_then(crate::transfer::parse_retry_after),
-            reason: if status == 200 {
-                format!("incomplete body ({written} bytes)")
+            cause: if status == 200 {
+                anyhow!("incomplete body ({written} bytes)")
             } else {
-                format!("HTTP {status}")
+                anyhow!(crate::transfer::HttpStatusError { status })
             },
         })
     }
 }
 
-fn segment_failure(
-    stream: &NativeStream,
-    index: usize,
-    status: Option<u32>,
-    reason: &str,
-) -> anyhow::Error {
+/// The error of a segment that is not tried again. `cause` stays in the chain: the engine retries
+/// the job or renews its source by the typed failure, not by the sentence.
+fn segment_failure(stream: &NativeStream, task: &Task, cause: anyhow::Error) -> anyhow::Error {
     let stream_name = if stream.role == "video" {
         crate::i18n::ui("Görüntü", "video")
     } else {
         crate::i18n::ui("Ses", "audio")
     };
-    let message = crate::i18n::ui_format!(
-        "{1} akışının {0}. parçası {attempts} denemede indirilemedi: {reason}",
-        "Segment {0} of the {1} stream failed after {attempts} attempts: {reason}",
-        index + 1,
+    cause.context(crate::i18n::ui_format!(
+        "{1} akışının {0}. parçası indirilemedi (deneme sayısı: {2})",
+        "Segment {0} of the {1} stream failed (attempts: {2})",
+        task.index + 1,
         stream_name,
-        attempts = SEGMENT_ATTEMPTS,
-        reason = reason
-    );
-    match status.filter(|status| (400..600).contains(status)) {
-        // The engine renews an expired source by the typed status, not by the sentence.
-        Some(status) => anyhow!(crate::transfer::HttpStatusError { status }).context(message),
-        None => anyhow!(message),
-    }
+        task.attempt
+    ))
 }
 
 /// A throttling host answers in bursts seconds apart; a shorter window reads zero between.
@@ -3065,7 +3111,7 @@ mod tests {
             control: &control,
             network: &network,
             received: &received,
-            workers: 1,
+            transfers: AtomicU64::new(0),
         };
         let counted = || {
             received
@@ -3355,7 +3401,7 @@ mod tests {
             control: &control,
             network: &network,
             received: &received,
-            workers: 1,
+            transfers: AtomicU64::new(0),
         };
         let start = Instant::now();
         let after = |millis| start + Duration::from_millis(millis);
@@ -3419,7 +3465,7 @@ mod tests {
             control: &control,
             network: &network,
             received: &received,
-            workers: 1,
+            transfers: AtomicU64::new(0),
         };
         let start = Instant::now();
         {
@@ -3497,7 +3543,7 @@ mod tests {
             control: &control,
             network: &network,
             received: &received,
-            workers: 8,
+            transfers: AtomicU64::new(0),
         };
         let (downloading, limiting) = (
             crate::i18n::ui("Medya indiriliyor", "Downloading media"),
@@ -3595,7 +3641,7 @@ mod tests {
             control: &control,
             network: &network,
             received: &received,
-            workers: 1,
+            transfers: AtomicU64::new(0),
         };
         let start = Instant::now();
         let after = |millis| start + Duration::from_millis(millis);
@@ -3704,7 +3750,7 @@ mod tests {
             control: &control,
             network: &network,
             received: &received,
-            workers: 1,
+            transfers: AtomicU64::new(0),
         };
         let join = |stream: usize, index, bytes| {
             fs::write(segment_path(&joins[stream].joined, index), vec![0; bytes]).unwrap();
@@ -3771,7 +3817,7 @@ mod tests {
             control: &control,
             network: &network,
             received: &received,
-            workers: 1,
+            transfers: AtomicU64::new(0),
         };
         let (video, audio) = (shared.hosts[0][0], shared.hosts[1][0]);
         let join = |stream: usize, index, bytes| {
@@ -4226,11 +4272,24 @@ mod tests {
         cookies: &[ScopedCookie],
         workspace: &Path,
     ) -> (Vec<Join>, Option<anyhow::Error>) {
+        work_alone_after(0, streams, cookies, workspace)
+    }
+
+    /// `work_alone` where every segment has already failed `attempts` times.
+    fn work_alone_after(
+        attempts: u32,
+        streams: &[NativeStream],
+        cookies: &[ScopedCookie],
+        workspace: &Path,
+    ) -> (Vec<Join>, Option<anyhow::Error>) {
         let joins = streams
             .iter()
             .map(|stream| Join::resume(workspace, stream).unwrap())
             .collect::<Vec<_>>();
         let shared = Shared::new(streams, &joins, 1);
+        for task in shared.lock().queues.iter_mut().flatten() {
+            task.attempt = attempts;
+        }
         let (control, network) = (TransferControl::default(), NetworkGovernor::new(8));
         let received = streams
             .iter()
@@ -4244,7 +4303,7 @@ mod tests {
             control: &control,
             network: &network,
             received: &received,
-            workers: 1,
+            transfers: AtomicU64::new(0),
         };
         let (sender, receiver) = std::sync::mpsc::channel();
         thread::scope(|scope| {
@@ -4290,6 +4349,143 @@ mod tests {
             "{error:#}"
         );
         assert_eq!(source.log().len(), 1);
+    }
+
+    #[test]
+    fn a_full_disk_ends_the_download_at_once_and_another_write_failure_is_tried_again() {
+        let full = file_failure(std::io::ErrorKind::StorageFull.into())
+            .err()
+            .expect("a full disk is not tried again");
+        assert_eq!(
+            crate::error_codes::code_of(&full),
+            Some(crate::error_codes::TRF_006),
+            "{full:#}"
+        );
+        // ERROR_SHARING_VIOLATION: another program holds the file.
+        let held = file_failure(std::io::Error::from_raw_os_error(32));
+        assert!(matches!(held, Ok(Fetched::Retry { status: None, .. })));
+    }
+
+    #[test]
+    fn segments_that_finish_while_others_are_appended_are_joined_in_playlist_order() {
+        let folder = crate::test_http::TempDir::new("native-append");
+        let join = Join::resume(&folder.0, &one_host_stream(40)).unwrap();
+        let bytes = |index: usize| vec![index as u8; 1000 + index];
+        thread::scope(|scope| {
+            for worker in 0..4 {
+                let (join, bytes) = (&join, &bytes);
+                scope.spawn(move || {
+                    for index in (worker..40).step_by(4) {
+                        fs::write(segment_path(&join.joined, index), bytes(index)).unwrap();
+                        join.mark_ready(index).unwrap();
+                    }
+                });
+            }
+        });
+
+        let whole = (0..40).flat_map(bytes).collect::<Vec<_>>();
+        assert_eq!(fs::read(&join.joined).unwrap(), whole);
+        assert_eq!(
+            fs::read_to_string(index_path(&join.joined)).unwrap(),
+            format!("40 {}", whole.len())
+        );
+        assert!((0..40).all(|index| !segment_path(&join.joined, index).exists()));
+        assert_eq!(join.estimate(), (Some(whole.len() as u64), true));
+    }
+
+    #[test]
+    fn a_segment_whose_transfer_breaks_off_leaves_an_error_the_job_is_retried_for() {
+        use crate::test_http::{Config, CutBody, Server, TempDir};
+        let server = Server::start(Config {
+            size: 2000,
+            cut_body: Some(CutBody {
+                after_bytes: 500,
+                responses: usize::MAX,
+            }),
+            ..Config::default()
+        });
+        let workspace = TempDir::new("native-broken-off");
+
+        let (_, failure) = work_alone_after(
+            SEGMENT_ATTEMPTS - 1,
+            &[stream_on(&server, "a", 1)],
+            &[],
+            &workspace.0,
+        );
+
+        let error = failure.expect("the last try of the segment failed");
+        assert!(crate::engine::retryable_error(&error), "{error:#}");
+        assert_eq!(
+            crate::transfer::network_code(&error),
+            Some(crate::error_codes::NET_008),
+            "{error:#}"
+        );
+    }
+
+    #[test]
+    fn a_segment_the_server_refuses_access_to_soon_asks_for_a_renewed_source() {
+        use crate::test_http::{Config, Document, Server, TempDir};
+        let refused = |status: u16| {
+            let server = Server::start(Config {
+                documents: vec![Document {
+                    path: "/a/0.ts".into(),
+                    status,
+                    headers: Vec::new(),
+                    body: Vec::new(),
+                    unframed: false,
+                }],
+                ..Config::default()
+            });
+            let workspace = TempDir::new("native-refused-access");
+            let (_, failure) = work_alone(&[stream_on(&server, "a", 1)], &[], &workspace.0);
+            let status = failure.and_then(|error| crate::transfer::http_status(&error));
+            (status, server.log().len())
+        };
+        thread::scope(|scope| {
+            for status in [401, 403, 410] {
+                scope.spawn(move || {
+                    assert_eq!(refused(status), (Some(u32::from(status)), 3), "{status}");
+                });
+            }
+        });
+    }
+
+    #[test]
+    fn the_speed_limit_is_shared_by_the_requests_under_way_and_not_by_every_worker() {
+        use crate::test_http::{Config, Server, TempDir};
+        let server = Server::start(Config {
+            size: 2000,
+            ..Config::default()
+        });
+        let workspace = TempDir::new("native-limit-share");
+        // The streams share a host that takes two connections, so two of the four workers wait.
+        let streams = [
+            NativeStream {
+                role: "video",
+                ..stream_on(&server, "v", 6)
+            },
+            stream_on(&server, "a", 6),
+        ];
+        let request = AddRequest {
+            connections: Some(2),
+            ..AddRequest::default()
+        };
+        let control = TransferControl::default();
+        control.set_speed_limit(100 << 20);
+
+        fetch_segments(
+            &streams,
+            &workspace.0,
+            &request,
+            &control,
+            &NetworkGovernor::new(2),
+            &mut |_| {},
+        )
+        .unwrap();
+
+        let shares = control.paced_by.lock().unwrap().clone();
+        assert!(!shares.is_empty());
+        assert!(shares.iter().all(|share| *share <= 2), "{shares:?}");
     }
 
     fn moved(path: &str, location: String) -> crate::test_http::Document {

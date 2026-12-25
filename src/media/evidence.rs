@@ -133,6 +133,9 @@ pub(super) struct ManifestEvidence {
     pub(super) resolution_base_sha256: String,
     pub(super) body_sha256: String,
     pub(super) bytes: usize,
+    /// The body without the queries of its addresses (see `without_queries`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) unsigned_sha256: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -153,6 +156,9 @@ pub(super) enum StreamGraphEvidence {
     },
     Dash {
         resources: Vec<DashResourceEvidence>,
+        /// The segments without the queries of their addresses (see `without_queries`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        unsigned_sha256: Option<String>,
     },
 }
 
@@ -175,6 +181,9 @@ pub(super) struct SubtitleSourceEvidence {
     pub(super) language: String,
     pub(super) automatic: bool,
     pub(super) sources_sha256: String,
+    /// The sources without the queries of their addresses (see `without_queries`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) unsigned_sha256: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -191,6 +200,71 @@ pub(super) struct MediaSourceEvidence {
     pub(super) request_context_sha256: String,
     pub(super) live: bool,
     pub(super) items: Vec<MediaItemEvidence>,
+}
+
+impl MediaSourceEvidence {
+    /// Whether both records name the same segments on the same timeline, so that what was
+    /// downloaded from one source goes on from the other. A renewed source signs its addresses
+    /// anew, which changes their queries and nothing else. Records are compared as they are
+    /// where either of them has no form without queries.
+    pub(super) fn same_segments(&self, other: &Self) -> bool {
+        self.compared(true) == other.compared(true) || self.compared(false) == other.compared(false)
+    }
+
+    /// The record with one form of each address list: the one without queries where there is one
+    /// and it is asked for, the whole one otherwise.
+    fn compared(&self, unsigned: bool) -> Self {
+        let mut record = self.clone();
+        for item in &mut record.items {
+            for stream in &mut item.streams {
+                match &mut stream.graph {
+                    StreamGraphEvidence::Hls { manifest } => {
+                        if let Some(bare) = manifest.unsigned_sha256.take().filter(|_| unsigned) {
+                            manifest.body_sha256 = bare;
+                            manifest.bytes = 0;
+                        }
+                    }
+                    StreamGraphEvidence::Dash {
+                        resources,
+                        unsigned_sha256,
+                    } => {
+                        if !unsigned {
+                            *unsigned_sha256 = None;
+                        } else if unsigned_sha256.is_some() {
+                            resources.clear();
+                        }
+                    }
+                }
+            }
+            for subtitle in &mut item.subtitles {
+                if let Some(bare) = subtitle.unsigned_sha256.take().filter(|_| unsigned) {
+                    subtitle.sources_sha256 = bare;
+                }
+            }
+        }
+        record
+    }
+}
+
+/// Rewrites addresses with `rewrite`, which gets a function that takes the query off an address,
+/// and hashes the result. `None` where addresses that differ are the same without their queries:
+/// there the query says which segment it is (`segment?number=7`) and is no signature.
+fn without_queries<T: AsRef<[u8]>>(
+    rewrite: impl FnOnce(&mut dyn FnMut(&str) -> String) -> Result<T>,
+) -> Result<Option<String>> {
+    let mut addresses = std::collections::HashMap::<String, String>::new();
+    let mut merged = false;
+    let rewritten = rewrite(&mut |address: &str| {
+        if address.starts_with("data:") {
+            return address.to_owned();
+        }
+        let bare = address.split(['?', '#']).next().unwrap_or(address);
+        merged |= addresses
+            .insert(bare.to_owned(), address.to_owned())
+            .is_some_and(|earlier| earlier != address);
+        bare.to_owned()
+    })?;
+    Ok((!merged).then(|| sha256_bytes(rewritten.as_ref())))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -281,6 +355,97 @@ pub(super) fn pinned_hls_declared_durations(source: &PinnedMediaSource) -> (Vec<
         }
     }
     (video, audio)
+}
+
+/// The duration of every segment of a playlist, as its `EXTINF` tags write it.
+fn listed_durations(body: &str) -> impl Iterator<Item = &str> {
+    body.lines()
+        .filter_map(|line| line.trim().strip_prefix("#EXTINF:"))
+        .map(|value| value.split(',').next().unwrap_or_default().trim())
+}
+
+/// Whether a playlist lists every duration as a whole number, as protocol versions below 3 require.
+fn lists_whole_seconds(body: &str) -> bool {
+    listed_durations(body).all(|duration| !duration.contains('.'))
+}
+
+/// How far the lengths the pinned playlists declare may be from the streams because they list
+/// whole seconds: half a second for every segment, 0 where they list fractions.
+pub(super) fn pinned_hls_rounding(source: &PinnedMediaSource) -> f64 {
+    source
+        .manifests
+        .iter()
+        .filter(|manifest| lists_whole_seconds(&manifest.body))
+        .map(|manifest| listed_durations(&manifest.body).count() as f64 * 0.5)
+        .fold(0.0, f64::max)
+}
+
+/// The media segments a finished source lists for a stream of the output.
+pub(super) struct SegmentTimeline {
+    pub(super) video: bool,
+    pub(super) audio: bool,
+    /// The seconds each segment lasts, in order; never empty.
+    pub(super) segments: Vec<f64>,
+    /// How often the source itself announces a break in the timeline.
+    pub(super) breaks: usize,
+    pub(super) whole_seconds: bool,
+}
+
+impl SegmentTimeline {
+    /// Whether the segments carry the video, or else the audio, of the output.
+    pub(super) fn describes(&self, video: bool) -> bool {
+        if video {
+            self.video
+        } else {
+            self.audio
+        }
+    }
+}
+
+/// The segments the pinned source lists for the selected streams, for the streams it lists with
+/// their durations.
+pub(super) fn pinned_timelines(source: &PinnedMediaSource) -> Vec<SegmentTimeline> {
+    let carries =
+        |format: &Value, codec: &str| !stream_absent(format.get(codec).and_then(Value::as_str));
+    let playlists = source.manifests.iter().filter_map(|manifest| {
+        let format = object_with_url(&source.inspection, &manifest.marker)?;
+        Some(SegmentTimeline {
+            video: carries(format, "vcodec"),
+            audio: carries(format, "acodec"),
+            segments: finished_hls_fragments(&manifest.body)?,
+            breaks: manifest
+                .body
+                .lines()
+                .filter(|line| line.trim() == "#EXT-X-DISCONTINUITY")
+                .count(),
+            whole_seconds: lists_whole_seconds(&manifest.body),
+        })
+    });
+    let dash = source.dash_formats.iter().filter_map(|pinned| {
+        let format = selected_format(&source.inspection, pinned.entry_index, &pinned.format_id)?;
+        // Only the initialization section, which comes first, has no duration.
+        let segments = format
+            .get("fragments")?
+            .as_array()?
+            .iter()
+            .enumerate()
+            .map(|(index, fragment)| {
+                let duration = fragment.get("duration").and_then(Value::as_f64);
+                (index, duration.filter(|seconds| *seconds > 0.0))
+            })
+            .filter(|(index, duration)| *index > 0 || duration.is_some())
+            .map(|(_, duration)| duration)
+            .collect::<Option<Vec<_>>>()
+            .filter(|segments| !segments.is_empty())?;
+        Some(SegmentTimeline {
+            video: carries(format, "vcodec"),
+            audio: carries(format, "acodec"),
+            segments,
+            breaks: 0,
+            whole_seconds: false,
+        })
+    });
+    playlists.chain(dash).collect()
 }
 
 pub(super) fn object_with_url<'a>(value: &'a Value, url: &str) -> Option<&'a Value> {
@@ -419,6 +584,11 @@ pub(super) fn capture_media_source(
     control: &TransferControl,
     network: &NetworkGovernor,
 ) -> Result<MediaSourceCapture> {
+    // The tool drops the entries of a list it is given and asks the page for them again, so a
+    // record of them would never be what is downloaded.
+    if request.playlist {
+        return Ok(MediaSourceCapture::unavailable(None));
+    }
     let unavailable = || {
         MediaSourceCapture::unavailable(normalized_separate_stream_inspection(
             request, inspection, selector,
@@ -509,6 +679,10 @@ pub(super) fn capture_media_source(
                 let Some(target) = format.get("url").and_then(Value::as_str) else {
                     return Ok(unavailable());
                 };
+                // A variable of the main playlist, still in the address.
+                if target.contains("{$") {
+                    return Err(playlist_variables());
+                }
                 let snapshot = match manifest_snapshot(
                     request,
                     format,
@@ -530,6 +704,7 @@ pub(super) fn capture_media_source(
                 {
                     return Ok(unavailable());
                 }
+                refuse_unsupported_segments(&snapshot.body)?;
                 let marker = format!("{PINNED_URL_PREFIX}{}", manifests.len());
                 if !pin_selected_hls_format(&mut pinned_inspection, entry_index, &id, &marker) {
                     return Ok(unavailable());
@@ -599,6 +774,37 @@ pub(super) fn capture_media_source(
         pinned: Some(pinned),
         fallback_inspection: None,
     })
+}
+
+fn playlist_variables() -> anyhow::Error {
+    crate::error_codes::coded(
+        crate::error_codes::MED_014,
+        crate::i18n::ui(
+            "Kaynağın listesi adreslerinde değişken kullanıyor (EXT-X-DEFINE); bu desteklenmiyor",
+            "The source's playlist uses variables in its addresses (EXT-X-DEFINE), which is not supported",
+        ),
+    )
+}
+
+/// Refuses a playlist the download could only fail on after every retry: one with segments the
+/// source itself lists as missing, or with variables in its addresses.
+fn refuse_unsupported_segments(body: &str) -> Result<()> {
+    for line in body.lines().map(str::trim) {
+        if line == "#EXT-X-GAP" {
+            crate::bail_code!(
+                crate::error_codes::MED_014,
+                "{}",
+                crate::i18n::ui(
+                    "Kaynak, bu kalitenin bazı parçalarını eksik olarak bildiriyor; başka bir kalite seçin",
+                    "The source lists parts of this quality as missing; choose another quality"
+                )
+            );
+        }
+        if line.contains("{$") && !line.starts_with("#EXT-X-DEFINE:") {
+            return Err(playlist_variables());
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn stream_evidence(
@@ -698,6 +904,14 @@ pub(super) fn selected_subtitle_evidence(
                     language: language.clone(),
                     automatic,
                     sources_sha256: sha256_bytes(&serde_json::to_vec(sources).unwrap_or_default()),
+                    unsigned_sha256: without_queries(|bare| {
+                        let mut sources = sources.clone();
+                        for source in sources.as_array_mut().into_iter().flatten() {
+                            strip_url(source, bare);
+                        }
+                        Ok(serde_json::to_vec(&sources)?)
+                    })
+                    .unwrap_or_default(),
                 });
             }
         }
@@ -706,6 +920,13 @@ pub(super) fn selected_subtitle_evidence(
         (&left.language, left.automatic).cmp(&(&right.language, right.automatic))
     });
     result
+}
+
+/// Takes the query off the `url` of a fragment or a subtitle source.
+fn strip_url(value: &mut Value, bare: &mut dyn FnMut(&str) -> String) {
+    if let Some(Value::String(url)) = value.get_mut("url") {
+        *url = bare(url);
+    }
 }
 
 pub(super) fn selected_format<'a>(
@@ -945,6 +1166,13 @@ pub(super) fn pin_selected_dash_format(
         });
         normalized.push(normalized_fragment);
     }
+    let unsigned_sha256 = without_queries(|bare| {
+        let mut fragments = normalized.clone();
+        for fragment in &mut fragments {
+            strip_url(fragment, bare);
+        }
+        Ok(serde_json::to_vec(&fragments)?)
+    })?;
     let graph_bytes = serde_json::to_vec(&normalized)?
         .len()
         .checked_add(serde_json::to_vec(&resources)?.len());
@@ -971,7 +1199,10 @@ pub(super) fn pin_selected_dash_format(
     object.remove("manifest_url");
     object.remove("fragment_base_url");
     object.remove("manifest_stream_number");
-    Ok(Some(StreamGraphEvidence::Dash { resources }))
+    Ok(Some(StreamGraphEvidence::Dash {
+        resources,
+        unsigned_sha256,
+    }))
 }
 
 pub(super) fn manifest_snapshot(
@@ -1127,21 +1358,33 @@ pub(super) fn manifest_snapshot(
             resolution_base_sha256: sha256_text(resolution_base.as_str()),
             body_sha256: sha256_text(&pinned_body),
             bytes: pinned_body.len(),
+            unsigned_sha256: without_queries(|bare| {
+                rewrite_hls_addresses(&pinned_body, &mut |address| Ok(bare(address)))
+            })?,
         },
         body: pinned_body,
     }))
 }
 
 pub(super) fn absolutize_hls_manifest(text: &str, base: &Url) -> Result<String> {
+    rewrite_hls_addresses(text, &mut |address| resolve_hls_uri(address, base))
+}
+
+/// The playlist with every address, of a segment or in a tag, replaced by what `rewrite` makes
+/// of it.
+fn rewrite_hls_addresses(
+    text: &str,
+    rewrite: &mut dyn FnMut(&str) -> Result<String>,
+) -> Result<String> {
     let mut output = String::with_capacity(text.len());
     for line in text.lines() {
         let trimmed = line.trim();
         let rewritten = if trimmed.is_empty() {
             String::new()
         } else if trimmed.starts_with('#') {
-            rewrite_hls_uri_attributes(line, base)?
+            rewrite_hls_uri_attributes(line, rewrite)?
         } else {
-            resolve_hls_uri(trimmed, base)?
+            rewrite(trimmed)?
         };
         output.push_str(&rewritten);
         output.push('\n');
@@ -1149,7 +1392,10 @@ pub(super) fn absolutize_hls_manifest(text: &str, base: &Url) -> Result<String> 
     Ok(output)
 }
 
-pub(super) fn rewrite_hls_uri_attributes(line: &str, base: &Url) -> Result<String> {
+fn rewrite_hls_uri_attributes(
+    line: &str,
+    rewrite: &mut dyn FnMut(&str) -> Result<String>,
+) -> Result<String> {
     let mut output = String::with_capacity(line.len());
     let mut rest = line;
     while let Some(start) = rest.find("URI=\"") {
@@ -1161,10 +1407,7 @@ pub(super) fn rewrite_hls_uri_attributes(line: &str, base: &Url) -> Result<Strin
             ));
         };
         output.push_str(&rest[..value_start]);
-        output.push_str(&resolve_hls_uri(
-            &rest[value_start..value_start + value_end],
-            base,
-        )?);
+        output.push_str(&rewrite(&rest[value_start..value_start + value_end])?);
         output.push('"');
         rest = &rest[value_start + value_end + 1..];
     }
@@ -1173,7 +1416,8 @@ pub(super) fn rewrite_hls_uri_attributes(line: &str, base: &Url) -> Result<Strin
 }
 
 pub(super) fn resolve_hls_uri(value: &str, base: &Url) -> Result<String> {
-    if value.starts_with("data:") {
+    // A variable of the playlist (`{$name}`) can stand for any part of an address.
+    if value.starts_with("data:") || value.contains("{$") {
         return Ok(value.to_string());
     }
     let resolved = base.join(value).context(crate::i18n::ui(
@@ -1214,6 +1458,8 @@ pub(super) fn selected_format_ids(selector: &str, info: &MediaInfo) -> Result<Ve
             let base = term.split('[').next().unwrap_or(term);
             let height_exact = selector_filter_u32(term, "height=");
             let height_max = selector_filter_u32(term, "height<=");
+            let width_max = selector_filter_u32(term, "width<=");
+            let upright = term.contains("[aspect_ratio<1]");
             let extension = selector_filter_text(term, "ext=");
             let excluded_extensions: Vec<&str> = term
                 .split("[ext!=")
@@ -1243,11 +1489,18 @@ pub(super) fn selected_format_ids(selector: &str, info: &MediaInfo) -> Result<Ve
                     height == *wanted
                 }) && filter_admits(&height_max, format.height, |maximum, height| {
                     height <= *maximum
-                }) && filter_admits(
-                    &extension,
-                    Some(format.extension.as_str()),
-                    |wanted, extension| extension == wanted,
-                ) && !excluded_extensions.contains(&format.extension.as_str())
+                }) && filter_admits(&width_max, format.width, |maximum, width| width <= *maximum)
+                    && (!upright
+                        || format
+                            .width
+                            .zip(format.height)
+                            .is_some_and(|(width, height)| width < height))
+                    && filter_admits(
+                        &extension,
+                        Some(format.extension.as_str()),
+                        |wanted, extension| extension == wanted,
+                    )
+                    && !excluded_extensions.contains(&format.extension.as_str())
                     && filter_admits(&language, format.language.as_deref(), |wanted, language| {
                         language_key(language) == language_key(wanted)
                     })
@@ -1464,6 +1717,9 @@ pub(super) fn load_pinned_source_for_request(
     output: &Path,
     request: &AddRequest,
 ) -> Result<Option<(PinnedMediaSource, MediaSourceEvidence)>> {
+    if request.playlist {
+        return Ok(None);
+    }
     let owner = crate::output::identity(output)?;
     let workspace = workspace_path(output, &owner);
     if !workspace.exists() || !workspace.join(MEDIA_SOURCE_FILE).exists() {
@@ -1494,4 +1750,178 @@ pub(super) fn load_pinned_source_for_request(
         return Ok(Some((pinned, pending.next.evidence)));
     }
     Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_http::{Config, Document, Server};
+    use serde_json::json;
+
+    /// What the analysis of a source with one finished HLS playlist at `address` captures.
+    fn captured(address: String) -> Result<MediaSourceCapture> {
+        let inspection = json!({"id": "film", "duration": 10.0, "formats": [
+            {"format_id": "hls", "url": address, "protocol": "m3u8_native", "ext": "mp4",
+             "height": 720, "vcodec": "avc1.64001f", "acodec": "mp4a.40.2"}
+        ]});
+        let request = AddRequest {
+            url: address,
+            kind: DownloadKind::Video,
+            ..AddRequest::default()
+        };
+        let info = media_info_from_json(&inspection)?;
+        capture_media_source(
+            &request,
+            &inspection,
+            &info,
+            "hls",
+            &TransferControl::default(),
+            &NetworkGovernor::new(4),
+        )
+    }
+
+    /// A server with one playlist at each path.
+    fn playlists(bodies: &[(&str, String)]) -> Server {
+        Server::start(Config {
+            documents: bodies
+                .iter()
+                .map(|(path, body)| Document {
+                    path: (*path).into(),
+                    status: 200,
+                    headers: Vec::new(),
+                    body: body.clone().into_bytes(),
+                    unframed: false,
+                })
+                .collect(),
+            ..Config::default()
+        })
+    }
+
+    #[test]
+    fn a_playlist_with_missing_parts_or_variables_is_refused_before_the_download() {
+        let listed = |tag: &str, segment: &str| {
+            let server = playlists(&[(
+                "/film.m3u8",
+                format!(
+                    "#EXTM3U\n#EXT-X-VERSION:8\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\n0.ts\n\
+                     {tag}\n#EXTINF:4.0,\n{segment}\n#EXT-X-ENDLIST\n"
+                ),
+            )]);
+            captured(server.url("/film.m3u8"))
+        };
+        let variable = "#EXT-X-DEFINE:NAME=\"cdn\",VALUE=\"cdn.example\"";
+        for (tag, segment) in [
+            ("#EXT-X-GAP", "1.ts"),
+            (variable, "{$cdn}/1.ts"),
+            (variable, "https://{$cdn}/1.ts"),
+        ] {
+            let error = listed(tag, segment)
+                .err()
+                .unwrap_or_else(|| panic!("{tag} with {segment} was accepted"));
+            assert_eq!(
+                crate::error_codes::code_of(&error),
+                Some(crate::error_codes::MED_014),
+                "{tag}: {error:#}"
+            );
+        }
+        // A variable that no address uses changes nothing.
+        assert!(listed(variable, "1.ts").unwrap().evidence.is_some());
+    }
+
+    /// A playlist whose segments, `names` with `token` as their query, last `seconds` each.
+    fn signed(names: [&str; 2], token: &str, seconds: f64) -> String {
+        format!(
+            "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:6\n\
+             #EXT-X-MAP:URI=\"init.mp4?token={token}\"\n\
+             #EXTINF:{seconds:.1},\n{}token={token}\n#EXTINF:4.0,\n{}token={token}\n\
+             #EXT-X-ENDLIST\n",
+            names[0], names[1]
+        )
+    }
+
+    #[test]
+    fn a_renewed_signature_keeps_the_segments_and_another_timeline_does_not() {
+        let paths = ["0.m4s?", "1.m4s?"];
+        let server = playlists(&[
+            ("/film.m3u8?token=old", signed(paths, "old", 6.0)),
+            ("/film.m3u8?token=new", signed(paths, "new", 6.0)),
+            ("/film.m3u8?token=cut", signed(paths, "cut", 5.0)),
+        ]);
+        let evidence = |token: &str| {
+            captured(server.url(&format!("/film.m3u8?token={token}")))
+                .unwrap()
+                .evidence
+                .expect("a finished playlist")
+        };
+        let old = evidence("old");
+        assert!(old != evidence("new"));
+        assert!(old.same_segments(&evidence("new")));
+        assert!(!old.same_segments(&evidence("cut")));
+
+        // A record written without the form that leaves the queries out is compared as it is.
+        let mut stored = serde_json::to_value(&old).unwrap();
+        stored["items"][0]["streams"][0]["graph"]["manifest"]
+            .as_object_mut()
+            .unwrap()
+            .remove("unsigned_sha256")
+            .expect("the form without queries");
+        let stored = serde_json::from_value::<MediaSourceEvidence>(stored).unwrap();
+        assert!(stored.same_segments(&old));
+        assert!(!stored.same_segments(&evidence("new")));
+    }
+
+    #[test]
+    fn a_query_that_tells_the_segments_apart_is_part_of_their_identity() {
+        let numbered = ["part?number=0&", "part?number=1&"];
+        let server = playlists(&[
+            ("/film.m3u8?token=old", signed(numbered, "old", 6.0)),
+            ("/film.m3u8?token=new", signed(numbered, "new", 6.0)),
+        ]);
+        let evidence = |token: &str| {
+            captured(server.url(&format!("/film.m3u8?token={token}")))
+                .unwrap()
+                .evidence
+                .expect("a finished playlist")
+        };
+        assert!(evidence("old").same_segments(&evidence("old")));
+        assert!(!evidence("old").same_segments(&evidence("new")));
+    }
+
+    #[test]
+    fn a_pinned_source_gives_the_segments_of_each_stream_and_how_they_are_rounded() {
+        let source = |duration: &str| PinnedMediaSource {
+            inspection: json!({"formats": [
+                {"format_id": "v", "url": "pinned-0", "vcodec": "avc1", "acodec": "none"},
+                {"format_id": "a", "vcodec": "none", "acodec": "mp4a", "fragments": [
+                    {"url": "https://cdn.example/init"},
+                    {"url": "https://cdn.example/0", "duration": 5.5},
+                    {"url": "https://cdn.example/1", "duration": 4.5}
+                ]}
+            ]}),
+            manifests: vec![PinnedManifest {
+                marker: "pinned-0".into(),
+                body: format!(
+                    "#EXTM3U\n#EXTINF:{duration},\n0.ts\n#EXT-X-DISCONTINUITY\n\
+                     #EXTINF:{duration},\n1.ts\n#EXT-X-ENDLIST\n"
+                ),
+            }],
+            dash_formats: vec![PinnedDashFormat {
+                entry_index: None,
+                format_id: "a".into(),
+            }],
+        };
+        assert_eq!(pinned_hls_rounding(&source("10")), 1.0);
+        assert_eq!(pinned_hls_rounding(&source("10.000")), 0.0);
+
+        let timelines = pinned_timelines(&source("10"));
+        let [video, audio] = timelines.as_slice() else {
+            panic!("{} streams", timelines.len());
+        };
+        assert!(video.describes(true) && !video.describes(false));
+        assert_eq!(video.segments, [10.0, 10.0]);
+        assert_eq!((video.breaks, video.whole_seconds), (1, true));
+        assert!(audio.describes(false) && !audio.describes(true));
+        assert_eq!(audio.segments, [5.5, 4.5]);
+        assert_eq!((audio.breaks, audio.whole_seconds), (0, false));
+    }
 }

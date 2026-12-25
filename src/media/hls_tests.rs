@@ -795,7 +795,7 @@ fn a_retry_after_an_attempt_that_never_reached_its_source_starts_fresh() {
         }
     }
     left.sort();
-    assert_eq!(left, [".owner", ".request"], "{first:#}");
+    assert_eq!(left, [".fragments", ".owner", ".request"], "{first:#}");
 
     let output = fixture
         .download(&TransferControl::default(), 4)
@@ -1103,6 +1103,7 @@ impl EndFixture {
             &self.tools,
             &TransferControl::default(),
         )
+        .map(|_| ())
     }
 
     /// The source as the extractor describes it: `seconds` long, with the tolerance an HLS
@@ -2611,4 +2612,418 @@ fn ffmpeg_reports_its_output_time_while_it_converts() {
     let (first, last) = (reports[0], reports[reports.len() - 1]);
     assert!(last.1 >= Duration::from_secs(14), "{reports:?}");
     assert!(last.0 - first.0 >= Duration::from_secs(1), "{reports:?}");
+}
+
+/// The work folder of the fixture's one job.
+fn work_folder(fixture: &Fixture) -> PathBuf {
+    fs::read_dir(fixture.folder.join(".ssdownload-work"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path()
+}
+
+/// Pauses `control` once `segments` segments have been requested.
+fn pause_after(fixture: &Fixture, control: &TransferControl, segments: usize) {
+    let (server, control) = (Arc::clone(&fixture.server), control.clone());
+    thread::spawn(move || {
+        let requested = || {
+            let requests = server.requests.lock().unwrap();
+            requests.iter().filter(|name| name.ends_with(".ts")).count()
+        };
+        while requested() < segments {
+            thread::sleep(Duration::from_millis(5));
+        }
+        control.pause();
+    });
+}
+
+/// yt-dlp downloads a playlist that holds video and audio, four segments at a time. A stop in the
+/// middle can leave its count of segments ahead of the file it writes; every picture has to be in
+/// the finished file all the same.
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn a_muxed_playlist_paused_in_the_middle_has_every_picture_after_it_resumes() {
+    for paused_after in [8, 14, 22] {
+        let fixture = Fixture::new(Source {
+            video_seconds: 60,
+            muxed: true,
+            segment_delay: Duration::from_millis(250),
+            ..Source::default()
+        });
+        let control = TransferControl::default();
+        pause_after(&fixture, &control, paused_after);
+        let paused = fixture.download(&control, 4).unwrap_err();
+        assert!(format!("{paused:#}").contains("SSD-TRF-009"), "{paused:#}");
+        // The race between the tool's threads leaves such an index once in some fifteen stops.
+        let state = work_folder(&fixture).join("media.mp4.ytdl");
+        let index = fs::read(&state)
+            .ok()
+            .and_then(|state| serde_json::from_slice::<Value>(&state).ok())
+            .and_then(|state| state["downloader"]["current_fragment"]["index"].as_u64())
+            .unwrap_or(paused_after as u64);
+        let ahead = serde_json::json!({"downloader": {"current_fragment": {"index": index + 2}}});
+        fs::write(&state, ahead.to_string()).unwrap();
+
+        let output = fixture
+            .download(&TransferControl::default(), 4)
+            .unwrap_or_else(|error| panic!("paused after {paused_after}: {error:#}"));
+
+        assert_eq!(fixture.video_packets(&output), 60 * 25, "{paused_after}");
+        let requests = fixture.requests("m");
+        assert!(
+            requests.iter().filter(|count| **count == 1).count() >= paused_after / 2,
+            "the segments of the first run were thrown away: {requests:?}"
+        );
+    }
+}
+
+/// The limit holds for the four segments that yt-dlp fetches at once together, and a new limit
+/// takes effect without a second run, which would fetch segments again.
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn a_speed_limit_holds_for_all_segments_together_and_changes_without_a_new_run() {
+    let fixture = Fixture::new(Source {
+        video_seconds: 60,
+        muxed: true,
+        ..Source::default()
+    });
+    let bytes = fixture.segment_bytes("m");
+    let control = TransferControl::default();
+    control.set_speed_limit(bytes / 20);
+    let changing = control.clone();
+    let server = Arc::clone(&fixture.server);
+    thread::spawn(move || {
+        let requested = || {
+            let requests = server.requests.lock().unwrap();
+            requests.iter().filter(|name| name.ends_with(".ts")).count()
+        };
+        while requested() < 10 {
+            thread::sleep(Duration::from_millis(20));
+        }
+        changing.set_speed_limit(bytes / 15);
+    });
+
+    let started = Instant::now();
+    fixture.download(&control, 4).expect("the download");
+
+    // At four times the limit the segments take five seconds, and starting the tools a few more.
+    assert!(
+        started.elapsed() >= Duration::from_secs(13),
+        "{bytes} bytes in {:?}",
+        started.elapsed()
+    );
+    let requests = fixture.requests("m");
+    assert!(requests.iter().all(|count| *count == 1), "{requests:?}");
+}
+
+/// Turns the fixture's address into a live playlist that lists the last eight segments and moves
+/// on by one every second. It is gone for two seconds before each segment in `gone_before`, and
+/// after the last segment it says that the stream has ended.
+fn broadcast(fixture: &Fixture, segments: usize, gone_before: &'static [usize]) {
+    let site = fixture.server.site.clone();
+    let publish = move |last: usize| {
+        let first = last.saturating_sub(7);
+        let mut playlist = format!(
+            "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:{first}\n"
+        );
+        for index in first..=last {
+            playlist.push_str(&format!("#EXTINF:2.0,\nm{index}.ts\n"));
+        }
+        if last + 1 == segments {
+            playlist.push_str("#EXT-X-ENDLIST\n");
+        }
+        // A reader may hold the old one for a moment.
+        while fs::write(site.join("next"), &playlist).is_err()
+            || fs::rename(site.join("next"), site.join("master.m3u8")).is_err()
+        {
+            thread::sleep(Duration::from_millis(10));
+        }
+    };
+    publish(3);
+    let site = fixture.server.site.clone();
+    thread::spawn(move || {
+        for last in 4..segments {
+            thread::sleep(Duration::from_secs(1));
+            if gone_before.contains(&last) {
+                let _ = fs::remove_file(site.join("master.m3u8"));
+                thread::sleep(Duration::from_secs(2));
+            }
+            publish(last);
+        }
+    });
+}
+
+/// How many different segments of a muxed fixture have been requested.
+fn requested_segments(fixture: &Fixture) -> usize {
+    let requests = fixture.requests("m");
+    requests.iter().filter(|count| **count > 0).count()
+}
+
+fn record(
+    fixture: &Fixture,
+    kind: DownloadKind,
+    control: &TransferControl,
+) -> Result<TransferResult> {
+    let request = AddRequest {
+        url: fixture.master.clone(),
+        audio_format: (kind == DownloadKind::Audio).then(|| "mp3".into()),
+        container: (kind == DownloadKind::Video).then(|| "mp4".into()),
+        kind,
+        ..AddRequest::default()
+    };
+    download(
+        &fixture.paths,
+        &request,
+        &fixture.folder.join("channel"),
+        control,
+        &NetworkGovernor::new(16),
+        &mut |_| {},
+        "live-end-to-end",
+    )
+}
+
+/// The recording holds what came before a pause and before a moment in which the source was gone,
+/// and it ends with the stream.
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn a_live_recording_holds_every_run_after_a_pause_and_a_break_of_its_source() {
+    let fixture = Fixture::new(Source {
+        video_seconds: 90,
+        muxed: true,
+        deep_folder: true,
+        ..Source::default()
+    });
+    broadcast(&fixture, 45, &[28]);
+    let control = TransferControl::default();
+    pause_after(&fixture, &control, 12);
+    let paused = record(&fixture, DownloadKind::Video, &control).unwrap_err();
+    assert!(format!("{paused:#}").contains("SSD-TRF-009"), "{paused:#}");
+
+    let result = record(&fixture, DownloadKind::Video, &TransferControl::default()).unwrap();
+
+    let warning = result.warning.expect("a warning that names the gaps");
+    assert_eq!(
+        warning.matches(":").count() - 1,
+        2 * 2,
+        "two gaps: {warning}"
+    );
+    // Each forced end costs the last second, and what the recorder had not yet written.
+    let segments = requested_segments(&fixture) as f64;
+    let seconds = fixture.stream_seconds(&result.path, "video");
+    assert!(
+        seconds >= segments * 2.0 - 8.0 && seconds <= 100.0,
+        "{seconds} s of {segments} requested segments"
+    );
+    assert!(segments >= 24.0, "{segments} requested segments");
+}
+
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn a_live_audio_recording_that_is_finished_early_is_converted_and_kept() {
+    let fixture = Fixture::new(Source {
+        video_seconds: 80,
+        muxed: true,
+        ..Source::default()
+    });
+    broadcast(&fixture, 40, &[]);
+    let control = TransferControl::default();
+    let (server, finishing) = (Arc::clone(&fixture.server), control.clone());
+    thread::spawn(move || {
+        let requested = || {
+            let requests = server.requests.lock().unwrap();
+            requests.iter().filter(|name| name.ends_with(".ts")).count()
+        };
+        while requested() < 10 {
+            thread::sleep(Duration::from_millis(20));
+        }
+        finishing.finish_recording();
+    });
+
+    let result = record(&fixture, DownloadKind::Audio, &control).unwrap();
+
+    assert_eq!(result.path.extension().unwrap(), "mp3");
+    assert_eq!(result.warning, None);
+    let tools = tools::verified_toolchain(&fixture.paths, &TransferControl::default()).unwrap();
+    let probe = std::process::Command::new(&tools.ffprobe)
+        .args([
+            "-v",
+            "error",
+            "-show_entries",
+            "stream=codec_name:format=duration",
+        ])
+        .args(["-of", "csv=p=0"])
+        .arg(&result.path)
+        .output()
+        .unwrap();
+    let probe = String::from_utf8_lossy(&probe.stdout).into_owned();
+    let (codec, seconds) = probe.trim().split_once('\n').unwrap();
+    assert_eq!(codec.trim(), "mp3");
+    assert!(seconds.trim().parse::<f64>().unwrap() >= 12.0, "{probe}");
+}
+
+/// A stop while yt-dlp rewrites the joined segments as MP4 leaves them under the name of the
+/// finished file.
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn segments_joined_under_the_final_name_are_repaired_without_a_new_download() {
+    let fixture = Fixture::new(Source {
+        video_seconds: 30,
+        muxed: true,
+        segment_delay: Duration::from_millis(250),
+        ..Source::default()
+    });
+    let control = TransferControl::default();
+    pause_after(&fixture, &control, 4);
+    fixture.download(&control, 2).unwrap_err();
+    let workspace = work_folder(&fixture);
+    for entry in fs::read_dir(&workspace).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if name.starts_with("media.") || name == ".fragments" {
+            fs::remove_file(path).unwrap();
+        }
+    }
+    let joined = (0..15)
+        .flat_map(|index| fs::read(fixture.server.site.join(format!("m{index}.ts"))).unwrap());
+    fs::write(workspace.join("media.mp4"), joined.collect::<Vec<_>>()).unwrap();
+    fixture.server.requests.lock().unwrap().clear();
+
+    let output = fixture
+        .download(&TransferControl::default(), 2)
+        .unwrap_or_else(|error| panic!("{error:#}"));
+
+    assert_eq!(fixture.video_packets(&output), 30 * 25);
+    assert!(fixture.requests("m").iter().all(|count| *count == 0));
+}
+
+/// Once the source is whole again, a retry gets the file that failed the check anew.
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn a_download_that_failed_the_check_is_downloaded_again() {
+    let fixture = Fixture::new(Source {
+        video_seconds: 30,
+        muxed: true,
+        ..Source::default()
+    });
+    let segment = fixture.server.site.join("m7.ts");
+    let whole = fs::read(&segment).unwrap();
+    // A segment of nothing but stuffing leaves a hole of two seconds.
+    let mut stuffing = [0xffu8; 188];
+    stuffing[..4].copy_from_slice(&[0x47, 0x1f, 0xff, 0x10]);
+    fs::write(&segment, stuffing.repeat(20)).unwrap();
+    let rejected = fixture
+        .download(&TransferControl::default(), 4)
+        .unwrap_err();
+    assert!(
+        format!("{rejected:#}").contains("SSD-TRF-012"),
+        "{rejected:#}"
+    );
+
+    fs::write(&segment, whole).unwrap();
+    let output = fixture
+        .download(&TransferControl::default(), 4)
+        .unwrap_or_else(|error| panic!("{error:#}"));
+
+    assert_eq!(fixture.video_packets(&output), 30 * 25);
+}
+
+/// MP4 has no label for a language it does not know, and the sound is right all the same.
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn a_file_that_lacks_only_the_label_of_its_sound_is_published_with_a_warning() {
+    let fixture = Fixture::new(Source {
+        video_seconds: 10,
+        audio_seconds: 10,
+        ..Source::default()
+    });
+    let master = fixture.server.site.join("master.m3u8");
+    let listed = fs::read_to_string(&master).unwrap();
+    fs::write(
+        &master,
+        listed.replace("LANGUAGE=\"tr\"", "LANGUAGE=\"qq\""),
+    )
+    .unwrap();
+    let request = AddRequest {
+        url: fixture.master.clone(),
+        kind: DownloadKind::Video,
+        container: Some("mp4".into()),
+        audio_language: Some("qq".into()),
+        ..AddRequest::default()
+    };
+
+    let result = download(
+        &fixture.paths,
+        &request,
+        &fixture.folder.join("film.mp4"),
+        &TransferControl::default(),
+        &NetworkGovernor::new(16),
+        &mut |_| {},
+        "unlabelled",
+    )
+    .unwrap_or_else(|error| panic!("{error:#}"));
+
+    assert!(result.path.is_file());
+    let warning = result.warning.expect("a warning");
+    assert!(warning.contains("SSD-MED-016"), "{warning}");
+}
+
+/// The source refuses the second item for good: the others are published, and the warning names
+/// the one that is missing.
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn a_playlist_is_published_without_the_item_its_source_refuses() {
+    let fixture = Fixture::new(Source {
+        video_seconds: 6,
+        muxed: true,
+        ..Source::default()
+    });
+    let site = &fixture.server.site;
+    let mut items = String::new();
+    for index in 1..=3 {
+        let address = fixture.master.replace("master", &format!("item{index}"));
+        items.push_str(&format!(
+            "<item><title>Item {index}</title><link>{address}</link></item>"
+        ));
+        if index != 2 {
+            fs::copy(
+                site.join("muxed.m3u8"),
+                site.join(format!("item{index}.m3u8")),
+            )
+            .unwrap();
+        }
+    }
+    let feed = format!(
+        "<?xml version=\"1.0\"?><rss version=\"2.0\"><channel><title>Feed</title>{items}</channel></rss>"
+    );
+    fs::write(site.join("feed.rss"), feed).unwrap();
+    let request = AddRequest {
+        url: fixture.master.replace("master.m3u8", "feed.rss"),
+        kind: DownloadKind::Video,
+        container: Some("mp4".into()),
+        playlist: true,
+        ..AddRequest::default()
+    };
+
+    let result = download(
+        &fixture.paths,
+        &request,
+        &fixture.folder.join("feed"),
+        &TransferControl::default(),
+        &NetworkGovernor::new(16),
+        &mut |_| {},
+        "partial-playlist",
+    )
+    .unwrap_or_else(|error| panic!("{error:#}"));
+
+    let mut names = fs::read_dir(&result.path)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect::<Vec<_>>();
+    names.sort();
+    assert_eq!(names, ["001 - Item 1.mp4", "003 - Item 3.mp4"]);
+    let warning = result.warning.expect("a warning that names the item");
+    assert!(warning.contains(": 2 ("), "{warning}");
+    assert!(warning.contains("404"), "{warning}");
 }

@@ -65,6 +65,17 @@ impl OutputPlan {
         }
         if workspace.exists() {
             verify_workspace(&workspace, &owner)?;
+            if playlist {
+                // An earlier version recorded the source of a playlist, and no run goes by it.
+                for record in [
+                    MEDIA_SOURCE_FILE,
+                    MEDIA_PINNED_FILE,
+                    MEDIA_SOURCE_PENDING_FILE,
+                    MEDIA_PINNED_PENDING_FILE,
+                ] {
+                    let _ = fs::remove_file(workspace.join(record));
+                }
+            }
             reconcile_media_workspace(&workspace, &fingerprint, evidence)?;
         } else {
             fs::create_dir_all(workspace.parent().context(crate::i18n::ui(
@@ -88,11 +99,10 @@ impl OutputPlan {
                 fingerprint.as_bytes(),
             )?;
         }
-        // canonicalize supplies the Windows extended-length prefix. The nested
+        // The resolved path has the Windows extended-length prefix. The nested
         // private job directory can exceed MAX_PATH even for ordinary titles;
         // external Python/FFmpeg processes need that prefix to create files.
-        let literal = workspace
-            .canonicalize()?
+        let literal = crate::winpath::resolved(&workspace)?
             .to_string_lossy()
             .replace('%', "%%");
         let pattern = if playlist {
@@ -109,8 +119,8 @@ impl OutputPlan {
 
     pub(super) fn checked_output(&self, path: &Path) -> Result<PathBuf> {
         verify_workspace(&self.workspace, &self.owner)?;
-        let root = self.workspace.canonicalize()?;
-        let resolved = path.canonicalize()?;
+        let root = crate::winpath::resolved(&self.workspace)?;
+        let resolved = crate::winpath::resolved(path)?;
         if !resolved.starts_with(&root) || !resolved.is_file() {
             bail!(crate::i18n::ui(
                 "Medya aracı beklenen klasör dışında bir çıktı döndürdü",
@@ -206,9 +216,27 @@ impl SourceInfoLease {
             .join(format!("{PINNED_LEASE_PREFIX}{}", uuid::Uuid::new_v4()));
         fs::create_dir(&root)?;
         let result = (|| -> Result<PathBuf> {
+            // The tool drops the entries of a list, so the one item of a page that comes as a list
+            // is given to it by itself. It falls back to the page when it cannot use this document,
+            // and would then download whatever the page names by now, a local file included, into
+            // the files of the recorded source.
+            let entries = source.inspection.get_mut("entries");
+            if let Some(entries) = entries.and_then(Value::as_array_mut) {
+                entries.retain(|entry| !entry.is_null());
+                if entries.len() != 1 {
+                    bail!(crate::i18n::ui(
+                        "Doğrulanmış medya kaynak paketi bozuk",
+                        "The verified media source bundle is corrupt"
+                    ));
+                }
+                source.inspection = entries.remove(0);
+            }
+            if let Some(document) = source.inspection.as_object_mut() {
+                document.remove("webpage_url");
+            }
             for (index, manifest) in source.manifests.iter().enumerate() {
                 let path = root.join(format!("manifest-{index}.m3u8"));
-                fs::write(&path, manifest.body.as_bytes())?;
+                fs::write(&path, with_explicit_positions(&manifest.body))?;
                 let url = Url::from_file_path(&path).map_err(|_| {
                     anyhow!(crate::i18n::ui(
                         "Doğrulanmış manifest dosya adresine dönüştürülemedi",
@@ -345,11 +373,12 @@ pub(super) fn reconcile_media_workspace(
 ) -> Result<()> {
     let source_path = workspace.join(MEDIA_SOURCE_FILE);
     match evidence {
-        // An attempt that failed before it knew its source leaves the files `OutputPlan::new`
-        // writes first and nothing of a stream: there is no record to compare with, and this
-        // one is the first.
-        Some(evidence) if !source_path.exists() && holds_only_the_first_files(workspace) => {
+        // An attempt that failed before it knew its source, or could not record it, leaves
+        // nothing to compare with, and this record is the first. The streams that attempt
+        // finished are of the same source; which segments its unfinished files hold is not known.
+        Some(evidence) if !source_path.exists() => {
             ensure_same_request(workspace, fingerprint)?;
+            discard_unfinished_files(workspace)?;
             write_media_source_state(
                 workspace,
                 &MediaSourceState {
@@ -421,16 +450,30 @@ fn ensure_same_request(workspace: &Path, fingerprint: &str) -> Result<()> {
     Ok(())
 }
 
-/// Whether the folder holds no more than `OutputPlan::new` writes first. Everything a stream
-/// leaves (segments, parts, joined files) has another name.
-fn holds_only_the_first_files(workspace: &Path) -> bool {
-    fs::read_dir(workspace).is_ok_and(|mut entries| {
-        entries.all(|entry| {
-            entry.is_ok_and(|entry| {
-                matches!(entry.file_name().to_str(), Some(".owner" | ".request"))
-            })
-        })
-    })
+/// Deletes every file in the folder that a tool or the app's own downloader has not finished.
+fn discard_unfinished_files(workspace: &Path) -> Result<()> {
+    for entry in fs::read_dir(workspace)? {
+        let path = entry?.path();
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        if !name.starts_with('.') && !finished_file(&name) && path.is_file() {
+            fs::remove_file(&path)?;
+        }
+    }
+    Ok(())
+}
+
+/// Deletes everything a finished download left once the check rejected it. The tool and the app's
+/// own downloader take what is there for done, so a retry would end the same way.
+pub(super) fn discard_rejected(plan: &OutputPlan) -> Result<()> {
+    verify_workspace(&plan.workspace, &plan.owner)?;
+    for entry in fs::read_dir(&plan.workspace)? {
+        let path = entry?.path();
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        if !name.starts_with('.') && path.is_file() {
+            fs::remove_file(&path)?;
+        }
+    }
+    Ok(())
 }
 
 /// The error of a record that cannot be read, without the reason in the system's own wording
@@ -495,7 +538,7 @@ pub(super) fn discard_attempt_outputs(
     // compare equal to the plain workspace path, so kept files are matched by resolved identity.
     let keep = keep
         .iter()
-        .filter_map(|path| path.canonicalize().ok())
+        .filter_map(|path| crate::winpath::resolved(path).ok())
         .collect::<HashSet<_>>();
     let mut removed = 0usize;
     let mut bytes = 0u64;
@@ -521,9 +564,7 @@ pub(super) fn discard_attempt_outputs(
         if name.starts_with('.')
             || !name.starts_with(&stem)
             || finished_file(name)
-            || path
-                .canonicalize()
-                .is_ok_and(|resolved| keep.contains(&resolved))
+            || crate::winpath::resolved(&path).is_ok_and(|resolved| keep.contains(&resolved))
         {
             continue;
         }
@@ -689,7 +730,7 @@ pub(crate) fn prepare_source_refresh(
     };
     let toolchain = tools::verified_toolchain(paths, control)?;
     let (inspection, info) =
-        inspect_document_with_tools(&inspect_request, &toolchain, control, network)?;
+        inspect_document_with_tools(&inspect_request, None, &toolchain, control, network)?;
     if control.stop_requested() {
         bail!(crate::i18n::ui(
             "Kaynak hazırlığı durduruldu",
@@ -706,7 +747,7 @@ pub(crate) fn prepare_source_refresh(
     let pinned = capture.pinned.context(
         crate::i18n::ui("Yenilenen kaynak indiriciye sabitlenebilen HLS/DASH parça bilgisi sunmuyor; eserler korundu. Açık yeniden başlatma gerekir", "The refreshed source does not offer HLS/DASH segment information that can be pinned for the downloader; work files were kept. An explicit restart is required"),
     )?;
-    if current.evidence != next_evidence {
+    if !current.evidence.same_segments(&next_evidence) {
         bail!(crate::i18n::ui("Yenilenen HLS/DASH kaynağı seçilen akışların parça kimlik veya zaman çizelgesini değiştirdi; eserler korundu. Açık yeniden başlatma gerekir", "The refreshed HLS/DASH source changed the segment identity or timeline of the selected streams; work files were kept. An explicit restart is required"));
     }
     if control.stop_requested() {
