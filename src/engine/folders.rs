@@ -75,18 +75,56 @@ fn found_kind_path(job: &Job) -> Option<PathBuf> {
     Some(append_path_suffix(&output, ".ssdownload.kind"))
 }
 
-pub(super) fn record_found_kind(job: &Job, kind: DownloadKind) -> Result<()> {
-    if let Some(path) = found_kind_path(job) {
-        fs::write(path, serde_json::to_vec(&kind)?)?;
+fn found_kind(job: &Job) -> Option<DownloadKind> {
+    serde_json::from_slice(&fs::read(found_kind_path(job)?).ok()?).ok()
+}
+
+/// Records what a request that leaves the type open gets: from the media tools a video.
+pub(super) fn record_found_kind(job: &Job, use_media: bool) -> Result<()> {
+    let kind = if use_media {
+        DownloadKind::Video
+    } else {
+        DownloadKind::File
+    };
+    match found_kind_path(job) {
+        Some(path) => crate::recovery::atomic_write(&path, &serde_json::to_vec(&kind)?),
+        None => Ok(()),
     }
-    Ok(())
+}
+
+/// Asks the source of the finished download `job` for its type when a folder rule can go by it and
+/// no run has recorded it, as with one that version 1.12.1 finished.
+pub(super) fn find_missing_kind(
+    job: &Job,
+    settings: &Settings,
+    control: &TransferControl,
+    network: &NetworkGovernor,
+) -> Result<()> {
+    let request = &job.request;
+    let by_kind = |rule: &FolderRule| rule.enabled && !rule.kinds.is_empty();
+    if request.kind != DownloadKind::Auto
+        || request.directory.is_some()
+        || !settings.folder_rules.iter().any(by_kind)
+        || found_kind(job).is_some()
+    {
+        return Ok(());
+    }
+    // Only the media tools record.
+    if job.live {
+        return record_found_kind(job, true);
+    }
+    match transfer::prepare_auto(request, control, network) {
+        Ok((use_media, _)) => record_found_kind(job, use_media),
+        Err(error) if control.stop_requested() => Err(error),
+        // The address need not answer any more; the type then stays open.
+        Err(_) => Ok(()),
+    }
 }
 
 /// The type of the finished download `job`, `Auto` when nothing tells it.
 fn final_kind(job: &Job) -> DownloadKind {
-    let found = || serde_json::from_slice(&fs::read(found_kind_path(job)?).ok()?).ok();
     match job.request.kind {
-        DownloadKind::Auto => found().unwrap_or_default(),
+        DownloadKind::Auto => found_kind(job).unwrap_or_default(),
         kind => kind,
     }
 }

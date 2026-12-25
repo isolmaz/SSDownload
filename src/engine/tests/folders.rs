@@ -442,13 +442,74 @@ fn a_rule_for_a_type_takes_a_download_whose_type_shows_only_when_it_runs() {
     let videos = root.0.join("videos");
     let (mut job, _) = job_with_a_report(&root);
     job.request.kind = DownloadKind::Auto;
-    record_found_kind(&job, DownloadKind::Video).unwrap();
+    record_found_kind(&job, true).unwrap();
     let rules = vec![
         rule_for_type(DownloadKind::File, &files),
         rule_for_type(DownloadKind::Video, &videos),
     ];
     let done = publish_report(&root, &job, rules).unwrap();
     assert_eq!(done.path, videos.join("report.pdf"));
+}
+
+#[test]
+fn a_finished_file_without_a_record_of_its_type_reaches_the_folder_of_the_type() {
+    let server = report_server();
+    let stream = "http://127.0.0.1:9/live.m3u8".to_owned();
+    let gone = "http://127.0.0.1:9/file.bin".to_owned();
+    for (url, record, folder) in [
+        (server.url("/file.bin"), None, "files"),
+        (server.url("/file.bin"), Some("\"Vid"), "files"),
+        (stream, None, "videos"),
+        (gone, None, "out"),
+    ] {
+        let root = TempDir::new("rule-type-not-recorded");
+        let (mut job, _) = job_with_a_report(&root);
+        job.request.kind = DownloadKind::Auto;
+        job.request.url = url;
+        if let Some(cut_off) = record {
+            let record = job.work_dir.as_ref().unwrap().join("file.bin");
+            fs::write(append_path_suffix(&record, ".ssdownload.kind"), cut_off).unwrap();
+        }
+        let settings = Settings {
+            download_dir: root.0.join("out"),
+            folder_rules: vec![
+                rule_for_type(DownloadKind::File, &root.0.join("files")),
+                rule_for_type(DownloadKind::Video, &root.0.join("videos")),
+            ],
+            ..Settings::default()
+        };
+        let allocation = ConnectionAllocation {
+            direct: 1,
+            media_fragments: 0,
+            usage_modes: UsageModes::default(),
+        };
+        let done = run_job(
+            &paths(&root),
+            &job,
+            &|| settings.clone(),
+            &TransferControl::default(),
+            &NetworkGovernor::new(2),
+            allocation,
+            &mut |_| {},
+        )
+        .unwrap_or_else(|error| panic!("{error:#}"));
+        assert_eq!(done.path, root.0.join(folder).join("report.pdf"));
+        assert_eq!(fs::read(&done.path).unwrap(), b"report");
+    }
+}
+
+#[test]
+fn the_record_of_a_type_is_replaced_whole() {
+    let root = TempDir::new("rule-type-record");
+    let (job, _) = job_with_a_report(&root);
+    record_found_kind(&job, true).unwrap();
+    let work = job.work_dir.as_ref().unwrap();
+    let record = append_path_suffix(&work.join("file.bin"), ".ssdownload.kind");
+    // Another name of the same file shows whether a write goes into it.
+    let first = root.0.join("first");
+    fs::hard_link(&record, &first).unwrap();
+    record_found_kind(&job, false).unwrap();
+    assert_ne!(fs::read(&record).unwrap(), fs::read(&first).unwrap());
 }
 
 #[test]

@@ -5195,7 +5195,9 @@ fn run_job(
     let scratch = if job.work_dir.is_some() {
         let scratch = crate::recovery::prepare_work(job)?;
         if let Some(done) = crate::recovery::finished_result(job)? {
-            return publish_result(paths, job, done, &settings(), control);
+            let settings = settings();
+            find_missing_kind(job, &settings, control, network)?;
+            return publish_result(paths, job, done, &settings, control);
         }
         scratch
     } else {
@@ -5228,13 +5230,7 @@ fn run_job(
         );
     }
     if request.kind == DownloadKind::Auto {
-        // The media tools give a request that leaves the type open a video.
-        let found = if use_media {
-            DownloadKind::Video
-        } else {
-            DownloadKind::File
-        };
-        record_found_kind(job, found)?;
+        record_found_kind(job, use_media)?;
     }
     let retained = |output: &Path| {
         if use_media {
