@@ -12968,7 +12968,7 @@ static PL: &[(&str, &str)] = &[
     ("Missing components are installed.", "Brakujące składniki są zainstalowane."),
     ("Modern", "Nowoczesny"),
     ("Modern - the Windows 11 look", "Nowoczesny - wygląd Windows 11"),
-    ("Move selected job", "Przenieś zaznaczone zadanie"),
+    ("Move selected job", "Przenieś zadanie"),
     ("Move to bottom\tAlt+End", "Przenieś na dół\tAlt+End"),
     ("Move to queue", "Przenieś do kolejki"),
     ("Move to top\tAlt+Home", "Przenieś na górę\tAlt+Home"),
