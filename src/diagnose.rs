@@ -295,24 +295,21 @@ pub(crate) fn fetch_page_markup(
     easy.ssl_verify_peer(true).ok()?;
     easy.ssl_verify_host(true).ok()?;
     let mut body: Vec<u8> = Vec::new();
-    let mut too_large = false;
-    {
+    let read = {
         let mut transfer = easy.transfer();
         transfer
             .write_function(|chunk| {
-                if body.len().saturating_add(chunk.len()) > PAGE_FETCH_LIMIT {
-                    too_large = true;
-                    return Ok(0);
-                }
-                body.extend_from_slice(chunk);
-                Ok(chunk.len())
+                let kept = chunk.len().min(PAGE_FETCH_LIMIT - body.len());
+                body.extend_from_slice(&chunk[..kept]);
+                Ok(kept)
             })
             .ok()?;
-        transfer.perform().ok()?;
-    }
-    if too_large {
-        // The head of the page is still the useful part: keep what was read.
-        body.truncate(PAGE_FETCH_LIMIT);
+        transfer.perform()
+    };
+    // At the limit the short count above ends the transfer with an error; the head of the page is
+    // the useful part.
+    if read.is_err() && body.len() < PAGE_FETCH_LIMIT {
+        return None;
     }
     let status = easy.response_code().ok()?;
     let text = String::from_utf8_lossy(&body);
@@ -1001,7 +998,7 @@ mod tests {
         let address = listener.local_addr().unwrap();
         let server = std::thread::spawn(move || {
             let mut served = 0;
-            while served < 2 {
+            while served < 3 {
                 let Ok((mut stream, _)) = listener.accept() else {
                     return;
                 };
@@ -1018,10 +1015,11 @@ mod tests {
                     (
                         "200 OK",
                         "<html><head><style>body{color:red}</style></head><body>oynatıcı\
-                         <script src=\"tracker.js\"></script><!-- gizli -->son</body></html>",
+                         <script src=\"tracker.js\"></script><!-- gizli -->son</body></html>"
+                            .to_owned(),
                     )
                 } else {
-                    ("404 Not Found", "yok")
+                    ("404 Not Found", "yok".to_owned())
                 };
                 let _ = write!(
                     stream,
@@ -1046,6 +1044,9 @@ mod tests {
         assert!(!markup.contains("color:red"), "{markup}");
         assert!(!markup.contains("gizli"), "{markup}");
 
+                } else if request.starts_with("GET /large") {
+                    let rest = "x".repeat(2 * PAGE_FETCH_LIMIT);
+                    ("200 OK", format!("<html>baş{rest}"))
         // A failing page's own body is the evidence a report wants, so it is
         // carried with the status instead of being dropped; an address that is
         // not a page at all leaves the report without markup.
@@ -1078,6 +1079,10 @@ mod tests {
         // newest.
         let days = (22..=26).map(|day| format!("202612{day}"));
         let archives = (1..=4).map(|index| format!("20261226.{index}"));
+        // The head of a page that is larger than what is read.
+        let large = fetch_page_markup(&governor, &format!("{base}/large")).expect("sayfanın başı");
+        assert_eq!(large.status, 200);
+        assert!(large.html.starts_with("<html>başx"));
         for part in days.chain(archives) {
             std::fs::write(logs.join(format!("events-{part}.jsonl")), "{}\n").unwrap();
             std::fs::write(logs.join(format!("ssdownload-{part}.log")), "line\n").unwrap();
