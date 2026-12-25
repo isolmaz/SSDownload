@@ -97,6 +97,61 @@ impl MainWindow {
         pump_messages();
     }
 
+    /// The downloads in the order the queue has them.
+    fn queue(&self) -> Vec<String> {
+        let snapshot = self.app.snapshot();
+        snapshot.jobs.iter().map(|job| job.id.clone()).collect()
+    }
+
+    /// Selects the row of the download `id` and no other.
+    unsafe fn select_only(&self, id: &str) {
+        let row = (*self.raw).visible_ids.iter().position(|row| row == id);
+        let mut item: LVITEMW = zeroed();
+        item.stateMask = LVIS_SELECTED;
+        for (row, state) in [
+            (usize::MAX, 0),
+            (row.expect("the row is listed"), LVIS_SELECTED),
+        ] {
+            item.state = state;
+            SendMessageW(
+                self.list(),
+                LVM_SETITEMSTATE,
+                row,
+                &item as *const _ as isize,
+            );
+        }
+        pump_messages();
+    }
+
+    /// Where a row is in the client area of the list.
+    unsafe fn row_area(&self, row: usize) -> RECT {
+        let mut area = RECT {
+            left: LVIR_BOUNDS as i32,
+            ..zeroed()
+        };
+        SendMessageW(
+            self.list(),
+            LVM_GETITEMRECT,
+            row,
+            &mut area as *mut _ as LPARAM,
+        );
+        area
+    }
+
+    /// Drags the selected rows to `y` in the client area of the list and lets go of them, after
+    /// Escape when `escape` is set.
+    unsafe fn drag_selection_to(&self, y: i32, escape: bool) {
+        begin_row_drag(&mut *self.raw);
+        let mut at = POINT { x: 20, y };
+        MapWindowPoints(self.list(), self.hwnd, &mut at, 1);
+        let position = ((at.y << 16) | (at.x & 0xffff)) as LPARAM;
+        SendMessageW(self.hwnd, WM_MOUSEMOVE, 0, position);
+        if escape {
+            SendMessageW(self.hwnd, WM_COMMAND, IDCANCEL as usize, 0);
+        }
+        SendMessageW(self.hwnd, WM_LBUTTONUP, 0, position);
+    }
+
     /// Adds a file download, which waits for a later start unless `now` is set.
     fn add(&self, url: String, now: bool) -> String {
         let request = AddRequest {
@@ -356,6 +411,21 @@ fn a_dialog_opens_on_its_first_field_and_keeps_its_place_across_a_window_switch(
 }
 
 #[test]
+fn new_download_with_a_link_in_it_opens_on_the_button_that_downloads_it() {
+    in_each_theme(|window| unsafe {
+        let focused = Rc::new(Cell::new(0));
+        let read = focused.clone();
+        when_shown(CLASS_DIALOG, move |dialog| {
+            read.set(GetDlgCtrlID(GetFocus()));
+            DestroyWindow(dialog);
+        });
+        let link = "https://files.example/a.zip".to_string();
+        show_add_dialog(window.hwnd, window.app.clone(), link, false);
+        assert_eq!(focused.get(), D_ADD_OK);
+    });
+}
+
+#[test]
 fn links_keep_their_brackets_and_quotes() {
     let whole = [
         "https://en.wikipedia.org/wiki/Rust_(programming_language)",
@@ -604,6 +674,64 @@ fn start_now_counts_and_starts_only_the_rows_it_can() {
 }
 
 #[test]
+fn rename_opens_only_for_a_finished_download() {
+    let server = small_files();
+    in_each_theme(|window| unsafe {
+        let finished = window.finish_a_download(&server);
+        let waiting = window.add(server.url("/waiting.bin"), false);
+        refresh(&mut *window.raw, true);
+        for (id, opens) in [(finished, true), (waiting, false)] {
+            window.select_only(&id);
+            let shown = when_shown(CLASS_DIALOG, |dialog| {
+                DestroyWindow(dialog);
+            });
+            main_command(&mut *window.raw, ID_RENAME, 1);
+            STEP.take();
+            assert_eq!(shown.get(), opens);
+        }
+    });
+}
+
+#[test]
+fn dragged_rows_go_to_the_gap_they_are_dropped_in() {
+    in_each_theme(|window| unsafe {
+        for n in 0..3 {
+            window.add(format!("https://files.example/{n}.bin"), false);
+        }
+        refresh(&mut *window.raw, true);
+        let height = {
+            let row = window.row_area(0);
+            row.bottom - row.top
+        };
+        let below_all = window.row_area(2).bottom + height;
+        let start = window.queue();
+        let [a, b, c] = [0, 1, 2].map(|n| start[n].clone());
+        for (dragged, y, escape, expected) in [
+            // The lower half of the next row is the gap behind it.
+            (
+                &a,
+                window.row_area(1).bottom - 2,
+                false,
+                [b.clone(), a.clone(), c.clone()],
+            ),
+            (&b, below_all, false, [a.clone(), c.clone(), b.clone()]),
+            (
+                &b,
+                window.row_area(0).top + 2,
+                false,
+                [b.clone(), a.clone(), c.clone()],
+            ),
+            (&b, below_all, true, [b.clone(), a.clone(), c.clone()]),
+        ] {
+            window.select_only(dragged);
+            window.drag_selection_to(y, escape);
+            refresh(&mut *window.raw, true);
+            assert_eq!(window.queue(), expected, "dropped at {y}, Escape: {escape}");
+        }
+    });
+}
+
+#[test]
 fn several_rows_can_be_moved_to_a_queue_from_their_menu() {
     in_each_theme(|window| unsafe {
         let ui = &mut *window.raw;
@@ -726,6 +854,31 @@ fn shut_down_when_done_of_the_tray_leaves_the_action_of_a_queue_alone() {
             );
         }
     });
+}
+
+#[test]
+fn the_tray_ends_a_shutdown_the_default_queue_would_repeat() {
+    on_main_window(
+        false,
+        |_| {},
+        |window| unsafe {
+            let mut queue = window.app.snapshot().settings.queues[0].clone();
+            queue.completion = CompletionAction::ShutdownComputer {
+                countdown_seconds: 60,
+            };
+            window
+                .app
+                .dispatch(Action::UpdateQueuePolicy { queue })
+                .unwrap();
+            main_command(&mut *window.raw, ID_TRAY_SHUTDOWN, 0);
+            let snapshot = window.app.snapshot();
+            assert!(!snapshot.shutdown_when_done);
+            assert_eq!(
+                snapshot.settings.queues[0].completion,
+                CompletionAction::None
+            );
+        },
+    );
 }
 
 #[test]
@@ -911,6 +1064,97 @@ fn the_width_of_a_column_is_kept_for_the_next_start() {
         window.reopen();
         assert_eq!(width(window, COL_NAME), 333);
         assert_eq!(width(window, COL_STATE), unchanged);
+    });
+}
+
+/// A window that grows to one and a half times its size the first time it is shown, as one does
+/// that comes to a monitor with a higher DPI.
+unsafe extern "system" fn growing_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    thread_local! {
+        static GROWN: Cell<bool> = const { Cell::new(false) };
+    }
+    if msg == WM_WINDOWPOSCHANGED && IsWindowVisible(hwnd) != 0 && !GROWN.replace(true) {
+        let mut rect: RECT = zeroed();
+        GetWindowRect(hwnd, &mut rect);
+        SetWindowPos(
+            hwnd,
+            null_mut(),
+            0,
+            0,
+            (rect.right - rect.left) * 3 / 2,
+            (rect.bottom - rect.top) * 3 / 2,
+            SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+    }
+    DefWindowProcW(hwnd, msg, wparam, lparam)
+}
+
+#[test]
+fn a_window_saved_on_a_monitor_with_another_dpi_opens_at_the_size_it_had() {
+    on_private_desktop(|| unsafe {
+        let class = wide("SsdGrowingProbe");
+        let registration = WNDCLASSEXW {
+            cbSize: size_of::<WNDCLASSEXW>() as u32,
+            lpfnWndProc: Some(growing_proc),
+            hInstance: GetModuleHandleW(null()),
+            lpszClassName: class.as_ptr(),
+            ..zeroed()
+        };
+        RegisterClassExW(&registration);
+        let window = CreateWindowExW(
+            0,
+            class.as_ptr(),
+            null(),
+            WS_OVERLAPPEDWINDOW,
+            0,
+            0,
+            300,
+            200,
+            null_mut(),
+            null_mut(),
+            GetModuleHandleW(null()),
+            null(),
+        );
+        let saved = [40, 30, 640, 430, 0];
+        show_window(window, &Cell::new(Some(saved)));
+        assert_eq!(placement_to_save(window, true), Some(saved));
+        DestroyWindow(window);
+    });
+}
+
+#[test]
+fn a_clipboard_that_another_program_has_open_is_tried_again() {
+    let mut attempts = 0;
+    let opened = works_shortly(|| {
+        attempts += 1;
+        attempts == 3
+    });
+    assert!(opened);
+    assert_eq!(attempts, 3);
+    assert!(!works_shortly(|| false), "it gives up in the end");
+}
+
+#[test]
+fn settings_say_when_another_program_has_ctrl_shift_d() {
+    on_private_desktop(|| {
+        crate::i18n::with_language("en", || unsafe {
+            for refused in [false, true] {
+                HOTKEY_REFUSED.set(refused);
+                let kind = super::settings_kind(UiMode::Advanced);
+                let dialog = HiddenDialog::seeded(kind, 560, 500, |_| {});
+                let DialogKind::Settings(f) = dialog.kind() else {
+                    unreachable!()
+                };
+                let label = text(f.hotkey);
+                assert!(label.contains("Ctrl+Shift+D"), "{label}");
+                assert_eq!(label.contains("another program"), refused, "{label}");
+            }
+        });
     });
 }
 
