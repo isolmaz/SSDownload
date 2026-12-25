@@ -56,7 +56,7 @@ if ($packaged -ne $commit) { throw "$PackageRoot was built from $packaged, not f
 
 # Fail before anything is written or published: a feed signed by a key the
 # application does not embed is rejected by every shipped build, so the signing
-# key must match FEED_PUBLIC_KEY before an output folder exists at all.
+# key must match one of FEED_PUBLIC_KEYS before an output folder exists at all.
 if (-not (Test-Path -LiteralPath $SigningKeyPath -PathType Leaf)) {
     throw "Update signing key missing: $SigningKeyPath (create it with: openssl genpkey -algorithm ED25519 -out <path>)"
 }
@@ -71,13 +71,15 @@ finally {
     Remove-Item -LiteralPath $preflightDer -Force -ErrorAction SilentlyContinue
 }
 $updateSource = Get-Content -LiteralPath (Join-Path $ProjectRoot 'src\update.rs') -Raw
-$expectedKey = [regex]::Match($updateSource, '(?m)^const FEED_PUBLIC_KEY: &str = "([^"]+)";').Groups[1].Value
-if (-not $expectedKey) { throw 'FEED_PUBLIC_KEY is missing from src/update.rs' }
+$acceptedKeys = @(Get-FeedPublicKeys $updateSource)
 # Base64 is case-sensitive, so a mixed-case literal decodes to a different key:
 # the comparison must be case-sensitive or the release would be signed for a key
 # the shipped application cannot derive.
-if ($expectedKey -cne $feedPublicKey) {
-    throw "The update signing key does not match FEED_PUBLIC_KEY in src/update.rs; the published feed could not be verified by the application."
+if ($acceptedKeys -cnotcontains $feedPublicKey) {
+    throw "The update signing key matches none of FEED_PUBLIC_KEYS in src/update.rs; the published feed could not be verified by the application."
+}
+if ($acceptedKeys[0] -cne $feedPublicKey) {
+    Write-Warning 'This is a backup key. Versions up to 1.12.1 know only the first key, so they cannot update to this release from the app.'
 }
 # The application only ever reads DEFAULT_FEED_BASE, so a release published to any other
 # repository is invisible to every installed copy.
@@ -122,13 +124,13 @@ $feedJson = $feed | ConvertTo-Json -Depth 3
 # Feed integrity: Ed25519 signature over the exact version.json bytes. The
 # application verifies it against the public key embedded in src/update.rs, so a
 # compromised feed host cannot substitute a different Setup. The key itself was
-# already proven to match FEED_PUBLIC_KEY before this folder existed.
+# already proven to match one of FEED_PUBLIC_KEYS before this folder existed.
 $signaturePath = Join-Path $Dist 'version.json.sig'
 & openssl pkeyutl -sign -rawin -inkey $SigningKeyPath -in $feedPath -out $signaturePath
 if ($LASTEXITCODE -ne 0) { throw 'Signing version.json failed' }
 $signatureBase64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($signaturePath))
 [System.IO.File]::WriteAllText($signaturePath, $signatureBase64, [System.Text.Encoding]::ASCII)
-Write-Host "version.json signed (Ed25519). Public key: $feedPublicKey (matches FEED_PUBLIC_KEY)"
+Write-Host "version.json signed (Ed25519). Public key: $feedPublicKey (one of FEED_PUBLIC_KEYS)"
 
 # Validate every checksum-manifest row against the bytes it names, then build the
 # public list from the artifacts this run actually publishes. The package

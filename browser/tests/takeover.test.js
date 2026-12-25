@@ -170,6 +170,24 @@ for (const firefox of [false, true]) test(`a download carries SameSite=Strict co
   assert.deepEqual(h.adds().map(request => request.session_cookies.map(({ name }) => name).sort()), [["lax"], ["own", "shared"]]);
 });
 
+for (const [label, tabs, download, expected] of [
+  ["whose tab is open", ["https://www.site.example/files#list"], { url: "https://files.site.example/a.zip", referrer: "https://www.site.example/files" }, ["lax", "strict"]],
+  ["with another tab of its site", ["https://account.site.example/"], { url: "https://files.site.example/a.zip", referrer: "https://www.site.example/files" }, ["lax", "strict"]],
+  ["whose tab is gone", ["https://news.example/"], { url: "https://files.site.example/a.zip", referrer: "https://www.site.example/files" }, ["lax"]],
+  ["at another customer of a hosting domain", ["https://alice.pages.example/"], { url: "https://bob.pages.example/a.zip", referrer: "https://alice.pages.example/" }, ["lax"]],
+  ["at another customer of a hosting domain whose own page is open", ["https://pages.example/", "https://pages.example:8443/"], { url: "https://bob.pages.example/a.zip", referrer: "https://alice.pages.example/" }, ["lax"]],
+  ["with another scheme", ["http://www.site.example/files"], { url: "https://files.site.example/a.zip", referrer: "http://www.site.example/files" }, ["lax"]]
+]) test(`in Chrome a page ${label} ${expected.includes("strict") ? "proves" : "does not prove"} that a sibling host is its site`, async () => {
+  const { origin } = new URL(download.referrer), domain = new URL(download.url).hostname;
+  const h = await openBrowser({ tabs: [{ id: 6, url: download.referrer, title: "Files" }, ...tabs.map((url, index) => ({ id: 7 + index, url, title: "Files", active: false }))] });
+  await h.click(h.entry("Allow session cookies for this site"), { tab: 6 });
+  assert.equal(h.storage.local.sessionScopes[0].site, origin);
+  await h.navigate("https://start.example/", { tab: 6 });
+  for (const sameSite of ["lax", "strict"]) h.cookies.push({ name: sameSite, value: "v", domain, path: "/", secure: true, hostOnly: true, sameSite, storeId: "0" });
+  await h.downloads.start(download);
+  assert.deepEqual(h.adds().map(request => request.session_cookies.map(({ name }) => name).sort()), [expected]);
+});
+
 // ---- a worker that stops before the desktop has answered
 
 const FILM = { url: "https://files.example/film.mkv", filename: "C:\\Users\\me\\Downloads\\film.mkv", bytesReceived: 4096 };

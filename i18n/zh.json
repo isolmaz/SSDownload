@@ -1872,5 +1872,9 @@
   "Cancel the download \"{name}\"?\n\nUnfinished files are deleted, recordings included; finished output is kept.": "取消下载“{name}”？\n\n未完成的文件将被删除，包括录制内容；已完成的输出会保留。",
   "The stream ended while nothing was being recorded; the file holds what was recorded until then": "直播在未进行录制时已结束；文件包含此前录制的内容",
   "These playlist items did not pass the check and were saved as they are: {0}": "这些播放列表项目未通过检查，已按原样保存：{0}",
-  "What was recorded is kept: “Finish live recording and keep it” saves it without asking the source.": "已录制的内容仍然保留：使用“结束直播录制并保留”即可保存，无需访问来源。"
+  "What was recorded is kept: “Finish live recording and keep it” saves it without asking the source.": "已录制的内容仍然保留：使用“结束直播录制并保留”即可保存，无需访问来源。",
+  "The user name has changed; enter its password too.": "用户名已更改；请同时输入其密码。",
+  "The proxy address or user name has changed; enter its password too.": "代理地址或用户名已更改；请同时输入密码。",
+  "The app cannot prove that this is the file it downloaded, so it was not deleted; you can delete it yourself": "应用无法证明这就是它下载的文件，因此未删除；您可以自行删除",
+  "The media components folder cannot be used, so the download was not started": "无法使用媒体组件文件夹，因此未开始下载"
 }

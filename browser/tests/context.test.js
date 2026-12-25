@@ -7,6 +7,7 @@ const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 const { i18nApi, loadI18n, tabsQuery } = require("./i18n-harness");
+const { openBrowser } = require("./worker-harness");
 
 const extensionDir = path.resolve(__dirname, "..", "chromium");
 const source = name => fs.readFileSync(path.join(extensionDir, name), "utf8");
@@ -440,10 +441,11 @@ test("content discovery keeps only actual track children of their player",async(
   assert.ok(!JSON.stringify(players).includes("wrong.vtt"));
 });
 
-test("content discovery offers the subtitle files a player loaded itself",async()=>{
-  const bare={src:"/subs/film.tr.vtt",kind:"subtitles",default:false,getAttribute(name){return name==="src"?this.src:null;},hasAttribute(){return false;}};
-  const media={tagName:"VIDEO",currentSrc:"/movie.mp4",src:"/movie.mp4",srcObject:null,paused:false,currentTime:1,readyState:3,duration:90,
-    getAttribute(){return null;},querySelectorAll(selector){return selector==="track[src]"?[bare]:[];},
+// The real content.js in a page that plays one video. `timeline` has what the browser requested for the
+// document, `sendMessage` is the worker and `posted` is what page-observer.js reports of the player.
+function videoPage({address,tracks=[],sendMessage}) {
+  const media={tagName:"VIDEO",currentSrc:address,src:address,srcObject:null,paused:false,currentTime:1,readyState:3,duration:90,
+    getAttribute(){return null;},querySelectorAll(selector){return selector==="track[src]"?tracks:[];},
     getBoundingClientRect(){return {width:640,height:360,left:0,top:0,bottom:360};},checkVisibility(){return true;}};
   const document={baseURI:"https://site.example/watch",documentElement:{},title:"Page",querySelector(){return null;},
     querySelectorAll(selector){return ["video, audio","video"].includes(selector)?[media]:[];},addEventListener(){}};
@@ -451,20 +453,32 @@ test("content discovery offers the subtitle files a player loaded itself",async(
   const window={addEventListener(name,listener){(listeners[name]||=[]).push(listener);},postMessage(){}};
   const location={href:"https://site.example/watch",origin:"https://site.example"};
   class Observer{constructor(callback){this.callback=callback;}observe(){}}
-  const context=vm.createContext({browser:{i18n:i18nApi(),runtime:{sendMessage(){return Promise.resolve({});},onMessage:event()}},
+  const timeline=new Set();
+  const context=vm.createContext({browser:{i18n:i18nApi(),runtime:{sendMessage,onMessage:event()}},
+    performance:{getEntriesByName(name,type){return type==="resource"&&timeline.has(name)?[{name}]:[];}},
     window,URL,document,location,MutationObserver:Observer,PerformanceObserver:Observer,
     setTimeout,clearTimeout,setInterval(){return 1;},JSON,String,Number,Map,Set,WeakMap,WeakSet,Array,Object,Date,Math});
   loadI18n(context);
   vm.runInContext(source("content.js"),context,{filename:"content.js"});
   vm.runInContext("hiddenHosts=[]",context);
-  const offered=()=>JSON.parse(vm.runInContext("JSON.stringify(players()[0].tracks)",context)).map(track=>track.url);
-  const observed=url=>{for(const listener of listeners.message) listener({source:window,data:{channel:"ssdownload-observed-subtitle",url,format:"vtt"}});};
-  observed("https://cdn.example/vtt/awm4-tr-film-s01e07-webdl-trdual.vtt");
-  observed("https://cdn.example/vtt/awm4-tr-film-subtitles01.eng.vtt");
-  observed("https://cdn.example/vtt/9f8e7d.vtt");
-  observed("https://cdn.example/vtt/Film%20T%C3%BCrk%C3%A7e.srt");
-  observed("javascript:alert(1)");
-  observed("https://cdn.example/vtt/film-chapters.vtt");
+  return {media,location,timeline,context,players:()=>JSON.parse(vm.runInContext("JSON.stringify(players())",context)),
+    posted(url){for(const listener of listeners.message) listener({source:window,data:{channel:"ssdownload-observed-subtitle",url,format:"vtt"}});return new Promise(resolve=>setImmediate(resolve));}};
+}
+
+test("content discovery offers the subtitle files a player loaded itself",async()=>{
+  const bare={src:"/subs/film.tr.vtt",kind:"subtitles",default:false,getAttribute(name){return name==="src"?this.src:null;},hasAttribute(){return false;}};
+  const network=new Set();
+  const {media,location,timeline,context,players,posted}=videoPage({address:"/movie.mp4",tracks:[bare],
+    sendMessage:message=>Promise.resolve(message.event==="subtitle"?{observed:network.has(message.url)}:{})});
+  const offered=()=>players()[0].tracks.map(track=>track.url);
+  const observed=(url,record=network)=>{record.add(url);return posted(url);};
+  await observed("https://cdn.example/vtt/awm4-tr-film-s01e07-webdl-trdual.vtt");
+  await observed("https://cdn.example/vtt/awm4-tr-film-subtitles01.eng.vtt",timeline);
+  await observed("https://cdn.example/vtt/9f8e7d.vtt");
+  await observed("https://cdn.example/vtt/Film%20T%C3%BCrk%C3%A7e.srt");
+  await observed("javascript:alert(1)");
+  await observed("https://cdn.example/vtt/film-chapters.vtt");
+  await posted("https://cdn.example/vtt/never-requested.en.vtt");
   const tracks=JSON.parse(vm.runInContext("JSON.stringify(players()[0].tracks)",context));
   const id=tracks[0].playerId;
   assert.deepEqual(tracks,[
@@ -488,7 +502,7 @@ test("content discovery offers the subtitle files a player loaded itself",async(
   // The next episode on the same page: the earlier subtitles belong to the earlier source.
   media.currentSrc="/episode-2.mp4";
   assert.deepEqual(offered(),["https://site.example/subs/film.tr.vtt"]);
-  observed("https://cdn.example/vtt/episode-2.tr.vtt");
+  await observed("https://cdn.example/vtt/episode-2.tr.vtt");
   assert.deepEqual(offered(),["https://site.example/subs/film.tr.vtt","https://cdn.example/vtt/episode-2.tr.vtt"]);
   // A fragment change stays on the same page.
   location.href="https://site.example/watch#comments";
@@ -496,6 +510,22 @@ test("content discovery offers the subtitle files a player loaded itself",async(
   // A single-page move to another address leaves them behind as well.
   location.href="https://site.example/watch/next";
   assert.deepEqual(offered(),["https://site.example/subs/film.tr.vtt"]);
+});
+
+for (const firefox of [false,true]) test(`a blob player hands over the subtitles it loaded after its film, and none the page only names (${firefox?"Firefox":"Chrome"})`,async()=>{
+  const h=await openBrowser({firefox,tabs:[{id:7,url:"https://site.example/watch",title:"Film"}]});
+  const page=videoPage({address:"blob:https://site.example/film",sendMessage:message=>h.send(message)});
+  await h.network({url:"https://cdn.example/film.m3u8",mime:"application/vnd.apple.mpegurl"});
+  await h.scan({players:page.players()});
+  const loaded="https://cdn.example/film.en.vtt";
+  await h.network({url:loaded,mime:"text/vtt"});
+  for (const url of [loaded,"https://cdn.example/never-requested.en.vtt","http://192.168.1.1/router.en.vtt"]) { await page.posted(url); await h.settle(); }
+  const [player]=page.players();
+  await h.scan({players:[player]});
+  await h.tile(player.id);
+  const request=h.handoffs().at(-1);
+  assert.equal(request?.url,"https://cdn.example/film.m3u8");
+  assert.deepEqual(request.external_subtitles.map(({url})=>url),[loaded]);
 });
 
 test("page observer reports subtitle files but not thumbnail sprites or stream segments",async()=>{

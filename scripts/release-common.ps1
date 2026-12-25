@@ -16,6 +16,16 @@ function Resolve-ReleaseKey {
     return $path
 }
 
+# The public keys the application accepts for the update feed, from the text of src/update.rs. The
+# first one belongs to the key that signs the releases, the others to its backups.
+function Get-FeedPublicKeys {
+    param([string]$UpdateSource)
+    $list = [regex]::Match($UpdateSource, '(?s)\nconst FEED_PUBLIC_KEYS: \[&str; \d+\] = \[(.*?)\];').Groups[1].Value
+    $keys = @([regex]::Matches($list, '"([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
+    if ($keys.Count -eq 0) { throw 'FEED_PUBLIC_KEYS is missing from src/update.rs' }
+    return $keys
+}
+
 # The commit the working tree is on. Stops when the tree differs from it, because the artifacts
 # would then come from source that no commit holds.
 function Get-CleanCommit {

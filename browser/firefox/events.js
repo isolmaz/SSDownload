@@ -16,7 +16,8 @@
 //
 // Load order: after `codes.js`, before `background.js` (service-worker.js) and the
 // relay workers. `connect` supplies the transport; without one events are dropped,
-// so every context stays silent instead of throwing.
+// so every context stays silent instead of throwing. `allow(false)` ends the log and
+// drops what waits, for a user who refuses it.
 
 (function installEventRelay() {
   const MAX_QUEUE = 50;
@@ -35,6 +36,7 @@
   let timer = null;
   let draining = null;
   let transport = null;
+  let allowed = true;
 
   function knownCode(code) {
     try {
@@ -133,7 +135,7 @@
 
   async function deliver(batch) {
     if (typeof transport !== "function") return false;
-    for (let attempt = 0; attempt < 2; attempt += 1) {
+    for (let attempt = 0; allowed && attempt < 2; attempt += 1) {
       try {
         const response = await transport(batch.slice());
         if (!response || response.ok !== false) return true;
@@ -182,6 +184,7 @@
   }
 
   function log(event, fields) {
+    if (!allowed) return null;
     const normalized = normalize(event, fields);
     if (!normalized) return null;
     if (queue.length >= MAX_QUEUE) queue.shift();
@@ -195,7 +198,12 @@
     transport = typeof send === "function" ? send : null;
   }
 
+  function allow(value) {
+    allowed = value === true;
+    if (!allowed) queue = [];
+  }
+
   if (typeof globalThis !== "undefined") {
-    globalThis.SSDownloadEvents = { log, flush, connect };
+    globalThis.SSDownloadEvents = { log, flush, connect, allow };
   }
 })();

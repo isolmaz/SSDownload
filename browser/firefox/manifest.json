@@ -9,9 +9,8 @@
       "id": "ssdownload@ssdownload.local",
       "strict_min_version": "153.0",
       "data_collection_permissions": {
-        "required": [
-          "none"
-        ]
+        "required": ["browsingActivity", "websiteContent", "websiteActivity"],
+        "optional": ["technicalAndInteraction"]
       }
     }
   },

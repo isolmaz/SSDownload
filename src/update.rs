@@ -40,10 +40,14 @@ const SETUP_LIMIT: u64 = 1024 * 1024 * 1024;
 const MIN_SETUP_BYTES: u64 = 128 * 1024;
 /// Version feed document name, relative to the feed base.
 const FEED_FILE: &str = "version.json";
-/// Ed25519 public key (raw 32 bytes, base64) for `version.json.sig`. The
-/// matching private key never enters the repository; `scripts/prepare-release.ps1`
-/// signs the feed document with it.
-const FEED_PUBLIC_KEY: &str = "WmDz4IJ2QgikLIsKy6TXelUYYpne70FkIBOrNKnIYJQ=";
+/// Ed25519 public keys (raw 32 bytes, base64) for `version.json.sig`; a signature of either one
+/// counts. `scripts/prepare-release.ps1` signs the feed document with the first one's private key,
+/// the only one that versions up to 1.12.1 know. The second one is the backup for its loss. No
+/// private key enters the repository.
+const FEED_PUBLIC_KEYS: [&str; 2] = [
+    "WmDz4IJ2QgikLIsKy6TXelUYYpne70FkIBOrNKnIYJQ=",
+    "5vId6wGwEfJS8P8Yy3BwCbzWCYbq63S+IigElno57rQ=",
+];
 /// Signature document ceiling (base64 of a 64-byte signature).
 const SIGNATURE_LIMIT: usize = 4096;
 
@@ -350,36 +354,39 @@ fn verify_feed_signature(document: &[u8], signature: &[u8]) -> Result<()> {
         "İmza belgesi base64 değil",
         "The signature document is not base64",
     ))?;
-    let key = STANDARD.decode(FEED_PUBLIC_KEY).context(crate::i18n::ui(
-        "Gömülü açık anahtar geçersiz",
-        "The embedded public key is invalid",
-    ))?;
-    let key: [u8; 32] = key.try_into().map_err(|_| {
-        anyhow!(
-            "{}",
-            crate::i18n::ui(
-                "Gömülü açık anahtar 32 bayt değil",
-                "The embedded public key is not 32 bytes"
-            )
-        )
-    })?;
-    let verifying = ed25519_dalek::VerifyingKey::from_bytes(&key).context(crate::i18n::ui(
-        "Gömülü açık anahtar bir Ed25519 anahtarı değil",
-        "The embedded public key is not an Ed25519 key",
-    ))?;
     let signature = ed25519_dalek::Signature::from_slice(&raw).context(crate::i18n::ui(
         "İmza 64 baytlık bir Ed25519 imzası değil",
         "The signature is not a 64-byte Ed25519 signature",
     ))?;
-    verifying.verify_strict(document, &signature).map_err(|_| {
-        crate::error_codes::coded(
-            crate::error_codes::UPD_002,
-            crate::i18n::ui(
-                "Güncelleme akışının imzası doğrulanamadı; güncelleme reddedildi",
-                "The update feed signature could not be verified; the update was rejected",
-            ),
-        )
-    })
+    for key in FEED_PUBLIC_KEYS {
+        let key = STANDARD.decode(key).context(crate::i18n::ui(
+            "Gömülü açık anahtar geçersiz",
+            "The embedded public key is invalid",
+        ))?;
+        let key: [u8; 32] = key.try_into().map_err(|_| {
+            anyhow!(
+                "{}",
+                crate::i18n::ui(
+                    "Gömülü açık anahtar 32 bayt değil",
+                    "The embedded public key is not 32 bytes"
+                )
+            )
+        })?;
+        let verifying = ed25519_dalek::VerifyingKey::from_bytes(&key).context(crate::i18n::ui(
+            "Gömülü açık anahtar bir Ed25519 anahtarı değil",
+            "The embedded public key is not an Ed25519 key",
+        ))?;
+        if verifying.verify_strict(document, &signature).is_ok() {
+            return Ok(());
+        }
+    }
+    Err(crate::error_codes::coded(
+        crate::error_codes::UPD_002,
+        crate::i18n::ui(
+            "Güncelleme akışının imzası doğrulanamadı; güncelleme reddedildi",
+            "The update feed signature could not be verified; the update was rejected",
+        ),
+    ))
 }
 
 fn fetch_feed(network: &NetworkGovernor) -> Result<UpdateManifest> {
@@ -1574,18 +1581,22 @@ mod tests {
     }
 
     #[test]
-    fn feed_signatures_are_verified_against_the_embedded_key() {
-        // Vector produced by `openssl pkeyutl -sign -rawin` with the release key.
+    fn feed_signatures_are_verified_against_the_embedded_keys() {
+        // Signatures made by `openssl pkeyutl -sign -rawin` with the release key and its backup.
         let document = br#"{"version":"1.4.2","url":"https://example.test/SSDownload-1.4.2-Setup.exe","sha256":"0000000000000000000000000000000000000000000000000000000000000000","notes":"test"}"#;
         let signature = b"MIXsSUMw5TW2yDA7gQhkc4d00pH0qE64Uuadq+T6FxgwalZkiYCvEWrKMY4cb78+AjkBM/hXt3gO0zHfUeZxAg==";
-        verify_feed_signature(document, signature).expect("valid signature");
+        let of_the_backup = b"CeXqVZ5SoZiskGDFbEs6Co0GR0z/ytwe6jUYnjM7Ar9PYqHvfrUlvghES59sdTiGlWT8dXSGnPEUnYjp3FfEDg==";
+        verify_feed_signature(document, signature).expect("the release key's signature");
+        verify_feed_signature(document, of_the_backup).expect("the backup key's signature");
 
         let mut tampered = document.to_vec();
         tampered[15] = b'9';
-        assert!(
-            verify_feed_signature(&tampered, signature).is_err(),
-            "a modified document must not verify"
-        );
+        for signature in [signature, of_the_backup] {
+            assert!(
+                verify_feed_signature(&tampered, signature).is_err(),
+                "a modified document must not verify"
+            );
+        }
         assert!(
             verify_feed_signature(document, b"not base64").is_err(),
             "a malformed signature document must not verify"

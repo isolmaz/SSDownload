@@ -143,6 +143,10 @@ pub struct ScopedCookie {
     pub expires: Option<f64>,
     pub store_id: Option<String>,
     pub partition_key: Option<String>,
+    /// The partition is that of a frame with a cross-site ancestor below the site in
+    /// `partition_key`, another one than the site's own.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub partition_cross_site: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -798,6 +802,20 @@ impl Default for ProxySettings {
         }
     }
 }
+impl ProxySettings {
+    /// Takes a user name and password out of an address that is not in use: it is saved and shown
+    /// unencrypted. The manual mode refuses such an address. Returns whether there was one.
+    pub(crate) fn drop_login_in_unused_address(&mut self) -> bool {
+        let start = self.url.find("://").map_or(0, |scheme| scheme + 3);
+        match self.url[start..].rfind('@') {
+            Some(at) if self.mode != "manual" => {
+                self.url.replace_range(start..=start + at, "");
+                true
+            }
+            _ => false,
+        }
+    }
+}
 
 /// One host's HTTP Basic credentials. `host` matches the request host exactly
 /// (case-insensitive); plain HTTP is used only when `allow_http` is set. The password
@@ -1075,6 +1093,9 @@ pub struct Capabilities {
     /// The app takes `page_links`. Absent from an app that predates the action.
     #[serde(default)]
     pub page_links: bool,
+    /// The app knows `ScopedCookie::partition_cross_site`. Absent from an app that predates it.
+    #[serde(default)]
+    pub cross_site_partitions: bool,
     /// Number of completed jobs in the queue; the extension badges an increase.
     #[serde(default)]
     pub completed_jobs: u64,

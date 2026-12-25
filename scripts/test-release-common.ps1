@@ -43,6 +43,13 @@ try {
     New-Item -ItemType File -Path $own -Force | Out-Null
     Assert-Equal (Resolve-ReleaseKey 'test.key' $data) $own 'a key in both places'
 
+    # Update feed: every key the application accepts is found, and a source without any stops.
+    $source = "x`nconst FEED_PUBLIC_KEYS: [&str; 2] = [`r`n    `"first=`",`r`n    `"second=`",`r`n];`nconst OTHER: &str = `"third=`";"
+    Assert-Equal (@(Get-FeedPublicKeys $source) -join ' ') 'first= second=' 'the accepted feed keys'
+    Assert-Stops { Get-FeedPublicKeys 'const OTHER: &str = "third=";' } 'FEED_PUBLIC_KEYS is missing' 'a source without feed keys'
+    $shipped = @(Get-FeedPublicKeys (Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\src\update.rs') -Raw))
+    Assert-Equal (@($shipped | Select-Object -Unique).Count) 2 'different feed keys in src/update.rs'
+
     # Commits: only a clean tree has one, and it counts once a remote branch holds it.
     $origin = Join-Path $Root 'origin.git'
     $work = Join-Path $Root 'work'

@@ -1872,5 +1872,9 @@
   "Cancel the download \"{name}\"?\n\nUnfinished files are deleted, recordings included; finished output is kept.": "¿Cancelar la descarga «{name}»?\n\nSe eliminan los archivos sin terminar, incluidas las grabaciones; el resultado terminado se conserva.",
   "The stream ended while nothing was being recorded; the file holds what was recorded until then": "La emisión terminó mientras no se estaba grabando nada; el archivo contiene lo grabado hasta entonces",
   "These playlist items did not pass the check and were saved as they are: {0}": "Estos elementos de la lista no superaron la comprobación y se guardaron tal como están: {0}",
-  "What was recorded is kept: “Finish live recording and keep it” saves it without asking the source.": "Lo grabado se conserva: «Terminar la grabación en directo y conservarla» lo guarda sin consultar la fuente."
+  "What was recorded is kept: “Finish live recording and keep it” saves it without asking the source.": "Lo grabado se conserva: «Terminar la grabación en directo y conservarla» lo guarda sin consultar la fuente.",
+  "The user name has changed; enter its password too.": "El nombre de usuario ha cambiado; introduzca también su contraseña.",
+  "The proxy address or user name has changed; enter its password too.": "La dirección del proxy o el nombre de usuario ha cambiado; introduzca también la contraseña.",
+  "The app cannot prove that this is the file it downloaded, so it was not deleted; you can delete it yourself": "La aplicación no puede demostrar que este es el archivo que descargó, por eso no se eliminó; puede eliminarlo usted mismo",
+  "The media components folder cannot be used, so the download was not started": "No se puede usar la carpeta de componentes multimedia, por lo que no se inició la descarga"
 }

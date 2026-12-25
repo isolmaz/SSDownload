@@ -87,7 +87,7 @@ impl SensitiveInputs {
 }
 
 /// The page a request's cookies were observed on. Source context, never an HTTP Referer: it
-/// only names the top-level site a partitioned cookie was collected under.
+/// only authorizes the partitioned cookies that were collected with it.
 pub(super) fn page_context(value: &str) -> Result<Url> {
     if value.bytes().any(|b| matches!(b, 0 | b'\r' | b'\n')) {
         bail!(crate::i18n::ui(
@@ -127,7 +127,7 @@ pub(super) fn validate_scoped_cookies(
         .map(page_context)
         .transpose()?;
     let mut store: Option<Option<&str>> = None;
-    let mut partition: Option<&str> = None;
+    let mut partition: Option<(&str, bool)> = None;
     let mut netscape_identities = std::collections::BTreeMap::new();
     // A cookie without a name is sent nowhere and says nothing of the others.
     for cookie in cookies.iter().filter(|cookie| !cookie.name.is_empty()) {
@@ -191,7 +191,8 @@ pub(super) fn validate_scoped_cookies(
 
         let partition_key = cookie.partition_key.as_deref();
         if let Some(key) = partition_key {
-            if partition.is_some_and(|previous| previous != key) {
+            let own = (key, cookie.partition_cross_site);
+            if partition.is_some_and(|previous| previous != own) {
                 bail!(crate::i18n::ui(
                     "Bir medya isteğinde farklı partition çerezleri birleştirilemez",
                     "Cookies from different partitions cannot be combined in one media request"
@@ -220,18 +221,20 @@ pub(super) fn validate_scoped_cookies(
             ))?;
             let top_host = top.host_str().unwrap_or_default();
             let page_host = page.host_str().unwrap_or_default();
-            if top.scheme() != page.scheme()
-                || !(page_host.eq_ignore_ascii_case(top_host)
-                    || page_host
-                        .to_ascii_lowercase()
-                        .ends_with(&format!(".{}", top_host.to_ascii_lowercase())))
+            // A frame with a cross-site ancestor can be a page of any site.
+            if !cookie.partition_cross_site
+                && (top.scheme() != page.scheme()
+                    || !(page_host.eq_ignore_ascii_case(top_host)
+                        || page_host
+                            .to_ascii_lowercase()
+                            .ends_with(&format!(".{}", top_host.to_ascii_lowercase()))))
             {
                 bail!(crate::i18n::ui(
                     "Çerez partition anahtarı kaynak sayfa bağlamıyla eşleşmiyor",
                     "The cookie partition key does not match the source page context"
                 ));
             }
-            partition = Some(key);
+            partition = Some(own);
         }
 
         let identity = (domain, cookie.path.as_str(), cookie.name.as_str());

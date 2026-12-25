@@ -491,6 +491,7 @@ impl Engine {
             settings_migrated = true;
         }
         settings_migrated |= settings.adopt_current_defaults();
+        settings_migrated |= settings.proxy.drop_login_in_unused_address();
         if settings_migrated {
             store.save_settings(&settings)?;
         }
@@ -1674,6 +1675,12 @@ impl Actor {
 
     /// Takes the hold the sensors report now; a change reaches the event log and the snapshot.
     fn refresh_hold(&mut self) {
+        let waiting = self
+            .jobs
+            .values()
+            .filter(|job| job.state == JobState::Queued || job.state.is_active())
+            .map(|job| job.request.url.as_str());
+        self.hold_monitor.keep_waited_for(waiting);
         let hold = self.hold_monitor.current(&self.settings);
         if hold == self.hold {
             return;
@@ -1984,6 +1991,7 @@ impl Actor {
             }
         }
         settings.settings_revision = self.settings.settings_revision.wrapping_add(1).max(1);
+        settings.proxy.drop_login_in_unused_address();
         validate_settings(&settings)?;
         let queue_ids = settings
             .queues
@@ -4897,37 +4905,26 @@ impl Actor {
         self.update_keep_awake();
     }
 
-    /// Asks Windows to stay awake (the display may still sleep) while downloads are under way.
-    /// The request belongs to the actor thread and is withdrawn when none is.
+    /// Asks Windows to stay awake while downloads are under way, and no longer when none is.
     fn update_keep_awake(&mut self) {
-        use windows_sys::Win32::System::Power::{
-            SetThreadExecutionState, ES_CONTINUOUS, ES_SYSTEM_REQUIRED,
-        };
-        let now = Instant::now();
         let running = !self.browser_transfers.is_empty()
             || self.active.keys().any(|id| {
                 self.jobs.get(id).is_none_or(|job| {
                     // A conversion needs no connection.
                     job.state == JobState::Processing
-                        || self.hold_monitor.keeps_awake_for(&job.request.url, now)
+                        || self.hold_monitor.keeps_awake_for(&job.request.url)
                 })
             });
         let wanted = self.settings.keep_awake
             && !self.stopping
             && (running
-                || self.hold_monitor.keeps_awake(now)
-                || retry_is_ahead(&self.retry_at, now));
+                || self.hold_monitor.keeps_awake()
+                || retry_is_ahead(&self.retry_at, Instant::now()));
         if wanted == self.keeping_awake {
             return;
         }
         self.keeping_awake = wanted;
-        unsafe {
-            SetThreadExecutionState(if wanted {
-                ES_CONTINUOUS | ES_SYSTEM_REQUIRED
-            } else {
-                ES_CONTINUOUS
-            });
-        }
+        self.hold_monitor.keep_awake(wanted);
     }
 
     fn available_path(&self, desired: &Path) -> PathBuf {

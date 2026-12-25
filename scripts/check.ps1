@@ -56,7 +56,9 @@ try {
         $skipped += 'translation catalogs and third-party notices (Python 3 is not installed)'
     }
     if (Test-Command 'uv') {
-        Invoke-Step 'yt-dlp plugin tests' { uv run --no-project --with yt-dlp==2026.10.26 python src/media/yt_dlp_plugin/test_instagram_story_fallback.py }
+        foreach ($test in Get-ChildItem -LiteralPath (Join-Path $ProjectRoot 'src\media\yt_dlp_plugin') -Filter 'test_*.py') {
+            Invoke-Step "yt-dlp plugin tests: $($test.BaseName)" { uv run --no-project --with yt-dlp==2026.10.26 python $test.FullName }
+        }
     } else {
         $skipped += 'yt-dlp plugin tests (uv is not installed)'
     }

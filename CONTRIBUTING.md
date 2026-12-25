@@ -41,10 +41,11 @@ npx --yes web-ext@10.8.0 lint --source-dir browser/firefox --output text
 
 The first fails when `browser\firefox` differs from the copy the script generates from `browser\chromium`, including a file that exists only in `browser\firefox`; the second runs the Mozilla linter over the add-on.
 
-The extractor plugin the app hands yt-dlp (`src/media/yt_dlp_plugin`) has Python tests that import yt-dlp from PyPI at the release they were written against. The script runs them through [uv](https://docs.astral.sh/uv/) and reports them as skipped without it; CI installs that yt-dlp with pip:
+The plugins the app hands yt-dlp (`src/media/yt_dlp_plugin`) have Python tests that import yt-dlp from PyPI at the release they were written against. The script runs them through [uv](https://docs.astral.sh/uv/) and reports them as skipped without it; CI installs that yt-dlp with pip:
 
 ```powershell
 uv run --no-project --with yt-dlp==2026.10.26 python src/media/yt_dlp_plugin/test_instagram_story_fallback.py
+uv run --no-project --with yt-dlp==2026.10.26 python src/media/yt_dlp_plugin/test_media_formats.py
 ```
 
 Two kinds of test run only on request.
@@ -104,7 +105,7 @@ Contributions are licensed under the [MIT License](LICENSE.txt).
 
 ## Releases (maintainer)
 
-The application ships from this repository's GitHub Releases: the Setup and portable ZIP and the signed update feed (`version.json`, `version.json.sig`). The winget and Scoop manifests point at those same assets. The Chrome and Edge extension ships through the Chrome Web Store; the Firefox add-on is packaged separately and needs a signature from Mozilla for a permanent install. Requirements: NSIS 3.10 (`%LOCALAPPDATA%\Programs\nsis-3.10`), OpenSSL, an authenticated `gh`, and the two private keys outside the repository and outside the app's profile, in `%LOCALAPPDATA%\SSDownload-release-keys` (the scripts still find a key in `%LOCALAPPDATA%\SSDownload\keys` and warn): `update-signing.key` (Ed25519, must match `FEED_PUBLIC_KEY` in `src/update.rs`) and `extension.key` (fixes the extension ID). If either key is lost, installed copies cannot verify updates or the extension ID changes, so keep an offline backup.
+The application ships from this repository's GitHub Releases: the Setup and portable ZIP and the signed update feed (`version.json`, `version.json.sig`). The winget and Scoop manifests point at those same assets. The Chrome and Edge extension ships through the Chrome Web Store; the Firefox add-on is packaged separately and needs a signature from Mozilla for a permanent install. Requirements: NSIS 3.10 (`%LOCALAPPDATA%\Programs\nsis-3.10`), OpenSSL, an authenticated `gh`, and the private keys outside the repository and outside the app's profile, in `%LOCALAPPDATA%\SSDownload-release-keys` (the scripts still find a key in `%LOCALAPPDATA%\SSDownload\keys` and warn): `update-signing.key` (Ed25519, the first of `FEED_PUBLIC_KEYS` in `src/update.rs`) and `extension.key` (fixes the extension ID). `update-signing-backup.key` is the second of `FEED_PUBLIC_KEYS`: keep it only offline, on another medium than the first one. If `update-signing.key` is lost, `prepare-release.ps1 -SigningKeyPath <backup>` signs a release that every version newer than 1.12.1 accepts; 1.12.1 and older ones know only the first key. Keep an offline copy of `update-signing.key` and `extension.key` too: without the latter the extension ID changes.
 
 1. Set the new version in `Cargo.toml`, `browser/chromium/manifest.json` and `browser/firefox/manifest.json`, run `cargo check` to update `Cargo.lock`, and run `scripts\check.ps1`. Compare the bridge versions with the [compatibility table](#app-and-extension-compatibility): a change blocks the release until the conditions there hold. Add the release to that table, commit and push.
 2. `scripts\package.ps1` builds the release and writes the Setup, portable ZIP, symbols ZIP, `SHA256SUMS` and the commit it was built from (`SOURCE-COMMIT`) to `artifacts\<version>\app`. It refuses a working tree with uncommitted changes; `-AllowDirty` makes a test build that cannot be released.

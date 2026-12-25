@@ -59,7 +59,12 @@ test("Firefox manifest declares the Firefox MV3 bundle", () => {
   // tabs.sendMessage documentId, which Firefox supports from 153.
   assert.ok(Number.parseFloat(gecko.strict_min_version) >= 153,
     `gecko.strict_min_version must be at least 153.0, got ${gecko.strict_min_version}`);
-  assert.deepEqual(gecko.data_collection_permissions?.required, ["none"]);
+  // What the app receives counts as sent, and nothing the extension does works without it. Log
+  // lines are technical data, which Mozilla allows only as something the user can refuse.
+  assert.deepEqual(gecko.data_collection_permissions, {
+    required: ["browsingActivity", "websiteContent", "websiteActivity"],
+    optional: ["technicalAndInteraction"]
+  });
 
   // Firefox loads the scripts the Chromium service worker imports, in the same order.
   const worker = fs.readFileSync(path.join(chromiumDir, chromiumBackground.service_worker), "utf8");

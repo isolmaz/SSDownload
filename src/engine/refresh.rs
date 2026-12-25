@@ -17,9 +17,10 @@ pub(super) fn same_page_identity(left: &str, right: &str) -> bool {
         .is_some_and(|(left, right)| left == right)
 }
 
-pub(super) fn cookie_context(
-    request: &AddRequest,
-) -> Option<BTreeSet<(Option<String>, Option<String>)>> {
+/// The store and the partition of a cookie, and whether that partition has a cross-site ancestor.
+type CookieScope = (Option<String>, Option<String>, bool);
+
+pub(super) fn cookie_context(request: &AddRequest) -> Option<BTreeSet<CookieScope>> {
     if request
         .session_cookies
         .iter()
@@ -31,7 +32,13 @@ pub(super) fn cookie_context(
         request
             .session_cookies
             .iter()
-            .map(|cookie| (cookie.store_id.clone(), cookie.partition_key.clone()))
+            .map(|cookie| {
+                (
+                    cookie.store_id.clone(),
+                    cookie.partition_key.clone(),
+                    cookie.partition_cross_site,
+                )
+            })
             .collect(),
     )
 }

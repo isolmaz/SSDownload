@@ -765,7 +765,24 @@ function rememberUnavailableContext(details) {
   return context;
 }
 
+// The Sec-Fetch-Site header of each tab's last top-level request, by tab.
+const navigationSites = new Map();
+// Whether the browser itself opened an address: the user typed it, chose a bookmark or came from another
+// program. Then the request names nobody who asked. Firefox does not name a page of an opaque origin
+// either, and Chrome none the extension may not read, so the header decides. A request without
+// encryption has no such header: Chrome's silence is enough there, Firefox's is not.
+function openedByBrowser(details) {
+  if (details.originUrl || details.initiator) return false;
+  const seen = navigationSites.get(details.tabId);
+  return seen?.site && seen.requestId === details.requestId ? seen.site === "none" : !isFirefoxRuntime;
+}
+
 if (api.webRequest.onBeforeSendHeaders) {
+  const observe = (listener, types) => {
+    const filter = {urls:["http://*/*","https://*/*"],types};
+    try { api.webRequest.onBeforeSendHeaders.addListener(listener, filter, ["requestHeaders","extraHeaders"]); }
+    catch (_) { api.webRequest.onBeforeSendHeaders.addListener(listener, filter, ["requestHeaders"]); }
+  };
   const capture = async details => {
     // The stored preference decides before anything is recorded: after a worker
     // restart nothing is captured until the session has loaded, so an OFF switch
@@ -783,9 +800,11 @@ if (api.webRequest.onBeforeSendHeaders) {
     while (requestContexts.size > 1000) requestContexts.delete(requestContexts.keys().next().value);
     saveSession();
   };
-  const filter = {urls:["http://*/*","https://*/*"],types:["media","xmlhttprequest","other"]};
-  try { api.webRequest.onBeforeSendHeaders.addListener(capture, filter, ["requestHeaders","extraHeaders"]); }
-  catch (_) { api.webRequest.onBeforeSendHeaders.addListener(capture, filter, ["requestHeaders"]); }
+  observe(capture, ["media","xmlhttprequest","other"]);
+  observe(details => {
+    const site = (details.requestHeaders || []).find(header => header.name.toLowerCase() === "sec-fetch-site")?.value;
+    navigationSites.set(details.tabId, { requestId: details.requestId, site });
+  }, ["main_frame"]);
 }
 if(api.webRequest.onBeforeRedirect) api.webRequest.onBeforeRedirect.addListener(async details=>{
   // Resumes in call order behind the header capture of the same request, so the
@@ -851,6 +870,8 @@ function record(tabId, item) {
   values.set(key, {
     ...previous,
     ...item,
+    // Not kept from the earlier find: a document that names the file as well loads it itself.
+    navigation: item.navigation || null,
     source:previous?.source==="network" ? "network" : item.source,
     generation: previous?.generation || crypto.randomUUID(),
     firstSeen: previous ? previous.firstSeen : Date.now(),
@@ -941,8 +962,13 @@ api.webRequest.onHeadersReceived.addListener(async (details) => {
     }
     return;
   }
+  // A navigation of the tab is no request of the document it shows. Firefox names the one that asked for
+  // it only as `originUrl`; an address the browser opened itself is its own page.
+  const navigation = details.type !== "main_frame" ? null : openedByBrowser(details) ? "browser" : "page";
+  const page = navigation === "browser" ? details.url : details.documentUrl || (navigation && details.originUrl) || details.initiator;
   record(details.tabId, {
     url: details.url,
+    navigation,
     kind: classification.kind,
     label: classification.label,
     contentType: mime,
@@ -951,7 +977,7 @@ api.webRequest.onHeadersReceived.addListener(async (details) => {
     filename: dispositionFilename(details.responseHeaders) || "",
     source: "network",
     networkStatus: details.statusCode,
-    pageUrl: safeUrl(details.documentUrl || details.initiator)?.href || null,
+    pageUrl: safeUrl(page)?.href || null,
     frameId: details.frameId,
     documentId: details.documentId,
     requestHeaders: requestContext?.headerObservation==="observed"?requestContext.headers:{},
@@ -965,6 +991,7 @@ api.webRequest.onHeadersReceived.addListener(async (details) => {
 api.tabs.onRemoved.addListener(async (tabId) => {
   await sessionReady;
   forgetDocuments(tabId);
+  navigationSites.delete(tabId);
   for (const key of frameResponses.keys()) if (key.startsWith(`${tabId}\n`)) frameResponses.delete(key);
   saveSession();
 });
@@ -998,7 +1025,24 @@ async function sendNative(action) {
 // Every call starts a native host process, so a desktop the last probe could not
 // reach is sent nothing.
 if (globalThis.SSDownloadEvents?.connect) {
-  globalThis.SSDownloadEvents.connect(events => capabilityState.status === "error" ? null : sendNative({ type: "log", request: { events } }));
+  // In Firefox the lines are technical data that the user allows or refuses when installing the
+  // add-on and later in its settings. Nothing is sent before the answer is known.
+  let allowed = true, answer = null;
+  if (isFirefoxRuntime) {
+    let changed = false;
+    const names = value => value?.data_collection?.includes("technicalAndInteraction") === true;
+    const follow = value => { allowed = value; globalThis.SSDownloadEvents.allow(value); };
+    const change = value => { changed = true; follow(value); };
+    api.permissions.onAdded?.addListener(added => { if (names(added)) change(true); });
+    api.permissions.onRemoved?.addListener(removed => { if (names(removed)) change(false); });
+    // The answer can be older than a change that is reported before it.
+    const settle = value => { if (!changed) follow(value); };
+    answer = invoke(api.permissions, "getAll").then(all => settle(names(all)), () => settle(false));
+  }
+  globalThis.SSDownloadEvents.connect(async events => {
+    await answer;
+    return !allowed || capabilityState.status === "error" ? null : sendNative({ type: "log", request: { events } });
+  });
 }
 
 // The markup the content script hands over is bounded in bytes before it leaves the worker:
@@ -1053,7 +1097,7 @@ function validateCapabilities(response) {
     .filter(job=>job && typeof job.id==="string" && job.id)
     .map(job=>({id:job.id.slice(0,128),title:String(job.title||"").slice(0,180),pageUrl:safeUrl(job.page_url||"")?.href||null}))
     .slice(0,32);
-  return {status:"ready",protocol:2,capabilityVersion:3,siteEntries:value.site_entries===true,browserTakeover:value.browser_takeover===true,addStatus:value.add_status===true,pageLinks:value.page_links===true,
+  return {status:"ready",protocol:2,capabilityVersion:3,siteEntries:value.site_entries===true,browserTakeover:value.browser_takeover===true,addStatus:value.add_status===true,pageLinks:value.page_links===true,crossSitePartitions:value.cross_site_partitions===true,
     usageModes:{video:modes.video,file:modes.file,audio:modes.audio},
     sourceRefreshJobs,onboardingVersion:Number(value.onboarding_version)||0,settingsRevision:Number(value.settings_revision)||0,
     completedJobs:Number.isInteger(value.completed_jobs)?value.completed_jobs:null,checkedAt:Date.now(),error:null};
@@ -1254,19 +1298,23 @@ function frameAddress(url) {
   return /^about:(blank|srcdoc)([?#]|$)/i.test(String(url)) ? "inherit" : url;
 }
 // Firefox has no cookies.getPartitionKey. A frame whose ancestors are all same-site with the
-// top document has no cross-site ancestor; any other frame may have one, so it is reported as
-// one and gets no cookie of its partition.
+// top document has no cross-site ancestor. A frame below a document of no known site, or below
+// none of the tab's, may have one: it counts as one, and its partition stays unknown.
 async function firefoxFramePartition(tabId, frameId, storeId) {
   if (typeof api.webNavigation?.getAllFrames !== "function") throw new Error(t("partitionedScopeUnverifiable"));
   const frames = new Map((await invoke(api.webNavigation, "getAllFrames", { tabId }) || []).map(frame => [frame.frameId, frame]));
   const top = safeUrl(frames.get(0)?.url)?.origin;
-  let frame = frames.get(frameId), steps = 0;
+  let frame = frames.get(frameId), steps = 0, crossSite = false, known = true;
   while (top && frame && frame.frameId !== 0 && steps++ < frames.size) {
     const address = frameAddress(frame.url);
-    if (address !== "inherit" && !await firefoxSameSite(address, top, storeId)) break;
+    if (address !== "inherit") {
+      known &&= Boolean(safeUrl(address));
+      crossSite ||= !await firefoxSameSite(address, top, storeId);
+    }
     frame = frames.get(frame.parentFrameId);
   }
-  return { topLevelSite: top || null, hasCrossSiteAncestor: !top || frame?.frameId !== 0 };
+  known &&= frame?.frameId === 0;
+  return { topLevelSite: top || null, hasCrossSiteAncestor: crossSite || !known, known };
 }
 function sameOrParentHost(host, parent) {
   return host === parent || host.endsWith(`.${parent}`);
@@ -1275,10 +1323,11 @@ function sameOrParentHost(host, parent) {
 // which it does not otherwise expose: a returned key is in the frame's partition when its site
 // is the top host or a parent of it. Firefox sets hasCrossSiteAncestor on every partitioned
 // cookie of a host cross-site to that site, which a first-party frame still sends; on a
-// same-site host it marks a cookie of a cross-site embed, which this frame never sends.
+// same-site host it marks a cookie of a cross-site embed, which only such a frame sends.
 function inFirefoxPartition(cookie, partition) {
   const key = cookie.partitionKey, site = safeUrl(partitionSite(key)), top = safeUrl(partition?.topLevelSite);
   if (!site || !top || site.protocol !== top.protocol || !sameOrParentHost(top.hostname, site.hostname)) return false;
+  if (partition.hasCrossSiteAncestor) return Boolean(key.hasCrossSiteAncestor);
   return !key.hasCrossSiteAncestor || !sameOrParentHost(String(cookie.domain || "").replace(/^\./, "").toLowerCase(), site.hostname);
 }
 function hasSessionConsent(scopes, site, storeId) {
@@ -1351,9 +1400,6 @@ async function recordedConsent(site, tabId) {
   if (tabId !== undefined && await isIncognito(tabId)) scopes.push(...await consentScopes("session"));
   return scopes.some(scope => scope?.site === site) ? scopes : null;
 }
-// The site whose consent decides over a source's cookies: its page's, which in an embedded player
-// is not the tab's.
-function consentSite(item) { return siteOf(item.pageUrl) || siteOf(item.url); }
 function cookieKey(cookie) { return JSON.stringify([cookie.name, cookie.domain, cookie.path, cookie.partition_key]); }
 function scopedCookie(cookie, storeId, partitionKey) {
   return { name: cookie.name, value: cookie.value, domain: cookie.domain, path: cookie.path || "/", secure: Boolean(cookie.secure),
@@ -1367,8 +1413,10 @@ function scopedCookie(cookie, storeId, partitionKey) {
 // export for a site the user granted.
 // Only cookies the browser would send with the request itself are exported. A document's own
 // request to its site carries all of them, one to another site only those `sentCrossSite`. A
-// clicked link (`openedBy`, the document that holds it) and a navigation another site's page
-// started carry all but SameSite=Strict ones, and to another site none of this page's partition.
+// clicked link (`openedBy`, the document that holds it) and a `navigation` of the tab carry all but
+// the SameSite=Strict ones when another site's page started them, and to another site none of this
+// page's partition. An address the browser opened itself carries all of its site, in that site's
+// own partition, whatever the tab shows.
 async function sessionMetadata(tabId, item) {
   const observed = item.requestHeaders || {};
   const headers = {};
@@ -1376,7 +1424,9 @@ async function sessionMetadata(tabId, item) {
   // Only the observed Referer travels; a request that was not observed, or too long ago for its
   // headers to be kept (see `publicSource`), is never given one.
   const referer = observed.referer || null;
-  const site = consentSite(item);
+  // The page's consent decides, which in an embedded player is not the tab's. A source without a page
+  // was asked for by a document without a site, and no consent covers it.
+  const site = siteOf(item.pageUrl);
   const scopes = site ? await recordedConsent(site, tabId) : null;
   if (!scopes) return { headers, referer };
   const storeId = await currentCookieStore(tabId);
@@ -1386,17 +1436,23 @@ async function sessionMetadata(tabId, item) {
     throw error;
   }
   const frameId = Number.isInteger(item.frameId) ? item.frameId : 0;
-  if (!await frameStillShows(tabId, frameId, item)) {
+  // A navigation of the tab is of no document, and the tab's next one ends its record.
+  if (!item.navigation && !await frameStillShows(tabId, frameId, item)) {
     const error = new Error(t("requestContextExpired"));
     error.code = "SSD-EXT-005";
     throw error;
   }
-  const link = "openedBy" in item, frame = frames.get(`${tabId}\n${frameId}`);
+  const link = "openedBy" in item || Boolean(item.navigation), frame = frames.get(`${tabId}\n${frameId}`);
   // Every site is another one to a document with an opaque origin, also that of the page around
   // it. Its own address (that page's for about:srcdoc) is no request it made.
   if (!link && frame?.opaque && item.url !== frame.url) return { headers, referer };
   let partition, query, inPartition, sameSite;
-  if (typeof api.cookies?.getPartitionKey === "function") {
+  if (item.navigation === "browser") {
+    // Both browsers take an address of a site for the site, and answer with the site's name.
+    partition = query = { topLevelSite: site, hasCrossSiteAncestor: false };
+    inPartition = cookie => inFirefoxPartition(cookie, partition);
+    sameSite = async url => siteOf(url) === site;
+  } else if (typeof api.cookies?.getPartitionKey === "function") {
     const partitionResult = await invoke(api.cookies, "getPartitionKey", { tabId, frameId });
     partition = query = partitionResult?.partitionKey || partitionResult;
     inPartition = cookie => samePartition(cookie.partitionKey, partition);
@@ -1404,7 +1460,7 @@ async function sessionMetadata(tabId, item) {
   } else if (isFirefoxRuntime) {
     partition = await firefoxFramePartition(tabId, frameId, storeId);
     // Firefox rejects hasCrossSiteAncestor:false for a URL cross-site to topLevelSite.
-    query = { topLevelSite: partition.topLevelSite };
+    query = { topLevelSite: partition.topLevelSite, ...(partition.hasCrossSiteAncestor ? { hasCrossSiteAncestor: true } : {}) };
     inPartition = cookie => inFirefoxPartition(cookie, partition);
     sameSite = url => firefoxSameSite(url, partition.topLevelSite, storeId);
   } else {
@@ -1412,11 +1468,11 @@ async function sessionMetadata(tabId, item) {
   }
   if (!partitionSite(partition)) throw new Error(t("partitionScopeUntransferable"));
   // Every request of a frame with a cross-site ancestor is one to another site, also to its own
-  // host or the tab's. The cookies of its partition stay in the browser: the app's partition key
-  // cannot say that there is such an ancestor.
+  // host or the tab's. Its partition is not the top document's own, which an app has to be told
+  // (`partition_cross_site`): one that does not know the field refuses such a cookie.
   const embedded = Boolean(partition.hasCrossSiteAncestor);
-  const opener = link ? item.openedBy : item.pageUrl;
-  const fromSite = !link && !safeUrl(opener) || await sameSite(opener);
+  const readsPartition = !embedded || (!link && partition.known !== false && capabilityState.crossSitePartitions === true);
+  const fromSite = await sameSite("openedBy" in item ? item.openedBy : item.pageUrl);
   const cookies = new Map();
   for (const target of cookieTargets(item)) {
     const own = !embedded && await sameSite(target);
@@ -1424,13 +1480,21 @@ async function sessionMetadata(tabId, item) {
     // Total Cookie Protection keeps a host's unpartitioned cookies out of requests a page of
     // another site makes; such a target gets only the partition's cookies.
     const ordinary = own || link || !isFirefoxRuntime ? await invoke(api.cookies, "getAll", { url: target, storeId }) : [];
-    const partitioned = !embedded && (own || !link) ? await invoke(api.cookies, "getAll", { url: target, storeId, partitionKey: query }) : [];
+    const partitioned = readsPartition && (own || !link) ? await invoke(api.cookies, "getAll", { url: target, storeId, partitionKey: query }) : [];
     // Only the partitioned query's partitioned cookies count, so whether an unpartitioned cookie
     // travels is decided by the ordinary query alone.
     for (const cookie of [...ordinary, ...partitioned.filter(cookie => cookie?.partitionKey)]) {
       if (cookie?.storeId !== storeId || !cookieMatchesTarget(cookie, target)) continue;
       if (cookie.partitionKey && !inPartition(cookie) || !sent(cookie)) continue;
       const value = scopedCookie(cookie, storeId, cookie.partitionKey ? partitionSite(cookie.partitionKey) : null);
+      if (cookie.partitionKey) {
+        // The app holds one value of a cookie. The browser sends its own site the ordinary one in any
+        // case, another site the partitioned one: it can be set to block the other's ordinary cookies.
+        const ordinaryKey = cookieKey({ ...value, partition_key: null });
+        if (own && cookies.has(ordinaryKey)) continue;
+        cookies.delete(ordinaryKey);
+        if (embedded) value.partition_cross_site = true;
+      }
       cookies.set(cookieKey(value), value);
       if (cookies.size > 500) throw new Error(t("cookieLimit"));
     }
@@ -1647,7 +1711,7 @@ async function createMenus() {
   const candidates = listed.map(item => ({ id: sourceId(item), label: menuCandidateLabel(item) }));
   // The user allows the site of an embedded player by its name, beside the tab's own.
   const ownSite = siteOf(active?.url);
-  const embeddedSites = [...new Set(listed.map(consentSite))].filter(site => site && site !== ownSite);
+  const embeddedSites = [...new Set(listed.map(item => siteOf(item.pageUrl)))].filter(site => site && site !== ownSite);
   const relays = capabilityState.status==="ready" ? (capabilityState.sourceRefreshJobs||[]) : [];
   const signature=JSON.stringify([SSDownloadI18n.language(),capabilityState.status,capabilityState.appMissing===true,capabilityState.usageModes,capabilityState.siteEntries===true,pageLinksOffered(),detectionEnabled,active?.id,
     candidates,embeddedSites.length?[ownSite,...embeddedSites]:[],relays.map(job=>[job.id,job.title,job.pageUrl])]);
@@ -1877,6 +1941,33 @@ api.contextMenus.onClicked.addListener((info, tab) => {
   if (!safeUrl(target)) return;
 });
 
+// The address of the document a message comes from.
+// Chrome keeps MessageSender.url at the content script's initial document URL
+// across history navigation. The script reports the current location; accept
+// its same-origin changes without letting a page claim another sender origin.
+// An about:blank/srcdoc frame has no http(s) sender.url: its identity is the
+// origin the browser reports for it, or, when that origin is opaque (a sandboxed
+// frame), the address of its nearest http(s) ancestor frame. A document.baseURI
+// from the page is kept only when it matches that origin.
+async function documentAddress(tabId, sender, claimed) {
+  const senderUrl = safeUrl(sender.url), pageUrl = safeUrl(claimed);
+  const senderOrigin = senderUrl?.origin || safeUrl(sender.origin)?.origin || null;
+  return (senderOrigin
+    ? (pageUrl?.origin === senderOrigin ? pageUrl : senderUrl || new URL(`${senderOrigin}/`))
+    : await ancestorUrl(tabId, sender.frameId || 0))?.href;
+}
+// Whether a host is this computer or in its own network: by its address, or by a name that no
+// public server has.
+function privateHost(name) {
+  const host = name.replace(/^\[|\]$|\.$/g, "").toLowerCase();
+  // An IPv4 address, also inside the IPv6 forms that carry one.
+  const carried = /^(?:::(?:ffff:)?|64:ff9b::)([0-9a-f]{1,4}):[0-9a-f]{1,4}$/.exec(host);
+  const [, first, second] = carried ? [0, parseInt(carried[1], 16) >> 8, parseInt(carried[1], 16) & 255] : (/^(\d+)\.(\d+)\.\d+\.\d+$/.exec(host) || []).map(Number);
+  if (first !== undefined) return [0, 10, 127].includes(first) || (first === 100 && second >= 64 && second < 128) || (first === 169 && second === 254)
+    || (first === 172 && second >= 16 && second < 32) || (first === 192 && second === 168);
+  if (host.includes(":")) return /^(?:::1?|f[cd][0-9a-f]{2}:.*|fe[89ab][0-9a-f]:.*)$/.test(host);
+  return !host.includes(".") || /\.(?:localhost|local|internal|lan|home\.arpa)$/.test(host);
+}
 async function handleContentMessage(message, sender) {
   await sessionReady;
   if(!isExtensionContent(sender) || !message || message.channel!=="ssdownload-content")return;
@@ -1899,31 +1990,25 @@ async function handleContentMessage(message, sender) {
     if (message.event === "download-video" || message.event === "download-page") throw new Error(t("extensionOff"));
     return;
   }
+  if (message.event === "subtitle") {
+    return { observed: Boolean(observedSourceContext(tabId, sender, String(message.url || ""), safeUrl(sender.url)?.href).requestContext) };
+  }
   if (Array.isArray(message.players)) {
     const frameId = sender.frameId || 0;
     const key = `${tabId}\n${frameId}`;
-    // Chrome keeps MessageSender.url at the content script's initial document URL
-    // across history navigation. The script reports the current location; accept
-    // its same-origin changes without letting a page claim another sender origin.
-    // An about:blank/srcdoc frame has no http(s) sender.url: its identity is the
-    // origin the browser reports for it, or, when that origin is opaque (a sandboxed
-    // frame), the address of its nearest http(s) ancestor frame. A document.baseURI
-    // from the page is kept only when it matches that origin.
-    const senderUrl = safeUrl(sender.url), pageUrl = safeUrl(message.pageUrl);
-    const senderOrigin = senderUrl?.origin || safeUrl(sender.origin)?.origin || null;
-    const frameUrl = (senderOrigin
-      ? (pageUrl?.origin === senderOrigin ? pageUrl : senderUrl || new URL(`${senderOrigin}/`))
-      : await ancestorUrl(tabId, frameId))?.href;
+    const frameUrl = await documentAddress(tabId, sender, message.pageUrl);
     if (!frameUrl) return;
     const previous = frames.get(key);
     const documentId = String(sender.documentId || message.documentId || "").slice(0,100);
+    // The app would fetch a subtitle from inside the user's network, where a public page cannot reach.
+    const inNetwork=privateHost(new URL(frameUrl).hostname);
     const allowedAdSignals=new Set(["player-identity","ad-container","request-host","promotional-link","playback-pattern","skip-control"]);
     const players = message.players.slice(0,100).map(p => {
       const id=String(p.id).slice(0,100);
       const tracks=(Array.isArray(p.tracks)?p.tracks:[]).slice(0,32).flatMap(track=>{
-        const url=safeUrl(track?.url)?.href;
-        if(!url || String(track.playerId||id)!==id) return [];
-        return [{url,language:String(track.language||"").slice(0,35),label:String(track.label||"").slice(0,180),
+        const url=safeUrl(track?.url);
+        if(!url || String(track.playerId||id)!==id || (!inNetwork && privateHost(url.hostname))) return [];
+        return [{url:url.href,language:String(track.language||"").slice(0,35),label:String(track.label||"").slice(0,180),
           kind:String(track.kind||"subtitles").slice(0,32),isDefault:track.isDefault===true,playerId:id}];
       });
       const signals=Array.isArray(p.adSignals)?[...new Set(p.adSignals.filter(value=>allowedAdSignals.has(value)))]:Array.from({length:Math.min(3,Number(p.adSignals)||0)},(_,index)=>`legacy-${index}`);
@@ -2002,7 +2087,7 @@ async function handleContentMessage(message, sender) {
       // Content-script messages originate in a page process.  Keep their storage
       // footprint subject to the same URL bound used for network observations.
       if (!sourceUrl || sourceUrl.length > 16384) continue;
-      const pageUrl = safeUrl(source.pageUrl)?.href || null;
+      const pageUrl = await documentAddress(tabId, sender, source.pageUrl) || null;
       const frame=frames.get(`${tabId}\n${sender.frameId||0}`);
       const claimedPlayer=frame?.players.find(player=>player.id===String(source.playerId||""));
       const matchingPlayers=frame?.players.filter(player=>player.urls.includes(sourceUrl))||[];
@@ -2310,11 +2395,21 @@ async function regularCookieStore() {
 // Whether the page that started a download is on the site of its address.
 async function sameSiteDownload(target, page, jar, storeId) {
   if (isFirefoxRuntime) return firefoxSameSite(target, page, storeId);
-  // Chrome tells an address's site only for a tab. Two hosts share one when one is below the other
-  // or when a cookie of the download's host covers the page's too: no cookie covers a public suffix.
+  // Two hosts share a site when one is below the other or when a cookie of the download's host
+  // covers the page's too: no cookie covers a public suffix.
   const from = new URL(page);
-  return inSite(target, page) || inSite(page, target) || (from.protocol === new URL(target).protocol
-    && jar.some(cookie => cookie?.hostOnly === false && cookieMatchesTarget(cookie, target) && sameOrParentHost(from.hostname, String(cookie.domain).replace(/^\./, "").toLowerCase())));
+  if (inSite(target, page) || inSite(page, target) || (from.protocol === new URL(target).protocol
+    && jar.some(cookie => cookie?.hostOnly === false && cookieMatchesTarget(cookie, target) && sameOrParentHost(from.hostname, String(cookie.domain).replace(/^\./, "").toLowerCase())))) return true;
+  // Chrome names a site only for a tab: any that is on a site of both hosts proves it. The tab has to be
+  // on a host below the site's own, because a hosting domain (a public suffix) is the site of its own
+  // page and of none below it.
+  if (typeof api.cookies.getPartitionKey !== "function") return false;
+  for (const tab of await invoke(api.tabs, "query", {})) {
+    const answer = await invoke(api.cookies, "getPartitionKey", { tabId: tab.id, frameId: 0 }).catch(() => null);
+    const site = partitionSite(answer?.partitionKey);
+    if (inSite(tab.url, site) && new URL(tab.url).hostname !== new URL(site).hostname && inSite(page, site) && inSite(target, site)) return true;
+  }
+  return false;
 }
 // The cookies a takeover hands over, or null when the download's page has no recorded consent.
 // The page is the download's referrer and only its site counts: a download without a referrer
@@ -2339,9 +2434,10 @@ async function takeoverCookies(item, address) {
   const cookies = new Map();
   for (const target of cookieTargets({ url: address, requestChain: chain })) {
     const jar = await invoke(api.cookies, "getAll", { url: target, storeId });
-    const own = await sameSiteDownload(target, site, jar, storeId);
+    let own;
     for (const cookie of jar) {
-      if (cookie?.storeId !== storeId || cookie.partitionKey || !cookieMatchesTarget(cookie, target) || (cookie.sameSite === "strict" && !own)) continue;
+      if (cookie?.storeId !== storeId || cookie.partitionKey || !cookieMatchesTarget(cookie, target)) continue;
+      if (cookie.sameSite === "strict" && !(own ??= await sameSiteDownload(target, site, jar, storeId))) continue;
       const value = scopedCookie(cookie, storeId, null);
       cookies.set(cookieKey(value), value);
       if (cookies.size > 500) throw consentError(t("cookieLimit"));

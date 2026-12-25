@@ -463,18 +463,23 @@ fn a_saved_proxy_password_stays_only_with_its_address_and_user_name() {
             set_text(f.proxy_url, url);
             set_text(f.proxy_user, user);
             set_text(f.proxy_pass, typed);
-            let settings = collect_settings(f).unwrap_or_else(|(error, _)| panic!("{error}"));
-            settings.proxy.password
+            let settings = collect_settings(f).map_err(|(error, field)| {
+                assert!(!error.is_empty());
+                field
+            });
+            settings.map(|settings| settings.proxy.password)
         };
-        assert_eq!(password(&saved.url, "me", ""), saved.password);
-        for (url, user) in [
-            ("http://b.example:8080", "me"),
-            (&saved.url, "you"),
-            (&saved.url, ""),
-        ] {
-            assert_eq!(password(url, user, ""), "", "{url} {user:?}");
+        assert_eq!(password(&saved.url, "me", ""), Ok(saved.password.clone()));
+        for (url, user) in [("http://b.example:8080", "me"), (&saved.url, "you")] {
+            assert_eq!(password(url, user, ""), Err(f.proxy_pass), "{url} {user}");
         }
-        let typed = password("http://b.example:8080", "me", "other");
+        assert_eq!(password(&saved.url, "", ""), Ok(String::new()));
+        // The address stays for later while no proxy is used, and so does the rule.
+        combo_select(f.proxy_mode, 1);
+        assert_eq!(password(&saved.url, "you", ""), Err(f.proxy_pass));
+        assert_eq!(password(&saved.url, "me", ""), Ok(saved.password.clone()));
+        combo_select(f.proxy_mode, 2);
+        let typed = password("http://b.example:8080", "me", "other").unwrap();
         assert_eq!(crate::secure::unseal(&typed).unwrap(), "other");
     });
 }

@@ -6394,8 +6394,19 @@ fn site_logins_follow_the_selected_row() {
         let DialogKind::Logins(f) = dialog.kind() else {
             unreachable!()
         };
+        assert_eq!(f.logins, before, "bob's password does not become carol's");
+        unsafe {
+            assert!(!text(dialog.error_line()).is_empty());
+            set_text(f.pass, "hers");
+            command(dialog, L_ADD);
+        }
+        let DialogKind::Logins(f) = dialog.kind() else {
+            unreachable!()
+        };
         assert_eq!(f.logins[0], before[0], "the first login is untouched");
         assert_eq!(f.logins[1].username, "carol");
+        let hers = crate::secure::unseal(&f.logins[1].password).unwrap();
+        assert_eq!(hers, "hers");
         assert_eq!(f.logins[1].host, before[1].host);
         assert_eq!(f.logins.len(), 2);
     });
