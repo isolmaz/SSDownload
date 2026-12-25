@@ -292,7 +292,7 @@ fn state_label_shows_a_phase_only_when_it_adds_something() {
 #[test]
 fn the_job_view_s_status_names_a_phase_that_repeats_the_state_once() {
     use crate::model::JobState;
-    for language in ["en", "tr", "de", "es", "fr", "pt", "ar", "id", "ro", "zh"] {
+    for language in crate::i18n::LANGUAGES.iter().map(|info| info.code) {
         crate::i18n::with_language(language, || {
             let mut job = sample_job("job", JobState::Downloading);
             job.phase = crate::i18n::ui("Medya indiriliyor", "Downloading media").into();
@@ -3059,7 +3059,7 @@ fn the_wizard_s_cards_show_their_whole_text_in_every_language_at_96_and_144_dpi(
             (area.right, area.bottom)
         };
         let mut cut = Vec::new();
-        for code in ["tr", "en", "ar", "de", "es", "fr", "pt", "id", "ro", "zh"] {
+        for code in crate::i18n::LANGUAGES.iter().map(|info| info.code) {
             for modern in [false, true] {
                 crate::i18n::with_language(code, || unsafe {
                     let (raw, hwnd, root) = advanced_wizard(modern);
