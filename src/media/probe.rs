@@ -260,12 +260,20 @@ pub(super) fn validate_probe(
             };
             warnings.extend(found);
         }
+        // The limit holds for the shorter side of the picture.
+        let side = actual.map(|height| video["width"].as_u64().map_or(height, |w| w.min(height)));
         if let Some((max, height)) = request
             .max_height
-            .zip(actual)
-            .filter(|(max, height)| *height > u64::from(*max))
+            .zip(side)
+            .filter(|(max, side)| *side > u64::from(*max))
         {
-            let within = listed.iter().copied().filter(|height| *height <= max).max();
+            let within = info
+                .formats
+                .iter()
+                .filter(|format| !stream_absent(format.video_codec.as_deref()))
+                .filter(|format| limited_side(format).is_some_and(|side| side <= max))
+                .filter_map(|format| format.height)
+                .max();
             if let Some(found) = differences(within) {
                 warnings.extend(found);
             } else {
@@ -492,12 +500,18 @@ pub(super) fn validate_probe(
                 "Media verification: not all selected subtitle streams are in the output"
             ));
         }
+        // A container can write the variants of a language (`zh-Hans`, `zh-Hant`) as one tag.
         for selected in &request.subtitle_tracks {
-            if !subtitle_streams.iter().any(|stream| {
-                stream["tags"]["language"]
-                    .as_str()
-                    .is_some_and(|actual| language_key(actual) == language_key(&selected.language))
-            }) {
+            let key = language_key(&selected.language);
+            let chosen = request
+                .subtitle_tracks
+                .iter()
+                .filter(|track| language_key(&track.language) == key);
+            let written = subtitle_streams.iter().filter(|stream| {
+                let actual = stream["tags"]["language"].as_str();
+                actual.is_some_and(|actual| language_key(actual) == key)
+            });
+            if written.count() < chosen.count() {
                 bail!(
                     "{}",
                     crate::i18n::ui_format!(

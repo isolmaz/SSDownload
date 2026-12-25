@@ -204,7 +204,6 @@
   "Continue": "Lanjutkan",
   "Continue / Download": "Lanjutkan / Unduh",
   "Continues from the previous session": "Melanjutkan dari sesi sebelumnya",
-  "Continuing with the new speed limit": "Melanjutkan dengan batas kecepatan baru",
   "Converting the audio to {0}: {1}%": "Mengonversi audio ke {0}: {1}%",
   "Cookie permission was not granted": "Izin cookie tidak diberikan",
   "Cookies from different browser cookie stores cannot be combined in one media request": "Cookie dari penyimpanan cookie browser yang berbeda tidak dapat digabungkan dalam satu permintaan media",
@@ -1839,5 +1838,11 @@
   "The page has more links than the list holds.": "Halaman ini memiliki lebih banyak tautan daripada yang dapat dimuat daftar.",
   "The links could not be added because of an unexpected error.": "Tautan tidak dapat ditambahkan karena kesalahan tak terduga.",
   "File types to take over:": "Jenis file yang diambil alih:",
-  "Sites left to the browser:": "Situs yang diserahkan ke browser:"
+  "Sites left to the browser:": "Situs yang diserahkan ke browser:",
+  "Segments the source no longer had are missing in the recording: {0}": "Segmen yang sudah tidak ada di sumber hilang dari rekaman: {0}",
+  "The live source did not come back; the file holds what was recorded until then": "Sumber siaran langsung tidak kembali; file berisi rekaman hingga saat itu",
+  "The recording was interrupted; at these points a part of the stream can be missing or repeated: {0}": "Rekaman terputus; pada titik-titik ini sebagian siaran mungkin hilang atau berulang: {0}",
+  "These playlist items are missing: {0}": "Item playlist ini tidak ada: {0}",
+  "These playlist items do not have all chosen subtitles: {0}": "Item playlist ini tidak memiliki semua subtitle yang dipilih: {0}",
+  "The source also has manual subtitles in {0}, so the automatic ones cannot be downloaded together with another manual subtitle. Choose the manual subtitles for {0}.": "Sumber juga memiliki subtitle manual dalam {0}, jadi subtitle otomatis tidak dapat diunduh bersama subtitle manual lain. Pilih subtitle manual untuk {0}."
 }

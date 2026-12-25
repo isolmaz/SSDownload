@@ -177,7 +177,6 @@
   "Connections per file (1–16):": "Conexiones por archivo (1–16):",
   "Continue": "Continuar",
   "Continues from the previous session": "Continúa desde la sesión anterior",
-  "Continuing with the new speed limit": "Continuando con el nuevo límite de velocidad",
   "Cookie permission was not granted": "No se concedió el permiso de cookies",
   "Cookies from different browser cookie stores cannot be combined in one media request": "No se pueden combinar cookies de distintos almacenes de cookies del navegador en una misma solicitud multimedia",
   "Cookies from different partitions cannot be combined in one media request": "No se pueden combinar cookies de particiones distintas en una misma solicitud multimedia",
@@ -1839,5 +1838,11 @@
   "The page has more links than the list holds.": "La página tiene más enlaces de los que caben en la lista.",
   "The links could not be added because of an unexpected error.": "No se pudieron añadir los enlaces por un error inesperado.",
   "File types to take over:": "Tipos de archivo que capturar:",
-  "Sites left to the browser:": "Sitios que se dejan al navegador:"
+  "Sites left to the browser:": "Sitios que se dejan al navegador:",
+  "Segments the source no longer had are missing in the recording: {0}": "Faltan en la grabación segmentos que el origen ya no tenía: {0}",
+  "The live source did not come back; the file holds what was recorded until then": "El origen en directo no volvió; el archivo contiene lo grabado hasta entonces",
+  "The recording was interrupted; at these points a part of the stream can be missing or repeated: {0}": "La grabación se interrumpió; en estos puntos puede faltar o repetirse una parte de la emisión: {0}",
+  "These playlist items are missing: {0}": "Faltan estos elementos de la lista: {0}",
+  "These playlist items do not have all chosen subtitles: {0}": "Estos elementos de la lista no tienen todos los subtítulos elegidos: {0}",
+  "The source also has manual subtitles in {0}, so the automatic ones cannot be downloaded together with another manual subtitle. Choose the manual subtitles for {0}.": "El origen también tiene subtítulos manuales en {0}, por lo que los automáticos no se pueden descargar junto con otro subtítulo manual. Elija los subtítulos manuales para {0}."
 }

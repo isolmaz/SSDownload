@@ -177,7 +177,6 @@
   "Connections per file (1–16):": "الاتصالات لكل ملف (1–16):",
   "Continue": "متابعة",
   "Continues from the previous session": "سيتابع من الجلسة السابقة",
-  "Continuing with the new speed limit": "جارٍ المتابعة بحد السرعة الجديد",
   "Cookie permission was not granted": "لم يُمنح إذن ملفات تعريف الارتباط",
   "Cookies from different browser cookie stores cannot be combined in one media request": "لا يمكن دمج ملفات تعريف الارتباط من مخازن متصفح مختلفة في طلب وسائط واحد",
   "Cookies from different partitions cannot be combined in one media request": "لا يمكن دمج ملفات تعريف الارتباط من أقسام تخزين مختلفة في طلب وسائط واحد",
@@ -1839,5 +1838,11 @@
   "The page has more links than the list holds.": "تحتوي الصفحة على روابط أكثر مما تتسع له القائمة.",
   "The links could not be added because of an unexpected error.": "تعذّرت إضافة الروابط بسبب خطأ غير متوقع.",
   "File types to take over:": "أنواع الملفات المراد اعتراضها:",
-  "Sites left to the browser:": "المواقع المتروكة للمتصفح:"
+  "Sites left to the browser:": "المواقع المتروكة للمتصفح:",
+  "Segments the source no longer had are missing in the recording: {0}": "التسجيل تنقصه مقاطع لم تعد متوفرة لدى المصدر: {0}",
+  "The live source did not come back; the file holds what was recorded until then": "لم يعد مصدر البث المباشر؛ يحتوي الملف على ما سُجّل حتى ذلك الحين",
+  "The recording was interrupted; at these points a part of the stream can be missing or repeated: {0}": "انقطع التسجيل؛ قد يكون جزء من البث مفقودًا أو مكررًا عند هذه النقاط: {0}",
+  "These playlist items are missing: {0}": "عناصر القائمة هذه مفقودة: {0}",
+  "These playlist items do not have all chosen subtitles: {0}": "عناصر القائمة هذه لا تحتوي على كل الترجمات المختارة: {0}",
+  "The source also has manual subtitles in {0}, so the automatic ones cannot be downloaded together with another manual subtitle. Choose the manual subtitles for {0}.": "يحتوي المصدر أيضًا على ترجمة يدوية بلغة {0}، لذلك لا يمكن تنزيل الترجمة التلقائية مع ترجمة يدوية أخرى. اختر الترجمة اليدوية للغة {0}."
 }

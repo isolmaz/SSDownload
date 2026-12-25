@@ -177,7 +177,6 @@
   "Connections per file (1–16):": "Verbindungen pro Datei (1–16):",
   "Continue": "Fortfahren",
   "Continues from the previous session": "Wird aus der vorherigen Sitzung fortgesetzt",
-  "Continuing with the new speed limit": "Wird mit dem neuen Geschwindigkeitslimit fortgesetzt",
   "Cookie permission was not granted": "Die Cookie-Berechtigung wurde nicht erteilt",
   "Cookies from different browser cookie stores cannot be combined in one media request": "Cookies aus verschiedenen Browser-Cookie-Speichern können nicht in einer Medienanfrage kombiniert werden",
   "Cookies from different partitions cannot be combined in one media request": "Cookies aus verschiedenen Partitionen können nicht in einer Medienanfrage kombiniert werden",
@@ -1839,5 +1838,11 @@
   "The page has more links than the list holds.": "Die Seite hat mehr Links, als in die Liste passen.",
   "The links could not be added because of an unexpected error.": "Die Links konnten wegen eines unerwarteten Fehlers nicht hinzugefügt werden.",
   "File types to take over:": "Zu übernehmende Dateitypen:",
-  "Sites left to the browser:": "Dem Browser überlassene Websites:"
+  "Sites left to the browser:": "Dem Browser überlassene Websites:",
+  "Segments the source no longer had are missing in the recording: {0}": "In der Aufnahme fehlen Segmente, die die Quelle nicht mehr hatte: {0}",
+  "The live source did not come back; the file holds what was recorded until then": "Die Live-Quelle kam nicht zurück; die Datei enthält, was bis dahin aufgenommen wurde",
+  "The recording was interrupted; at these points a part of the stream can be missing or repeated: {0}": "Die Aufnahme wurde unterbrochen; an diesen Stellen kann ein Teil des Streams fehlen oder doppelt sein: {0}",
+  "These playlist items are missing: {0}": "Diese Einträge der Playlist fehlen: {0}",
+  "These playlist items do not have all chosen subtitles: {0}": "Diese Einträge der Playlist haben nicht alle gewählten Untertitel: {0}",
+  "The source also has manual subtitles in {0}, so the automatic ones cannot be downloaded together with another manual subtitle. Choose the manual subtitles for {0}.": "Die Quelle hat auch manuelle Untertitel in {0}, daher lassen sich die automatischen nicht zusammen mit einem anderen manuellen Untertitel herunterladen. Wählen Sie für {0} die manuellen Untertitel."
 }
