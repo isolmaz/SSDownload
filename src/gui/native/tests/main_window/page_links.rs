@@ -3,6 +3,7 @@
 use super::super::dialogs::type_over;
 use super::*;
 use crate::model::{PageLink, PageLinks};
+use windows_sys::Win32::UI::HiDpi::OpenThemeDataForDpi;
 
 const PAGE: &str = "https://site.example/list";
 
@@ -325,5 +326,91 @@ fn the_list_follows_the_colour_mode() {
         };
         assert_eq!(back(), light);
         assert_ne!(light, dark);
+    });
+}
+
+/// The width and the pixels of the check box `image` draws in `boxes`.
+unsafe fn box_picture(boxes: HIMAGELIST, image: i32) -> (usize, Vec<u32>) {
+    let (mut width, mut height) = (0, 0);
+    assert_ne!(ImageList_GetIconSize(boxes, &mut width, &mut height), 0);
+    let screen = GetDC(null_mut());
+    let memory = CreateCompatibleDC(screen);
+    let bitmap = CreateCompatibleBitmap(screen, width, height);
+    let previous = SelectObject(memory, bitmap as HGDIOBJ);
+    ImageList_Draw(boxes, image, memory, 0, 0, ILD_NORMAL);
+    let pixels = (0..height)
+        .flat_map(|y| (0..width).map(move |x| (x, y)))
+        .map(|(x, y)| GetPixel(memory, x, y))
+        .collect();
+    SelectObject(memory, previous);
+    DeleteObject(bitmap as HGDIOBJ);
+    DeleteDC(memory);
+    ReleaseDC(null_mut(), screen);
+    (width as usize, pixels)
+}
+
+/// How bright the inside of the empty box of `boxes` is, from 0 to 255. The checked one has to
+/// look different.
+unsafe fn empty_box_brightness(boxes: HIMAGELIST) -> u32 {
+    let inside = |image| {
+        let (width, pixels) = box_picture(boxes, image);
+        pixels[width * (width / 6) + width / 2]
+    };
+    let empty = inside(0);
+    assert_ne!(empty, inside(1), "the checked box looks like the empty one");
+    ((empty & 255) + (empty >> 8 & 255) + (empty >> 16 & 255)) / 3
+}
+
+#[test]
+fn the_check_boxes_of_the_list_follow_the_colour_mode_and_the_scale() {
+    in_each_theme(|window| unsafe {
+        let app = window.app.clone();
+        let use_mode = |mode: ColorMode| {
+            let mut settings = app.snapshot().settings;
+            settings.set_color_mode(mode);
+            app.update_settings_quiet(settings).unwrap();
+        };
+        use_mode(ColorMode::Dark);
+        let dialog = hand_over(window, &[("https://files.example/a.zip", "")]);
+        let list = GetDlgItem(dialog, K_LIST);
+        let brightness = || {
+            let boxes = SendMessageW(list, LVM_GETIMAGELIST, LVSIL_STATE as usize, 0);
+            empty_box_brightness(boxes as HIMAGELIST)
+        };
+        let opened = brightness();
+        assert!(opened < 96, "opened dark: {opened}");
+        for (mode, dark) in [(ColorMode::Light, false), (ColorMode::Dark, true)] {
+            use_mode(mode);
+            dialog_timer(&mut *dialog_state(dialog));
+            let now = brightness();
+            assert_eq!(now < 96, dark, "changed to dark {dark}: {now}");
+            assert_eq!(now > 160, !dark, "changed to dark {dark}: {now}");
+        }
+
+        // What the list gets on a monitor of another scale, and the images it draws there.
+        let previous = SendMessageW(list, LVM_SETIMAGELIST, LVSIL_STATE as usize, 0);
+        ImageList_Destroy(previous as HIMAGELIST);
+        SendMessageW(list, WM_DPICHANGED_AFTERPARENT, 0, 0);
+        let moved = brightness();
+        assert!(moved < 96, "on another monitor: {moved}");
+        let button = wide("Button");
+        let sizes = [96, 192].map(|dpi| {
+            let theme = OpenThemeDataForDpi(list, button.as_ptr(), dpi);
+            let boxes = check_box_images(theme, false);
+            let mirrored = check_box_images(theme, true);
+            CloseThemeData(theme);
+            let inside = empty_box_brightness(boxes);
+            assert!(inside < 96, "at {dpi} dpi: {inside}");
+            let (width, mut pixels) = box_picture(boxes, 1);
+            pixels.chunks_exact_mut(width).for_each(<[u32]>::reverse);
+            assert!(
+                pixels == box_picture(mirrored, 1).1,
+                "the mirrored box at {dpi} dpi"
+            );
+            ImageList_Destroy(boxes);
+            ImageList_Destroy(mirrored);
+            width
+        });
+        assert_eq!(sizes[1], 2 * sizes[0], "twice the size at 200 %");
     });
 }

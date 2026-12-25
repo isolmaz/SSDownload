@@ -1,10 +1,17 @@
 //! The program the user has started for each finished file.
 
 use super::*;
-use std::ffi::{OsStr, OsString};
+use std::{
+    ffi::{OsStr, OsString},
+    os::windows::io::AsRawHandle,
+};
 
 /// Stands for the path of the finished file in the arguments.
 const FILE: &str = "{file}";
+
+/// How long the program of one file holds back the start for the next one. A player that stays open
+/// must not leave the rest of a playlist without its program.
+const TURN: Duration = Duration::from_secs(if cfg!(test) { 5 } else { 60 });
 
 /// The arguments in `line`, split by the rules of a Windows command line.
 fn split_arguments(line: &str) -> std::io::Result<Vec<String>> {
@@ -39,9 +46,9 @@ fn with_file(argument: &str, file: &Path) -> OsString {
         .join(file.as_os_str())
 }
 
-/// Starts `program` for `file` and does not wait for it. Each argument stays one argument,
-/// whatever characters the name of the file has.
-fn start(program: &Path, arguments: &str, file: &Path) -> std::io::Result<()> {
+/// Starts `program` for `file`. Each argument stays one argument, whatever characters the name of
+/// the file has.
+fn start(program: &Path, arguments: &str, file: &Path) -> std::io::Result<std::process::Child> {
     let mut command = std::process::Command::new(program);
     command.args(
         split_arguments(arguments)?
@@ -52,7 +59,7 @@ fn start(program: &Path, arguments: &str, file: &Path) -> std::io::Result<()> {
     if let Some(folder) = program.parent() {
         command.current_dir(folder);
     }
-    command.spawn().map(drop)
+    command.spawn()
 }
 
 /// Starts the program of the settings for each file that `job` has just completed.
@@ -69,7 +76,8 @@ pub(super) fn run_for_finished_files(
 }
 
 /// Starts the program of the settings, if there is one, for each of `files`, which belong to the
-/// job `id` or to none. A program on a drive that answers slowly holds up its own thread only.
+/// job `id` or to none. A playlist can have hundreds, so each waits until the program of the one
+/// before has ended or had its `TURN`, on a thread that nothing waits for.
 pub(super) fn run_for(
     settings: &Settings,
     files: Vec<PathBuf>,
@@ -90,11 +98,16 @@ pub(super) fn run_for(
         for file in files {
             let name = crate::logging::file_name(&file);
             match start(&program, &arguments, &file) {
-                Ok(()) => record(
-                    crate::logging::Event::info("job.program")
-                        .outcome(crate::logging::Outcome::Ok)
-                        .detail(format!("started for file={name}")),
-                ),
+                Ok(running) => {
+                    record(
+                        crate::logging::Event::info("job.program")
+                            .outcome(crate::logging::Outcome::Ok)
+                            .detail(format!("started for file={name}")),
+                    );
+                    unsafe {
+                        WaitForSingleObject(running.as_raw_handle(), TURN.as_millis() as u32)
+                    };
+                }
                 Err(error) => {
                     record(
                         crate::logging::Event::warn("job.program")

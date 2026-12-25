@@ -918,6 +918,32 @@ impl Settings {
         }
     }
 
+    /// Empties every password, for a copy that leaves the process.
+    pub fn clear_passwords(&mut self) {
+        self.proxy.password.clear();
+        for login in &mut self.site_logins {
+            login.password.clear();
+        }
+    }
+
+    /// Fills each empty password from `saved` when it belongs to the same address and user name:
+    /// another proxy, host or account never gets one that was saved for this one.
+    pub fn keep_passwords(&mut self, saved: &Settings) {
+        let (proxy, known) = (&mut self.proxy, &saved.proxy);
+        if proxy.password.is_empty() && proxy.url == known.url && proxy.username == known.username {
+            proxy.password.clone_from(&known.password);
+        }
+        for login in &mut self.site_logins {
+            let known = saved.site_logins.iter().find(|known| {
+                known.username == login.username
+                    && crate::proxy::same_host(&known.host, &login.host)
+            });
+            if let Some(known) = known.filter(|_| login.password.is_empty()) {
+                login.password.clone_from(&known.password);
+            }
+        }
+    }
+
     /// The settings of a profile that has none stored yet: the defaults, in the Windows display
     /// language, following Windows' light or dark mode and without the global Ctrl+Shift+D, which
     /// browsers use themselves. `Default` stays Turkish, light and with the key, so a stored value

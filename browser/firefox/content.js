@@ -118,7 +118,8 @@ function refreshMediaRoots() {
   // querySelectorAll does not cross open shadow roots. Closed roots remain inaccessible.
   for (let index=0; index<roots.length; index++) {
     const root=roots[index];
-    for (const host of root.querySelectorAll("*")) if(host.shadowRoot) roots.push(host.shadowRoot);
+    // A form answers with its own control of that name, or a list of them.
+    for (const host of root.querySelectorAll("*")) if(host.shadowRoot?.nodeType===11) roots.push(host.shadowRoot);
     if(root!==document && !observedMediaRoots.has(root)) {
       observedMediaRoots.add(root);
       root.addEventListener("play",()=>report("play"),true);
@@ -1143,7 +1144,8 @@ function absoluteUrl(value) {
 }
 
 // The http, https and ftp links of this document and its open shadow roots, each address once and
-// without its fragment, with the text the page gives it. Links to a place on this page are left out.
+// without its fragment, with the text the page gives it. Links to a place on this page and
+// addresses the desktop refuses (too long, or http with a user name) are left out.
 function pageLinks(limit) {
   refreshMediaRoots();
   const links = new Map(), own = location.href.split("#", 1)[0];
@@ -1152,7 +1154,7 @@ function pageLinks(limit) {
     try { url = new URL(link.getAttribute("href"), link.baseURI); } catch (_) { continue; }
     if (!["http:", "https:", "ftp:"].includes(url.protocol)) continue;
     url.hash = "";
-    if (url.href === own) continue;
+    if (url.href === own || url.href.length > 16384 || (url.protocol !== "ftp:" && (url.username || url.password))) continue;
     if (!links.has(url.href) && links.size === limit) return { links: [...links.values()], truncated: true };
     const label = [link.textContent, link.getAttribute("aria-label"), link.getAttribute("title"), link.getAttribute("alt"), link.querySelector("img[alt]")?.getAttribute("alt")]
       .map(text => String(text || "").replace(/\s+/g, " ").trim()).find(Boolean) || "";

@@ -60,6 +60,13 @@ pub(super) struct LiveRun {
     /// The number its files are set aside under, once that has begun.
     #[serde(skip_serializing_if = "Option::is_none")]
     aside: Option<u32>,
+    /// What identifies the broadcast, because an address can lead to another one each time. Empty
+    /// for a playlist and where the source names none.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    broadcast: String,
+    /// The same of the runs that are set aside, by their numbers.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    broadcasts: BTreeMap<u32, String>,
 }
 
 impl LiveRun {
@@ -71,6 +78,7 @@ impl LiveRun {
     ) -> Self {
         let mut entries = BTreeSet::from([String::new()]);
         let mut ids = EntryIds::new();
+        let mut broadcast = String::new();
         if playlist {
             entries = playlist_entries(inspection)
                 .filter(|(_, entry)| live_value(entry))
@@ -78,6 +86,11 @@ impl LiveRun {
                 .collect();
             ids = entry_ids(inspection);
             ids.retain(|number, _| entries.contains(number));
+        } else {
+            let mut items = std::iter::once(inspection)
+                .chain(inspection["entries"].as_array().into_iter().flatten());
+            let recorded = items.find(|item| item["formats"].is_array());
+            broadcast = recorded.and_then(source_id).unwrap_or_default();
         }
         Self {
             info: MediaInfo {
@@ -89,6 +102,7 @@ impl LiveRun {
             from_start,
             entries,
             ids,
+            broadcast,
             ..Self::default()
         }
     }
@@ -185,7 +199,7 @@ impl LiveRun {
     pub(super) fn adopt(&self, workspace: &Path, playlist: bool) -> Result<()> {
         match Self::read(workspace) {
             Some(_) => Ok(()),
-            None => self.start(workspace, playlist),
+            None => self.clone().start(workspace, playlist),
         }
     }
 
@@ -238,12 +252,16 @@ impl LiveRun {
     }
 
     /// Prepares the work folder for this run: sets aside what the run before it recorded.
-    pub(super) fn start(&self, workspace: &Path, playlist: bool) -> Result<()> {
+    pub(super) fn start(&mut self, workspace: &Path, playlist: bool) -> Result<()> {
         let earlier = Self::read(workspace).unwrap_or_else(|| Self {
             from_start: !playlist && left_an_index(workspace),
+            broadcast: String::new(),
             ..self.clone()
         });
+        let number = last_number(workspace)?;
         set_aside(workspace, playlist, &earlier)?;
+        self.broadcasts = earlier.broadcasts;
+        self.broadcasts.insert(number, earlier.broadcast);
         crate::recovery::atomic_write(&workspace.join(LIVE_RUN_FILE), &serde_json::to_vec(self)?)
     }
 }
@@ -547,6 +565,8 @@ pub(super) fn from_start_formats(inspection: &Value) -> bool {
 struct Run {
     number: u32,
     from_start: bool,
+    /// Empty where nothing identifies it.
+    broadcast: String,
     /// The tool's own names of the files, and where they are.
     files: Vec<(String, PathBuf)>,
 }
@@ -647,7 +667,7 @@ fn recorded_runs(
         }
     }
     let conversion = audio_conversion(request)?;
-    let number = last_number(workspace)?;
+    let last_run = last_number(workspace)?;
     for name in recorded_files(workspace, request.playlist)? {
         let entry = entry_of(&name);
         if !last.entries.contains(entry) {
@@ -664,7 +684,7 @@ fn recorded_runs(
             files.retain(|(_, _, original, _)| entry_of(original) != entry);
         }
         let path = workspace.join(&name);
-        files.push((number, last.from_start, name, path));
+        files.push((last_run, last.from_start, name, path));
     }
     let mut entries = BTreeMap::<String, Vec<Run>>::new();
     files.sort();
@@ -675,6 +695,10 @@ fn recorded_runs(
             None => runs.push(Run {
                 number,
                 from_start,
+                broadcast: match number == last_run {
+                    true => last.broadcast.clone(),
+                    false => last.broadcasts.get(&number).cloned().unwrap_or_default(),
+                },
                 files: vec![(original, path)],
             }),
         }
@@ -682,10 +706,30 @@ fn recorded_runs(
     Ok(entries)
 }
 
-/// Runs that started at the beginning of the stream hold the same from there on: only the longest
-/// of them is of use, and it comes before every run that started later. It holds those runs as well
-/// where the tool ended it by itself, which it does at the end of the stream.
+/// Applies `keep_longest_of_broadcast` to the runs of each broadcast, which stay in their order. A
+/// run whose broadcast is not known counts as one of the broadcast before it.
 fn keep_longest_from_start(runs: &mut Vec<Run>) {
+    let mut broadcasts = Vec::<Vec<Run>>::new();
+    for run in runs.drain(..) {
+        let of_another = |other: &Run| {
+            let known = !run.broadcast.is_empty() && !other.broadcast.is_empty();
+            known && run.broadcast != other.broadcast
+        };
+        match broadcasts.last_mut() {
+            Some(broadcast) if !broadcast.iter().any(of_another) => broadcast.push(run),
+            _ => broadcasts.push(vec![run]),
+        }
+    }
+    for mut broadcast in broadcasts {
+        keep_longest_of_broadcast(&mut broadcast);
+        runs.append(&mut broadcast);
+    }
+}
+
+/// Runs that started at the beginning of the stream hold the same from there on: only the longest
+/// of them is of use, and it comes before every run that started later. Where the tool ended it by
+/// itself, it had reached the moment at which it ran, and so it holds the runs before it as well.
+fn keep_longest_of_broadcast(runs: &mut Vec<Run>) {
     let longest = runs
         .iter()
         .filter(|run| run.from_start)
@@ -693,13 +737,20 @@ fn keep_longest_from_start(runs: &mut Vec<Run>) {
         .map(|run| run.number);
     runs.retain(|run| !run.from_start || Some(run.number) == longest);
     runs.sort_by_key(|run| !run.from_start);
-    let later = runs.iter().skip(1).map(Run::bytes).sum::<u64>();
-    let whole = |run: &Run| {
+    let whole = |run: &&Run| {
         let file = run.finished_file().filter(|file| !is_half(file));
-        run.from_start && file.is_some() && run.bytes() >= later
+        run.from_start && file.is_some()
     };
-    if runs.first().is_some_and(whole) {
-        runs.truncate(1);
+    let Some((number, bytes)) = runs
+        .first()
+        .filter(whole)
+        .map(|run| (run.number, run.bytes()))
+    else {
+        return;
+    };
+    let before = runs.iter().filter(|run| run.number < number);
+    if bytes >= before.map(Run::bytes).sum() {
+        runs.retain(|run| run.number >= number);
     }
 }
 
@@ -1013,7 +1064,7 @@ fn join_pieces(
         }
         seconds += piece.seconds;
     }
-    let mut timeout = copy_timeout(bytes);
+    let timeout = copy_timeout(bytes);
     let (input, keep_seconds) = match pieces {
         [piece] => (piece.path.clone(), piece.cut.then_some(piece.seconds)),
         _ => {
@@ -1023,24 +1074,31 @@ fn join_pieces(
         }
     };
     let input = std::slice::from_ref(&input);
-    let (output, args) = if job.request.kind == DownloadKind::Audio {
+    let remux = |container: &str| {
+        let output = joined.join(format!("{name}.{container}"));
+        let args = live_recording_remux_args(input, &output, container, keep_seconds);
+        write_recording(job, &args, &output, timeout).map(|()| output)
+    };
+    let output = if job.request.kind == DownloadKind::Audio {
         let codec = native_hls::audio_codec(&pieces[0].path, job.toolchain, job.control)?;
         let audio = native_hls::audio_output(audio_conversion(job.request)?, &codec);
         // An encoder runs many times faster than the sound plays.
-        timeout = timeout.max(Duration::from_secs_f64(seconds));
+        let timeout = timeout.max(Duration::from_secs_f64(seconds));
         let output = joined.join(format!("{name}.{}", audio.extension));
         let args = recording_audio_args(input, &output, audio.codec, keep_seconds);
-        (output, args)
+        write_recording(job, &args, &output, timeout)?;
+        output
     } else {
-        let container = match job.request.container.as_deref() {
-            Some("mkv") => "mkv",
-            _ => "mp4",
-        };
-        let output = joined.join(format!("{name}.{container}"));
-        let args = live_recording_remux_args(input, &output, container, keep_seconds);
-        (output, args)
+        match job.request.container.as_deref() {
+            Some("mkv") => remux("mkv")?,
+            Some(_) => remux("mp4")?,
+            // MP4 cannot hold every codec, VP8 for one, and nobody asked for it.
+            None => match remux("mp4") {
+                Err(error) if !left_to_the_next_attempt(job, &error) => remux("mkv")?,
+                written => written?,
+            },
+        }
     };
-    write_recording(job, &args, &output, timeout)?;
     let written = stream_ends(&recorded_streams(job, &output)?);
     // Where one run follows another, the time of a few packets can be lost.
     let allowed = 1.0 + 0.5 * pieces.len() as f64;
@@ -1120,7 +1178,9 @@ fn copy_run(job: &MediaJob, workspace: &Path, joined: &Path, run: &Run) -> Resul
         // For the time of this step the run is on the disk three times.
         require_space(&trimmed, path_bytes(&staged)?)?;
         let kind = ["v", "a"][shorter];
-        let keep = (ends[shorter] - 1.0).max(0.0);
+        // A stream that ends in the first moments of the run keeps half of them.
+        let left_out = (ends[shorter] / 2.0).min(1.0);
+        let keep = ends[shorter] - left_out;
         let trim = [
             format!("-bsf:{kind}"),
             format!("noise=drop='gte(dts*tb,{keep:.3})'"),
@@ -1509,7 +1569,7 @@ mod tests {
         let inspection = json!({"requested_entries": [1, 4, 7], "entries": [
             {"title": "Clip"}, {"title": "Channel", "is_live": true}, null
         ]});
-        let run = LiveRun::new(&MediaInfo::default(), false, &inspection, true);
+        let mut run = LiveRun::new(&MediaInfo::default(), false, &inspection, true);
         let folder = TempDir::new("recording");
         run.start(&folder.0, true).unwrap();
         write(
@@ -1645,6 +1705,74 @@ mod tests {
             )],
         );
         assert_eq!(numbers(&single(true)), [4]);
+
+        // The app was closed before that file was saved, and the stream went on after all. What
+        // was recorded then is not in the file.
+        write(
+            &folder,
+            &[
+                (
+                    "recording-004-start-media.mp4",
+                    "the whole stream from its beginning to a break",
+                ),
+                ("recording-005-now-media.mp4.part", "after the break"),
+            ],
+        );
+        fs::remove_file(folder.0.join("media.mp4")).unwrap();
+        assert_eq!(numbers(&single(false)), [4, 5]);
+    }
+
+    /// The address of a channel leads to another broadcast on another day.
+    #[test]
+    fn a_run_from_the_beginning_replaces_only_runs_of_its_own_broadcast() {
+        const ENDED: &str = "media.mp4";
+        const BROKEN_OFF: &str = "media.mp4.part";
+        let kept = |runs: &[(&str, bool, &str, usize)]| {
+            let folder = TempDir::new("recording");
+            let mut last = LiveRun::default();
+            for (id, from_start, file, bytes) in runs {
+                let inspection = match *id {
+                    "" => json!({"formats": []}),
+                    id => json!({"extractor_key": "Site", "id": id, "formats": []}),
+                };
+                last = LiveRun::new(&MediaInfo::default(), *from_start, &inspection, false);
+                last.start(&folder.0, false).unwrap();
+                fs::write(folder.0.join(file), vec![0; *bytes]).unwrap();
+            }
+            let numbers = |last: &LiveRun| {
+                let mut runs = recorded_runs(&folder.0, &AddRequest::default(), last).unwrap();
+                let runs = runs.get_mut("").unwrap();
+                keep_longest_from_start(runs);
+                runs.iter().map(|run| run.number).collect::<Vec<_>>()
+            };
+            // The record in the work folder is all that the next start of the app has.
+            let numbers = [numbers(&last), numbers(&LiveRun::read(&folder.0).unwrap())];
+            assert_eq!(numbers[0], numbers[1], "{runs:?}");
+            numbers[0].clone()
+        };
+
+        for (first, second) in [(ENDED, ENDED), (ENDED, BROKEN_OFF), (BROKEN_OFF, ENDED)] {
+            for (short, long) in [(20, 30), (30, 20)] {
+                let runs = |ids: [&'static str; 2]| {
+                    kept(&[(ids[0], true, first, short), (ids[1], true, second, long)])
+                };
+                let case = format!("{first} {short}, {second} {long}");
+                assert_eq!(runs(["monday", "tuesday"]), [1, 2], "{case}");
+                let longest = if short > long { 1 } else { 2 };
+                for ids in [["monday", "monday"], ["", "tuesday"], ["", ""]] {
+                    assert_eq!(runs(ids), [longest], "{case}, {ids:?}");
+                }
+            }
+        }
+        assert_eq!(
+            kept(&[
+                ("monday", true, BROKEN_OFF, 20),
+                ("monday", false, BROKEN_OFF, 20),
+                ("tuesday", true, BROKEN_OFF, 10),
+                ("tuesday", true, ENDED, 90),
+            ]),
+            [1, 2, 4]
+        );
     }
 
     #[test]
@@ -1783,6 +1911,7 @@ mod tests {
             let run = Run {
                 number: 1,
                 from_start: false,
+                broadcast: String::new(),
                 files: files.collect(),
             };
             run.stem().to_owned()

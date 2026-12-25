@@ -860,7 +860,7 @@ test("cookies travel only after an explicit gesture records consent for the site
   assert.equal(before.action.session_consent, false);
   assert.equal(before.action.request.session_cookies, undefined);
   await h.menu("ssdownload-session-grant");
-  vm.runInContext('browser.cookies.getAll = async () => [{ name: "sid", value: "v", domain: "cdn.example", path: "/", storeId: "0", secure: true }]', h.context);
+  vm.runInContext('browser.cookies.getAll = async () => [{ name: "sid", value: "v", domain: "cdn.example", path: "/", storeId: "0", secure: true, sameSite: "no_restriction" }]', h.context);
   const after = await open();
   assert.equal(after.action.session_consent, true);
   assert.equal(after.action.request.session_cookies.length, 1);
@@ -3012,8 +3012,11 @@ test("the links of a document are collected once each, resolved, with a readable
     getAttribute: name => name === "href" ? href : attributes[name] ?? null,
     querySelector: selector => selector === "img[alt]" && image ? { getAttribute: () => image } : null });
   const selector = "a[href], area[href]";
-  const root = { querySelectorAll: wanted => wanted === selector ? [link("https://cdn.example/inside.zip", { text: "In a component" })] : [], addEventListener() {} };
-  const nodes = { "*": [{ shadowRoot: root }], [selector]: [
+  const root = { nodeType: 11, querySelectorAll: wanted => wanted === selector ? [link("https://cdn.example/inside.zip", { text: "In a component" })] : [], addEventListener() {} };
+  // A form with two controls named shadowRoot answers with their list.
+  const form = { shadowRoot: [{}, {}] };
+  const nodes = { "*": [form, { shadowRoot: root }], [selector]: [
+    link("https://me:secret@site.example/private.zip", { text: "With a password" }), link(`/${"x".repeat(16384)}.zip`, { text: "Too long" }),
     link("../files/a.zip", { text: "  First\n   part " }), link("/files/a.zip#copy", { text: "again" }),
     link("ftp://ftp.example/b.iso", { title: "Disc image" }), link("c.zip", { image: "Cover" }),
     link("d.zip"), link("https://site.example/list/d.zip", { text: "Named later" }),
@@ -3030,6 +3033,7 @@ test("the links of a document are collected once each, resolved, with a readable
     { url: "https://site.example/list/c.zip", label: "Cover" }, { url: "https://site.example/list/d.zip", label: "Named later" },
     { url: "https://cdn.example/inside.zip", label: "In a component" }
   ] });
+  assert.equal(ask(5).truncated, false, "addresses the desktop refuses take no place");
   const cut = ask(2);
   assert.deepEqual([cut.links.length, cut.truncated], [2, true]);
 });
@@ -3659,9 +3663,7 @@ test("relayed events keep only a bounded host, a known code and a single-line de
   assert.equal("host" in cookie, false);
   assert.equal(known.code, "SSD-EXT-010");
   assert.equal(known.detail.includes("\n"), false);
-  assert.equal(known.detail.includes("https://"), false);
-  assert.equal(known.detail.includes("session="), false);
-  assert.ok(known.detail.includes("media.example"));
+  assert.equal(known.detail, "inspect failed https://media.example [redacted]", "an address keeps the form the desktop hides host names in");
   assert.equal(delivered.every(entry => JSON.stringify(entry).length <= 8192), true);
 });
 

@@ -161,6 +161,9 @@ async function openBrowser({ firefox = false, running = true, language = "en", f
   for (const tab of tabs) addTab(tab);
   const frameOf = (tab, frame) => tabList.get(tab).frames.get(frame);
   const tabInfo = ({ frames, reports, links, ...tab }) => ({ ...tab, url: frames.get(0).url });
+  // A `sandboxed` frame has an opaque origin; another about:blank or about:srcdoc frame has its parent's.
+  const frameOrigin = (tab, { url, parentFrameId, sandboxed }) => sandboxed ? "null"
+    : /^about:/.test(url) && parentFrameId >= 0 ? frameOrigin(tab, frameOf(tab, parentFrameId)) : originOf(url);
 
   const downloads = downloadsDouble({ firefox, clock, onCreated: item => events.download.fire(item) });
 
@@ -196,7 +199,10 @@ async function openBrowser({ firefox = false, running = true, language = "en", f
   function partitionKey({ tabId, frameId }) {
     const top = siteName(frameOf(tabId, 0).url);
     let crossSite = false;
-    for (let frame = frameOf(tabId, frameId); frame; frame = frameOf(tabId, frame.parentFrameId)) crossSite ||= siteName(frame.url) !== top;
+    for (let frame = frameOf(tabId, frameId); frame; frame = frameOf(tabId, frame.parentFrameId)) {
+      const origin = frameOrigin(tabId, frame);
+      crossSite ||= origin === "null" || siteName(origin) !== top;
+    }
     return { topLevelSite: top, hasCrossSiteAncestor: crossSite };
   }
 
@@ -215,7 +221,7 @@ async function openBrowser({ firefox = false, running = true, language = "en", f
   }
   function send(message, tabId = 7, frameId = 0) {
     const frame = frameOf(tabId, frameId);
-    return dispatch(plain(message), { id: EXTENSION_ID, url: frame.url, origin: originOf(frame.url), frameId, documentId: frame.documentId, tab: tabInfo(tabList.get(tabId)) });
+    return dispatch(plain(message), { id: EXTENSION_ID, url: frame.url, origin: frameOrigin(tabId, frame), frameId, documentId: frame.documentId, tab: tabInfo(tabList.get(tabId)) });
   }
 
   function start() {
@@ -250,7 +256,7 @@ async function openBrowser({ firefox = false, running = true, language = "en", f
         },
         async getAll(details) {
           // Firefox refuses a key without a cross-site ancestor for an address cross-site to its top site.
-          if (details.partitionKey?.hasCrossSiteAncestor === false && siteName(details.url) !== siteName(details.partitionKey.topLevelSite)) {
+          if (firefox && details.partitionKey?.hasCrossSiteAncestor === false && siteName(details.url) !== siteName(details.partitionKey.topLevelSite)) {
             throw new Error("Invalid value for 'partitionKey' attribute");
           }
           return cookies.filter(cookie => cookie.storeId === details.storeId && !!cookie.partitionKey === !!details.partitionKey).map(plain);
@@ -386,6 +392,8 @@ async function openBrowser({ firefox = false, running = true, language = "en", f
       events.committed.fire({ tabId: tab, frameId: frame, documentId: shown.documentId, url, timeStamp: clock.now() });
       await settle();
     },
+    // The document was served with `Content-Security-Policy: sandbox`.
+    sandbox({ tab = 7, frame = 0 } = {}) { frameOf(tab, frame).sandboxed = true; },
     // pushState, replaceState and hash links: the document stays, and Chrome still reports `loading`.
     async sameDocument(url, { tab = 7, hash = false } = {}) {
       const state = tabList.get(tab), shown = state.frames.get(0), moved = shown.url !== url;

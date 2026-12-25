@@ -6,6 +6,13 @@ use crate::test_http::TempDir;
 /// What the program below was started with is left in this folder beside the folder of the file.
 const SEEN: &str = "seen";
 
+/// Is beside `SEEN` once the program below has found another one still running.
+const TOGETHER: &str = "together";
+
+/// The program below stays open for a file of this name until `CLOSED` is beside `SEEN`.
+const STAYS_OPEN: &str = "stays open.mp4";
+const CLOSED: &str = "closed";
+
 /// Not a test of its own: `program` starts this test program again to run it alone, with the path
 /// of a finished file as one more filter of the tests to run. It leaves that path in `SEEN`.
 #[test]
@@ -19,6 +26,15 @@ fn leaves_the_path_it_was_started_with() {
     let folder = Path::new(&file).parent().and_then(Path::parent).unwrap();
     let seen = folder.join(SEEN);
     fs::create_dir_all(&seen).unwrap();
+    let running = folder.join("running");
+    if Path::new(&file).ends_with(STAYS_OPEN) {
+        wait_until("the test to close it", || folder.join(CLOSED).exists());
+    } else if fs::create_dir(&running).is_ok() {
+        thread::sleep(Duration::from_millis(300));
+        fs::remove_dir(&running).unwrap();
+    } else {
+        fs::write(folder.join(TOGETHER), b"").unwrap();
+    }
     let size = fs::metadata(&file).map_or(0, |file| file.len());
     let line = format!("{size} {}", Path::new(&file).display());
     // Complete from the first moment a test looks at it.
@@ -152,6 +168,44 @@ fn a_synchronized_file_gets_the_program_when_its_content_is_new() {
     engine.shutdown();
     thread::sleep(Duration::from_millis(600));
     assert_eq!(seen(&root), [format!("5 {}", destination.display())]);
+}
+
+#[test]
+fn the_programs_for_the_files_of_one_job_run_one_after_another() {
+    let root = TempDir::new("file-program-turns");
+    let settings = with_program(Settings::default(), &root);
+    let out = root.0.join("out");
+    fs::create_dir_all(&out).unwrap();
+    let files = ["1.mp4", "2.mp4", "3.mp4", "4.mp4"].map(|name| out.join(name));
+    for file in &files {
+        fs::write(file, b"12345").unwrap();
+    }
+    let (sender, _receiver) = mpsc::sync_channel(CHANNEL_CAPACITY);
+    run_for(&settings, files.to_vec(), None, &sender);
+    wait_until("the programs", || seen(&root).len() == files.len());
+    assert_eq!(
+        seen(&root),
+        files.map(|file| format!("5 {}", file.display()))
+    );
+    assert!(!root.0.join(TOGETHER).exists());
+}
+
+#[test]
+fn a_program_that_stays_open_does_not_leave_the_next_file_without_one() {
+    let root = TempDir::new("file-program-stays");
+    let settings = with_program(Settings::default(), &root);
+    let out = root.0.join("out");
+    fs::create_dir_all(&out).unwrap();
+    let files = [STAYS_OPEN, "2.mp4"].map(|name| out.join(name));
+    for file in &files {
+        fs::write(file, b"12345").unwrap();
+    }
+    let (sender, _receiver) = mpsc::sync_channel(CHANNEL_CAPACITY);
+    run_for(&settings, files.to_vec(), None, &sender);
+    wait_until("the second program", || !seen(&root).is_empty());
+    assert_eq!(seen(&root), [format!("5 {}", files[1].display())]);
+    fs::write(root.0.join(CLOSED), b"").unwrap();
+    wait_until("the first program to end", || seen(&root).len() == 2);
 }
 
 #[test]

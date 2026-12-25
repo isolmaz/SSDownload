@@ -531,8 +531,7 @@ fn extract_audio(
         Duration::ZERO,
     ));
     let started = Instant::now();
-    // At least ten minutes, and as long as the audio plays: an encoder runs many times faster.
-    let timeout = Duration::from_secs_f64(length.max(10.0 * 60.0));
+    let timeout = conversion_timeout(length);
     let result = run_ffmpeg_reporting(&tools.ffmpeg, &args, timeout, control, &mut |written| {
         progress(conversion_progress(
             &output,
@@ -562,6 +561,15 @@ fn extract_audio(
     let converted = workspace.join(format!("media.{}", output.extension));
     fs::rename(&staged, &converted)?;
     Ok(converted)
+}
+
+/// How long the conversion of `length` seconds of audio may take: at least ten minutes, and as long
+/// as the audio plays, as an encoder runs many times faster. A playlist can declare a length that no
+/// `Duration` holds.
+fn conversion_timeout(length: f64) -> Duration {
+    Duration::try_from_secs_f64(length)
+        .unwrap_or(Duration::MAX)
+        .max(Duration::from_secs(10 * 60))
 }
 
 /// The error of a conversion that FFmpeg did not finish, which names a timeout as the
@@ -772,8 +780,9 @@ impl Join {
             )?;
             state = self.lock();
             (state.next, state.length) = (next, length);
+            // One that another program holds right now goes with the next `resume` or the folder.
             for index in first..next {
-                fs::remove_file(segment_path(&self.joined, index))?;
+                let _ = fs::remove_file(segment_path(&self.joined, index));
             }
         }
     }
@@ -2244,6 +2253,17 @@ mod tests {
         );
         assert_eq!(copy.phase, "Ses M4A dosyasına kopyalanıyor: %50");
         assert_eq!(copy.phase_name, "copying audio");
+    }
+
+    #[test]
+    fn a_playlist_that_declares_an_absurd_length_still_gets_its_audio_converted() {
+        let declared = |seconds: &str| {
+            let body = format!("#EXTM3U\n#EXTINF:{seconds},\nsegment.ts\n#EXT-X-ENDLIST\n");
+            conversion_timeout(finished_hls_fragments(&body).unwrap().iter().sum())
+        };
+        assert_eq!(declared("4.0"), Duration::from_secs(600));
+        assert_eq!(declared("7200"), Duration::from_secs(7200));
+        assert!(declared("1e300") > Duration::from_secs(7200));
     }
 
     #[test]
@@ -4364,6 +4384,31 @@ mod tests {
         // ERROR_SHARING_VIOLATION: another program holds the file.
         let held = file_failure(std::io::Error::from_raw_os_error(32));
         assert!(matches!(held, Ok(Fetched::Retry { status: None, .. })));
+    }
+
+    /// Another program, a virus scanner for one, reads a segment that has just been joined.
+    #[test]
+    fn a_joined_segment_that_another_program_holds_does_not_stop_the_download() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+        let folder = crate::test_http::TempDir::new("native-held");
+        let join = Join::resume(&folder.0, &one_host_stream(2)).unwrap();
+        let segment = |index| segment_path(&join.joined, index);
+        for index in 0..2 {
+            fs::write(segment(index), [index as u8; 1000]).unwrap();
+        }
+        let mut reader = OpenOptions::new();
+        let reader = reader.read(true).share_mode(FILE_SHARE_READ);
+        let held = reader.open(segment(0)).unwrap();
+
+        join.mark_ready(0).unwrap();
+        join.mark_ready(1).unwrap();
+
+        assert_eq!(join.estimate(), (Some(2000), true));
+        assert!(segment(0).exists() && !segment(1).exists());
+        drop(held);
+        Join::resume(&folder.0, &one_host_stream(2)).unwrap();
+        assert!(!segment(0).exists());
     }
 
     #[test]

@@ -147,6 +147,7 @@ pub(super) unsafe fn create_page_links(dlg: &DialogUi, f: &mut PageLinksFields) 
         K_LIST,
     );
     apply_font(f.list, dlg.font);
+    subclass(f.list, link_list_proc);
     SendMessageW(
         f.list,
         LVM_SETEXTENDEDLISTVIEWSTYLE,
@@ -361,6 +362,82 @@ pub(super) unsafe fn page_links_command(
 pub(super) unsafe fn offer_links_again(f: &mut PageLinksFields) {
     f.adding = false;
     show_choice(f);
+}
+
+/// The window procedure of the list. A list view draws its check boxes in the light theme whatever
+/// its own is, anew with each theme message and never for another scale, so the ones of its own
+/// theme and scale take their place.
+unsafe extern "system" fn link_list_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    // A control takes one procedure of the app, so this one does Classic's frame too.
+    let result = if modern() {
+        call_previous(hwnd, msg, wparam, lparam)
+    } else {
+        frame_proc(hwnd, msg, wparam, lparam)
+    };
+    if matches!(msg, WM_THEMECHANGED | WM_DPICHANGED_AFTERPARENT) {
+        let theme = OpenThemeData(hwnd, wide("Button").as_ptr());
+        if theme != 0 {
+            let mirrored = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_LAYOUTRTL != 0;
+            let boxes = check_box_images(theme, mirrored);
+            CloseThemeData(theme);
+            // The list frees the images it holds, but not the ones it hands back.
+            let previous = SendMessageW(hwnd, LVM_SETIMAGELIST, LVSIL_STATE as usize, boxes);
+            ImageList_Destroy(previous);
+        }
+    }
+    result
+}
+
+/// The empty and the checked box of `theme` as an image list, each `mirrored` for a list that
+/// mirrors what it draws: a check mark keeps its direction there.
+pub(super) unsafe fn check_box_images(theme: HTHEME, mirrored: bool) -> HIMAGELIST {
+    let memory = CreateCompatibleDC(null_mut());
+    let mut size: SIZE = zeroed();
+    GetThemePartSize(
+        theme,
+        memory,
+        BP_CHECKBOX,
+        CBS_UNCHECKEDNORMAL,
+        null(),
+        TS_DRAW,
+        &mut size,
+    );
+    let mut info: BITMAPINFO = zeroed();
+    info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
+    info.bmiHeader.biWidth = 2 * size.cx;
+    info.bmiHeader.biHeight = -size.cy;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    let mut bits: *mut c_void = null_mut();
+    let bitmap = CreateDIBSection(memory, &info, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
+    let previous = SelectObject(memory, bitmap as HGDIOBJ);
+    for (left, state) in [(0, CBS_UNCHECKEDNORMAL), (size.cx, CBS_CHECKEDNORMAL)] {
+        let area = RECT {
+            left,
+            top: 0,
+            right: left + size.cx,
+            bottom: size.cy,
+        };
+        DrawThemeBackground(theme, memory, BP_CHECKBOX, state, &area, null());
+    }
+    SelectObject(memory, previous);
+    DeleteDC(memory);
+    if mirrored && !bits.is_null() {
+        GdiFlush();
+        let pixels = (2 * size.cx * size.cy) as usize;
+        std::slice::from_raw_parts_mut(bits as *mut u32, pixels)
+            .chunks_exact_mut(size.cx as usize)
+            .for_each(<[u32]>::reverse);
+    }
+    let images = ImageList_Create(size.cx, size.cy, ILC_COLOR32, 2, 0);
+    ImageList_Add(images, bitmap, null_mut());
+    DeleteObject(bitmap as HGDIOBJ);
+    images
 }
 
 /// Gives the list the colours of its dialog, which a list view does not ask for as a list box does.
