@@ -1872,5 +1872,7 @@
   "Cancel the download \"{name}\"?\n\nUnfinished files are deleted, recordings included; finished output is kept.": "Anulați descărcarea „{name}”?\n\nFișierele neterminate sunt șterse, inclusiv înregistrările; rezultatul finalizat este păstrat.",
   "The stream ended while nothing was being recorded; the file holds what was recorded until then": "Transmisia s-a încheiat în timp ce nu se înregistra nimic; fișierul conține ce s-a înregistrat până atunci",
   "These playlist items did not pass the check and were saved as they are: {0}": "Aceste elemente din playlist nu au trecut verificarea și au fost salvate așa cum sunt: {0}",
-  "What was recorded is kept: “Finish live recording and keep it” saves it without asking the source.": "Ce s-a înregistrat este păstrat: „Încheiați înregistrarea live și păstrați-o” îl salvează fără a interoga sursa."
+  "What was recorded is kept: “Finish live recording and keep it” saves it without asking the source.": "Ce s-a înregistrat este păstrat: „Încheiați înregistrarea live și păstrați-o” îl salvează fără a interoga sursa.",
+  "The user name has changed; enter its password too.": "Numele de utilizator s-a schimbat; introduceți și parola lui.",
+  "The proxy address or user name has changed; enter its password too.": "Adresa proxy sau numele de utilizator s-a schimbat; introduceți și parola."
 }

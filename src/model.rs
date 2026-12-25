@@ -798,6 +798,20 @@ impl Default for ProxySettings {
         }
     }
 }
+impl ProxySettings {
+    /// Takes a user name and password out of an address that is not in use: it is saved and shown
+    /// unencrypted. The manual mode refuses such an address. Returns whether there was one.
+    pub(crate) fn drop_login_in_unused_address(&mut self) -> bool {
+        let start = self.url.find("://").map_or(0, |scheme| scheme + 3);
+        match self.url[start..].rfind('@') {
+            Some(at) if self.mode != "manual" => {
+                self.url.replace_range(start..=start + at, "");
+                true
+            }
+            _ => false,
+        }
+    }
+}
 
 /// One host's HTTP Basic credentials. `host` matches the request host exactly
 /// (case-insensitive); plain HTTP is used only when `allow_http` is set. The password

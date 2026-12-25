@@ -491,6 +491,7 @@ impl Engine {
             settings_migrated = true;
         }
         settings_migrated |= settings.adopt_current_defaults();
+        settings_migrated |= settings.proxy.drop_login_in_unused_address();
         if settings_migrated {
             store.save_settings(&settings)?;
         }
@@ -1984,6 +1985,7 @@ impl Actor {
             }
         }
         settings.settings_revision = self.settings.settings_revision.wrapping_add(1).max(1);
+        settings.proxy.drop_login_in_unused_address();
         validate_settings(&settings)?;
         let queue_ids = settings
             .queues

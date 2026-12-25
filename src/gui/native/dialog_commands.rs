@@ -1503,8 +1503,17 @@ unsafe fn add_login(dlg: &DialogUi, f: &mut LoginFields) -> bool {
         .iter()
         .position(|login| crate::proxy::same_host(&login.host, &host));
     let sealed = if password.is_empty() {
-        existing
-            .map(|index| f.logins[index].password.clone())
+        let saved = existing.map(|index| &f.logins[index]);
+        if saved.is_some_and(|saved| saved.username != username && !saved.password.is_empty()) {
+            let error = crate::i18n::ui(
+                "Kullanıcı adı değişti; parolasını da girin.",
+                "The user name has changed; enter its password too.",
+            );
+            set_dialog_error(dlg.hwnd, dlg.error, error, f.pass);
+            return false;
+        }
+        saved
+            .map(|saved| saved.password.clone())
             .unwrap_or_default()
     } else {
         match crate::secure::seal(password) {
@@ -1946,6 +1955,15 @@ pub(super) unsafe fn collect_settings(
     value.keep_passwords(&f.value);
     if let Err(error) = crate::validation::validate_proxy(&value.proxy) {
         return Err((error.to_string(), f.proxy_url));
+    }
+    let (proxy, saved) = (&value.proxy, &f.value.proxy);
+    let dropped = proxy.password.is_empty() && !saved.password.is_empty();
+    if dropped && !proxy.username.is_empty() && proxy.mode == "manual" {
+        let error = crate::i18n::ui(
+            "Proxy adresi veya kullanıcı adı değişti; parolasını da girin.",
+            "The proxy address or user name has changed; enter its password too.",
+        );
+        return Err((error.to_string(), f.proxy_pass));
     }
     let speed_start = text(f.speed_start).trim().to_string();
     let speed_end = text(f.speed_end).trim().to_string();

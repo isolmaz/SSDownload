@@ -3521,6 +3521,32 @@ fn a_file_result_matches_a_checksum_written_with_a_space_after_its_algorithm() {
 }
 
 #[test]
+fn a_login_in_a_proxy_address_that_is_not_in_use_is_neither_kept_nor_shown() {
+    let root = crate::test_http::TempDir::new("proxy-address-login");
+    let paths = AppPaths::new(root.0.clone()).unwrap();
+    Engine::open(paths.clone()).unwrap().shutdown();
+    let mut store = Store::open(&paths.database).unwrap();
+    let mut stored = store.load_settings().unwrap().unwrap();
+    stored.proxy.url = "http://me:p@ss/word@proxy.example:8080".into();
+    store.save_settings(&stored).unwrap();
+    drop(store);
+
+    let engine = Engine::open(paths.clone()).unwrap();
+    let mut settings = engine.snapshot().settings;
+    assert_eq!(settings.proxy.url, "http://proxy.example:8080");
+    settings.proxy.url = "me:secret@other.example:8080".into();
+    engine.update_settings(settings.clone()).unwrap();
+    assert_eq!(engine.snapshot().settings.proxy.url, "other.example:8080");
+    settings.proxy.mode = "manual".into();
+    settings.proxy.url = "http://me:secret@other.example:8080".into();
+    assert!(engine.update_settings(settings).is_err());
+    engine.shutdown();
+    let mut store = Store::open(&paths.database).unwrap();
+    let saved = store.load_settings().unwrap().unwrap();
+    assert_eq!(saved.proxy.url, "other.example:8080");
+}
+
+#[test]
 fn a_stored_profile_with_two_spellings_of_one_login_host_keeps_the_first_and_saves() {
     let root = std::env::temp_dir().join(format!("ssdownload-engine-logins-{}", Uuid::new_v4()));
     let paths = AppPaths::new(root.clone()).unwrap();

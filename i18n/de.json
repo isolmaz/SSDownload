@@ -1872,5 +1872,7 @@
   "Cancel the download \"{name}\"?\n\nUnfinished files are deleted, recordings included; finished output is kept.": "Download „{name}“ abbrechen?\n\nUnfertige Dateien werden gelöscht, auch Aufnahmen; die fertige Ausgabe bleibt erhalten.",
   "The stream ended while nothing was being recorded; the file holds what was recorded until then": "Der Stream endete, während nichts aufgenommen wurde; die Datei enthält, was bis dahin aufgenommen wurde",
   "These playlist items did not pass the check and were saved as they are: {0}": "Diese Playlist-Einträge haben die Prüfung nicht bestanden und wurden unverändert gespeichert: {0}",
-  "What was recorded is kept: “Finish live recording and keep it” saves it without asking the source.": "Das Aufgenommene ist noch da: „Live-Aufnahme beenden und behalten“ speichert es, ohne die Quelle abzufragen."
+  "What was recorded is kept: “Finish live recording and keep it” saves it without asking the source.": "Das Aufgenommene ist noch da: „Live-Aufnahme beenden und behalten“ speichert es, ohne die Quelle abzufragen.",
+  "The user name has changed; enter its password too.": "Der Benutzername wurde geändert; geben Sie auch das zugehörige Passwort ein.",
+  "The proxy address or user name has changed; enter its password too.": "Die Proxy-Adresse oder der Benutzername wurde geändert; geben Sie auch das zugehörige Passwort ein."
 }

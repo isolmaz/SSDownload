@@ -1872,5 +1872,7 @@
   "Cancel the download \"{name}\"?\n\nUnfinished files are deleted, recordings included; finished output is kept.": "هل تريد إلغاء تنزيل «{name}»؟\n\nستُحذف الملفات غير المكتملة، بما فيها التسجيلات، ويُحتفظ بالمخرجات المكتملة.",
   "The stream ended while nothing was being recorded; the file holds what was recorded until then": "انتهى البث في وقت لم يكن فيه أي شيء يُسجَّل؛ يحتوي الملف على ما سُجّل حتى ذلك الحين",
   "These playlist items did not pass the check and were saved as they are: {0}": "لم تجتز عناصر قائمة التشغيل هذه الفحص، وقد حُفظت كما هي: {0}",
-  "What was recorded is kept: “Finish live recording and keep it” saves it without asking the source.": "ما سُجّل محفوظ: يحفظه الأمر «إنهاء التسجيل المباشر والاحتفاظ به» في ملف دون الرجوع إلى المصدر."
+  "What was recorded is kept: “Finish live recording and keep it” saves it without asking the source.": "ما سُجّل محفوظ: يحفظه الأمر «إنهاء التسجيل المباشر والاحتفاظ به» في ملف دون الرجوع إلى المصدر.",
+  "The user name has changed; enter its password too.": "تغيّر اسم المستخدم؛ أدخل كلمة مروره أيضًا.",
+  "The proxy address or user name has changed; enter its password too.": "تغيّر عنوان الخادم الوكيل أو اسم المستخدم؛ أدخل كلمة المرور أيضًا."
 }
