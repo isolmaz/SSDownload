@@ -7842,13 +7842,16 @@ unsafe fn handle_dropped_paths(ui: &MainUi, paths: Vec<PathBuf>) {
 const DARK_BACKGROUND: u32 = 0x202020;
 const DARK_SURFACE: u32 = 0x333333;
 const DARK_BORDER: u32 = 0x4d4d4d;
+/// The edge of a field or a list, which has to stand out from the background around it; the
+/// lines inside a surface take the quieter `DARK_BORDER`.
+const DARK_FIELD_BORDER: u32 = 0x757575;
 const DARK_TEXT: u32 = 0xeeeeee;
 const DARK_MUTED: u32 = 0xa0a0a0;
 const DARK_SELECTION: u32 = 0x6f4f2f; // COLORREF: renders RGB(47,79,111)
 /// The same fill, dimmed, for the rest of a multi selection (COLORREF is BGR:
 /// this renders RGB(31,42,51)).
 const DARK_SELECTION_DIM: u32 = 0x332a1f;
-const DARK_ACCENT: u32 = 0xa86e2f; // COLORREF: renders RGB(47,110,168)
+const DARK_ACCENT: u32 = 0xd0904a; // COLORREF: renders RGB(74,144,208)
 /// Link text; lighter than the accent so it reads on the dark surface.
 const DARK_LINK: u32 = 0xffcd60; // COLORREF: renders RGB(96,205,255)
 /// Tab strip of the settings dialog.
@@ -9774,7 +9777,7 @@ unsafe extern "system" fn dialog_proc(
         WM_CTLCOLORSTATIC => {
             SetTextColor(
                 wparam as HDC,
-                if lparam as HWND == dlg.error {
+                if lparam as HWND == dlg.error && !high_contrast() {
                     190 | (25 << 8) | (25 << 16)
                 } else {
                     GetSysColor(COLOR_WINDOWTEXT)

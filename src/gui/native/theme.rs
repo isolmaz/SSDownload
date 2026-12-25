@@ -65,6 +65,8 @@ pub(super) unsafe fn palette_brush(colour: u32) -> HBRUSH {
         std::sync::LazyLock::new(|| unsafe { CreateSolidBrush(DARK_TEXT) as usize });
     static ACCENT: std::sync::LazyLock<usize> =
         std::sync::LazyLock::new(|| unsafe { CreateSolidBrush(DARK_ACCENT) as usize });
+    static FIELD_BORDER: std::sync::LazyLock<usize> =
+        std::sync::LazyLock::new(|| unsafe { CreateSolidBrush(DARK_FIELD_BORDER) as usize });
     match colour {
         DARK_SURFACE => *SURFACE as HBRUSH,
         DARK_BORDER => *BORDER as HBRUSH,
@@ -74,6 +76,7 @@ pub(super) unsafe fn palette_brush(colour: u32) -> HBRUSH {
         DARK_MUTED => *MUTED as HBRUSH,
         DARK_TEXT => *TEXT as HBRUSH,
         DARK_ACCENT => *ACCENT as HBRUSH,
+        DARK_FIELD_BORDER => *FIELD_BORDER as HBRUSH,
         _ => *BACKGROUND as HBRUSH,
     }
 }
@@ -84,63 +87,49 @@ pub(super) unsafe fn dark_surface_brush() -> HBRUSH {
 pub(super) unsafe fn dark_text_brush() -> HBRUSH {
     palette_brush(DARK_TEXT)
 }
-/// Outlines one control's non-client frame in the scheme's border colour.
-pub(super) unsafe fn paint_frame(hwnd: HWND) {
+/// The window rectangle of a control, and how wide the edge around it is; `None` without an edge.
+/// The edge is measured at the top: scroll bars take the room at the bottom and at one side.
+unsafe fn control_edge(hwnd: HWND) -> Option<(RECT, i32)> {
     let mut window: RECT = zeroed();
-    let mut client: RECT = zeroed();
-    if GetWindowRect(hwnd, &mut window) == 0 || GetClientRect(hwnd, &mut client) == 0 {
-        return;
+    if GetWindowRect(hwnd, &mut window) == 0 {
+        return None;
     }
-    let mut origin = POINT {
-        x: client.left,
-        y: client.top,
-    };
+    let mut origin = POINT { x: 0, y: 0 };
     ClientToScreen(hwnd, &mut origin);
-    let left = window_x(hwnd, &window, origin.x);
-    let top = origin.y - window.top;
-    let right = client.right - client.left + left;
-    let bottom = client.bottom - client.top + top;
-    let width = window.right - window.left;
-    let height = window.bottom - window.top;
-    if left <= 0 && top <= 0 && right >= width && bottom >= height {
-        return;
+    let edge = origin.y - window.top;
+    (edge > 0).then_some((window, edge))
+}
+/// Answers a control's `WM_NCPAINT` for the region `update` (1 for all of it): the control paints
+/// its scroll bars, and the edge around them takes the scheme's border colour.
+unsafe fn paint_frame(hwnd: HWND, update: WPARAM, lparam: LPARAM) -> LRESULT {
+    let Some((window, edge)) = control_edge(hwnd) else {
+        return call_previous(hwnd, WM_NCPAINT, update, lparam);
+    };
+    // The control does not get to the edge, so its light one never shows.
+    let inside = inflate(window, -edge, -edge);
+    let region = CreateRectRgnIndirect(&inside);
+    if update > 1 {
+        CombineRgn(region, region, update as HRGN, RGN_AND);
     }
+    call_previous(hwnd, WM_NCPAINT, region as WPARAM, lparam);
+    DeleteObject(region as HGDIOBJ);
     let dc = GetWindowDC(hwnd);
     if dc.is_null() {
-        return;
+        return 0;
     }
-    let brush = palette_brush(DARK_BORDER);
-    for band in [
-        RECT {
-            left: 0,
-            top: 0,
-            right: width,
-            bottom: top,
-        },
-        RECT {
-            left: 0,
-            top: bottom,
-            right: width,
-            bottom: height,
-        },
-        RECT {
-            left: 0,
-            top,
-            right: left,
-            bottom,
-        },
-        RECT {
-            left: right,
-            top,
-            right: width,
-            bottom,
-        },
-    ] {
-        if band.right > band.left && band.bottom > band.top {
-            FillRect(dc, &band, brush);
-        }
+    let brush = palette_brush(DARK_FIELD_BORDER);
+    let mut line = RECT {
+        left: 0,
+        top: 0,
+        right: window.right - window.left,
+        bottom: window.bottom - window.top,
+    };
+    for _ in 0..edge {
+        FrameRect(dc, &line, brush);
+        line = inflate(line, -1, -1);
     }
     ReleaseDC(hwnd, dc);
+    0
 }
 /// Brushes and text colours the owner-drawn tab strip paints with. The strip
 /// reuses the dialog surface so the page never shows a second background.
@@ -192,12 +181,29 @@ pub(super) static CARD_FACES: std::sync::LazyLock<[CardFace; 4]> = std::sync::La
     [
         // COLORREFs are BGR: the accent reads as RGB(15,108,189) in the light
         // cards and RGB(76,194,255) in the dark ones.
-        make(0xffffff, 0xd6d6d6, 0xbd6c0f, 0x1b1b1b, 0x5a5a5a),
+        make(0xffffff, 0x8a8a8a, 0xbd6c0f, 0x1b1b1b, 0x5a5a5a),
         make(0xf7f2f2, 0xbd6c0f, 0xbd6c0f, 0x101010, 0x444444),
-        make(0x2b2b2b, 0x3f3f3f, 0xffc24c, 0xf0f0f0, 0xa8a8a8),
+        make(0x2b2b2b, 0x757575, 0xffc24c, 0xf0f0f0, 0xa8a8a8),
         make(0x332a1f, 0xffc24c, 0xffc24c, 0xffffff, 0xc8c8c8),
     ]
 });
+/// A wizard card's face in the system colours of high contrast. The caller deletes its brush and
+/// its pen.
+unsafe fn contrast_card_face(selected: bool) -> CardFace {
+    let (fill, text) = if selected {
+        (COLOR_HIGHLIGHT, COLOR_HIGHLIGHTTEXT)
+    } else {
+        (COLOR_WINDOW, COLOR_WINDOWTEXT)
+    };
+    let text = GetSysColor(text);
+    CardFace {
+        fill: CreateSolidBrush(GetSysColor(fill)) as usize,
+        pen: CreatePen(PS_SOLID, 1, GetSysColor(COLOR_WINDOWTEXT)) as usize,
+        glyph: text,
+        title: text,
+        description: text,
+    }
+}
 /// Zero-terminated property names the cards keep their state under.
 pub(super) fn card_prop(name: &str) -> *const u16 {
     static CARD_DARK: std::sync::LazyLock<Vec<u16>> =
@@ -460,7 +466,11 @@ pub(super) unsafe fn draw_card(hwnd: HWND, dc: HDC) {
     let dpi = GetDpiForWindow(hwnd).max(96);
     let dark = !GetPropW(GetAncestor(hwnd, GA_ROOT), card_prop("dark")).is_null();
     let selected = SendMessageW(hwnd, BM_GETCHECK, 0, 0) as u32 == BST_CHECKED;
-    let face = &CARD_FACES[(usize::from(dark) * 2 + usize::from(selected)).min(3)];
+    let contrast = high_contrast().then(|| contrast_card_face(selected));
+    let face = match &contrast {
+        Some(face) => face,
+        None => &CARD_FACES[(usize::from(dark) * 2 + usize::from(selected)).min(3)],
+    };
     let padded = RECT {
         left: rect.left + 1,
         top: rect.top + 1,
@@ -480,6 +490,10 @@ pub(super) unsafe fn draw_card(hwnd: HWND, dc: HDC) {
     );
     SelectObject(dc, pen);
     SelectObject(dc, fill);
+    if let Some(face) = &contrast {
+        DeleteObject(face.pen as HGDIOBJ);
+        DeleteObject(face.fill as HGDIOBJ);
+    }
     SetBkMode(dc, TRANSPARENT as i32);
     // The glyph at the start of the title's line, then the title over the
     // explanation.
@@ -650,8 +664,7 @@ pub(super) unsafe extern "system" fn frame_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     if msg == WM_NCPAINT && scheme_dark(hwnd) {
-        paint_frame(hwnd);
-        return 0;
+        return paint_frame(hwnd, wparam, lparam);
     }
     call_previous(hwnd, msg, wparam, lparam)
 }
@@ -1130,6 +1143,16 @@ pub(super) unsafe fn paint_list_cell(ui: &MainUi, draw: &NMLVCUSTOMDRAW) {
         };
         draw_dotted(dc, &hint, DARK_MUTED);
     }
+    // The fills are close to the background, so a bright mark at the row start tells the
+    // selected rows apart.
+    if selected && draw.iSubItem == 0 {
+        let mark = RECT {
+            right: rect.left + scale(3, ui.dpi),
+            bottom: rect.bottom - 1,
+            ..rect
+        };
+        fill_solid(dc, &mark, DARK_LINK);
+    }
 }
 /// The list's dark body. Cells are painted per subitem, and the empty area
 /// below the last row is painted here too: dark mode drops LVS_EX_GRIDLINES,
@@ -1139,11 +1162,11 @@ pub(super) unsafe fn paint_list_cell(ui: &MainUi, draw: &NMLVCUSTOMDRAW) {
 pub(super) fn progress_colour(state: JobState) -> u32 {
     match state {
         JobState::Completed => 0x107c10,
-        JobState::Failed | JobState::Cancelled => 0x1c2bc4,
+        JobState::Failed | JobState::Cancelled => 0x2b3ac9,
         JobState::Paused | JobState::AwaitingSource | JobState::Scheduled | JobState::Queued => {
             0x6e6e6e
         }
-        _ => 0xb85f00,
+        _ => 0xc8731a,
     }
 }
 
@@ -1193,8 +1216,8 @@ pub(super) unsafe fn paint_segment_bar(dlg: &DialogUi, view: &SegmentView, dc: H
     } else if dialog_is_dark(dlg) {
         (
             DARK_BACKGROUND,
-            DARK_SURFACE,
-            DARK_BORDER,
+            DARK_BACKGROUND,
+            DARK_FIELD_BORDER,
             progress_colour(state),
         )
     } else {
@@ -1318,7 +1341,21 @@ pub(super) unsafe fn paint_row_progress(ui: &MainUi, dc: HDC, row: usize, cell: 
     if filled.right <= filled.left {
         return;
     }
-    fill_solid(dc, &filled, progress_colour(job.state));
+    let (fill, ink) = if !high_contrast() {
+        (progress_colour(job.state), 0xffffff)
+    } else if SendMessageW(ui.list, LVM_GETITEMSTATE, row, LVIS_SELECTED as LPARAM) == 0 {
+        (
+            GetSysColor(COLOR_HIGHLIGHT),
+            GetSysColor(COLOR_HIGHLIGHTTEXT),
+        )
+    } else {
+        // The row has the highlight colour already.
+        (
+            GetSysColor(COLOR_HIGHLIGHTTEXT),
+            GetSysColor(COLOR_HIGHLIGHT),
+        )
+    };
+    fill_solid(dc, &filled, fill);
 
     let mut text = [0u16; 512];
     let mut item: LVITEMW = zeroed();
@@ -1337,7 +1374,7 @@ pub(super) unsafe fn paint_row_progress(ui: &MainUi, dc: HDC, row: usize, cell: 
         SelectObject(dc, font as HGDIOBJ);
     }
     SetBkMode(dc, TRANSPARENT as i32);
-    SetTextColor(dc, 0xffffff);
+    SetTextColor(dc, ink);
     let mut area = cell;
     area.left += scale(6, ui.dpi);
     area.right -= scale(3, ui.dpi);
@@ -2252,7 +2289,16 @@ unsafe fn paint_button_label(lparam: LPARAM) -> Option<LRESULT> {
     RestoreDC(dc, saved);
     Some(CDRF_SKIPDEFAULT as LRESULT)
 }
+#[cfg(test)]
+thread_local! {
+    /// Paints the windows of a test the way high contrast asks for.
+    pub(super) static HIGH_CONTRAST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 pub(super) unsafe fn high_contrast() -> bool {
+    #[cfg(test)]
+    if HIGH_CONTRAST.get() {
+        return true;
+    }
     let mut value: HIGHCONTRASTW = zeroed();
     value.cbSize = size_of::<HIGHCONTRASTW>() as u32;
     SystemParametersInfoW(
@@ -2592,8 +2638,11 @@ pub(super) unsafe fn paint_tabs(hwnd: HWND, dc: HDC) {
         paint_selector_tabs(hwnd, dc, &client, dpi);
         return;
     }
-    let palette = tab_palette(scheme_dark(hwnd));
+    let dark = scheme_dark(hwnd);
+    let palette = tab_palette(dark);
     FillRect(dc, &client, palette.background);
+    let focus_shown = GetFocus() == hwnd
+        && SendMessageW(hwnd, WM_QUERYUISTATE, 0, 0) as u32 & UISF_HIDEFOCUS == 0;
     let font = SendMessageW(hwnd, WM_GETFONT, 0, 0);
     let previous = if font == 0 {
         null_mut()
@@ -2639,6 +2688,14 @@ pub(super) unsafe fn paint_tabs(hwnd: HWND, dc: HDC) {
                 bottom: rect.bottom,
             };
             FillRect(dc, &bar, palette.text);
+            if focus_shown {
+                let ring = inflate(rect, -scale(2, dpi), -scale(2, dpi));
+                if dark {
+                    draw_dotted(dc, &ring, DARK_TEXT);
+                } else {
+                    DrawFocusRect(dc, &ring);
+                }
+            }
         }
     }
     if !previous.is_null() {
@@ -2759,8 +2816,8 @@ pub(super) unsafe extern "system" fn tabs_proc(
             return 0;
         }
         WM_ERASEBKGND => return 1,
-        // Modern's focus ring follows the keyboard focus.
-        WM_SETFOCUS | WM_KILLFOCUS if modern() => {
+        // The focus ring follows the keyboard focus.
+        WM_SETFOCUS | WM_KILLFOCUS => {
             InvalidateRect(hwnd, null(), 0);
         }
         // Modern's tabs show the one under the pointer.
