@@ -16,9 +16,10 @@ use std::{
 };
 use windows_sys::Win32::{
     Foundation::{
-        CloseHandle, GetLastError, LocalFree, ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND,
-        ERROR_NO_DATA, ERROR_PATH_NOT_FOUND, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, FILETIME,
-        GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE,
+        CloseHandle, GetLastError, LocalFree, SetHandleInformation, ERROR_ACCESS_DENIED,
+        ERROR_FILE_NOT_FOUND, ERROR_NO_DATA, ERROR_PATH_NOT_FOUND, ERROR_PIPE_BUSY,
+        ERROR_PIPE_CONNECTED, FILETIME, GENERIC_READ, GENERIC_WRITE, HANDLE, HANDLE_FLAG_INHERIT,
+        INVALID_HANDLE_VALUE,
     },
     Security::{
         Authorization::{
@@ -28,10 +29,11 @@ use windows_sys::Win32::{
         GetTokenInformation, RevertToSelf, TokenUser, TOKEN_QUERY, TOKEN_USER,
     },
     Storage::FileSystem::{
-        CreateFileW, FlushFileBuffers, ReadFile, WriteFile, FILE_FLAG_FIRST_PIPE_INSTANCE,
-        OPEN_EXISTING, PIPE_ACCESS_DUPLEX, SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT,
+        CreateFileW, ReadFile, WriteFile, FILE_FLAG_FIRST_PIPE_INSTANCE, OPEN_EXISTING,
+        PIPE_ACCESS_DUPLEX, SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT,
     },
     System::{
+        Console::{GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE},
         Pipes::{
             ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeServerProcessId,
             ImpersonateNamedPipeClient, PeekNamedPipe, SetNamedPipeHandleState, TransactNamedPipe,
@@ -72,6 +74,9 @@ const PIPE_POLL_INTERVAL: Duration = Duration::from_millis(15);
 /// How long a client waits for the pipe name to reappear while the server swaps instances. It
 /// only covers failures observed before a request could have been written to the pipe.
 const PIPE_RECONNECT_WINDOW: Duration = Duration::from_millis(250);
+/// How long whoever started the desktop waits for its bridge. A first start after a sign-in reads
+/// everything from the disk.
+const START_PATIENCE: Duration = Duration::from_secs(20);
 /// How long a new instance waits for the previous one to release the pipe name before it gives up
 /// creating its first listener.
 const PIPE_NAME_RELEASE_WINDOW: Duration = Duration::from_secs(5);
@@ -328,6 +333,25 @@ fn same_user_client(pipe: windows_sys::Win32::Foundation::HANDLE) -> Result<bool
     result
 }
 
+/// The likely reason why Windows refuses to open what belongs to a running instance.
+pub fn elevated_instance_text() -> &'static str {
+    ui(
+        "SSDownload yönetici olarak çalışıyor olabilir; onu kapatıp yönetici izni olmadan başlatın.",
+        "SSDownload may be running as administrator; close it and start it without administrator rights.",
+    )
+}
+
+/// `win32_error` for a server process that cannot be looked at.
+fn server_error(tr: &'static str, en: &'static str) -> anyhow::Error {
+    let refused = unsafe { GetLastError() } == ERROR_ACCESS_DENIED;
+    let error = win32_error(tr, en);
+    if refused {
+        error.context(elevated_instance_text())
+    } else {
+        error
+    }
+}
+
 /// Confirms `pid` runs under this user's identity before anything is handed to it, a request
 /// or a foreground permission. The pipe DACL limits who may connect to a server this application
 /// created; it says nothing about a server another process created under the same name, so
@@ -335,7 +359,7 @@ fn same_user_client(pipe: windows_sys::Win32::Foundation::HANDLE) -> Result<bool
 fn same_user_process(pid: u32) -> Result<bool> {
     let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
     if process.is_null() {
-        return Err(win32_error(
+        return Err(server_error(
             "Named pipe sunucu süreci açılamadı",
             "The named pipe server process could not be opened",
         ));
@@ -343,7 +367,7 @@ fn same_user_process(pid: u32) -> Result<bool> {
     let process = OwnedHandle(process);
     let mut endpoint_token = ptr::null_mut();
     if unsafe { OpenProcessToken(process.0, TOKEN_QUERY, &mut endpoint_token) } == 0 {
-        return Err(win32_error(
+        return Err(server_error(
             "Sunucu erişim belirteci okunamadı",
             "The server access token could not be read",
         ));
@@ -643,11 +667,11 @@ fn process_pipe_client(app: &App, pipe: windows_sys::Win32::Foundation::HANDLE) 
                     action,
                     Action::Inspect { .. } | Action::InspectStatus { .. }
                 );
-                let page = match &action {
-                    Action::StatusPage { offset, limit } => (*offset, *limit),
-                    _ => (0, 100),
+                let (offset, limit, ids) = match &action {
+                    Action::StatusPage { offset, limit, ids } => (*offset, *limit, ids.clone()),
+                    _ => (0, 100, Vec::new()),
                 };
-                response_offset = page.0;
+                response_offset = offset;
                 let include_snapshot = media_only
                     || matches!(
                         action,
@@ -663,9 +687,9 @@ fn process_pipe_client(app: &App, pipe: windows_sys::Win32::Foundation::HANDLE) 
                         message: ui("İstek kabul edildi", "Request accepted").into(),
                         snapshot: include_snapshot.then(|| {
                             if media_only {
-                                redact_snapshot(app.snapshot_page(0, 0))
+                                redact_snapshot(app.snapshot_page(0, 0, &[]))
                             } else {
-                                public_snapshot(app.snapshot_page(page.0, page.1))
+                                public_snapshot(app.snapshot_page(offset, limit, &ids))
                             }
                         }),
                     },
@@ -734,6 +758,27 @@ fn process_pipe_client(app: &App, pipe: windows_sys::Win32::Foundation::HANDLE) 
         output = serde_json::to_vec(&response)?;
     }
     write_message(pipe, &output)
+}
+
+/// Waits until the client has read its answer and closed, for at most `PIPE_IO_TIMEOUT`:
+/// disconnecting discards what it has not read, and a client that never reads must not keep the
+/// worker.
+fn wait_until_client_closes(pipe: HANDLE) {
+    let deadline = Instant::now() + PIPE_IO_TIMEOUT;
+    while Instant::now() < deadline
+        && unsafe {
+            PeekNamedPipe(
+                pipe,
+                ptr::null_mut(),
+                0,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+            )
+        } != 0
+    {
+        thread::sleep(PIPE_POLL_INTERVAL);
+    }
 }
 
 /// Starts the bridge for the desktop. The bridge is the browser/CLI integration, not the
@@ -821,9 +866,10 @@ pub fn start(app: App) -> Result<()> {
                         break;
                     }
                     set_pipe_wait_mode(pipe.0, false);
-                    let _ = process_pipe_client(&app, pipe.0);
+                    if process_pipe_client(&app, pipe.0).is_ok() {
+                        wait_until_client_closes(pipe.0);
+                    }
                     unsafe {
-                        FlushFileBuffers(pipe.0);
                         DisconnectNamedPipe(pipe.0);
                     }
                 }
@@ -989,6 +1035,7 @@ fn public_snapshot(mut snapshot: AppSnapshot) -> AppSnapshot {
                 *value = url.into();
             }
         }
+        job.request.original_url = None;
         job.request.page_url = None;
         job.request.top_page_url = None;
         job.request.referer = None;
@@ -1063,6 +1110,9 @@ fn validate_browser_headers(headers: &std::collections::BTreeMap<String, String>
 
 fn validate_browser_add(request: &mut crate::model::AddRequest) -> Result<()> {
     validate_http_url(&request.url)?;
+    if let Some(original) = &request.original_url {
+        validate_http_url(original)?;
+    }
     if let Some(referer) = &request.referer {
         validate_http_url(referer)?;
     }
@@ -1283,6 +1333,16 @@ fn spawn_background(paths: &AppPaths) -> Result<()> {
         "SSDownload çalıştırılabilir dosyası bulunamadı",
         "The SSDownload executable was not found",
     ))?;
+    // A caller that captures this process's output reads until the last copy of the pipe closes,
+    // so the desktop must not inherit one.
+    for stream in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+        unsafe {
+            let handle = GetStdHandle(stream);
+            if !handle.is_null() && handle != INVALID_HANDLE_VALUE {
+                SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0);
+            }
+        }
+    }
     let mut command = Command::new(executable);
     command
         .arg("--background")
@@ -1313,12 +1373,12 @@ fn spawn_background(paths: &AppPaths) -> Result<()> {
 /// Runs the side-effect-free readiness handshake every action shares, starting the desktop
 /// instance when nothing answers yet. Retries here only transmit requests without an action,
 /// so a handoff sent through `send_browser_media` is still written at most once.
-fn ensure_desktop_ready(paths: &AppPaths) -> Result<BridgeResponse> {
+pub fn ensure_desktop_ready(paths: &AppPaths) -> Result<BridgeResponse> {
     match transact(paths, None) {
         Ok(response) => Ok(response),
         Err(first_error) => {
             spawn_background(paths)?;
-            let deadline = Instant::now() + Duration::from_secs(8);
+            let deadline = Instant::now() + START_PATIENCE;
             loop {
                 match transact(paths, None) {
                     Ok(response) => return Ok(response),
@@ -1786,6 +1846,63 @@ pub fn register(executable: &Path, paths: &AppPaths) -> Result<()> {
     Ok(())
 }
 
+/// Registers this copy with the browsers when the one they know is gone, as after its folder was
+/// moved or deleted. A registration that leads to a program is left alone, and so is a user who
+/// has none.
+pub fn repair_registration(app: &App) {
+    let app = app.clone();
+    let repair = move || {
+        let hkcu = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER);
+        let manifests: Vec<PathBuf> = registry_locations()
+            .iter()
+            .filter_map(|(location, _)| {
+                let key = hkcu.open_subkey(location).ok()?;
+                key.get_value::<String, _>("").ok().map(PathBuf::from)
+            })
+            .collect();
+        if !registration_is_stale(&manifests) {
+            return;
+        }
+        let outcome = std::env::current_exe()
+            .map_err(anyhow::Error::from)
+            .and_then(|executable| register(&executable, app.paths()));
+        crate::logging::record(match outcome {
+            Ok(()) => crate::logging::Event::info("bridge.registration_repaired")
+                .outcome(crate::logging::Outcome::Ok),
+            Err(error) => crate::logging::Event::warn("bridge.registration_repaired")
+                .outcome(crate::logging::Outcome::Failed)
+                .detail(format!("{error:#}")),
+        });
+    };
+    // The registered program can be on a drive that takes long to answer.
+    let started = thread::Builder::new()
+        .name("browser-registration".into())
+        .spawn(repair);
+    if let Err(error) = started {
+        crate::logging::record(
+            crate::logging::Event::warn("bridge.registration_repaired")
+                .outcome(crate::logging::Outcome::Failed)
+                .detail(error.to_string()),
+        );
+    }
+}
+
+/// Whether browsers have manifests of the native host and none of them names a program that
+/// exists.
+fn registration_is_stale(manifests: &[PathBuf]) -> bool {
+    let names_a_program = |manifest: &PathBuf| {
+        std::fs::read(manifest)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+            .is_some_and(|manifest| {
+                manifest["path"]
+                    .as_str()
+                    .is_some_and(|program| Path::new(program).is_file())
+            })
+    };
+    !manifests.is_empty() && !manifests.iter().any(names_a_program)
+}
+
 /// Removes all per-user Native Messaging registrations and generated manifests.
 pub fn unregister(executable: &Path, paths: &AppPaths) -> Result<()> {
     std::fs::create_dir_all(manifest_root())?;
@@ -1870,6 +1987,7 @@ mod tests {
         Action, AddRequest, BridgeResponse, ExternalSubtitle, InspectRequest, ScopedCookie,
         SourceIdentity,
     };
+    use windows_sys::Win32::Storage::FileSystem::FlushFileBuffers;
 
     #[test]
     fn browser_handoffs_accept_bounded_page_markup_and_refuse_a_larger_one() {
@@ -1959,6 +2077,7 @@ mod tests {
         let app = App::open(paths).unwrap();
         let add = |name: &str, top_page_url: Option<&str>| AddRequest {
             url: format!("https://files.example/{name}.zip"),
+            original_url: Some(format!("https://files.example/get/{name}?key=SECRET")),
             kind: crate::model::DownloadKind::File,
             page_url: Some("https://player.example/embed/frame.html".into()),
             top_page_url: top_page_url.map(Into::into),
@@ -1991,18 +2110,18 @@ mod tests {
             .media
             .is_some_and(|media| media.analysed_url.is_none()));
         assert_eq!(browser.jobs.len(), 2);
-        assert!(browser
-            .jobs
-            .iter()
-            .all(|job| job.request.page_url.is_none() && job.request.top_page_url.is_none()));
-        assert!(
-            !serde_json::to_value(AddRequest::default())
-                .unwrap()
-                .as_object()
-                .unwrap()
-                .contains_key("top_page_url"),
-            "a request without the field serializes as it always did"
-        );
+        assert!(browser.jobs.iter().all(|job| {
+            job.request.page_url.is_none()
+                && job.request.top_page_url.is_none()
+                && job.request.original_url.is_none()
+        }));
+        let without = serde_json::to_value(AddRequest::default()).unwrap();
+        for field in ["top_page_url", "original_url"] {
+            assert!(
+                without.get(field).is_none(),
+                "a request without {field} serializes as it always did"
+            );
+        }
         app.shutdown();
         std::fs::remove_dir_all(root).ok();
     }
@@ -2226,6 +2345,12 @@ mod tests {
         local_subtitle.external_subtitles[0].url = "file:///C:/secret.txt".into();
         assert!(validate_browser_add(&mut local_subtitle).is_err());
 
+        let mut redirected = valid();
+        redirected.original_url = Some("https://example.test/get/1".into());
+        assert!(validate_browser_add(&mut redirected).is_ok());
+        redirected.original_url = Some("file:///C:/secret.txt".into());
+        assert!(validate_browser_add(&mut redirected).is_err());
+
         let mut local_referer = valid();
         local_referer.external_subtitles[0].referer = Some("ftp://example.test/".into());
         assert!(validate_browser_add(&mut local_referer).is_err());
@@ -2431,6 +2556,83 @@ mod tests {
         );
         assert!(!app.quit_requested());
         drop(holder);
+    }
+
+    #[test]
+    fn a_registration_is_stale_once_no_manifest_names_a_program_that_exists() {
+        let root =
+            std::env::temp_dir().join(format!("ssdownload-bridge-stale-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let program = root.join("ssdownload.exe");
+        std::fs::write(&program, b"program").unwrap();
+        let manifest = |name: &str, program: &Path| {
+            let file = root.join(name);
+            let body = firefox_manifest_json(program.to_str().unwrap());
+            std::fs::write(&file, body.to_string()).unwrap();
+            file
+        };
+        let live = manifest("live.json", &program);
+        let moved = manifest("moved.json", &root.join("moved").join("ssdownload.exe"));
+        let deleted = root.join("deleted.json");
+
+        assert!(!registration_is_stale(&[]), "nothing is registered");
+        assert!(!registration_is_stale(&[moved.clone(), live.clone()]));
+        assert!(registration_is_stale(&[moved, deleted]));
+        std::fs::remove_file(&program).unwrap();
+        assert!(registration_is_stale(&[live]));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Without administrator rights Windows refuses to open the System process, as it refuses an
+    /// instance that has them; with them the process turns out to be another user's.
+    #[test]
+    fn a_server_that_may_not_be_looked_at_is_explained() {
+        const SYSTEM_PROCESS: u32 = 4;
+        match same_user_process(SYSTEM_PROCESS) {
+            Ok(ours) => assert!(!ours),
+            Err(error) => {
+                assert!(
+                    format!("{error:#}").contains(elevated_instance_text()),
+                    "{error:#}"
+                );
+            }
+        }
+    }
+
+    /// As many clients as there are workers send a request and never read the answer.
+    #[test]
+    fn clients_that_never_read_their_answer_do_not_silence_the_bridge() {
+        let paths = pipe_test_paths();
+        let app = App::open(paths.clone()).unwrap();
+        start(app.clone()).unwrap();
+        let request = serde_json::to_vec(&WireRequest {
+            version: PROTOCOL_VERSION,
+            action: Some(Action::Status),
+        })
+        .unwrap();
+        let silent: Vec<OwnedHandle> = (0..PIPE_WORKERS)
+            .map(|_| {
+                let pipe = connect_pipe(&paths).unwrap();
+                write_message(pipe.0, &request).unwrap();
+                pipe
+            })
+            .collect();
+
+        let deadline = Instant::now() + 6 * PIPE_IO_TIMEOUT;
+        let answer = loop {
+            match send(&paths, &Action::Status) {
+                Ok(answer) => break Some(answer),
+                Err(_) if Instant::now() < deadline => {}
+                Err(_) => break None,
+            }
+        };
+        assert!(
+            answer.is_some_and(|answer| answer.ok),
+            "every worker waits for a client that does not read"
+        );
+        drop(silent);
+        app.shutdown();
+        std::fs::remove_dir_all(&paths.base_dir).ok();
     }
 
     #[test]

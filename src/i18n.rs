@@ -227,6 +227,15 @@ pub fn right_to_left() -> bool {
     language() == Language::Arabic
 }
 
+/// `value` with one decimal place, after the decimal sign of the active language.
+pub fn decimal(value: f64) -> String {
+    let text = format!("{value:.1}");
+    match language() {
+        Language::English | Language::Arabic | Language::Chinese => text,
+        _ => text.replace('.', ","),
+    }
+}
+
 /// The active wording of a Turkish/English pair. The other languages look the English text up
 /// in their catalog and keep it where the catalog has no translation.
 pub fn ui(tr: &'static str, en: &'static str) -> &'static str {
@@ -397,6 +406,18 @@ mod tests {
             "Azerbaijani is not Turkish"
         );
         assert_eq!(language_of_langid(0x0411), "en", "Japanese is not offered");
+    }
+
+    #[test]
+    fn a_number_has_one_place_after_the_decimal_sign_of_the_language() {
+        for info in &LANGUAGES {
+            let expected = match info.code {
+                "en" | "ar" | "zh" => ["1.5", "1023.9", "2.0"],
+                _ => ["1,5", "1023,9", "2,0"],
+            };
+            let shown = with_language(info.code, || [1.5, 1023.94, 2.0].map(decimal));
+            assert_eq!(shown, expected, "{}", info.code);
+        }
     }
 
     #[test]

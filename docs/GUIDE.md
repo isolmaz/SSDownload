@@ -45,7 +45,7 @@ Its text (button, popup, menus and messages) is in the app's ten languages and f
 - **Video button menu:** the arrow at the right end of the button on a video opens **Hide on this video** (**Hide on this audio** on an audio player), **Hide on this page** and **Hide on this site**. The first two last until the page is reloaded or left. The site choice is the popup's **Hide the button on this site**, where it is turned back on. The site is the one in the address bar, also for a player that another site provides. With the keyboard, Tab reaches the button and its arrow; in the menu, the arrow keys move and Esc closes it.
 - **After an update of the extension:** a page that was already open keeps its button, but pressing it only says that the page needs a reload. Reload the page to use the button again.
 - **Extension without the app** (installed from the store first, or on a computer without the app): it adds no video button and no context entries and takes over no downloads; browser downloads continue as usual. A fresh install that finds no app opens a welcome page once. The page says the extension needs the free Windows app and has a button to its download page. The popup then shows only **The SSDownload app is required**, the two setup steps and **Download the app**; once the app answers, the normal popup is back. SSDownload itself runs on Windows only.
-- **Connection problems:** if the browser cannot connect, update the side the message names (see **Recovery**) and register the copy you use (`register-native-host.cmd` or reinstall). The app and the extension work together while they speak the same bridge protocol and capability version; their version numbers play no part.
+- **Connection problems:** if the browser cannot connect, update the side the message names (see **Recovery**) and register the copy you use (`register-native-host.cmd` or reinstall). When the registered copy no longer exists, as after its folder was moved, the next copy you start registers itself. An app that runs as administrator cannot be reached by a browser or a start without those rights; the message says so. The app and the extension work together while they speak the same bridge protocol and capability version; their version numbers play no part.
 - **A video in a frame:** the address of a player page inside another page is sometimes one the media tool cannot use (it answers `Unsupported URL`) while the page that embeds the player is. For a video in a frame, the extension therefore sends the tab's address beside the frame's (the request field `top_page_url`). It does so only when that frame is the one frame of the tab that holds a player, an embed or a sign of a player (a player container or player script in a frame where no video has a source, plays or was played). With another such frame, the page could answer with that other video, so nothing is sent.
   - When the media tool does not support the frame's address and the request names the page, the app analyses the page once and uses this analysis for the download. The picker then names the page's host (**Analyzed page**) beside the source.
   - Any other failure is shown as it is and not retried. So is the failure for a request without a top page: the page a media address or an embed was handed over from is never analysed in its place, because the tool could answer with another video of that page.
@@ -192,6 +192,7 @@ The Firefox add-on (`ssdownload@ssdownload.local`) uses the same extension code 
   - **Minimize** turns the window into a small card whose expand button opens it again, and **Keep on top** keeps it above other windows. No button is the default one, so Enter does nothing there.
 - **Mini panel and completion card:** **Downloads → Mini panel** (or the tray) opens a small list of active downloads that can be pinned on top. A finished download shows a card with **Open** and **Show in folder**. A card never takes the focus when it appears. Click the card anywhere but on a button to use the keyboard on it: Tab and Shift+Tab move between its buttons, Enter or Space presses one and Esc closes the card. A completion card stays while the pointer is on it or one of its buttons has the keyboard focus, and goes after its time otherwise. Its buttons have names for screen readers, and it follows the colour scheme, mirrors in right-to-left languages and uses the system colours in high contrast.
 - **Window position:** the main window opens where and as you left it, maximized or not. A window that starts in the tray (`--background`) takes that place when it is shown for the first time.
+- **Site explorer:** a scan ends when its window closes or another scan starts, and links can be added from the newest scan only.
 - **Tray:** progress on the icon; the menu has open SSDownload, the mini panel, new download, add from clipboard, batch download, pause/resume all, speed-limit presets, shut down when done, a one-hour quiet mode, the download folder, updates, Settings and Exit.
 - **Disk space and sleep:** a job that is about to start is paused with a message when its disk has less than 256 MiB (or less than the remaining size) free beyond what the running downloads still need on it; resume it after freeing space. Windows is kept awake while downloads run, in the app or in a browser transfer, and while one waits for an automatic retry or for the connection to come back (the display may still sleep).
 - **Metered connection and Battery saver:** two guards in **Settings → Behaviour**, both off by default, hold the whole queue. **Hold downloads on a metered connection** applies while Windows reports the connection as metered (a fixed or variable cost, roaming or a used-up data allowance). **Hold downloads while Windows Battery saver is on** applies while Windows has Battery saver on (Energy saver in recent Windows 11 versions); it starts at the charge level set in Windows, so the app has no threshold of its own.
@@ -312,27 +313,40 @@ The Basic level shows only **General**, with the concurrent jobs and connections
   An analysis and a download that end in the same output get the same refusal code, and an output that answers 403 and also reads as a refusal is `SSD-MED-007`. The text of a failed download names the stage that failed.
 - Logs live in `<profile>\logs\`: `events-YYYYMMDD.jsonl` and `ssdownload-YYYYMMDD.log`, rotating at 5 MB with five kept and removed after 30 days, plus per-job timelines in `logs\jobs\`. The words the app writes into a log line itself (`state=`, `phase=`, `file=`, `bytes=` and the like) are English in every interface language; the text of an error stays in the language the app showed it in. A job's timeline has one `job.stage` line for every change of its state or phase (downloading media, processing, retrying, completing), and none for a count or a percentage that moves inside a phase. The browser connection appends its refusals to the same files (channel `native-host`) and leaves rotation to the app; it writes nothing when it cannot read the profile settings.
 - URLs are logged without credentials, query or fragment. With **Log site names** off, site names are hidden as well, also in error messages that repeat the download's site or name a host after `host:`, `host=` or `connect to`.
-- **Report problem** (on a failed analysis or job) and **Tools → Diagnostics** write a local folder and ZIP. Nothing is uploaded; look through it before sharing it in an issue. A **Report problem** folder can include the failing page's markup as `sayfa.html`, unredacted: the copy the browser handed over or, without one, the page read once by the app (address without query or fragment, no cookies, credentials or referer). It is stored as inert escaped text in a script-free document, not as executable HTML.
+- **Report problem** (on a failed analysis or job) and **Tools → Diagnostics** write a local folder and ZIP with the newest four files of each log and the newest 50 job timelines, without the browser extension's lines about sites that none of the downloads in the list is from. Nothing is uploaded; look through it before sharing it in an issue. A **Report problem** folder can include the failing page's markup as `sayfa.html`, unredacted: the copy the browser handed over or, without one, the page read once by the app (address without query or fragment, no cookies, credentials or referer). It is stored as inert escaped text in a script-free document, not as executable HTML.
 
 ## Command line
 
-`ssdownload-cli.exe` (next to `ssdownload.exe`) forwards commands to the running app and prints JSON for scripts. `ssdownload-cli --help` lists everything:
+`ssdownload-cli.exe` (next to `ssdownload.exe`) forwards commands to the app and prints JSON for scripts. The JSON is plain ASCII (other characters as `\uXXXX`), so Windows PowerShell and any UTF-8 reader get the same text. `ssdownload-cli --help` lists everything:
 
 | Command | Purpose |
 |---|---|
-| `--add URL [--kind auto\|file\|video\|audio] [--output DIR] [--name FILE]` | Queue a download; also `--connections 1..16`, `--sha256 HEX`, `--container mp4\|mkv`, `--max-height 1080`, `--format ID`, `--audio-format best\|mp3\|m4a\|opus\|flac`, `--subtitle LANG`, `--playlist`, `--referer URL`, `--start-at TIME`, `--request-id ID` (repeating it returns the same job) |
+| `--add URL [--kind auto\|file\|video\|audio] [--output DIR] [--name FILE]` | Queue a download. A relative `--output` starts at the folder you call from. Repeat `--add`, or list bare addresses, to queue several with the same options; also `--connections 1..16`, `--sha256 HEX`, `--container mp4\|mkv`, `--max-height 1080`, `--format ID`, `--audio-format best\|mp3\|m4a\|opus\|flac`, `--subtitle LANG`, `--playlist`, `--referer URL`, `--start-at TIME`, `--request-id ID` (repeating it returns the same job) |
+| `--wait` with `--add` or `--request-json` | Return when every download of the call has ended, with its result as the exit code and the jobs in `snapshot.jobs`. A download ends when it completes, fails, is cancelled or removed, or waits for **Refresh source address**; a paused one keeps the call waiting |
 | `--request-json FILE`, `--action-json FILE` | Queue a download from an AddRequest JSON file; run an action JSON file (for example a site crawl) |
 | `--inspect URL` | Print the media analysis as JSON |
 | `--status [--status-offset 0 --status-limit 100]` | Paged queue status |
 | `--pause ID`, `--resume ID`, `--remove ID [--delete-file]`, `--pause-all`, `--resume-all`, `--clear-completed` | Queue control |
 | `--diagnose [--diagnose-hours 24]` | Event log summary |
-| `--set-settings FILE` | Save the settings from a Settings JSON file |
+| `--get-settings` | Print the settings as JSON, without the passwords |
+| `--set-settings FILE` | Change the settings a JSON file names and keep all others. A list (queues, folder rules, site logins) replaces the whole list; a login or proxy without `password` keeps the saved one; an unknown key is refused and nothing changes |
 | `--install-tools [--update-tools]` | Install or refresh the verified media tools |
 | `--setup-tools` | Install missing media tools without starting the app (used by the installer) |
 | `--register-host`, `--unregister-host` | Browser connection registration |
 | `--remove-extension-policies`, `--browser-setup` | Remove the force-install policy that versions up to 1.6.1 wrote; open the browser setup page |
-| `--enable-autostart`, `--disable-autostart` | Start with Windows |
+| `--enable-autostart`, `--disable-autostart` | Start with Windows. An entry switched off in Task Manager counts as off, also in Settings, and enabling it here or there switches it on again |
 | `--background`, `--data-dir DIR`, `--debug`, `--quit`, `--version` | Start options |
+
+- **Files:** a `FILE` can be `-` for standard input. UTF-8 (with or without a byte order mark) and UTF-16 with one are read, so files that Windows PowerShell writes work.
+- **Starting the app:** a command that adds or changes something starts the app in the background when it is not running. `--status`, `--get-settings`, `--pause`, `--pause-all` and `--quit` never start it.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Done |
+| 1 | Failed: a wrong option, an unreadable file, or an app that does not answer |
+| 2 | The app refused the command; `message` says why |
+| 3 | The command needs the running app, and it is not running |
+| 4 | A download that `--wait` waited for did not complete; `message` names the first one |
 
 ## Data and uninstall
 
