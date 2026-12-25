@@ -507,7 +507,7 @@ struct Finished<'a> {
     entries: Entries,
     /// The entries that were recorded live; the empty text stands for a job of one stream.
     recorded: BTreeSet<String>,
-    /// The names to publish files of a recording under whose own name is not the one.
+    /// The names to publish the files of a recording under.
     names: BTreeMap<PathBuf, String>,
     /// Why the tool left entries out.
     errors: Vec<String>,
@@ -1434,7 +1434,9 @@ fn publish_files(
             true => number_of(&name).to_owned(),
             false => String::new(),
         };
-        if is_set_aside(&file) {
+        // A run that the tool ended by itself is a file like any other, set aside or not.
+        let raw = is_part(&name) || is_copy(&name);
+        if raw && is_set_aside(&file) {
             missing.remove(&number);
             unchecked.extend(names.get(&path).cloned());
             passed.insert(path);

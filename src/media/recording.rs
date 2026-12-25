@@ -265,12 +265,12 @@ pub(super) fn entry_of(name: &str) -> &str {
     name.split_once(" - ").map_or("", |(number, _)| number)
 }
 
-fn is_part(name: &str) -> bool {
+pub(super) fn is_part(name: &str) -> bool {
     name.ends_with(".part")
 }
 
 /// Whether the file is the copy `copy_run` makes of a run.
-fn is_copy(name: &str) -> bool {
+pub(super) fn is_copy(name: &str) -> bool {
     name.ends_with(CUT_SHORT) || name.ends_with(WHOLE)
 }
 
@@ -743,8 +743,7 @@ pub(super) fn finished_entries(
 /// The files that `join_recording` made of the runs.
 #[derive(Debug, Default)]
 pub(super) struct Recording {
-    /// The names to publish files under whose own name is not the one: a file that is saved as it
-    /// was recorded, and every file of a stream that did not become one file.
+    /// The name every file of a recording is published under.
     pub(super) names: BTreeMap<PathBuf, String>,
     /// What the user has to know of the files.
     pub(super) warnings: Vec<String>,
@@ -767,23 +766,24 @@ pub(super) fn join_recording(
     let _ = fs::remove_dir_all(&joined);
     let mut entries = recorded_runs(&workspace, job.request, run)?;
     let mut to_join = 0;
+    let mut recording = Recording::default();
     for runs in entries.values_mut() {
         keep_longest_from_start(runs);
         match runs.as_slice() {
             [run] if job.request.kind != DownloadKind::Audio && run.finished_file().is_some() => {
-                *last = run.finished_file().cloned();
-                let reported = |path: &PathBuf| {
-                    last.as_ref().and_then(|last| last.file_name()) == path.file_name()
-                };
-                if !completed.iter().any(reported) {
-                    completed.extend(last.clone());
-                }
+                let (name, path) = run.files[0].clone();
+                let reported = completed
+                    .iter()
+                    .find(|reported| reported.file_name() == path.file_name());
+                let path = reported.cloned().unwrap_or(path);
+                completed.insert(path.clone());
+                recording.names.insert(path.clone(), name);
+                *last = Some(path);
                 runs.clear();
             }
             _ => to_join += runs.iter().map(Run::bytes).sum::<u64>(),
         }
     }
-    let mut recording = Recording::default();
     if to_join > 0 {
         fs::create_dir_all(&joined)?;
         crate::output::require_space(&joined, to_join)?;
@@ -800,12 +800,11 @@ pub(super) fn join_recording(
             }
             for (number, files) in (1..).zip(parts) {
                 for (path, end) in files {
-                    if several {
-                        let name = format!("{stem} - part {number}{end}");
-                        recording.names.insert(path.clone(), name);
-                    } else if is_set_aside(&path) {
-                        recording.names.insert(path.clone(), format!("{stem}{end}"));
-                    }
+                    let name = match several {
+                        true => format!("{stem} - part {number}{end}"),
+                        false => format!("{stem}{end}"),
+                    };
+                    recording.names.insert(path.clone(), name);
                     completed.insert(path.clone());
                     *last = Some(path);
                 }
