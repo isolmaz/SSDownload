@@ -358,11 +358,6 @@
     }
   }
 
-  async function completePause(state, reason) {
-    await transferCommand({ operation: "pause", id: state.jobId, token: state.token });
-    await recordPause(state, reason);
-  }
-
   async function recordPause(state, reason, automatic = false) {
     state.paused = true;
     state.stopping = false;
@@ -377,7 +372,8 @@
     if (!state || state.paused) return;
     await abortContent(state, reason);
     await endTrackedRequests(state);
-    await completePause(state, reason);
+    await transferCommand({ operation: "pause", id: state.jobId, token: state.token });
+    await recordPause(state, reason);
   }
 
   // For a page that has stopped and ended its requests. The desktop ends a transfer by itself when
@@ -401,7 +397,7 @@
     for (const state of jobs.values()) {
       if (state.paused || !state.stopping) continue;
       try {
-        await abortAndPause(state, state.reason || t("relayRestarted"));
+        await pauseWithoutHost(state, state.reason || t("relayRestarted"));
       } catch (error) {
         state.stopping = true;
         state.reason = t("relayStopUnverified", String(error?.message || error)).slice(0, 500);
@@ -588,7 +584,8 @@
     if (message.command === "pause" || message.command === "cancel") {
       const state = jobs.get(message.jobId);
       if (!state) return {ok:true,state:"inactive"};
-      if (state.paused && state.autoResume) {
+      // The desktop holds no transfer of a paused job, so there is nothing to stop there.
+      if (state.paused) {
         state.autoResume = false;
         state.reason = message.command === "cancel" ? t("relayUserCancelled") : t("relayUserPaused");
         if (message.command === "cancel") jobs.delete(state.jobId);
@@ -626,7 +623,7 @@
     // Unlike native/service-worker death, this is browser-confirmed request termination.
     state.stopping = true;
     await endTrackedRequests(state);
-    await completePause(state, reason);
+    await settlePause(state, reason);
   }
 
   function tabJobs(tabId) { return [...jobs.values()].filter(state => state.tabId === tabId); }
@@ -669,7 +666,7 @@
           if (!await documentGone(state)) { await saveJobs().catch(() => {}); return; }
           try {
             await endTrackedRequests(state);
-            await completePause(state, reason);
+            await settlePause(state, reason);
             if (jobs.get(state.jobId) === state) jobs.delete(state.jobId);
             await saveJobs();
           } catch (stopError) {
