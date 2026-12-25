@@ -2581,7 +2581,7 @@ mod tests {
 
     #[test]
     fn a_mirrored_card_mirrors_its_controls() {
-        in_each_theme(|in_modern| {
+        in_each_theme(|_| {
             let places = |card: &Fixture| unsafe {
                 let mut frame: RECT = zeroed();
                 GetWindowRect(card.hwnd, &mut frame);
@@ -2595,9 +2595,9 @@ mod tests {
                     .collect();
                 (frame.right - frame.left, places)
             };
-            // A Modern button is as wide as its label, so the card it is compared to
-            // reads the same language.
-            let plain = with_card_in(if in_modern { "ar" } else { "en" }, jobs, 96, false, places);
+            // A button is as wide as its label, so the card it is compared to reads the same
+            // language.
+            let plain = with_card_in("ar", jobs, 96, false, places);
             let mirrored = with_card_in("ar", jobs, 96, true, places);
             let width = plain.0;
             assert_eq!(width, mirrored.0, "the card is as wide as before");
