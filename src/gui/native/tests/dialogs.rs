@@ -244,14 +244,15 @@ unsafe fn nameless_fields(dialog: &HiddenDialog) -> Vec<i32> {
     nameless
 }
 
-#[test]
-fn every_field_of_every_dialog_has_a_name_for_screen_readers() {
+/// A dialog's title and what opens it.
+pub(super) type Opened = (&'static str, fn() -> DialogKind);
+
+pub(super) fn every_dialog() -> [Opened; 16] {
     let simple = || settings_kind(UiMode::Simple);
     let advanced = || settings_kind(UiMode::Advanced);
     let playlist = || DialogKind::Progress(ProgressFields::new(vec!["a".into(), "b".into()]));
     let wizard = || wizard_kind(false);
-    type Opened = (&'static str, fn() -> DialogKind);
-    let kinds: [Opened; 16] = [
+    [
         ("New download", add_kind),
         ("Settings, basic", simple),
         ("Settings, advanced", advanced),
@@ -268,25 +269,34 @@ fn every_field_of_every_dialog_has_a_name_for_screen_readers() {
         ("Rename", rename_kind),
         ("Site logins", logins_kind),
         ("Download", playlist),
-    ];
+    ]
+}
+
+/// Lays the dialog out with everything it can show.
+pub(super) unsafe fn unfold(dialog: &HiddenDialog) {
+    match &mut (*dialog.raw).kind {
+        DialogKind::Media(f) => {
+            show_media_form(f);
+            f.advanced = true;
+        }
+        DialogKind::Add(f) => f.advanced = true,
+        DialogKind::Progress(f) => toggle_job_details(dialog.hwnd, f),
+        _ => {}
+    }
+    layout_dialog(&*dialog.raw);
+}
+
+#[test]
+fn every_field_of_every_dialog_has_a_name_for_screen_readers() {
     let mut wrong: Vec<String> = Vec::new();
-    for (title, kind) in kinds {
+    for (title, kind) in every_dialog() {
         for in_modern in [false, true] {
             wrong.extend(on_private_desktop(|| {
                 crate::i18n::with_language("en", || unsafe {
                     OleInitialize(null());
                     set_modern(in_modern);
                     let dialog = HiddenDialog::seeded(kind(), 760, 620, |_| {});
-                    match &mut (*dialog.raw).kind {
-                        DialogKind::Media(f) => {
-                            show_media_form(f);
-                            f.advanced = true;
-                        }
-                        DialogKind::Add(f) => f.advanced = true,
-                        DialogKind::Progress(f) => toggle_job_details(dialog.hwnd, f),
-                        _ => {}
-                    }
-                    layout_dialog(&*dialog.raw);
+                    unfold(&dialog);
                     ShowWindow(dialog.hwnd, SW_SHOWNOACTIVATE);
                     let tabs = GetDlgItem(dialog.hwnd, S_TABS);
                     let pages = SendMessageW(tabs, TCM_GETITEMCOUNT, 0, 0).max(1) as usize;
@@ -687,6 +697,8 @@ fn the_folder_new_download_offers_wins_over_the_rules_once_the_user_puts_it_in()
         let chosen = Some(PathBuf::from(&offered));
         type_over(f.dir, &offered);
         assert_eq!(folder(), chosen, "modern {in_modern}: typed");
+        // `set_text` writes nothing that the field holds already.
+        set_text(f.dir, "");
         set_text(f.dir, &offered);
         assert_eq!(folder(), None, "modern {in_modern}: offered anew");
         put_folder(f.dir, Path::new(&offered));

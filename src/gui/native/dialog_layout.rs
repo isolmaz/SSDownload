@@ -2226,21 +2226,6 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
     };
     let offset = dlg.scroll_y.get().clamp(0, (h - actual_height).max(0));
     dlg.scroll_y.set(offset);
-    let info = SCROLLINFO {
-        cbSize: size_of::<SCROLLINFO>() as u32,
-        fMask: SIF_RANGE | SIF_PAGE | SIF_POS,
-        nMin: 0,
-        nMax: h - 1,
-        nPage: actual_height.max(1) as u32,
-        nPos: offset,
-        nTrackPos: 0,
-    };
-    // Setting the range shows a hidden bar, and the call below hides it again in the dark
-    // scheme: the client area would be resized twice, and the dialog laid out twice inside this
-    // layout. Dark mode keeps the bar hidden, so it never sets a range.
-    if !dialog_is_dark(dlg) {
-        SetScrollInfo(dlg.hwnd, SB_VERT, &info, 1);
-    }
     // The themed scroll bar has no dark form, and the compacted pages fit, so
     // the bar only shows when there is really something to scroll.
     let overflows = h > actual_height;
@@ -2264,7 +2249,21 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
     if dlg.layout_pass.get() != pass {
         return;
     }
-    if dialog_is_dark(dlg) {
+    if !dialog_is_dark(dlg) {
+        // After the bar is shown or hidden: once the theme of the window has changed, setting the
+        // range first marks a hidden bar as shown but gives it no room, and showing it then does
+        // nothing. A later change of the frame would then resize a page that is painted already.
+        let info = SCROLLINFO {
+            cbSize: size_of::<SCROLLINFO>() as u32,
+            fMask: SIF_RANGE | SIF_PAGE | SIF_POS,
+            nMin: 0,
+            nMax: h - 1,
+            nPage: actual_height.max(1) as u32,
+            nPos: offset,
+            nTrackPos: 0,
+        };
+        SetScrollInfo(dlg.hwnd, SB_VERT, &info, 1);
+    } else {
         let mut client: RECT = zeroed();
         if GetClientRect(dlg.hwnd, &mut client) != 0 {
             let strip = RECT {
