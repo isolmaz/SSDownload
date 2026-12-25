@@ -129,6 +129,7 @@ static AR: &[(&str, &str)] = &[
     ("App and extension bridge protocol or capability versions differ", "يختلف بروتوكول الجسر أو إصدار الإمكانات بين التطبيق والإضافة"),
     ("Apply", "تطبيق"),
     ("Archives", "الأرشيفات"),
+    ("Ask for the folder of downloads from the browser", "السؤال عن مجلد التنزيلات القادمة من المتصفح"),
     ("Audio", "الصوت"),
     ("Audio - audio only from pages and links", "الصوت - الصوت فقط من الصفحات والروابط"),
     ("Audio conversion format:", "تنسيق تحويل الصوت:"),
@@ -161,6 +162,9 @@ static AR: &[(&str, &str)] = &[
     ("Cancellable countdown (seconds):", "العد التنازلي القابل للإلغاء (بالثواني):"),
     ("Cancellation requested.", "تم طلب الإلغاء."),
     ("Cancelled", "أُلغي"),
+    ("Cha&nge folder...", "ت&غيير المجلد..."),
+    ("Change folder...", "تغيير المجلد..."),
+    ("Changing its folder", "جارٍ تغيير مجلده"),
     ("Check for updates at startup (at most once a day)", "التحقق من التحديثات عند بدء التشغيل (مرة واحدة في اليوم كحد أقصى)"),
     ("Check for updates now...", "التحقق من التحديثات الآن..."),
     ("Check for updates...", "التحقق من التحديثات..."),
@@ -168,6 +172,7 @@ static AR: &[(&str, &str)] = &[
     ("Check interval (minutes):", "فترة التحقق (بالدقائق):"),
     ("Check now", "تحقّق الآن"),
     ("Checking release information…", "جارٍ التحقق من معلومات الإصدار…"),
+    ("Choose a .exe program with its full path for finished files.", "اختر برنامج .exe بمساره الكامل للملفات المكتملة."),
     ("Choose an absolute download directory.", "اختر مجلد تنزيل بمسار كامل."),
     ("Choose file, video or audio rather than automatic for a folder rule.", "اختر ملفًا أو فيديو أو صوتًا بدلًا من التلقائي لقاعدة المجلد."),
     ("Choose format and resolution", "اختر التنسيق والدقة"),
@@ -282,6 +287,7 @@ static AR: &[(&str, &str)] = &[
     ("Enable experimental browser transfer: memory and integrity limits apply to large files", "تفعيل النقل التجريبي عبر المتصفح: تنطبق حدود الذاكرة والسلامة على الملفات الكبيرة"),
     ("End (HH:MM):", "إلى (HH:MM):"),
     ("End:", "النهاية:"),
+    ("Enter a host, file types or a download type for the folder rule.", "أدخل مضيفًا أو أنواع ملفات أو نوع تنزيل لقاعدة المجلد."),
     ("Enter a single URL to download a video.", "أدخل عنوان URL واحدًا لتنزيل الفيديو."),
     ("Enter a valid HTTP/HTTPS URL for the external subtitle.", "أدخل عنوان URL صالحًا بصيغة HTTP أو HTTPS للترجمة الخارجية."),
     ("Enter a valid URL", "أدخل عنوان URL صالحًا"),
@@ -297,7 +303,7 @@ static AR: &[(&str, &str)] = &[
     ("Event log", "سجل الأحداث"),
     ("Event log:", "سجل الأحداث:"),
     ("Ex&port list...", "ت&صدير القائمة..."),
-    ("Exact host:", "المضيف الدقيق:"),
+    ("Exact host (empty = every host):", "المضيف الدقيق (فارغ = كل مضيف):"),
     ("Exactly one audio track can be selected for audio-only output.", "يمكن اختيار مسار صوتي واحد فقط عند إخراج الصوت وحده."),
     ("Exit", "خروج"),
     ("Expand", "توسيع"),
@@ -324,6 +330,7 @@ static AR: &[(&str, &str)] = &[
     ("File name:", "اسم الملف:"),
     ("File size:", "حجم الملف:"),
     ("File type:", "نوع الملف:"),
+    ("File types (zip, pdf; empty = all):", "أنواع الملفات (zip, pdf؛ فارغ = الكل):"),
     ("File types to take over:", "أنواع الملفات المراد اعتراضها:"),
     ("Filter", "عامل التصفية"),
     ("Finish live recordin&g and keep it", "إن&هاء التسجيل المباشر والاحتفاظ به"),
@@ -383,6 +390,7 @@ static AR: &[(&str, &str)] = &[
     ("Invalid tool destination", "وجهة الأداة غير صالحة"),
     ("Invalid tools operation id", "معرّف عملية الأدوات غير صالح"),
     ("Invalid video format or resolution preference", "تفضيل تنسيق الفيديو أو الدقة غير صالح"),
+    ("Its arguments ({file} = the file):", "وسيطاته ({file} = الملف):"),
     ("Job &log...", "سجل الم&همة..."),
     ("Job and connection limits must be between 1 and 16.", "يجب أن تكون حدود المهام والاتصالات بين 1 و16."),
     ("Job details", "تفاصيل المهمة"),
@@ -581,7 +589,9 @@ static AR: &[(&str, &str)] = &[
     ("Processing", "جارٍ المعالجة"),
     ("Processing media", "جارٍ معالجة الوسائط"),
     ("Program arguments (JSON)", "وسيطات البرنامج (JSON)"),
+    ("Program for each finished file:", "برنامج لكل ملف مكتمل:"),
     ("Programs", "البرامج"),
+    ("Programs (*.exe)|*.exe|", "البرامج (*.exe)|*.exe|"),
     ("Progress", "التقدم"),
     ("Proxy address:", "عنوان الخادم الوكيل:"),
     ("Proxy authentication was rejected (HTTP 407)", "تم رفض مصادقة الخادم الوكيل (HTTP 407)"),
@@ -882,6 +892,7 @@ static AR: &[(&str, &str)] = &[
     ("The browser work folder contains a reparse point", "يحتوي مجلد عمل المتصفح على نقطة إعادة تحليل (reparse point)"),
     ("The candidate selection is empty or contains duplicates.", "تحديد المرشحين فارغ أو يحتوي على عناصر مكرّرة."),
     ("The card window class could not be registered", "تعذّر تسجيل فئة نافذة البطاقة"),
+    ("The change of folder was stopped; the files stayed in place", "أُوقف تغيير المجلد؛ وبقيت الملفات في مكانها"),
     ("The child process stderr could not be captured", "تعذّر التقاط stderr للعملية الفرعية"),
     ("The child process stdout could not be captured", "تعذّر التقاط stdout للعملية الفرعية"),
     ("The chunk encoding is not valid", "ترميز الجزء غير صالح"),
@@ -986,6 +997,7 @@ static AR: &[(&str, &str)] = &[
     ("The final file could not be moved", "تعذّر نقل الملف النهائي"),
     ("The final file has changed; it was not deleted", "تغيّر الملف النهائي؛ لم يُحذف"),
     ("The folder contains other files; it was kept", "يحتوي المجلد على ملفات أخرى؛ تم الاحتفاظ به"),
+    ("The folder of this job cannot be changed now. If it is running, pause it first.", "لا يمكن تغيير مجلد هذه المهمة الآن. إذا كانت قيد التشغيل، فأوقفها مؤقتًا أولًا."),
     ("The folder rule destination must be a safe absolute path.", "يجب أن تكون وجهة قاعدة المجلد مسارًا مطلقًا وآمنًا."),
     ("The foreground permission could not be passed to the desktop", "تعذّر تمرير إذن النافذة الأمامية إلى سطح المكتب"),
     ("The handover thread to the running instance could not be started", "تعذّر بدء خيط التسليم إلى النسخة قيد التشغيل"),
@@ -1396,6 +1408,7 @@ static AR: &[(&str, &str)] = &[
     ("The window layout changes direction the next time SSDownload starts.", "يتغيّر اتجاه تخطيط النوافذ عند بدء SSDownload في المرة القادمة."),
     ("The window needs a start and an end", "تحتاج النافذة إلى بداية ونهاية"),
     ("The work files belong to another job", "ملفات العمل تتبع مهمة أخرى"),
+    ("The work files could not be moved to the new folder", "تعذّر نقل ملفات العمل إلى المجلد الجديد"),
     ("The work folder is missing", "مجلد العمل مفقود"),
     ("The working folder contains a redirect", "يحتوي مجلد العمل على إعادة توجيه"),
     ("The working folder is missing", "مجلد العمل مفقود"),
@@ -1490,6 +1503,7 @@ static AR: &[(&str, &str)] = &[
     ("Windows setting", "إعداد Windows"),
     ("Without the store, you can load the bundled copy temporarily:", "بدون المتجر، يمكنك تحميل النسخة المرفقة مؤقتًا:"),
     ("Work folder ownership could not be verified", "تعذّر التحقق من ملكية مجلد العمل"),
+    ("Write the file types as extensions such as zip, pdf, tar.gz (at most 64).", "اكتب أنواع الملفات كامتدادات مثل zip, pdf, tar.gz (64 على الأكثر)."),
     ("Yes", "نعم"),
     ("[address hidden]", "[العنوان مخفي]"),
     ("[hidden]", "[مخفي]"),
@@ -1669,6 +1683,7 @@ static ES: &[(&str, &str)] = &[
     ("App and extension bridge protocol or capability versions differ", "El protocolo del puente o la versión de capacidades de la aplicación y de la extensión no coinciden"),
     ("Apply", "Aplicar"),
     ("Archives", "Archivos"),
+    ("Ask for the folder of downloads from the browser", "Preguntar la carpeta de las descargas del navegador"),
     ("Audio", "Audio"),
     ("Audio - audio only from pages and links", "Audio - solo audio de páginas y enlaces"),
     ("Audio conversion format:", "Formato de conversión de audio:"),
@@ -1701,6 +1716,9 @@ static ES: &[(&str, &str)] = &[
     ("Cancellable countdown (seconds):", "Cuenta atrás cancelable (segundos):"),
     ("Cancellation requested.", "Cancelación solicitada."),
     ("Cancelled", "Cancelada"),
+    ("Cha&nge folder...", "Cam&biar carpeta..."),
+    ("Change folder...", "Cambiar carpeta..."),
+    ("Changing its folder", "Cambiando su carpeta"),
     ("Check for updates at startup (at most once a day)", "Buscar actualizaciones al iniciar (como máximo una vez al día)"),
     ("Check for updates now...", "Buscar actualizaciones ahora..."),
     ("Check for updates...", "Buscar actualizaciones..."),
@@ -1708,6 +1726,7 @@ static ES: &[(&str, &str)] = &[
     ("Check interval (minutes):", "Intervalo (minutos):"),
     ("Check now", "Buscar ahora"),
     ("Checking release information…", "Buscando información de la versión…"),
+    ("Choose a .exe program with its full path for finished files.", "Elija un programa .exe con su ruta completa para los archivos terminados."),
     ("Choose an absolute download directory.", "Debe indicarse una carpeta de descarga con ruta absoluta."),
     ("Choose file, video or audio rather than automatic for a folder rule.", "Una regla de carpeta debe usar archivo, vídeo o audio en lugar de automático."),
     ("Choose format and resolution", "Elegir formato y resolución"),
@@ -1822,6 +1841,7 @@ static ES: &[(&str, &str)] = &[
     ("Enable experimental browser transfer: memory and integrity limits apply to large files", "Activar la transferencia experimental desde el navegador: los límites de memoria e integridad se aplican a los archivos grandes"),
     ("End (HH:MM):", "Fin (HH:MM):"),
     ("End:", "Fin:"),
+    ("Enter a host, file types or a download type for the folder rule.", "Indique un host, tipos de archivo o un tipo de descarga para la regla de carpeta."),
     ("Enter a single URL to download a video.", "Introducir una sola URL para descargar un vídeo."),
     ("Enter a valid HTTP/HTTPS URL for the external subtitle.", "Introducir una URL HTTP/HTTPS válida para el subtítulo externo."),
     ("Enter a valid URL", "Introducir una URL válida"),
@@ -1837,7 +1857,7 @@ static ES: &[(&str, &str)] = &[
     ("Event log", "Registro de eventos"),
     ("Event log:", "Registro de eventos:"),
     ("Ex&port list...", "&Exportar lista..."),
-    ("Exact host:", "Host exacto:"),
+    ("Exact host (empty = every host):", "Host exacto (vacío = todos):"),
     ("Exactly one audio track can be selected for audio-only output.", "Solo se puede seleccionar exactamente una pista de audio para la salida de solo audio."),
     ("Exit", "Salir"),
     ("Expand", "Expandir"),
@@ -1864,6 +1884,7 @@ static ES: &[(&str, &str)] = &[
     ("File name:", "Nombre de archivo:"),
     ("File size:", "Tamaño del archivo:"),
     ("File type:", "Tipo de archivo:"),
+    ("File types (zip, pdf; empty = all):", "Tipos de archivo (zip, pdf; vacío = todos):"),
     ("File types to take over:", "Tipos de archivo que capturar:"),
     ("Filter", "Filtro"),
     ("Finish live recordin&g and keep it", "Terminar la grabación en directo y &conservarla"),
@@ -1923,6 +1944,7 @@ static ES: &[(&str, &str)] = &[
     ("Invalid tool destination", "Destino de herramienta no válido"),
     ("Invalid tools operation id", "ID de operación de herramientas no válido"),
     ("Invalid video format or resolution preference", "Preferencia de formato de vídeo o resolución no válida"),
+    ("Its arguments ({file} = the file):", "Sus argumentos ({file} = archivo):"),
     ("Job &log...", "Registro de &tarea..."),
     ("Job and connection limits must be between 1 and 16.", "Los límites de tareas y de conexiones deben estar entre 1 y 16."),
     ("Job details", "Detalles de la tarea"),
@@ -2121,7 +2143,9 @@ static ES: &[(&str, &str)] = &[
     ("Processing", "Procesando"),
     ("Processing media", "Procesando contenido multimedia"),
     ("Program arguments (JSON)", "Argumentos del programa (JSON)"),
+    ("Program for each finished file:", "Programa para cada archivo terminado:"),
     ("Programs", "Programas"),
+    ("Programs (*.exe)|*.exe|", "Programas (*.exe)|*.exe|"),
     ("Progress", "Progreso"),
     ("Proxy address:", "Dirección del proxy:"),
     ("Proxy authentication was rejected (HTTP 407)", "Se rechazó la autenticación del proxy (HTTP 407)"),
@@ -2422,6 +2446,7 @@ static ES: &[(&str, &str)] = &[
     ("The browser work folder contains a reparse point", "La carpeta de trabajo del navegador contiene un punto de reanálisis"),
     ("The candidate selection is empty or contains duplicates.", "La selección de candidatos está vacía o contiene duplicados."),
     ("The card window class could not be registered", "No se pudo registrar la clase de la ventana de tarjeta"),
+    ("The change of folder was stopped; the files stayed in place", "Se detuvo el cambio de carpeta; los archivos siguen en su sitio"),
     ("The child process stderr could not be captured", "No se pudo capturar el stderr del proceso secundario"),
     ("The child process stdout could not be captured", "No se pudo capturar el stdout del proceso secundario"),
     ("The chunk encoding is not valid", "La codificación del fragmento no es válida"),
@@ -2526,6 +2551,7 @@ static ES: &[(&str, &str)] = &[
     ("The final file could not be moved", "No se pudo mover el archivo final"),
     ("The final file has changed; it was not deleted", "El archivo final ha cambiado; no se eliminó"),
     ("The folder contains other files; it was kept", "La carpeta contiene otros archivos; se conservó"),
+    ("The folder of this job cannot be changed now. If it is running, pause it first.", "La carpeta de esta tarea no se puede cambiar ahora. Si está en curso, páusela primero."),
     ("The folder rule destination must be a safe absolute path.", "El destino de la regla de carpeta debe ser una ruta absoluta y segura."),
     ("The foreground permission could not be passed to the desktop", "No se pudo transferir el permiso de primer plano a la aplicación de escritorio"),
     ("The handover thread to the running instance could not be started", "No se pudo iniciar el hilo de traspaso a la instancia en ejecución"),
@@ -2936,6 +2962,7 @@ static ES: &[(&str, &str)] = &[
     ("The window layout changes direction the next time SSDownload starts.", "La dirección de diseño de las ventanas cambiará la próxima vez que se inicie SSDownload."),
     ("The window needs a start and an end", "La franja necesita un inicio y un fin"),
     ("The work files belong to another job", "Los archivos de trabajo pertenecen a otra tarea"),
+    ("The work files could not be moved to the new folder", "No se pudieron mover los archivos de trabajo a la carpeta nueva"),
     ("The work folder is missing", "Falta la carpeta de trabajo"),
     ("The working folder contains a redirect", "La carpeta de trabajo contiene una redirección"),
     ("The working folder is missing", "Falta la carpeta de trabajo"),
@@ -3030,6 +3057,7 @@ static ES: &[(&str, &str)] = &[
     ("Windows setting", "Ajuste de Windows"),
     ("Without the store, you can load the bundled copy temporarily:", "Sin la tienda, puedes cargar temporalmente la copia incluida:"),
     ("Work folder ownership could not be verified", "No se ha podido verificar la propiedad de la carpeta de trabajo"),
+    ("Write the file types as extensions such as zip, pdf, tar.gz (at most 64).", "Escriba los tipos de archivo como extensiones, por ejemplo zip, pdf, tar.gz (64 como máximo)."),
     ("Yes", "Sí"),
     ("[address hidden]", "[dirección oculta]"),
     ("[hidden]", "[oculto]"),
@@ -3209,6 +3237,7 @@ static PT: &[(&str, &str)] = &[
     ("App and extension bridge protocol or capability versions differ", "O protocolo da ponte ou a versão de recursos do aplicativo e da extensão são diferentes"),
     ("Apply", "Aplicar"),
     ("Archives", "Arquivos compactados"),
+    ("Ask for the folder of downloads from the browser", "Perguntar a pasta dos downloads do navegador"),
     ("Audio", "Áudio"),
     ("Audio - audio only from pages and links", "Áudio - só o áudio de páginas e links"),
     ("Audio conversion format:", "Formato de conversão de áudio:"),
@@ -3241,6 +3270,9 @@ static PT: &[(&str, &str)] = &[
     ("Cancellable countdown (seconds):", "Contagem regressiva cancelável (seg.):"),
     ("Cancellation requested.", "Cancelamento solicitado."),
     ("Cancelled", "Cancelado"),
+    ("Cha&nge folder...", "M&udar pasta..."),
+    ("Change folder...", "Mudar pasta..."),
+    ("Changing its folder", "Alterando a pasta"),
     ("Check for updates at startup (at most once a day)", "Verificar atualizações ao iniciar (no máximo uma vez por dia)"),
     ("Check for updates now...", "Verificar atualizações agora..."),
     ("Check for updates...", "Verificar atualizações..."),
@@ -3248,6 +3280,7 @@ static PT: &[(&str, &str)] = &[
     ("Check interval (minutes):", "Verificar a cada (min):"),
     ("Check now", "Verificar agora"),
     ("Checking release information…", "Verificando informações da versão…"),
+    ("Choose a .exe program with its full path for finished files.", "Escolha um programa .exe com o caminho completo para os arquivos concluídos."),
     ("Choose an absolute download directory.", "Escolha uma pasta de download com caminho completo."),
     ("Choose file, video or audio rather than automatic for a folder rule.", "Escolha arquivo, vídeo ou áudio em vez de automático para uma regra de pasta."),
     ("Choose format and resolution", "Escolha o formato e a resolução"),
@@ -3362,6 +3395,7 @@ static PT: &[(&str, &str)] = &[
     ("Enable experimental browser transfer: memory and integrity limits apply to large files", "Ativar a transferência experimental pelo navegador: limites de memória e integridade se aplicam a arquivos grandes"),
     ("End (HH:MM):", "Fim (HH:MM):"),
     ("End:", "Fim:"),
+    ("Enter a host, file types or a download type for the folder rule.", "Informe um host, tipos de arquivo ou um tipo de download para a regra de pasta."),
     ("Enter a single URL to download a video.", "Digite uma única URL para baixar um vídeo."),
     ("Enter a valid HTTP/HTTPS URL for the external subtitle.", "Digite uma URL HTTP/HTTPS válida para a legenda externa."),
     ("Enter a valid URL", "Digite uma URL válida"),
@@ -3377,7 +3411,7 @@ static PT: &[(&str, &str)] = &[
     ("Event log", "Log de eventos"),
     ("Event log:", "Log de eventos:"),
     ("Ex&port list...", "Ex&portar lista..."),
-    ("Exact host:", "Host exato:"),
+    ("Exact host (empty = every host):", "Host exato (vazio = todos):"),
     ("Exactly one audio track can be selected for audio-only output.", "Exatamente uma faixa de áudio pode ser selecionada para a saída somente de áudio."),
     ("Exit", "Sair"),
     ("Expand", "Expandir"),
@@ -3404,6 +3438,7 @@ static PT: &[(&str, &str)] = &[
     ("File name:", "Nome do arquivo:"),
     ("File size:", "Tamanho do arquivo:"),
     ("File type:", "Tipo de arquivo:"),
+    ("File types (zip, pdf; empty = all):", "Tipos de arquivo (zip, pdf; vazio = todos):"),
     ("File types to take over:", "Tipos de arquivo a assumir:"),
     ("Filter", "Filtro"),
     ("Finish live recordin&g and keep it", "&Concluir a gravação ao vivo e mantê-la"),
@@ -3463,6 +3498,7 @@ static PT: &[(&str, &str)] = &[
     ("Invalid tool destination", "Destino de ferramenta inválido"),
     ("Invalid tools operation id", "ID de operação de ferramentas inválido"),
     ("Invalid video format or resolution preference", "Preferência de formato ou resolução de vídeo inválida"),
+    ("Its arguments ({file} = the file):", "Argumentos ({file} = arquivo):"),
     ("Job &log...", "Log da &tarefa..."),
     ("Job and connection limits must be between 1 and 16.", "Os limites de tarefas e conexões devem estar entre 1 e 16."),
     ("Job details", "Detalhes da tarefa"),
@@ -3661,7 +3697,9 @@ static PT: &[(&str, &str)] = &[
     ("Processing", "Processando"),
     ("Processing media", "Processando mídia"),
     ("Program arguments (JSON)", "Argumentos do programa (JSON)"),
+    ("Program for each finished file:", "Programa para cada arquivo concluído:"),
     ("Programs", "Programas"),
+    ("Programs (*.exe)|*.exe|", "Programas (*.exe)|*.exe|"),
     ("Progress", "Progresso"),
     ("Proxy address:", "Endereço do proxy:"),
     ("Proxy authentication was rejected (HTTP 407)", "A autenticação do proxy foi rejeitada (HTTP 407)"),
@@ -3962,6 +4000,7 @@ static PT: &[(&str, &str)] = &[
     ("The browser work folder contains a reparse point", "A pasta de trabalho do navegador contém um ponto de reanálise"),
     ("The candidate selection is empty or contains duplicates.", "A seleção de candidatos está vazia ou contém duplicatas."),
     ("The card window class could not be registered", "Não foi possível registrar a classe da janela de cartão"),
+    ("The change of folder was stopped; the files stayed in place", "A mudança de pasta foi interrompida; os arquivos continuam no lugar"),
     ("The child process stderr could not be captured", "Não foi possível capturar o stderr do processo filho"),
     ("The child process stdout could not be captured", "Não foi possível capturar o stdout do processo filho"),
     ("The chunk encoding is not valid", "A codificação do bloco não é válida"),
@@ -4066,6 +4105,7 @@ static PT: &[(&str, &str)] = &[
     ("The final file could not be moved", "Não foi possível mover o arquivo final"),
     ("The final file has changed; it was not deleted", "O arquivo final foi alterado; ele não foi excluído"),
     ("The folder contains other files; it was kept", "A pasta contém outros arquivos; ela foi mantida"),
+    ("The folder of this job cannot be changed now. If it is running, pause it first.", "A pasta desta tarefa não pode ser alterada agora. Se ela estiver em execução, pause-a primeiro."),
     ("The folder rule destination must be a safe absolute path.", "O destino da regra de pasta deve ser um caminho absoluto seguro."),
     ("The foreground permission could not be passed to the desktop", "Não foi possível transferir a permissão de primeiro plano para o desktop"),
     ("The handover thread to the running instance could not be started", "Não foi possível iniciar a thread de transferência para a instância em execução"),
@@ -4476,6 +4516,7 @@ static PT: &[(&str, &str)] = &[
     ("The window layout changes direction the next time SSDownload starts.", "A disposição das janelas muda de direção na próxima vez que o SSDownload for iniciado."),
     ("The window needs a start and an end", "A janela precisa de um início e um fim"),
     ("The work files belong to another job", "Os arquivos de trabalho pertencem a outra tarefa"),
+    ("The work files could not be moved to the new folder", "Não foi possível mover os arquivos de trabalho para a nova pasta"),
     ("The work folder is missing", "A pasta de trabalho está ausente"),
     ("The working folder contains a redirect", "A pasta de trabalho contém um redirecionamento"),
     ("The working folder is missing", "A pasta de trabalho está ausente"),
@@ -4570,6 +4611,7 @@ static PT: &[(&str, &str)] = &[
     ("Windows setting", "Configuração do Windows"),
     ("Without the store, you can load the bundled copy temporarily:", "Sem a loja, você pode carregar temporariamente a cópia incluída:"),
     ("Work folder ownership could not be verified", "Não foi possível verificar a propriedade da pasta de trabalho"),
+    ("Write the file types as extensions such as zip, pdf, tar.gz (at most 64).", "Escreva os tipos de arquivo como extensões, por exemplo zip, pdf, tar.gz (no máximo 64)."),
     ("Yes", "Sim"),
     ("[address hidden]", "[endereço oculto]"),
     ("[hidden]", "[oculto]"),
@@ -4749,6 +4791,7 @@ static FR: &[(&str, &str)] = &[
     ("App and extension bridge protocol or capability versions differ", "Le protocole de relais ou la version des fonctions de l'application et de l'extension diffèrent"),
     ("Apply", "Appliquer"),
     ("Archives", "Archives"),
+    ("Ask for the folder of downloads from the browser", "Demander le dossier des téléchargements du navigateur"),
     ("Audio", "Audio"),
     ("Audio - audio only from pages and links", "Audio - l'audio seul des pages et liens"),
     ("Audio conversion format:", "Format de conversion audio :"),
@@ -4781,6 +4824,9 @@ static FR: &[(&str, &str)] = &[
     ("Cancellable countdown (seconds):", "Compte à rebours annulable (secondes) :"),
     ("Cancellation requested.", "Annulation demandée."),
     ("Cancelled", "Annulé"),
+    ("Cha&nge folder...", "C&hanger de dossier..."),
+    ("Change folder...", "Changer de dossier..."),
+    ("Changing its folder", "Changement de dossier"),
     ("Check for updates at startup (at most once a day)", "Rechercher les mises à jour au démarrage (une fois par jour au maximum)"),
     ("Check for updates now...", "Rechercher les mises à jour maintenant..."),
     ("Check for updates...", "Rechercher les mises à jour..."),
@@ -4788,6 +4834,7 @@ static FR: &[(&str, &str)] = &[
     ("Check interval (minutes):", "Intervalle vérif. (min) :"),
     ("Check now", "Vérifier maintenant"),
     ("Checking release information…", "Vérification des informations de version…"),
+    ("Choose a .exe program with its full path for finished files.", "Choisissez un programme .exe avec son chemin complet pour les fichiers terminés."),
     ("Choose an absolute download directory.", "Choisissez un dossier de téléchargement absolu."),
     ("Choose file, video or audio rather than automatic for a folder rule.", "Pour une règle de dossier, choisissez fichier, vidéo ou audio plutôt qu'automatique."),
     ("Choose format and resolution", "Choisir le format et la résolution"),
@@ -4902,6 +4949,7 @@ static FR: &[(&str, &str)] = &[
     ("Enable experimental browser transfer: memory and integrity limits apply to large files", "Activer le transfert expérimental par le navigateur : les limites de mémoire et d'intégrité s'appliquent aux gros fichiers"),
     ("End (HH:MM):", "Fin (HH:MM) :"),
     ("End:", "Fin :"),
+    ("Enter a host, file types or a download type for the folder rule.", "Saisissez un hôte, des types de fichier ou un type de téléchargement pour la règle de dossier."),
     ("Enter a single URL to download a video.", "Saisissez une seule URL pour télécharger une vidéo."),
     ("Enter a valid HTTP/HTTPS URL for the external subtitle.", "Saisissez une URL HTTP/HTTPS valide pour le sous-titre externe."),
     ("Enter a valid URL", "Saisissez une URL valide"),
@@ -4917,7 +4965,7 @@ static FR: &[(&str, &str)] = &[
     ("Event log", "Journal des événements"),
     ("Event log:", "Journal des événements :"),
     ("Ex&port list...", "&Exporter la liste..."),
-    ("Exact host:", "Hôte exact :"),
+    ("Exact host (empty = every host):", "Hôte exact (vide = tous) :"),
     ("Exactly one audio track can be selected for audio-only output.", "Une seule piste audio peut être sélectionnée pour une sortie audio uniquement."),
     ("Exit", "Quitter"),
     ("Expand", "Développer"),
@@ -4944,6 +4992,7 @@ static FR: &[(&str, &str)] = &[
     ("File name:", "Nom du fichier :"),
     ("File size:", "Taille du fichier :"),
     ("File type:", "Type de fichier :"),
+    ("File types (zip, pdf; empty = all):", "Types de fichier (zip, pdf ; vide = tous) :"),
     ("File types to take over:", "Types de fichiers à intercepter :"),
     ("Filter", "Filtre"),
     ("Finish live recordin&g and keep it", "Terminer l'enre&gistrement en direct et le conserver"),
@@ -5003,6 +5052,7 @@ static FR: &[(&str, &str)] = &[
     ("Invalid tool destination", "Destination d'outil invalide"),
     ("Invalid tools operation id", "Identifiant d'opération d'outil invalide"),
     ("Invalid video format or resolution preference", "Préférence de format ou de résolution vidéo invalide"),
+    ("Its arguments ({file} = the file):", "Ses arguments ({file} = fichier) :"),
     ("Job &log...", "Journal de la &tâche..."),
     ("Job and connection limits must be between 1 and 16.", "Les limites de tâches et de connexions doivent être comprises entre 1 et 16."),
     ("Job details", "Détails de la tâche"),
@@ -5201,7 +5251,9 @@ static FR: &[(&str, &str)] = &[
     ("Processing", "Traitement"),
     ("Processing media", "Traitement du média"),
     ("Program arguments (JSON)", "Arguments du programme (JSON)"),
+    ("Program for each finished file:", "Programme pour chaque fichier terminé :"),
     ("Programs", "Programmes"),
+    ("Programs (*.exe)|*.exe|", "Programmes (*.exe)|*.exe|"),
     ("Progress", "Progression"),
     ("Proxy address:", "Adresse du proxy :"),
     ("Proxy authentication was rejected (HTTP 407)", "L'authentification au proxy a été refusée (HTTP 407)"),
@@ -5502,6 +5554,7 @@ static FR: &[(&str, &str)] = &[
     ("The browser work folder contains a reparse point", "Le dossier de travail du navigateur contient un point de réanalyse"),
     ("The candidate selection is empty or contains duplicates.", "La sélection de candidats est vide ou contient des doublons."),
     ("The card window class could not be registered", "La classe de la fenêtre de carte n'a pas pu être enregistrée"),
+    ("The change of folder was stopped; the files stayed in place", "Le changement de dossier a été arrêté ; les fichiers sont restés en place"),
     ("The child process stderr could not be captured", "Impossible de capturer stderr du processus enfant"),
     ("The child process stdout could not be captured", "Impossible de capturer stdout du processus enfant"),
     ("The chunk encoding is not valid", "Le codage des blocs n'est pas valide"),
@@ -5606,6 +5659,7 @@ static FR: &[(&str, &str)] = &[
     ("The final file could not be moved", "Le fichier final n'a pas pu être déplacé"),
     ("The final file has changed; it was not deleted", "Le fichier final a changé ; il n'a pas été supprimé"),
     ("The folder contains other files; it was kept", "Le dossier contient d'autres fichiers ; il a été conservé"),
+    ("The folder of this job cannot be changed now. If it is running, pause it first.", "Le dossier de cette tâche ne peut pas être changé maintenant. Si elle est en cours, mettez-la d'abord en pause."),
     ("The folder rule destination must be a safe absolute path.", "La destination de la règle de dossier doit être un chemin absolu sûr."),
     ("The foreground permission could not be passed to the desktop", "L'autorisation de premier plan n'a pas pu être transmise au bureau"),
     ("The handover thread to the running instance could not be started", "Le thread de transfert vers l'instance en cours n'a pas pu être démarré"),
@@ -6016,6 +6070,7 @@ static FR: &[(&str, &str)] = &[
     ("The window layout changes direction the next time SSDownload starts.", "L'orientation de la disposition des fenêtres changera au prochain démarrage de SSDownload."),
     ("The window needs a start and an end", "La fenêtre nécessite un début et une fin"),
     ("The work files belong to another job", "Les fichiers de travail appartiennent à une autre tâche"),
+    ("The work files could not be moved to the new folder", "Les fichiers de travail n'ont pas pu être déplacés vers le nouveau dossier"),
     ("The work folder is missing", "Le dossier de travail est manquant"),
     ("The working folder contains a redirect", "Le dossier de travail contient une redirection"),
     ("The working folder is missing", "Le dossier de travail est manquant"),
@@ -6110,6 +6165,7 @@ static FR: &[(&str, &str)] = &[
     ("Windows setting", "Paramètre Windows"),
     ("Without the store, you can load the bundled copy temporarily:", "Sans la boutique, vous pouvez charger temporairement la copie fournie :"),
     ("Work folder ownership could not be verified", "La propriété du dossier de travail n'a pas pu être vérifiée"),
+    ("Write the file types as extensions such as zip, pdf, tar.gz (at most 64).", "Écrivez les types de fichier sous forme d'extensions, par exemple zip, pdf, tar.gz (64 au maximum)."),
     ("Yes", "Oui"),
     ("[address hidden]", "[adresse masquée]"),
     ("[hidden]", "[masqué]"),
@@ -6289,6 +6345,7 @@ static DE: &[(&str, &str)] = &[
     ("App and extension bridge protocol or capability versions differ", "Bridge-Protokoll oder Funktionsversion von App und Erweiterung weichen voneinander ab"),
     ("Apply", "Übernehmen"),
     ("Archives", "Archive"),
+    ("Ask for the folder of downloads from the browser", "Bei Downloads aus dem Browser nach dem Ordner fragen"),
     ("Audio", "Audio"),
     ("Audio - audio only from pages and links", "Audio - nur Ton aus Seiten und Links"),
     ("Audio conversion format:", "Audio-Konvertierungsformat:"),
@@ -6321,6 +6378,9 @@ static DE: &[(&str, &str)] = &[
     ("Cancellable countdown (seconds):", "Abbrechbarer Countdown (Sekunden):"),
     ("Cancellation requested.", "Abbruch angefordert."),
     ("Cancelled", "Abgebrochen"),
+    ("Cha&nge folder...", "O&rdner ändern..."),
+    ("Change folder...", "Ordner ändern..."),
+    ("Changing its folder", "Ordner wird geändert"),
     ("Check for updates at startup (at most once a day)", "Beim Start nach Updates suchen (höchstens einmal täglich)"),
     ("Check for updates now...", "Jetzt nach Updates suchen..."),
     ("Check for updates...", "Nach Updates suchen..."),
@@ -6328,6 +6388,7 @@ static DE: &[(&str, &str)] = &[
     ("Check interval (minutes):", "Prüfintervall (Minuten):"),
     ("Check now", "Jetzt prüfen"),
     ("Checking release information…", "Versionsinformationen werden geprüft…"),
+    ("Choose a .exe program with its full path for finished files.", "Wählen Sie für fertige Dateien ein .exe-Programm mit vollständigem Pfad."),
     ("Choose an absolute download directory.", "Wählen Sie einen absoluten Pfad für den Download-Ordner."),
     ("Choose file, video or audio rather than automatic for a folder rule.", "Wählen Sie für eine Ordnerregel Datei, Video oder Audio statt Automatisch."),
     ("Choose format and resolution", "Format und Auflösung wählen"),
@@ -6442,6 +6503,7 @@ static DE: &[(&str, &str)] = &[
     ("Enable experimental browser transfer: memory and integrity limits apply to large files", "Experimentelle Browser-Übertragung aktivieren: Speicher- und Integritätsgrenzen gelten für große Dateien"),
     ("End (HH:MM):", "Ende (HH:MM):"),
     ("End:", "Ende:"),
+    ("Enter a host, file types or a download type for the folder rule.", "Geben Sie für die Ordnerregel einen Host, Dateitypen oder einen Downloadtyp ein."),
     ("Enter a single URL to download a video.", "Geben Sie eine einzelne URL ein, um ein Video herunterzuladen."),
     ("Enter a valid HTTP/HTTPS URL for the external subtitle.", "Geben Sie eine gültige HTTP/HTTPS-URL für den externen Untertitel ein."),
     ("Enter a valid URL", "Geben Sie eine gültige URL ein"),
@@ -6457,7 +6519,7 @@ static DE: &[(&str, &str)] = &[
     ("Event log", "Ereignisprotokoll"),
     ("Event log:", "Ereignisprotokoll:"),
     ("Ex&port list...", "Liste &exportieren..."),
-    ("Exact host:", "Genauer Host:"),
+    ("Exact host (empty = every host):", "Genauer Host (leer = alle):"),
     ("Exactly one audio track can be selected for audio-only output.", "Für die reine Audioausgabe kann genau eine Audiospur ausgewählt werden."),
     ("Exit", "Beenden"),
     ("Expand", "Erweitern"),
@@ -6484,6 +6546,7 @@ static DE: &[(&str, &str)] = &[
     ("File name:", "Dateiname:"),
     ("File size:", "Dateigröße:"),
     ("File type:", "Dateityp:"),
+    ("File types (zip, pdf; empty = all):", "Dateitypen (zip, pdf; leer = alle):"),
     ("File types to take over:", "Zu übernehmende Dateitypen:"),
     ("Filter", "Filter"),
     ("Finish live recordin&g and keep it", "Live-Aufnahme beenden und be&halten"),
@@ -6543,6 +6606,7 @@ static DE: &[(&str, &str)] = &[
     ("Invalid tool destination", "Ungültiges Ziel für das Werkzeug"),
     ("Invalid tools operation id", "Ungültige Operations-ID der Werkzeuge"),
     ("Invalid video format or resolution preference", "Ungültige Präferenz für Videoformat oder Auflösung"),
+    ("Its arguments ({file} = the file):", "Argumente ({file} = die Datei):"),
     ("Job &log...", "Auftrags&protokoll..."),
     ("Job and connection limits must be between 1 and 16.", "Auftrags- und Verbindungsgrenzen müssen zwischen 1 und 16 liegen."),
     ("Job details", "Auftragsdetails"),
@@ -6741,7 +6805,9 @@ static DE: &[(&str, &str)] = &[
     ("Processing", "Wird verarbeitet"),
     ("Processing media", "Medien werden verarbeitet"),
     ("Program arguments (JSON)", "Programmargumente (JSON)"),
+    ("Program for each finished file:", "Programm für jede fertige Datei:"),
     ("Programs", "Programme"),
+    ("Programs (*.exe)|*.exe|", "Programme (*.exe)|*.exe|"),
     ("Progress", "Fortschritt"),
     ("Proxy address:", "Proxy-Adresse:"),
     ("Proxy authentication was rejected (HTTP 407)", "Proxy-Authentifizierung wurde abgelehnt (HTTP 407)"),
@@ -7042,6 +7108,7 @@ static DE: &[(&str, &str)] = &[
     ("The browser work folder contains a reparse point", "Der Browser-Arbeitsordner enthält einen Reparse-Point"),
     ("The candidate selection is empty or contains duplicates.", "Die Kandidatenauswahl ist leer oder enthält Duplikate."),
     ("The card window class could not be registered", "Die Fensterklasse für Karten konnte nicht registriert werden"),
+    ("The change of folder was stopped; the files stayed in place", "Der Ordnerwechsel wurde gestoppt; die Dateien blieben an ihrem Ort"),
     ("The child process stderr could not be captured", "Die stderr-Ausgabe des Unterprozesses konnte nicht erfasst werden"),
     ("The child process stdout could not be captured", "Die stdout-Ausgabe des Unterprozesses konnte nicht erfasst werden"),
     ("The chunk encoding is not valid", "Die Kodierung des Datenblocks ist ungültig"),
@@ -7146,6 +7213,7 @@ static DE: &[(&str, &str)] = &[
     ("The final file could not be moved", "Die endgültige Datei konnte nicht verschoben werden"),
     ("The final file has changed; it was not deleted", "Die endgültige Datei wurde geändert; sie wurde nicht gelöscht"),
     ("The folder contains other files; it was kept", "Der Ordner enthält andere Dateien; er wurde behalten"),
+    ("The folder of this job cannot be changed now. If it is running, pause it first.", "Der Ordner dieses Auftrags kann jetzt nicht geändert werden. Falls er läuft, pausieren Sie ihn zuerst."),
     ("The folder rule destination must be a safe absolute path.", "Das Ziel der Ordnerregel muss ein sicherer, absoluter Pfad sein."),
     ("The foreground permission could not be passed to the desktop", "Die Berechtigung für den Vordergrund konnte nicht an den Desktop übergeben werden"),
     ("The handover thread to the running instance could not be started", "Der Übergabe-Thread an die laufende Instanz konnte nicht gestartet werden"),
@@ -7556,6 +7624,7 @@ static DE: &[(&str, &str)] = &[
     ("The window layout changes direction the next time SSDownload starts.", "Die Richtung des Fensterlayouts ändert sich beim nächsten Start von SSDownload."),
     ("The window needs a start and an end", "Das Zeitfenster benötigt einen Beginn und ein Ende"),
     ("The work files belong to another job", "Die Arbeitsdateien gehören zu einem anderen Auftrag"),
+    ("The work files could not be moved to the new folder", "Die Arbeitsdateien konnten nicht in den neuen Ordner verschoben werden"),
     ("The work folder is missing", "Der Arbeitsordner fehlt"),
     ("The working folder contains a redirect", "Der Arbeitsordner enthält eine Umleitung"),
     ("The working folder is missing", "Der Arbeitsordner fehlt"),
@@ -7650,6 +7719,7 @@ static DE: &[(&str, &str)] = &[
     ("Windows setting", "Windows-Einstellung"),
     ("Without the store, you can load the bundled copy temporarily:", "Ohne Store können Sie die mitgelieferte Kopie vorübergehend laden:"),
     ("Work folder ownership could not be verified", "Die Zugehörigkeit des Arbeitsordners konnte nicht geprüft werden"),
+    ("Write the file types as extensions such as zip, pdf, tar.gz (at most 64).", "Geben Sie die Dateitypen als Endungen ein, etwa zip, pdf, tar.gz (höchstens 64)."),
     ("Yes", "Ja"),
     ("[address hidden]", "[Adresse ausgeblendet]"),
     ("[hidden]", "[ausgeblendet]"),
@@ -7829,6 +7899,7 @@ static ID: &[(&str, &str)] = &[
     ("App and extension bridge protocol or capability versions differ", "Protokol atau versi kemampuan jembatan aplikasi dan ekstensi berbeda"),
     ("Apply", "Terapkan"),
     ("Archives", "Arsip"),
+    ("Ask for the folder of downloads from the browser", "Tanyakan folder untuk unduhan dari browser"),
     ("Audio", "Audio"),
     ("Audio - audio only from pages and links", "Audio - hanya audio dari halaman/tautan"),
     ("Audio conversion format:", "Format konversi audio:"),
@@ -7861,6 +7932,9 @@ static ID: &[(&str, &str)] = &[
     ("Cancellable countdown (seconds):", "Hitung mundur yang dapat dibatalkan (detik):"),
     ("Cancellation requested.", "Pembatalan diminta."),
     ("Cancelled", "Dibatalkan"),
+    ("Cha&nge folder...", "U&bah folder..."),
+    ("Change folder...", "Ubah folder..."),
+    ("Changing its folder", "Mengubah foldernya"),
     ("Check for updates at startup (at most once a day)", "Periksa pembaruan saat mulai (paling banyak sekali sehari)"),
     ("Check for updates now...", "Periksa pembaruan sekarang..."),
     ("Check for updates...", "Periksa pembaruan..."),
@@ -7868,6 +7942,7 @@ static ID: &[(&str, &str)] = &[
     ("Check interval (minutes):", "Interval pemeriksaan (menit):"),
     ("Check now", "Periksa sekarang"),
     ("Checking release information…", "Memeriksa informasi rilis…"),
+    ("Choose a .exe program with its full path for finished files.", "Pilih program .exe dengan jalur lengkap untuk file yang selesai."),
     ("Choose an absolute download directory.", "Pilih direktori unduhan absolut."),
     ("Choose file, video or audio rather than automatic for a folder rule.", "Pilih file, video, atau audio alih-alih otomatis untuk aturan folder."),
     ("Choose format and resolution", "Pilih format dan resolusi"),
@@ -7982,6 +8057,7 @@ static ID: &[(&str, &str)] = &[
     ("Enable experimental browser transfer: memory and integrity limits apply to large files", "Aktifkan transfer browser eksperimental: batas memori dan integritas berlaku untuk file besar"),
     ("End (HH:MM):", "Akhir (HH:MM):"),
     ("End:", "Akhir:"),
+    ("Enter a host, file types or a download type for the folder rule.", "Masukkan host, jenis file, atau jenis unduhan untuk aturan folder."),
     ("Enter a single URL to download a video.", "Masukkan satu URL untuk mengunduh video."),
     ("Enter a valid HTTP/HTTPS URL for the external subtitle.", "Masukkan URL HTTP/HTTPS yang valid untuk subjudul eksternal."),
     ("Enter a valid URL", "Masukkan URL yang valid"),
@@ -7997,7 +8073,7 @@ static ID: &[(&str, &str)] = &[
     ("Event log", "Log peristiwa"),
     ("Event log:", "Log peristiwa:"),
     ("Ex&port list...", "Eks&por daftar..."),
-    ("Exact host:", "Host persis:"),
+    ("Exact host (empty = every host):", "Host persis (kosong = semua):"),
     ("Exactly one audio track can be selected for audio-only output.", "Tepat satu trek audio dapat dipilih untuk keluaran hanya audio."),
     ("Exit", "Keluar"),
     ("Expand", "Bentangkan"),
@@ -8024,6 +8100,7 @@ static ID: &[(&str, &str)] = &[
     ("File name:", "Nama file:"),
     ("File size:", "Ukuran file:"),
     ("File type:", "Jenis file:"),
+    ("File types (zip, pdf; empty = all):", "Jenis file (zip, pdf; kosong = semua):"),
     ("File types to take over:", "Jenis file yang diambil alih:"),
     ("Filter", "Filter"),
     ("Finish live recordin&g and keep it", "Selesaikan rekaman langsung dan simpan (&G)"),
@@ -8083,6 +8160,7 @@ static ID: &[(&str, &str)] = &[
     ("Invalid tool destination", "Tujuan alat tidak valid"),
     ("Invalid tools operation id", "ID operasi alat tidak valid"),
     ("Invalid video format or resolution preference", "Format video atau preferensi resolusi tidak valid"),
+    ("Its arguments ({file} = the file):", "Argumennya ({file} = file):"),
     ("Job &log...", "&Log tugas..."),
     ("Job and connection limits must be between 1 and 16.", "Batas tugas dan koneksi harus antara 1 dan 16."),
     ("Job details", "Detail tugas"),
@@ -8281,7 +8359,9 @@ static ID: &[(&str, &str)] = &[
     ("Processing", "Memproses"),
     ("Processing media", "Memproses media"),
     ("Program arguments (JSON)", "Argumen program (JSON)"),
+    ("Program for each finished file:", "Program untuk setiap file selesai:"),
     ("Programs", "Program"),
+    ("Programs (*.exe)|*.exe|", "Program (*.exe)|*.exe|"),
     ("Progress", "Kemajuan"),
     ("Proxy address:", "Alamat proxy:"),
     ("Proxy authentication was rejected (HTTP 407)", "Autentikasi proxy ditolak (HTTP 407)"),
@@ -8582,6 +8662,7 @@ static ID: &[(&str, &str)] = &[
     ("The browser work folder contains a reparse point", "Folder kerja browser berisi titik reparse"),
     ("The candidate selection is empty or contains duplicates.", "Pilihan kandidat kosong atau berisi duplikat."),
     ("The card window class could not be registered", "Kelas jendela kartu tidak dapat didaftarkan"),
+    ("The change of folder was stopped; the files stayed in place", "Perubahan folder dihentikan; file tetap di tempatnya"),
     ("The child process stderr could not be captured", "stderr proses anak tidak dapat ditangkap"),
     ("The child process stdout could not be captured", "stdout proses anak tidak dapat ditangkap"),
     ("The chunk encoding is not valid", "Pengodean potongan tidak valid"),
@@ -8686,6 +8767,7 @@ static ID: &[(&str, &str)] = &[
     ("The final file could not be moved", "File akhir tidak dapat dipindahkan"),
     ("The final file has changed; it was not deleted", "File akhir telah berubah; file tidak dihapus"),
     ("The folder contains other files; it was kept", "Folder berisi file lain; folder dipertahankan"),
+    ("The folder of this job cannot be changed now. If it is running, pause it first.", "Folder tugas ini tidak dapat diubah sekarang. Jika sedang berjalan, jeda dahulu."),
     ("The folder rule destination must be a safe absolute path.", "Tujuan aturan folder harus berupa jalur absolut yang aman."),
     ("The foreground permission could not be passed to the desktop", "Izin latar depan tidak dapat diteruskan ke desktop"),
     ("The handover thread to the running instance could not be started", "Thread serah terima ke instans yang berjalan tidak dapat dimulai"),
@@ -9096,6 +9178,7 @@ static ID: &[(&str, &str)] = &[
     ("The window layout changes direction the next time SSDownload starts.", "Tata letak jendela berubah arah saat SSDownload dimulai berikutnya."),
     ("The window needs a start and an end", "Jendela memerlukan awal dan akhir"),
     ("The work files belong to another job", "File kerja milik tugas lain"),
+    ("The work files could not be moved to the new folder", "File kerja tidak dapat dipindahkan ke folder baru"),
     ("The work folder is missing", "Folder kerja tidak ada"),
     ("The working folder contains a redirect", "Folder kerja berisi pengalihan"),
     ("The working folder is missing", "Folder kerja tidak ada"),
@@ -9190,6 +9273,7 @@ static ID: &[(&str, &str)] = &[
     ("Windows setting", "Pengaturan Windows"),
     ("Without the store, you can load the bundled copy temporarily:", "Tanpa toko, Anda dapat memuat salinan bawaan untuk sementara:"),
     ("Work folder ownership could not be verified", "Kepemilikan folder kerja tidak dapat diverifikasi"),
+    ("Write the file types as extensions such as zip, pdf, tar.gz (at most 64).", "Tulis jenis file sebagai ekstensi seperti zip, pdf, tar.gz (paling banyak 64)."),
     ("Yes", "Ya"),
     ("[address hidden]", "[alamat disembunyikan]"),
     ("[hidden]", "[disembunyikan]"),
@@ -9369,6 +9453,7 @@ static RO: &[(&str, &str)] = &[
     ("App and extension bridge protocol or capability versions differ", "Versiunile de protocol sau de capabilități ale punții aplicație-extensie diferă"),
     ("Apply", "Aplicați"),
     ("Archives", "Arhive"),
+    ("Ask for the folder of downloads from the browser", "Întreabă dosarul descărcărilor din browser"),
     ("Audio", "Audio"),
     ("Audio - audio only from pages and links", "Audio - doar audio din pagini și linkuri"),
     ("Audio conversion format:", "Format de conversie audio:"),
@@ -9401,6 +9486,9 @@ static RO: &[(&str, &str)] = &[
     ("Cancellable countdown (seconds):", "Numărătoare inversă anulabilă (secunde):"),
     ("Cancellation requested.", "Anulare solicitată."),
     ("Cancelled", "Anulat"),
+    ("Cha&nge folder...", "Sc&himbați dosarul..."),
+    ("Change folder...", "Schimbați dosarul..."),
+    ("Changing its folder", "Se schimbă dosarul"),
     ("Check for updates at startup (at most once a day)", "Verificați actualizările la pornire (cel mult o dată pe zi)"),
     ("Check for updates now...", "Verificați actualizările acum..."),
     ("Check for updates...", "Verificați actualizările..."),
@@ -9408,6 +9496,7 @@ static RO: &[(&str, &str)] = &[
     ("Check interval (minutes):", "Verificare la (min):"),
     ("Check now", "Verificați acum"),
     ("Checking release information…", "Se verifică informațiile de lansare…"),
+    ("Choose a .exe program with its full path for finished files.", "Alegeți un program .exe cu calea completă pentru fișierele finalizate."),
     ("Choose an absolute download directory.", "Alegeți un director de descărcare absolut."),
     ("Choose file, video or audio rather than automatic for a folder rule.", "Pentru o regulă de dosar alegeți fișier, video sau audio în loc de automat."),
     ("Choose format and resolution", "Alegeți formatul și rezoluția"),
@@ -9522,6 +9611,7 @@ static RO: &[(&str, &str)] = &[
     ("Enable experimental browser transfer: memory and integrity limits apply to large files", "Activați transferul experimental din browser: pentru fișierele mari se aplică limite de memorie și integritate"),
     ("End (HH:MM):", "Sfârșit (HH:MM):"),
     ("End:", "Sfârșit:"),
+    ("Enter a host, file types or a download type for the folder rule.", "Introduceți o gazdă, tipuri de fișier sau un tip de descărcare pentru regula de dosar."),
     ("Enter a single URL to download a video.", "Introduceți un singur URL pentru a descărca un videoclip."),
     ("Enter a valid HTTP/HTTPS URL for the external subtitle.", "Introduceți un URL HTTP/HTTPS valid pentru subtitrarea externă."),
     ("Enter a valid URL", "Introduceți un URL valid"),
@@ -9537,7 +9627,7 @@ static RO: &[(&str, &str)] = &[
     ("Event log", "Jurnal de evenimente"),
     ("Event log:", "Jurnal de evenimente:"),
     ("Ex&port list...", "Ex&portați lista..."),
-    ("Exact host:", "Gazdă exactă:"),
+    ("Exact host (empty = every host):", "Gazdă exactă (gol = toate):"),
     ("Exactly one audio track can be selected for audio-only output.", "Pentru ieșirea doar audio poate fi selectată exact o pistă audio."),
     ("Exit", "Ieșire"),
     ("Expand", "Extindeți"),
@@ -9564,6 +9654,7 @@ static RO: &[(&str, &str)] = &[
     ("File name:", "Nume fișier:"),
     ("File size:", "Dimensiune fișier:"),
     ("File type:", "Tip de fișier:"),
+    ("File types (zip, pdf; empty = all):", "Tipuri de fișier (zip, pdf; gol = toate):"),
     ("File types to take over:", "Tipuri de fișiere de preluat:"),
     ("Filter", "Filtru"),
     ("Finish live recordin&g and keep it", "Încheiați înre&gistrarea live și păstrați-o"),
@@ -9623,6 +9714,7 @@ static RO: &[(&str, &str)] = &[
     ("Invalid tool destination", "Destinație invalidă pentru unealtă"),
     ("Invalid tools operation id", "ID de operație invalid pentru unelte"),
     ("Invalid video format or resolution preference", "Preferință invalidă de format video sau rezoluție"),
+    ("Its arguments ({file} = the file):", "Argumente ({file} = fișierul):"),
     ("Job &log...", "&Logul activității..."),
     ("Job and connection limits must be between 1 and 16.", "Limitele de activități și conexiuni trebuie să fie între 1 și 16."),
     ("Job details", "Detalii activitate"),
@@ -9821,7 +9913,9 @@ static RO: &[(&str, &str)] = &[
     ("Processing", "Se procesează"),
     ("Processing media", "Se procesează media"),
     ("Program arguments (JSON)", "Argumente de program (JSON)"),
+    ("Program for each finished file:", "Program pentru fiecare fișier finalizat:"),
     ("Programs", "Programe"),
+    ("Programs (*.exe)|*.exe|", "Programe (*.exe)|*.exe|"),
     ("Progress", "Progres"),
     ("Proxy address:", "Adresă proxy:"),
     ("Proxy authentication was rejected (HTTP 407)", "Autentificarea proxy a fost respinsă (HTTP 407)"),
@@ -10122,6 +10216,7 @@ static RO: &[(&str, &str)] = &[
     ("The browser work folder contains a reparse point", "Dosarul de lucru al browserului conține un punct de reluare"),
     ("The candidate selection is empty or contains duplicates.", "Selecția de candidați este goală sau conține duplicate."),
     ("The card window class could not be registered", "Clasa ferestrei cardului nu a putut fi înregistrată"),
+    ("The change of folder was stopped; the files stayed in place", "Schimbarea dosarului a fost oprită; fișierele au rămas la locul lor"),
     ("The child process stderr could not be captured", "Ieșirea de eroare a procesului copil nu a putut fi capturată"),
     ("The child process stdout could not be captured", "Ieșirea standard a procesului copil nu a putut fi capturată"),
     ("The chunk encoding is not valid", "Codificarea fragmentului nu este validă"),
@@ -10226,6 +10321,7 @@ static RO: &[(&str, &str)] = &[
     ("The final file could not be moved", "Fișierul final nu a putut fi mutat"),
     ("The final file has changed; it was not deleted", "Fișierul final s-a schimbat; nu a fost șters"),
     ("The folder contains other files; it was kept", "Dosarul conține alte fișiere; a fost păstrat"),
+    ("The folder of this job cannot be changed now. If it is running, pause it first.", "Dosarul acestei sarcini nu poate fi schimbat acum. Dacă rulează, întrerupeți-o mai întâi."),
     ("The folder rule destination must be a safe absolute path.", "Destinația regulii de dosar trebuie să fie o cale absolută sigură."),
     ("The foreground permission could not be passed to the desktop", "Permisiunea de prim-plan nu a putut fi transmisă desktopului"),
     ("The handover thread to the running instance could not be started", "Firul de predare către instanța în execuție nu a putut fi pornit"),
@@ -10636,6 +10732,7 @@ static RO: &[(&str, &str)] = &[
     ("The window layout changes direction the next time SSDownload starts.", "Aspectul ferestrei își schimbă direcția la următoarea pornire a SSDownload."),
     ("The window needs a start and an end", "Fereastra are nevoie de un început și un sfârșit"),
     ("The work files belong to another job", "Fișierele de lucru aparțin altei activități"),
+    ("The work files could not be moved to the new folder", "Fișierele de lucru nu au putut fi mutate în dosarul nou"),
     ("The work folder is missing", "Dosarul de lucru lipsește"),
     ("The working folder contains a redirect", "Dosarul de lucru conține o redirecționare"),
     ("The working folder is missing", "Dosarul de lucru lipsește"),
@@ -10730,6 +10827,7 @@ static RO: &[(&str, &str)] = &[
     ("Windows setting", "Setare Windows"),
     ("Without the store, you can load the bundled copy temporarily:", "Fără magazin, puteți încărca temporar copia inclusă:"),
     ("Work folder ownership could not be verified", "Proprietatea dosarului de lucru nu a putut fi verificată"),
+    ("Write the file types as extensions such as zip, pdf, tar.gz (at most 64).", "Scrieți tipurile de fișier ca extensii, de exemplu zip, pdf, tar.gz (cel mult 64)."),
     ("Yes", "Da"),
     ("[address hidden]", "[adresă ascunsă]"),
     ("[hidden]", "[ascuns]"),
@@ -10909,6 +11007,7 @@ static ZH: &[(&str, &str)] = &[
     ("App and extension bridge protocol or capability versions differ", "应用与扩展的桥接协议或能力版本不一致"),
     ("Apply", "应用"),
     ("Archives", "压缩包"),
+    ("Ask for the folder of downloads from the browser", "询问来自浏览器的下载的文件夹"),
     ("Audio", "音频"),
     ("Audio - audio only from pages and links", "音频 - 仅从页面和链接下载音频"),
     ("Audio conversion format:", "音频转换格式："),
@@ -10941,6 +11040,9 @@ static ZH: &[(&str, &str)] = &[
     ("Cancellable countdown (seconds):", "可取消倒计时（秒）："),
     ("Cancellation requested.", "已请求取消。"),
     ("Cancelled", "已取消"),
+    ("Cha&nge folder...", "更改文件夹(&N)..."),
+    ("Change folder...", "更改文件夹..."),
+    ("Changing its folder", "正在更改文件夹"),
     ("Check for updates at startup (at most once a day)", "启动时检查更新（每天最多一次）"),
     ("Check for updates now...", "立即检查更新..."),
     ("Check for updates...", "检查更新..."),
@@ -10948,6 +11050,7 @@ static ZH: &[(&str, &str)] = &[
     ("Check interval (minutes):", "检查间隔（分钟）："),
     ("Check now", "立即检查"),
     ("Checking release information…", "正在检查发布信息…"),
+    ("Choose a .exe program with its full path for finished files.", "请为已完成的文件选择带完整路径的 .exe 程序。"),
     ("Choose an absolute download directory.", "请选择绝对下载目录。"),
     ("Choose file, video or audio rather than automatic for a folder rule.", "文件夹规则请选择文件、视频或音频，不要选择自动。"),
     ("Choose format and resolution", "选择格式和分辨率"),
@@ -11062,6 +11165,7 @@ static ZH: &[(&str, &str)] = &[
     ("Enable experimental browser transfer: memory and integrity limits apply to large files", "启用实验性浏览器传输：大文件受内存和完整性限制"),
     ("End (HH:MM):", "结束 (HH:MM):"),
     ("End:", "结束："),
+    ("Enter a host, file types or a download type for the folder rule.", "请为文件夹规则输入主机、文件类型或下载类型。"),
     ("Enter a single URL to download a video.", "输入单个 URL 以下载视频。"),
     ("Enter a valid HTTP/HTTPS URL for the external subtitle.", "输入外部字幕的有效 HTTP/HTTPS URL。"),
     ("Enter a valid URL", "输入有效 URL"),
@@ -11077,7 +11181,7 @@ static ZH: &[(&str, &str)] = &[
     ("Event log", "事件日志"),
     ("Event log:", "事件日志："),
     ("Ex&port list...", "导出列表(&P)..."),
-    ("Exact host:", "精确主机："),
+    ("Exact host (empty = every host):", "精确主机（留空 = 所有主机）："),
     ("Exactly one audio track can be selected for audio-only output.", "纯音频输出只能选择一个音频轨道。"),
     ("Exit", "退出"),
     ("Expand", "展开"),
@@ -11104,6 +11208,7 @@ static ZH: &[(&str, &str)] = &[
     ("File name:", "文件名："),
     ("File size:", "文件大小："),
     ("File type:", "文件类型："),
+    ("File types (zip, pdf; empty = all):", "文件类型（zip, pdf；留空 = 全部）："),
     ("File types to take over:", "要接管的文件类型："),
     ("Filter", "筛选"),
     ("Finish live recordin&g and keep it", "结束直播录制并保留(&G)"),
@@ -11163,6 +11268,7 @@ static ZH: &[(&str, &str)] = &[
     ("Invalid tool destination", "无效的工具目标位置"),
     ("Invalid tools operation id", "无效的工具操作 ID"),
     ("Invalid video format or resolution preference", "无效的视频格式或分辨率偏好"),
+    ("Its arguments ({file} = the file):", "其参数（{file} = 文件）："),
     ("Job &log...", "任务日志(&L)..."),
     ("Job and connection limits must be between 1 and 16.", "任务和连接数限制必须介于 1 和 16 之间。"),
     ("Job details", "任务详情"),
@@ -11361,7 +11467,9 @@ static ZH: &[(&str, &str)] = &[
     ("Processing", "正在处理"),
     ("Processing media", "正在处理媒体"),
     ("Program arguments (JSON)", "程序参数 (JSON)"),
+    ("Program for each finished file:", "每个完成文件的程序："),
     ("Programs", "程序"),
+    ("Programs (*.exe)|*.exe|", "程序 (*.exe)|*.exe|"),
     ("Progress", "进度"),
     ("Proxy address:", "代理地址："),
     ("Proxy authentication was rejected (HTTP 407)", "代理认证被拒绝 (HTTP 407)"),
@@ -11662,6 +11770,7 @@ static ZH: &[(&str, &str)] = &[
     ("The browser work folder contains a reparse point", "浏览器工作文件夹包含重解析点"),
     ("The candidate selection is empty or contains duplicates.", "候选项选择为空或包含重复项。"),
     ("The card window class could not be registered", "无法注册卡片窗口类"),
+    ("The change of folder was stopped; the files stayed in place", "更改文件夹已停止；文件保留在原位置"),
     ("The child process stderr could not be captured", "无法捕获子进程标准错误"),
     ("The child process stdout could not be captured", "无法捕获子进程标准输出"),
     ("The chunk encoding is not valid", "数据块编码无效"),
@@ -11766,6 +11875,7 @@ static ZH: &[(&str, &str)] = &[
     ("The final file could not be moved", "无法移动最终文件"),
     ("The final file has changed; it was not deleted", "最终文件已更改；未删除"),
     ("The folder contains other files; it was kept", "文件夹包含其他文件；已保留"),
+    ("The folder of this job cannot be changed now. If it is running, pause it first.", "现在无法更改此任务的文件夹。如果任务正在运行，请先暂停。"),
     ("The folder rule destination must be a safe absolute path.", "文件夹规则目标必须是安全的绝对路径。"),
     ("The foreground permission could not be passed to the desktop", "无法将前台权限传递给桌面"),
     ("The handover thread to the running instance could not be started", "无法启动向正在运行实例交接的线程"),
@@ -12176,6 +12286,7 @@ static ZH: &[(&str, &str)] = &[
     ("The window layout changes direction the next time SSDownload starts.", "窗口布局将在 SSDownload 下次启动时改变方向。"),
     ("The window needs a start and an end", "窗口需要起始和结束"),
     ("The work files belong to another job", "工作文件属于其他任务"),
+    ("The work files could not be moved to the new folder", "无法将工作文件移动到新文件夹"),
     ("The work folder is missing", "缺少工作文件夹"),
     ("The working folder contains a redirect", "工作文件夹包含重定向"),
     ("The working folder is missing", "缺少工作文件夹"),
@@ -12270,6 +12381,7 @@ static ZH: &[(&str, &str)] = &[
     ("Windows setting", "Windows 设置"),
     ("Without the store, you can load the bundled copy temporarily:", "没有应用商店时，可临时加载随附副本："),
     ("Work folder ownership could not be verified", "无法验证工作文件夹的所有权"),
+    ("Write the file types as extensions such as zip, pdf, tar.gz (at most 64).", "请以扩展名填写文件类型，例如 zip, pdf, tar.gz（最多 64 个）。"),
     ("Yes", "是"),
     ("[address hidden]", "[地址已隐藏]"),
     ("[hidden]", "[已隐藏]"),
@@ -12838,6 +12950,9 @@ macro_rules! __ui_template_ar {
     ("The file could not be opened: {e:#}") => {
         "تعذّر فتح الملف: {e:#}"
     };
+    ("The file could not be put in the folder of its rule ({0}): {error:#}") => {
+        "تعذّر وضع الملف في مجلد قاعدته ({0}): {error:#}"
+    };
     ("The file could not be read: {0}") => {
         "تعذّرت قراءة الملف: {0}"
     };
@@ -12933,6 +13048,9 @@ macro_rules! __ui_template_ar {
     };
     ("The problem could not be reported: {e:#}") => {
         "تعذّر الإبلاغ عن المشكلة: {e:#}"
+    };
+    ("The program for the finished file could not be started ({0}): {error}") => {
+        "تعذّر تشغيل البرنامج للملف المكتمل ({0}): {error}"
     };
     ("The proxy setting could not be applied; connecting directly: {error:#}") => {
         "تعذّر تطبيق إعداد الخادم الوكيل؛ جارٍ الاتصال مباشرة: {error:#}"
@@ -13773,6 +13891,9 @@ macro_rules! __ui_template_es {
     ("The file could not be opened: {e:#}") => {
         "No se pudo abrir el archivo: {e:#}"
     };
+    ("The file could not be put in the folder of its rule ({0}): {error:#}") => {
+        "No se pudo poner el archivo en la carpeta de su regla ({0}): {error:#}"
+    };
     ("The file could not be read: {0}") => {
         "No se pudo leer el archivo: {0}"
     };
@@ -13868,6 +13989,9 @@ macro_rules! __ui_template_es {
     };
     ("The problem could not be reported: {e:#}") => {
         "No se pudo notificar el problema: {e:#}"
+    };
+    ("The program for the finished file could not be started ({0}): {error}") => {
+        "No se pudo iniciar el programa para el archivo terminado ({0}): {error}"
     };
     ("The proxy setting could not be applied; connecting directly: {error:#}") => {
         "No se pudo aplicar la configuración del proxy; se conecta directamente: {error:#}"
@@ -14708,6 +14832,9 @@ macro_rules! __ui_template_pt {
     ("The file could not be opened: {e:#}") => {
         "Não foi possível abrir o arquivo: {e:#}"
     };
+    ("The file could not be put in the folder of its rule ({0}): {error:#}") => {
+        "Não foi possível colocar o arquivo na pasta da sua regra ({0}): {error:#}"
+    };
     ("The file could not be read: {0}") => {
         "Não foi possível ler o arquivo: {0}"
     };
@@ -14803,6 +14930,9 @@ macro_rules! __ui_template_pt {
     };
     ("The problem could not be reported: {e:#}") => {
         "Não foi possível relatar o problema: {e:#}"
+    };
+    ("The program for the finished file could not be started ({0}): {error}") => {
+        "Não foi possível iniciar o programa para o arquivo concluído ({0}): {error}"
     };
     ("The proxy setting could not be applied; connecting directly: {error:#}") => {
         "Não foi possível aplicar a configuração de proxy; conectando diretamente: {error:#}"
@@ -15643,6 +15773,9 @@ macro_rules! __ui_template_fr {
     ("The file could not be opened: {e:#}") => {
         "Le fichier n'a pas pu être ouvert : {e:#}"
     };
+    ("The file could not be put in the folder of its rule ({0}): {error:#}") => {
+        "Le fichier n'a pas pu être placé dans le dossier de sa règle ({0}) : {error:#}"
+    };
     ("The file could not be read: {0}") => {
         "Le fichier n'a pas pu être lu : {0}"
     };
@@ -15738,6 +15871,9 @@ macro_rules! __ui_template_fr {
     };
     ("The problem could not be reported: {e:#}") => {
         "Le problème n'a pas pu être signalé : {e:#}"
+    };
+    ("The program for the finished file could not be started ({0}): {error}") => {
+        "Le programme pour le fichier terminé n'a pas pu être lancé ({0}) : {error}"
     };
     ("The proxy setting could not be applied; connecting directly: {error:#}") => {
         "Le paramètre de proxy n'a pas pu être appliqué ; connexion directe : {error:#}"
@@ -16578,6 +16714,9 @@ macro_rules! __ui_template_de {
     ("The file could not be opened: {e:#}") => {
         "Die Datei konnte nicht geöffnet werden: {e:#}"
     };
+    ("The file could not be put in the folder of its rule ({0}): {error:#}") => {
+        "Die Datei konnte nicht im Ordner ihrer Regel abgelegt werden ({0}): {error:#}"
+    };
     ("The file could not be read: {0}") => {
         "Die Datei konnte nicht gelesen werden: {0}"
     };
@@ -16673,6 +16812,9 @@ macro_rules! __ui_template_de {
     };
     ("The problem could not be reported: {e:#}") => {
         "Das Problem konnte nicht gemeldet werden: {e:#}"
+    };
+    ("The program for the finished file could not be started ({0}): {error}") => {
+        "Das Programm für die fertige Datei konnte nicht gestartet werden ({0}): {error}"
     };
     ("The proxy setting could not be applied; connecting directly: {error:#}") => {
         "Die Proxy-Einstellung konnte nicht angewendet werden; es wird direkt verbunden: {error:#}"
@@ -17513,6 +17655,9 @@ macro_rules! __ui_template_id {
     ("The file could not be opened: {e:#}") => {
         "File tidak dapat dibuka: {e:#}"
     };
+    ("The file could not be put in the folder of its rule ({0}): {error:#}") => {
+        "File tidak dapat ditempatkan di folder aturannya ({0}): {error:#}"
+    };
     ("The file could not be read: {0}") => {
         "File tidak dapat dibaca: {0}"
     };
@@ -17608,6 +17753,9 @@ macro_rules! __ui_template_id {
     };
     ("The problem could not be reported: {e:#}") => {
         "Masalah tidak dapat dilaporkan: {e:#}"
+    };
+    ("The program for the finished file could not be started ({0}): {error}") => {
+        "Program untuk file yang selesai tidak dapat dijalankan ({0}): {error}"
     };
     ("The proxy setting could not be applied; connecting directly: {error:#}") => {
         "Pengaturan proxy tidak dapat diterapkan; menghubungkan langsung: {error:#}"
@@ -18448,6 +18596,9 @@ macro_rules! __ui_template_ro {
     ("The file could not be opened: {e:#}") => {
         "Fișierul nu a putut fi deschis: {e:#}"
     };
+    ("The file could not be put in the folder of its rule ({0}): {error:#}") => {
+        "Fișierul nu a putut fi pus în dosarul regulii sale ({0}): {error:#}"
+    };
     ("The file could not be read: {0}") => {
         "Fișierul nu a putut fi citit: {0}"
     };
@@ -18543,6 +18694,9 @@ macro_rules! __ui_template_ro {
     };
     ("The problem could not be reported: {e:#}") => {
         "Problema nu a putut fi raportată: {e:#}"
+    };
+    ("The program for the finished file could not be started ({0}): {error}") => {
+        "Programul pentru fișierul finalizat nu a putut fi pornit ({0}): {error}"
     };
     ("The proxy setting could not be applied; connecting directly: {error:#}") => {
         "Setarea proxy nu a putut fi aplicată; se conectează direct: {error:#}"
@@ -19383,6 +19537,9 @@ macro_rules! __ui_template_zh {
     ("The file could not be opened: {e:#}") => {
         "无法打开文件：{e:#}"
     };
+    ("The file could not be put in the folder of its rule ({0}): {error:#}") => {
+        "无法将文件放入其规则对应的文件夹（{0}）：{error:#}"
+    };
     ("The file could not be read: {0}") => {
         "无法读取文件：{0}"
     };
@@ -19478,6 +19635,9 @@ macro_rules! __ui_template_zh {
     };
     ("The problem could not be reported: {e:#}") => {
         "无法报告该问题：{e:#}"
+    };
+    ("The program for the finished file could not be started ({0}): {error}") => {
+        "无法为已完成的文件启动程序（{0}）：{error}"
     };
     ("The proxy setting could not be applied; connecting directly: {error:#}") => {
         "无法应用代理设置；正在直接连接：{error:#}"
