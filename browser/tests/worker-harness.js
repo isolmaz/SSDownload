@@ -249,7 +249,12 @@ async function openBrowser({ firefox = false, running = true, language = "en", f
       windows: { onFocusChanged: events.focus },
       downloads: { ...downloads.api, onCreated: events.download },
       permissions: { async contains() { return cookiesGranted; }, async request() { cookiesGranted = true; return true; },
-        async getAll() { await permissionsKnown; return { permissions: [], origins: [], ...(firefox ? { data_collection: technicalData ? ["technicalAndInteraction"] : [] } : {}) }; },
+        // Tells what was allowed when it was asked, however late the answer arrives.
+        async getAll() {
+          const granted = { permissions: [], origins: [], ...(firefox ? { data_collection: technicalData ? ["technicalAndInteraction"] : [] } : {}) };
+          await permissionsKnown;
+          return granted;
+        },
         onAdded: events.permitted, onRemoved: events.refused },
       cookies: {
         async getAllCookieStores() {

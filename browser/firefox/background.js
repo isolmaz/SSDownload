@@ -1029,11 +1029,15 @@ if (globalThis.SSDownloadEvents?.connect) {
   // add-on and later in its settings. Nothing is sent before the answer is known.
   let allowed = true, answer = null;
   if (isFirefoxRuntime) {
+    let changed = false;
     const names = value => value?.data_collection?.includes("technicalAndInteraction") === true;
     const follow = value => { allowed = value; globalThis.SSDownloadEvents.allow(value); };
-    api.permissions.onAdded?.addListener(added => { if (names(added)) follow(true); });
-    api.permissions.onRemoved?.addListener(removed => { if (names(removed)) follow(false); });
-    answer = invoke(api.permissions, "getAll").then(all => follow(names(all)), () => follow(false));
+    const change = value => { changed = true; follow(value); };
+    api.permissions.onAdded?.addListener(added => { if (names(added)) change(true); });
+    api.permissions.onRemoved?.addListener(removed => { if (names(removed)) change(false); });
+    // The answer can be older than a change that is reported before it.
+    const settle = value => { if (!changed) follow(value); };
+    answer = invoke(api.permissions, "getAll").then(all => settle(names(all)), () => settle(false));
   }
   globalThis.SSDownloadEvents.connect(async events => {
     await answer;
