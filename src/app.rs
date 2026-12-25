@@ -73,17 +73,13 @@ pub fn debug_mode_override() -> Option<bool> {
 
 impl App {
     pub fn open(paths: AppPaths) -> Result<Self> {
-        let installed = tools::status(&paths);
-        let engine = Engine::open(paths.clone())?;
-        let mut settings = engine.snapshot().settings;
-        // The stored interface language applies before the first frame.
-        crate::i18n::set_language(&settings.ui_language);
-        let actual_autostart = install::autostart_enabled(&paths)?;
-        let mut startup_warning = None;
-        let log_config = crate::logging::Config {
-            level: crate::logging::Level::parse(&settings.logging_level)
-                .unwrap_or(crate::logging::Level::Detailed),
-            hosts: settings.logging_hosts,
+        // The log starts first: opening the queue completes downloads and can fail.
+        let stored = crate::store::Store::stored_settings(&paths.database);
+        let unreadable = stored.is_none() && paths.database.exists();
+        let log_config = if unreadable {
+            crate::logging::Config::SILENT
+        } else {
+            crate::logging::Config::of(&stored.unwrap_or_default())
         };
         let session = crate::logging::Session {
             id: uuid::Uuid::new_v4().to_string()[..8].to_string(),
@@ -91,6 +87,37 @@ impl App {
             version: env!("CARGO_PKG_VERSION"),
         };
         let log_error = crate::logging::start(&paths, session, log_config).err();
+        Self::open_profile(paths, log_error, unreadable).inspect_err(|error| {
+            let mut event = crate::logging::Event::new(
+                "app.start_failed",
+                crate::logging::EventLevel::Error,
+            )
+            .outcome(crate::logging::Outcome::Failed)
+            .detail(format!("{error:#}"));
+            if let Some(code) = crate::error_codes::code_of(error) {
+                event = event.code(code);
+            }
+            crate::logging::record(event);
+        })
+    }
+    /// `configure_log`: the log started without the choices of the profile, which are known once
+    /// the engine has opened or repaired its settings.
+    fn open_profile(
+        paths: AppPaths,
+        log_error: Option<anyhow::Error>,
+        configure_log: bool,
+    ) -> Result<Self> {
+        let installed = tools::status(&paths);
+        let engine = Engine::open(paths.clone())?;
+        let mut settings = engine.snapshot().settings;
+        if configure_log {
+            let config = crate::logging::Config::of(&settings);
+            crate::logging::reconfigure(config.level, config.hosts);
+        }
+        // The stored interface language applies before the first frame.
+        crate::i18n::set_language(&settings.ui_language);
+        let actual_autostart = install::autostart_enabled(&paths)?;
+        let mut startup_warning = None;
         let mut settings_dirty = false;
         if settings.start_with_windows != actual_autostart {
             settings.start_with_windows = actual_autostart;
@@ -373,16 +400,19 @@ impl App {
                 let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     media::inspect_controlled(app.paths(), &request, &control, &governor)
                 }));
-                let result = match outcome {
-                    Ok(result) => result,
-                    Err(_) => Err(anyhow::anyhow!(
+                let result = outcome.unwrap_or_else(|panic| {
+                    crate::logging::record(crate::logging::Event::panic(
+                        "inspect.panic",
+                        panic.as_ref(),
+                    ));
+                    Err(anyhow::anyhow!(
                         "{}",
                         crate::i18n::ui(
                             "Medya analizi beklenmeyen bir hatayla durdu.",
                             "Media analysis stopped because of an unexpected error."
                         )
-                    )),
-                };
+                    ))
+                });
                 let text = {
                     let mut ui = app.inner.ui.lock().unwrap_or_else(|e| e.into_inner());
                     if ui.inspect_token != inspect_token {
@@ -881,16 +911,19 @@ impl App {
                                     },
                                 )
                             }));
-                        let result = match outcome {
-                            Ok(result) => result,
-                            Err(_) => Err(anyhow::anyhow!(
+                        let result = outcome.unwrap_or_else(|panic| {
+                            crate::logging::record(crate::logging::Event::panic(
+                                "tools.panic",
+                                panic.as_ref(),
+                            ));
+                            Err(anyhow::anyhow!(
                                 "{}",
                                 crate::i18n::ui(
                                     "Video/ses desteği hazırlığı beklenmeyen bir hatayla durdu.",
                                     "Video/audio setup stopped because of an unexpected error."
                                 )
-                            )),
-                        };
+                            ))
+                        });
                         let text = {
                             let mut ui = app.inner.ui.lock().unwrap_or_else(|e| e.into_inner());
                             ui.installing_tools = false;
@@ -2975,10 +3008,10 @@ mod tests {
             "failed",
             Some("SSD-NET-005 The server does not have the file"),
         );
-        crate::store::Store::open(&paths.database)
-            .unwrap()
-            .save_job(&job)
-            .unwrap();
+        let mut store = crate::store::Store::open(&paths.database).unwrap();
+        store.save_settings(&Settings::default()).unwrap();
+        store.save_job(&job).unwrap();
+        drop(store);
         let app = App::open(paths).unwrap();
         // An analysis of another address failed before.
         app.inner.ui.lock().unwrap().inspect_error_code = Some("SSD-MED-007".into());
@@ -3010,10 +3043,12 @@ mod tests {
         let root =
             std::env::temp_dir().join(format!("ssdownload-app-test-{}", uuid::Uuid::new_v4()));
         let paths = AppPaths::new(root.clone()).unwrap();
-        crate::store::Store::open(&paths.database)
-            .unwrap()
+        let mut store = crate::store::Store::open(&paths.database).unwrap();
+        store.save_settings(&Settings::default()).unwrap();
+        store
             .save_job(&stored_job(&root, "failed", Some("SSD-NET-005 Not found")))
             .unwrap();
+        drop(store);
         let now = chrono::Local::now();
         let day = now.format("%Y%m%d");
         let (mut events, mut lines) = (String::new(), String::new());
