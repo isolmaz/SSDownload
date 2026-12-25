@@ -13,6 +13,8 @@ const MEDIA_NAME_EXTENSIONS: &[&str] = &[
 /// profile's private cookie-jar folder so the start-up sweep removes what a hard kill left.
 pub(super) const INFO_LEASE_PREFIX: &str = "ssdownload-source-info-";
 pub(super) const PINNED_LEASE_PREFIX: &str = "ssdownload-pinned-source-";
+/// The folder of a workspace that holds the files of a job with several until it is published.
+pub(super) const READY_DIR: &str = "ready";
 
 pub(super) fn without_media_extension(output: &Path) -> PathBuf {
     let known = output
@@ -145,7 +147,7 @@ impl OutputPlan {
                     "The completed playlist file was not found"
                 ));
             }
-            let ready = self.workspace.join("ready");
+            let ready = self.workspace.join(READY_DIR);
             fs::create_dir_all(&ready)?;
             for path in completed {
                 let path = self.checked_output(path)?;
@@ -378,7 +380,6 @@ pub(super) fn reconcile_media_workspace(
         // finished are of the same source; which segments its unfinished files hold is not known.
         Some(evidence) if !source_path.exists() => {
             ensure_same_request(workspace, fingerprint)?;
-            keep_unexplained_part(workspace)?;
             discard_unfinished_files(workspace)?;
             write_media_source_state(
                 workspace,

@@ -5671,6 +5671,11 @@ impl ScriptedStream {
     }
 
     fn run_with(&self, control: &TransferControl) -> anyhow::Error {
+        self.outcome(control)
+            .expect_err("every scripted run ends with an error")
+    }
+
+    fn outcome(&self, control: &TransferControl) -> Result<TransferResult> {
         download_with(
             |_| Ok(self.scripted.tools.clone()),
             &self.request,
@@ -5680,7 +5685,6 @@ impl ScriptedStream {
             &mut |_| {},
             "job-1",
         )
-        .expect_err("every scripted run ends with an error")
     }
 }
 
@@ -6161,11 +6165,11 @@ fn a_stream_that_has_ended_is_downloaded_like_any_other_video() {
     assert_eq!(run.entries, BTreeSet::from(["001".to_owned()]));
 }
 
-/// Version 1.12.1 left what it had recorded without a record of it. By now the address gives a
-/// finished playlist.
+/// Version 1.12.1 left an unfinished file without a record of what it is. By now the address gives a
+/// finished playlist. Only a job that recorded a live stream can have left a recording.
 #[test]
-fn an_unfinished_file_of_an_earlier_version_is_not_deleted_for_a_new_download() {
-    for was_live in [true, false] {
+fn an_unfinished_file_of_an_earlier_version_is_kept_where_it_can_be_a_recording() {
+    let start = |was_live: bool| {
         let stream = ScriptedStream::new(8, "", &["rem"]);
         let output = stream.scripted.root.join("film");
         let plan = OutputPlan::new(&output, &stream.request, None).unwrap();
@@ -6174,17 +6178,19 @@ fn an_unfinished_file_of_an_earlier_version_is_not_deleted_for_a_new_download() 
         if was_live {
             control.mark_live();
         }
+        (stream.outcome(&control), stream)
+    };
 
-        stream.run_with(&control);
+    let (recording, stream) = start(true);
+    let recording = recording.unwrap_or_else(|error| panic!("{error:#}"));
+    assert_eq!(fs::read_to_string(&recording.path).unwrap(), "recorded");
+    assert!(recording.warning.is_some());
+    assert_eq!(stream.scripted.calls().len(), 1);
 
-        assert_eq!(stream.scripted.calls().len(), 1, "live: {was_live}");
-        let kept = fs::read_dir(&plan.workspace)
-            .unwrap()
-            .map(|entry| entry.unwrap().path())
-            .find(|path| path.to_string_lossy().ends_with("media.mp4.part"))
-            .unwrap_or_else(|| panic!("live: {was_live}: the file is gone"));
-        assert_eq!(fs::read_to_string(kept).unwrap(), "recorded");
-    }
+    // The file is an ordinary download, which begins again.
+    let (download, stream) = start(false);
+    assert!(download.is_err(), "the scripted download fails");
+    assert_eq!(stream.scripted.calls().len(), 2);
 }
 
 /// The addresses of a recorded source expire in the middle of the download.

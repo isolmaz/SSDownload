@@ -574,7 +574,8 @@ fn attempt(
         id: job_id,
     } = *job;
     refuse_when_stopped(control)?;
-    let earlier = LiveRun::earlier(output, request.playlist, control.is_live())?;
+    let was_live = control.is_live();
+    let earlier = LiveRun::earlier(output, request.playlist, was_live)?;
     // A playlist has other entries that are still to be downloaded.
     let alone = earlier.as_ref().filter(|_| !request.playlist);
     if let Some((run, _)) = alone {
@@ -777,6 +778,9 @@ fn attempt(
         }
         _ => BTreeSet::new(),
     };
+    if request.playlist && was_live && failure_stages.fragmented {
+        keep_unexplained_parts(&output_plan.workspace)?;
+    }
     let items = if ended.is_empty() {
         items.map(str::to_owned)
     } else {
@@ -1449,6 +1453,14 @@ fn publish_files(
             "Listenin şu öğeleri eksik: {0}",
             "These playlist items are missing: {0}",
             left_out.join(", ")
+        ));
+    }
+    let kept = kept_parts(&plan.workspace);
+    if !kept.is_empty() {
+        warnings.push(crate::i18n::ui_format!(
+            "Bu yarım dosyalar önceki bir sürümün canlı kaydı olabilir, oldukları gibi kaydedildi: {0}",
+            "These unfinished files can be live recordings of an earlier version and were saved as they are: {0}",
+            kept.join(", ")
         ));
     }
     if !unsubtitled.is_empty() {
