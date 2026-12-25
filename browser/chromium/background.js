@@ -2355,8 +2355,8 @@ async function discardBrowserCopy(downloadId) {
 }
 
 // The browser copies that wait for the desktop's job to receive the file, as
-// { downloadId, startTime, requestId, host } in storage.local, with `asked` while the desktop still
-// asks the user about the download, which it forgets when it closes; oldest first and at most
+// { downloadId, startTime, requestId, host } in storage.local, with `asked` when the desktop asks the
+// user about the download first: true until the user has answered, then false; oldest first and at most
 // TAKEOVER_LIMIT, the most request ids one `add_status` question may carry: a worker restart finds
 // them again, and the one that falls off the end stays in the browser as it is. A copy waits as
 // long as its job does (queued, scheduled, held, paused). Chrome cancels its paused downloads when
@@ -2445,7 +2445,8 @@ async function browserCopyHeld({ downloadId, startTime, host }) {
 // that is missing or unreadable, while the user is asked and for a job that has not received a
 // byte yet; "forget" for a job the user removed, which they may have cancelled on purpose; "erase"
 // once the job receives the file or has it; "resume" for a job that failed or waits for a new
-// address, whatever it had received, and for a question (`asked`) that ended without a job.
+// address, whatever it had received, and for a download the user was `asked` about that the desktop
+// no longer knows: it forgets an open question, and the choice of a download in its list, when it closes.
 function takeoverVerdict(status, asked) {
   if (typeof status?.found !== "boolean") return "wait";
   if (!status.found) return asked ? "resume" : "forget";
@@ -2462,9 +2463,9 @@ async function noticeTakeoverReturned() {
 // The browser's copy is erased or resumed before its entry is dropped, so a worker that stops in
 // between finds the entry again and decides the same way.
 async function settleTakeover(entry, status) {
-  const verdict = takeoverVerdict(status, entry.asked === true);
+  const verdict = takeoverVerdict(status, entry.asked !== undefined);
   if (verdict === "wait") {
-    // A state is a job's: the user has confirmed the download.
+    // A state is a job's: the user has answered, and a closed desktop keeps that job.
     if (entry.asked && typeof status?.state === "string") {
       await updateTakeovers(list => list.map(known => known.requestId === entry.requestId ? { ...known, asked: false } : known));
     }
