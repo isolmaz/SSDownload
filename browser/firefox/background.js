@@ -2299,23 +2299,33 @@ async function takeOverDownload(item) {
   // A signed final address stops working after a while; the one the site linked gives a new one.
   if (original && original !== address) request.original_url = original;
   if (cookies?.length) request.session_cookies = cookies;
-  if (!isFirefoxRuntime) {
-    try { await invoke(api.downloads, "pause", item.id); } catch (_) { return; }
-  }
+  const offer = { downloadId: item.id, startTime: item.startTime, requestId: request.request_id, host };
+  try { await changeCopies("takeoverOffers", list => [...list, offer].slice(-TAKEOVER_LIMIT)); } catch (_) { return; }
+  if (!await claimBrowserCopy(item.id)) { await dropOffer(offer); return; }
   let accepted = false;
   try {
     const response = await sendNative({ type: "add", request });
     accepted = response.ok;
     if (!accepted) refused(replyCode(response) || undefined);
   } catch (error) { failed(error); }
-  if (!accepted) {
-    if (!isFirefoxRuntime) try { await invoke(api.downloads, "resume", item.id); } catch (_) {}
-    return;
+  if (accepted) {
+    logEvent("ext.takeover.ok", { level: "info", outcome: "ok", host });
+    noteHandoff();
+    if (state.addStatus === true) await holdBrowserCopy(item, request.request_id, host);
+    else await discardBrowserCopy(item.id);
+  } else if (!isFirefoxRuntime) {
+    try { await invoke(api.downloads, "resume", item.id); } catch (_) {}
   }
-  logEvent("ext.takeover.ok", { level: "info", outcome: "ok", host });
-  noteHandoff();
-  if (state.addStatus === true) await holdBrowserCopy(item, request.request_id, host);
-  else await discardBrowserCopy(item.id);
+  await dropOffer(offer);
+}
+// Only a download that still runs is handed over: one that has finished, or that the user
+// cancelled or paused meanwhile, is the browser's. Chrome refuses to pause any other.
+async function claimBrowserCopy(downloadId) {
+  try {
+    if (isFirefoxRuntime) return (await invoke(api.downloads, "search", { id: downloadId }))[0]?.state === "in_progress";
+    await invoke(api.downloads, "pause", downloadId);
+    return true;
+  } catch (_) { return false; }
 }
 async function discardBrowserCopy(downloadId) {
   try { await invoke(api.downloads, "cancel", downloadId); await invoke(api.downloads, "erase", { id: downloadId }); } catch (_) {}
@@ -2339,26 +2349,27 @@ let takeoverRunning = null;
 function validTakeover(entry) {
   return Number.isInteger(entry?.downloadId) && typeof entry.requestId === "string" && entry.requestId.length > 0 && entry.requestId.length <= 128;
 }
-// Reads, changes and writes the list in turn: two takeovers or a poll never overwrite each other.
-// `change` returns the list unchanged to leave the stored one alone.
-function updateTakeovers(change) {
+// Reads, changes and writes a stored list of copies in turn: two takeovers or a poll never overwrite
+// each other. `change` returns the list unchanged to leave the stored one alone.
+function changeCopies(key, change) {
   const run = takeoverQueue.then(async () => {
-    const saved = await invoke(api.storage.local, "get", { takeovers: [] });
-    const list = (Array.isArray(saved.takeovers) ? saved.takeovers : []).filter(validTakeover);
+    const saved = await invoke(api.storage.local, "get", { [key]: [] });
+    const list = (Array.isArray(saved[key]) ? saved[key] : []).filter(validTakeover);
     const next = change(list);
-    if (next !== list) await invoke(api.storage.local, "set", { takeovers: next });
+    if (next !== list) await invoke(api.storage.local, "set", { [key]: next });
     return next;
   });
   takeoverQueue = run.catch(() => {});
   return run;
 }
+function updateTakeovers(change) { return changeCopies("takeovers", change); }
 function releaseTakeover(downloadId) {
   return updateTakeovers(list => list.some(entry => entry.downloadId === downloadId) ? list.filter(entry => entry.downloadId !== downloadId) : list);
 }
 // Keeps the browser copy of a download the desktop accepted until its job has the file.
 async function holdBrowserCopy({ id: downloadId, startTime }, requestId, host) {
   try {
-    await updateTakeovers(list => [...list.filter(entry => entry.downloadId !== downloadId), { downloadId, startTime, requestId, host }].slice(-TAKEOVER_LIMIT));
+    await rememberTakeover({ downloadId, startTime, requestId, host });
   } catch (_) {
     // Nothing would remember a paused copy, so it follows the older desktops' way.
     if (!isFirefoxRuntime) await discardBrowserCopy(downloadId);
@@ -2366,15 +2377,42 @@ async function holdBrowserCopy({ id: downloadId, startTime }, requestId, host) {
   }
   wakeTakeovers();
 }
+function rememberTakeover(copy) {
+  return updateTakeovers(list => [...list.filter(entry => entry.downloadId !== copy.downloadId), copy].slice(-TAKEOVER_LIMIT));
+}
+function dropOffer({ requestId }) {
+  return changeCopies("takeoverOffers", list => list.filter(entry => entry.requestId !== requestId)).catch(() => {});
+}
+// The copies whose worker stopped before the desktop answered (`takeoverOffers`, the entries of
+// `takeovers`). One whose job the desktop knows waits for it like the others; any other goes on in
+// the browser, also when the desktop cannot be asked: a file that arrives twice is better than none.
+async function settleOffers() {
+  const offers = await changeCopies("takeoverOffers", list => list);
+  if (!offers.length) return;
+  let answers = [];
+  try {
+    const response = await sendNative({ type: "add_status", request_ids: offers.map(offer => offer.requestId) });
+    if (response.ok === true && Array.isArray(response.result?.add_status)) answers = response.result.add_status;
+  } catch (_) {}
+  for (const offer of offers) {
+    try {
+      if (answers.some(answer => answer?.request_id === offer.requestId && answer.found === true)) await rememberTakeover(offer);
+      else if (!isFirefoxRuntime && await browserCopyHeld(offer)) await invoke(api.downloads, "resume", offer.downloadId);
+    } catch (_) {}
+    await dropOffer(offer);
+  }
+}
 // Whether the browser's copy is still as this extension left it, paused in Chrome and running in
 // Firefox: a copy that is gone, finished, cancelled, or resumed or paused by the user is theirs
 // now. A paused copy whose connection the server closed meanwhile is interrupted but resumable,
-// and still ours. An entry without a start time names a copy only in Chrome, which gives a number once.
-async function browserCopyHeld({ downloadId, startTime }) {
+// and still ours. An entry without a start time comes from version 1.12.1 or earlier, which paused
+// the copy in Firefox as well. Chrome gives a number once; in Firefox it may name another download
+// by now, so the server has to agree.
+async function browserCopyHeld({ downloadId, startTime, host }) {
   try {
     const [item] = await invoke(api.downloads, "search", { id: downloadId });
-    if (!item || (startTime ? item.startTime !== startTime : isFirefoxRuntime)) return false;
-    if (isFirefoxRuntime) return item.state === "in_progress";
+    if (!item || (startTime ? item.startTime !== startTime : isFirefoxRuntime && urlHost(item.url) !== host)) return false;
+    if (isFirefoxRuntime && startTime) return item.state === "in_progress";
     return ((item.state === "in_progress" && item.paused === true) || (item.state === "interrupted" && item.canResume === true));
   } catch (_) { return true; }
 }
@@ -2400,10 +2438,12 @@ async function noticeTakeoverReturned() {
 async function settleTakeover(entry, status) {
   const verdict = takeoverVerdict(status);
   if (verdict === "wait") return;
-  if (verdict === "erase") await discardBrowserCopy(entry.downloadId);
+  // Without its start time a copy in Firefox is not certain enough to be deleted.
+  const certain = !isFirefoxRuntime || !!entry.startTime;
+  if (verdict === "erase" && certain) await discardBrowserCopy(entry.downloadId);
   if (verdict === "resume") {
     try {
-      if (!isFirefoxRuntime) await invoke(api.downloads, "resume", entry.downloadId);
+      if (!isFirefoxRuntime || !certain) await invoke(api.downloads, "resume", entry.downloadId);
       logEvent("ext.takeover.returned", { level: "warn", outcome: "failed", code: status.error_code, host: entry.host, detail: `state=${status.state}` });
       await noticeTakeoverReturned();
     } catch (_) {}
@@ -2473,4 +2513,4 @@ function runTakeoverCheck() {
 if (api.downloads?.onCreated) api.downloads.onCreated.addListener(item => { takeOverDownload(item).catch(() => {}); });
 // A worker that starts with copies still waiting (after an idle suspension or a browser restart)
 // asks about them once; a pass that the alarm started at the same time is the same pass.
-sessionReady.then(() => updateTakeovers(list => list)).then(list => { if (list.length) return runTakeoverCheck(); }).catch(() => {});
+sessionReady.then(settleOffers).then(() => updateTakeovers(list => list)).then(list => { if (list.length) return runTakeoverCheck(); }).catch(() => {});
