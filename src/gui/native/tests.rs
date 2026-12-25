@@ -1157,6 +1157,11 @@ fn a_dialog_error_line_keeps_the_download_folder_the_user_typed() {
             set_text(f.urls, "http://127.0.0.1:9/clip.zip");
             set_text(f.dir, &folder);
             command(dialog, D_ADD_OK);
+            // The worker that adds the download reports to the dialog.
+            wait_until("the refused add is shown", || {
+                pump_messages();
+                !text(dialog.error_line()).is_empty()
+            });
             let shown = text(dialog.error_line());
             assert!(dialog.is_open(), "the add failed: {shown}");
             assert!(shown.contains(&folder), "{shown}");

@@ -147,6 +147,10 @@ pub(super) unsafe fn name_unlabelled_fields(dlg: &DialogUi) {
             (f.list, crate::i18n::ui("İndirme işleri", "Downloads")),
             (f.status, crate::i18n::ui("Ayrıntılar", "Details")),
         ]),
+        DialogKind::Crawler(f) => set_accessible_names(&[(
+            f.list,
+            crate::i18n::ui("Bulunan adaylar", "Found candidates"),
+        )]),
         _ => {}
     }
 }

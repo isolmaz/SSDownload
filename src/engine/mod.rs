@@ -4275,6 +4275,9 @@ impl Actor {
             .map(|job| job.id.clone())
             .collect::<Vec<_>>();
         for id in forced {
+            if self.persistence_error.is_some() {
+                return;
+            }
             if self.hold_for_disk_space(&id) || self.hold_for_running_downloads(&id) {
                 continue;
             }
@@ -4422,26 +4425,12 @@ impl Actor {
         self.publish();
     }
 
-    /// Pauses a job that would start on a destination without room for it: the known
-    /// remaining size, or at least `MIN_FREE_SPACE` when the size is unknown. What its
-    /// unfinished file occupies is not needed again: a volume without sparse files gives it all
-    /// of its size at once.
+    /// Pauses a job that would start on a destination without room for it.
     fn hold_for_disk_space(&mut self, id: &str) -> bool {
         let Some(job) = self.jobs.get(id) else {
             return false;
         };
-        let output = match (&job.work_dir, job.path.file_name()) {
-            (Some(work), Some(name)) => work.join(name),
-            _ => job.path.clone(),
-        };
-        let occupied = transfer::allocated_part(&output);
-        let needed = job
-            .total
-            .map(|total| total.saturating_sub(job.downloaded.max(occupied)));
-        if occupied > 0 && needed == Some(0) {
-            return false;
-        }
-        let remaining = needed.unwrap_or(0).max(MIN_FREE_SPACE);
+        let remaining = needed_to_start(job);
         let Some(free) = free_space(&job.path) else {
             return false;
         };
@@ -4481,11 +4470,11 @@ impl Actor {
         if reserved == 0 {
             return false;
         }
-        let needed = remaining_bytes(job).max(MIN_FREE_SPACE);
+        let needed = needed_to_start(job);
         let Some(free) = free_space(&job.path) else {
             return false;
         };
-        if free >= needed.saturating_add(reserved) {
+        if needed == 0 || free >= needed.saturating_add(reserved) {
             return false;
         }
         let mib = |bytes: u64| bytes.div_ceil(1024 * 1024);
@@ -4553,7 +4542,15 @@ impl Actor {
         job.speed = 0;
         job.eta = None;
         job.updated_at = Utc::now().timestamp();
-        self.store.save_job(job)?;
+        if let Err(error) = self.store.save_job(job) {
+            // The job waits like those that `stop_until_saved` stops.
+            job.state = JobState::Queued;
+            job.phase = job.state.label().into();
+            job.force_start = forced;
+            self.persistence_error = Some(queue_save_stopped(&error));
+            self.publish();
+            return Ok(());
+        }
         let job_copy = job.clone();
         let paths = self.paths.clone();
         let snapshot = self.snapshot.clone();
@@ -5710,20 +5707,41 @@ fn free_space(path: &Path) -> Option<u64> {
     (ok != 0).then_some(available)
 }
 
-/// The bytes a job still has to write, as far as its size is known.
-fn remaining_bytes(job: &Job) -> u64 {
-    job.total
-        .map_or(0, |total| total.saturating_sub(job.downloaded))
+/// The disk space that the unfinished file of a job occupies.
+fn occupied_space(job: &Job) -> u64 {
+    match (&job.work_dir, job.path.file_name()) {
+        (Some(work), Some(name)) => transfer::allocated_part(&work.join(name)),
+        _ => transfer::allocated_part(&job.path),
+    }
 }
 
-/// What the `running` jobs still have to write to the volume that holds `path`.
+/// The disk space a job still needs, as far as its size is known. What its unfinished file
+/// occupies is not needed again: a volume without sparse files gives it all of its size at once.
+fn needed_space(job: &Job, occupied: u64) -> u64 {
+    job.total.map_or(0, |total| {
+        total.saturating_sub(job.downloaded.max(occupied))
+    })
+}
+
+/// The disk space that has to be free for a job to start: what it still needs, but at least
+/// `MIN_FREE_SPACE`, and nothing once its unfinished file has all of its size.
+fn needed_to_start(job: &Job) -> u64 {
+    let occupied = occupied_space(job);
+    match needed_space(job, occupied) {
+        0 if occupied > 0 && job.total.is_some() => 0,
+        needed => needed.max(MIN_FREE_SPACE),
+    }
+}
+
+/// The disk space that the `running` jobs still need on the volume that holds `path`.
 fn reserved_by_running_jobs<'a>(running: impl Iterator<Item = &'a Job>, path: &Path) -> u64 {
     let Some(volume) = volume_of(path) else {
         return 0;
     };
     running
-        .filter(|job| remaining_bytes(job) > 0 && volume_of(&job.path).as_ref() == Some(&volume))
-        .map(remaining_bytes)
+        .map(|job| (job, needed_space(job, occupied_space(job))))
+        .filter(|(job, needed)| *needed > 0 && volume_of(&job.path).as_ref() == Some(&volume))
+        .map(|(_, needed)| needed)
         .fold(0, u64::saturating_add)
 }
 

@@ -892,25 +892,34 @@ pub(crate) fn remove(paths: &AppPaths, job: &Job, delete_final: bool) -> Result<
         }
     }
     cleanup_work(job)?;
-    if let Some(path) = &job.claim {
-        release(path, &job.id)?;
-    }
-    release(&job.path, &job.id)?;
-    if let Some(receipt) = read_receipt(paths, &job.id)? {
-        release(&receipt.target, &job.id)?;
-    }
+    release_names(paths, job)?;
     end_move(paths, &job.id, None)
 }
 pub(crate) fn acknowledge(paths: &AppPaths, job: &Job) -> Result<()> {
-    if let Some(path) = &job.claim {
-        release(path, &job.id)?;
-    }
-    release(&job.path, &job.id)?;
-    if let Some(receipt) = read_receipt(paths, &job.id)? {
-        release(&receipt.target, &job.id)?;
-    }
+    release_names(paths, job)?;
     cleanup_work(job)?;
     end_move(paths, &job.id, None)
+}
+
+/// Frees every name that a job has reserved.
+fn release_names(paths: &AppPaths, job: &Job) -> Result<()> {
+    if let Some(path) = &job.claim {
+        release_own(path, &job.id)?;
+    }
+    release_own(&job.path, &job.id)?;
+    if let Some(receipt) = read_receipt(paths, &job.id)? {
+        release_own(&receipt.target, &job.id)?;
+    }
+    Ok(())
+}
+
+/// Frees a name unless another job holds it: a file published under another name frees the
+/// reserved one, which the next job can take.
+fn release_own(path: &Path, id: &str) -> Result<()> {
+    match fs::read_to_string(claim_path(path)) {
+        Ok(owner) if owner != id => Ok(()),
+        _ => release(path, id),
+    }
 }
 
 /// The files the job `id` has published at `path`: the one there, or each file of a playlist.
@@ -1437,6 +1446,21 @@ pub(crate) mod tests {
         assert!(release(&output, &other).is_err());
         release(&output, &owner).unwrap();
         assert!(!claim_path(&output).exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_name_that_another_job_has_reserved_since_is_left_to_it() {
+        let (paths, root) = fixture();
+        let job = job(&root, uuid::Uuid::new_v4().to_string(), "get.php");
+        prepare_work(&job).unwrap();
+        claim(&job.path, "another job").unwrap();
+
+        acknowledge(&paths, &job).unwrap();
+        assert!(!job.work_dir.as_ref().unwrap().exists());
+        remove(&paths, &job, true).unwrap();
+        let owner = fs::read_to_string(claim_path(&job.path)).unwrap();
+        assert_eq!(owner, "another job");
         fs::remove_dir_all(root).unwrap();
     }
 
