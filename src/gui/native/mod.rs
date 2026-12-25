@@ -42,7 +42,7 @@ use windows_sys::Win32::{
         Threading::{AttachThreadInput, GetCurrentProcessId},
     },
     UI::{
-        Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW},
+        Accessibility::{NotifyWinEvent, HCF_HIGHCONTRASTON, HIGHCONTRASTW},
         Controls::*,
         HiDpi::{
             AdjustWindowRectExForDpi, GetDpiForSystem, GetDpiForWindow, GetSystemMetricsForDpi,
@@ -5666,7 +5666,7 @@ unsafe fn refresh(ui: &mut MainUi, force_rows: bool) {
     for job in &newly_completed {
         if job.open_when_done {
             let _ = ui.app.dispatch(Action::OpenFile { id: job.id.clone() });
-        } else if snapshot.settings.completion_card && !quiet {
+        } else if snapshot.settings.completion_card && !quiet && !notices_held() {
             open_card(ui.hwnd, ui.app.clone(), CardKind::Done(job.id.clone()));
         }
     }
