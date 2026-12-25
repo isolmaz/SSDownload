@@ -4394,16 +4394,25 @@ impl Actor {
     }
 
     /// Pauses a job that would start on a destination without room for it: the known
-    /// remaining size, or at least `MIN_FREE_SPACE` when the size is unknown.
+    /// remaining size, or at least `MIN_FREE_SPACE` when the size is unknown. What its
+    /// unfinished file occupies is not needed again: a volume without sparse files gives it all
+    /// of its size at once.
     fn hold_for_disk_space(&mut self, id: &str) -> bool {
         let Some(job) = self.jobs.get(id) else {
             return false;
         };
-        let remaining = job
+        let output = match (&job.work_dir, job.path.file_name()) {
+            (Some(work), Some(name)) => work.join(name),
+            _ => job.path.clone(),
+        };
+        let occupied = transfer::allocated_part(&output);
+        let needed = job
             .total
-            .map(|total| total.saturating_sub(job.downloaded))
-            .unwrap_or(0)
-            .max(MIN_FREE_SPACE);
+            .map(|total| total.saturating_sub(job.downloaded.max(occupied)));
+        if occupied > 0 && needed == Some(0) {
+            return false;
+        }
+        let remaining = needed.unwrap_or(0).max(MIN_FREE_SPACE);
         let Some(free) = free_space(&job.path) else {
             return false;
         };
@@ -5037,6 +5046,7 @@ fn run_job(
     let (use_media, prepared) = match request.kind {
         DownloadKind::Video | DownloadKind::Audio => (true, None),
         DownloadKind::File => (transfer::request_requires_media_pipeline(&request), None),
+        DownloadKind::Auto if transfer::holds_whole_file(&request, output) => (false, None),
         DownloadKind::Auto => transfer::prepare_auto(&request, control, network)?,
     };
     if request.kind == DownloadKind::Auto
