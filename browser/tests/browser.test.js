@@ -2974,6 +2974,33 @@ test("the page markup capture is bounded, leaves our own controls out, and answe
   assert.equal(/[\uD800-\uDFFF]/.test(truncated), false, "the cut lands between two characters");
 });
 
+test("the links of a document are collected once each, resolved, with a readable label", () => {
+  const link = (href, { text = "", base = "https://site.example/list/index.html", image = null, ...attributes } = {}) => ({ baseURI: base, textContent: text,
+    getAttribute: name => name === "href" ? href : attributes[name] ?? null,
+    querySelector: selector => selector === "img[alt]" && image ? { getAttribute: () => image } : null });
+  const selector = "a[href], area[href]";
+  const root = { querySelectorAll: wanted => wanted === selector ? [link("https://cdn.example/inside.zip", { text: "In a component" })] : [], addEventListener() {} };
+  const nodes = { "*": [{ shadowRoot: root }], [selector]: [
+    link("../files/a.zip", { text: "  First\n   part " }), link("/files/a.zip#copy", { text: "again" }),
+    link("ftp://ftp.example/b.iso", { title: "Disc image" }), link("c.zip", { image: "Cover" }),
+    link("d.zip"), link("https://site.example/list/d.zip", { text: "Named later" }),
+    link("#top", { text: "Up" , base: "https://site.example/watch" }), link("javascript:void 0", { text: "Script" }), link("http://[bad", { text: "Broken" }), link("mailto:me@site.example")
+  ] };
+  const h = contentHarness({ nodes });
+  const ask = limit => {
+    const answers = [];
+    h.runtimeMessages.listeners[0]({ channel: "ssdownload-background", command: "page-links", limit }, {}, value => answers.push(value));
+    return JSON.parse(JSON.stringify(answers[0]));
+  };
+  assert.deepEqual(ask(2000), { truncated: false, links: [
+    { url: "https://site.example/files/a.zip", label: "First part" }, { url: "ftp://ftp.example/b.iso", label: "Disc image" },
+    { url: "https://site.example/list/c.zip", label: "Cover" }, { url: "https://site.example/list/d.zip", label: "Named later" },
+    { url: "https://cdn.example/inside.zip", label: "In a component" }
+  ] });
+  const cut = ask(2);
+  assert.deepEqual([cut.links.length, cut.truncated], [2, true]);
+});
+
 test("the page markup capture starts nothing in the page", () => {
   const h = contentHarness();
   // A copy made in the live document plays: its video loads, its custom elements are constructed.

@@ -37,6 +37,7 @@ The installer also registers the extension with Chrome and Edge (`HKCU\Software\
   - the request headers the browser used (Referer, Origin, Accept, Accept-Language, User-Agent), only when it made the request in the last two minutes;
   - the browser's numbers for the frame, the document and the player;
   - for the picker, the page's markup (at most 192 KiB), used only for a local error report.
+- **Download all links of this page** reads the links of the page only after you choose it. The app then receives the addresses of the page's HTTP, HTTPS and FTP links (at most 2,000), the text of each (at most 200 characters) and the address of the page or frame they are on. No cookie, request header or page markup goes with them.
 - For a video in a frame, and only when no other frame of the tab holds a player, an embed or a sign of a player, a handover also carries the address of the tab that holds the frame. The app uses it only when its media component cannot use the frame's own address.
 - A taken-over browser download carries the address the file comes from, the address it was redirected from, the address of the page it came from (its referrer) and the browser's file name.
 - A handover, also one that fails, adds lines with the site names of its addresses to the app's log. The extension sends no picture.
@@ -55,7 +56,7 @@ The installer also registers the extension with Chrome and Edge (`HKCU\Software\
 | Permission | Why |
 |---|---|
 | `nativeMessaging` | The only connection to the SSDownload desktop app (`com.ssdownload.desktop`); every download runs there. |
-| `contextMenus` | The right-click entries for links and media. |
+| `contextMenus` | The right-click entries for links, media and pages. |
 | `downloads` | Optional takeover of ordinary browser downloads (off by default). Chrome and Edge pause the download, Firefox goes on with it; it is removed from the browser when the first file bytes have arrived in the app or its job completed, and a handover that fails leaves it to the browser. |
 | `tabs`, `webNavigation` | Read a tab's address and title and identify the tab, frame and document a video belongs to, so the picker opens for the player you used: the address decides the site for hiding the button and for session cookies, and the title names a video. When the page of a taken-over download is a site you allowed, the list of open tabs (only their IDs and whether they are incognito are used) finds the cookie store of the browser's regular tabs in Chrome and Edge. A download handed back to the browser is announced in the active tab. |
 | `webRequest` | Notice the media files and manifests (HLS/DASH) a page loads, with the request headers listed above, and which addresses a form was sent to, so that their downloads stay in the browser. Nothing is blocked or modified. |

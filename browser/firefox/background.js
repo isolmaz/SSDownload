@@ -19,6 +19,10 @@ const CAPABILITY_MISMATCH = "SSD-BRG-006";
 const SESSION_SAVE_DELAY = 750;
 const MANIFEST_READ_DELAY = 1500;
 const DUPLICATE_ADD_WINDOW = 10000;
+// How many links of a page one hand-over may carry, and how many bytes: the native message that
+// takes them to the desktop holds 1 MiB. The desktop refuses more links than this.
+const MAX_PAGE_LINKS = 2000;
+const PAGE_LINKS_BYTES = 768 * 1024;
 // The page markup a handoff may carry for the error report, bounded in bytes: a truncated
 // capture says so in place, and neither side of the wire ever sees more than the bound.
 const PAGE_HTML_LIMIT = 192 * 1024;
@@ -1038,7 +1042,7 @@ function validateCapabilities(response) {
     .filter(job=>job && typeof job.id==="string" && job.id)
     .map(job=>({id:job.id.slice(0,128),title:String(job.title||"").slice(0,180),pageUrl:safeUrl(job.page_url||"")?.href||null}))
     .slice(0,32);
-  return {status:"ready",protocol:2,capabilityVersion:3,siteEntries:value.site_entries===true,browserTakeover:value.browser_takeover===true,addStatus:value.add_status===true,
+  return {status:"ready",protocol:2,capabilityVersion:3,siteEntries:value.site_entries===true,browserTakeover:value.browser_takeover===true,addStatus:value.add_status===true,pageLinks:value.page_links===true,
     usageModes:{video:modes.video,file:modes.file,audio:modes.audio},
     sourceRefreshJobs,onboardingVersion:Number(value.onboarding_version)||0,settingsRevision:Number(value.settings_revision)||0,
     completedJobs:Number.isInteger(value.completed_jobs)?value.completed_jobs:null,checkedAt:Date.now(),error:null};
@@ -1506,6 +1510,40 @@ async function contextAdd(tabId, target, kind, pageUrl, label, frameId) {
   if (response.ok) { ticket.submitted = true; await invoke(api.storage.session, "set", { downloadTickets: Array.from(tickets) }); }
   return response;
 }
+// An older app does not know the hand-over, and the links are file downloads.
+function pageLinksOffered() { return capabilityState.pageLinks === true && modeAllows("file"); }
+function linkUrl(value) {
+  if (typeof value !== "string" || value.length > 16384) return null;
+  try {
+    const url = new URL(value);
+    if (!["http:", "https:", "ftp:"].includes(url.protocol) || !url.hostname) return null;
+    // The desktop refuses an http address with a user name in it.
+    if (url.protocol !== "ftp:" && (url.username || url.password)) return null;
+    url.hash = "";
+    return url.href;
+  } catch (_) { return null; }
+}
+// Hands the links of one document to the desktop, which lists them for the user to choose from. The
+// document is read only here, after the user's click. Only addresses and link texts travel, with the
+// page's address: no cookies, no request headers and no markup.
+async function openPageLinks(tabId, frameId, documentUrl) {
+  noteHandoff();
+  const reply = await invoke(api.tabs, "sendMessage", tabId,
+    { channel: "ssdownload-background", command: "page-links", limit: MAX_PAGE_LINKS }, { frameId }).catch(() => null);
+  if (!Array.isArray(reply?.links)) throw new Error(t("pageNotTracked"));
+  const encoder = new TextEncoder(), links = new Map();
+  let bytes = 0, truncated = reply.truncated === true;
+  for (const entry of reply.links) {
+    const url = linkUrl(entry?.url);
+    if (!url || links.has(url)) continue;
+    const link = { url, label: String(entry.label || "").slice(0, 200).toWellFormed() };
+    bytes += encoder.encode(JSON.stringify(link)).length + 1;
+    if (links.size === MAX_PAGE_LINKS || bytes > PAGE_LINKS_BYTES) { truncated = true; break; }
+    links.set(url, link);
+  }
+  if (!links.size) throw new Error(t("pageLinksNone"));
+  return sendNative({ type: "page_links", request: { page_url: documentUrl, links: [...links.values()], truncated } });
+}
 // The relay control surface stays worker-internal: relay-background.js exports it in
 // the same service-worker global and the explicit context-menu job action below is
 // the only entry point. The desktop never opens a port to this worker and content
@@ -1567,7 +1605,7 @@ async function createMenus() {
   const ownSite = siteOf(active?.url);
   const embeddedSites = [...new Set(listed.map(consentSite))].filter(site => site && site !== ownSite);
   const relays = capabilityState.status==="ready" ? (capabilityState.sourceRefreshJobs||[]) : [];
-  const signature=JSON.stringify([SSDownloadI18n.language(),capabilityState.status,capabilityState.appMissing===true,capabilityState.usageModes,capabilityState.siteEntries===true,detectionEnabled,active?.id,
+  const signature=JSON.stringify([SSDownloadI18n.language(),capabilityState.status,capabilityState.appMissing===true,capabilityState.usageModes,capabilityState.siteEntries===true,pageLinksOffered(),detectionEnabled,active?.id,
     candidates,embeddedSites.length?[ownSite,...embeddedSites]:[],relays.map(job=>[job.id,job.title,job.pageUrl])]);
   if(signature===menuSignature)return;
   menuSignature=signature;
@@ -1580,6 +1618,7 @@ async function createMenus() {
     // desktop that does not offer site entries never sees the item registered at all.
     if(capabilityState.siteEntries===true) entries.push({id:"ssdownload-page",title:t("menuDownloadPage"),contexts:PAGE_CONTEXTS});
   }
+  if(pageLinksOffered()) entries.push({id:"ssdownload-page-links",title:t("menuPageLinks"),contexts:PAGE_CONTEXTS});
   if(modeAllows("audio")) entries.push({id:"ssdownload-audio",title:t("menuDownloadAudio"),contexts:["audio"]});
   if(modeAllows("media")) entries.push({id:"ssdownload-media",title:t("menuOpenPicker"),contexts:[...PAGE_CONTEXTS,"video","audio"]});
   if(candidates.length && capabilityState.appMissing!==true) {
@@ -1771,6 +1810,12 @@ api.contextMenus.onClicked.addListener((info, tab) => {
     if (!safeUrl(target)) return;
     // A normal file is the only direct submission left; media always opens the picker.
     runGuarded(tabId, "file", () => contextAdd(tabId, target, "file", pageUrl, null, info.frameId), urlHost(target), frameId).catch(() => {});
+    return;
+  }
+  if (menuId === "ssdownload-page-links") {
+    // The document that was clicked: a frame's own links are the frame's.
+    const documentUrl = safeUrl(frameId ? info.frameUrl : "")?.href || pageUrl;
+    runGuarded(tabId, "file", () => openPageLinks(tabId, frameId, documentUrl), urlHost(documentUrl), frameId).catch(() => {});
     return;
   }
   if (menuId === "ssdownload-media") {
@@ -2066,6 +2111,7 @@ async function popupState() {
   const drmCue = tab ? drmCues.get(tab.id) : null;
   const drmNotice = drmCue === "license" ? t("drmCueLicense") : drmCue === "eme" ? t("drmCueEme") : null;
   return { detectionEnabled, host, siteHidden: !!host && hidden.includes(host), media,
+    pageLinks: detectionEnabled && !!host && pageLinksOffered(),
     notice: sessionError || drmNotice,
     capabilityError: capabilityState.status === "ready" ? null : String(capabilityState.error || ""),
     appMissing: capabilityState.status !== "ready" && capabilityState.appMissing === true };
@@ -2091,6 +2137,12 @@ async function handlePopupMessage(message) {
       const tab = await activeTab();
       if (!tab) throw new Error(t("popupNoActiveTab"));
       await openListed(tab.id, message.id, () => t("popupListRefreshed"));
+      return { ok: true };
+    }
+    case "page-links": {
+      const tab = await activeTab();
+      if (!tab) throw new Error(t("popupNoActiveTab"));
+      await runGuarded(tab.id, "file", () => openPageLinks(tab.id, 0, tab.url), urlHost(tab.url));
       return { ok: true };
     }
     case "open-app": {

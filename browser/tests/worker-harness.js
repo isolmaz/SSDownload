@@ -156,11 +156,11 @@ async function openBrowser({ firefox = false, running = true, language = "en", f
     const tree = new Map([[0, { frameId: 0, parentFrameId: -1, url, documentId: `doc-${id}` }]]);
     for (const frame of frames) tree.set(frame.frameId, { parentFrameId: 0, documentId: `doc-${id}-${frame.frameId}`, ...frame });
     const store = cookieStoreId ?? (firefox ? "firefox-default" : undefined);
-    tabList.set(id, { id, title, active, windowId, incognito, frames: tree, reports: new Map(), ...(store ? { cookieStoreId: store } : {}) });
+    tabList.set(id, { id, title, active, windowId, incognito, frames: tree, reports: new Map(), links: new Map(), ...(store ? { cookieStoreId: store } : {}) });
   }
   for (const tab of tabs) addTab(tab);
   const frameOf = (tab, frame) => tabList.get(tab).frames.get(frame);
-  const tabInfo = ({ frames, reports, ...tab }) => ({ ...tab, url: frames.get(0).url });
+  const tabInfo = ({ frames, reports, links, ...tab }) => ({ ...tab, url: frames.get(0).url });
 
   const downloads = downloadsDouble({ firefox, clock, onCreated: item => events.download.fire(item) });
 
@@ -269,6 +269,11 @@ async function openBrowser({ firefox = false, running = true, language = "en", f
           const tab = tabList.get(tabId);
           if (!tab) throw new Error("Could not establish connection. Receiving end does not exist.");
           tabMessages.push({ tabId, ...plain(message), ...(options ?? {}) });
+          if (message.command === "page-links") {
+            const links = tab.links.get(options.frameId);
+            if (!links) throw new Error("Could not establish connection. Receiving end does not exist.");
+            return plain({ links, truncated: false });
+          }
           if (message.command !== "report") return undefined;
           for (const [frameId, fields] of tab.reports) {
             if (options?.frameId === undefined || options.frameId === frameId) await send(reportMessage(tabId, frameId, { ...fields, event: "scan" }), tabId, frameId);
@@ -314,6 +319,8 @@ async function openBrowser({ firefox = false, running = true, language = "en", f
     return {
       labels: () => buttons().map(button => button.children[0].textContent),
       status: () => element("status").textContent,
+      offersPageLinks: () => element("page-links").hidden === false,
+      async pageLinks() { await element("page-links").listeners.click(); await settle(); },
       async click(index) { await buttons()[index].listeners.click(); await settle(); }
     };
   }
@@ -343,6 +350,8 @@ async function openBrowser({ firefox = false, running = true, language = "en", f
       await settle();
       return reply;
     },
+    // The links content.js finds in a document; one without them has no content script.
+    links(links, { tab = 7, frame = 0 } = {}) { tabList.get(tab).links.set(frame, links); },
     // The click on a player's tile.
     async tile(playerId, { tab = 7, frame = 0, mediaKind = "video" } = {}) {
       const fields = tabList.get(tab).reports.get(frame);
