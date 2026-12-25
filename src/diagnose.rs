@@ -560,8 +560,8 @@ fn collect_entries(
     // A file whose modification time cannot be read sorts last; the name settles equal times.
     let mut recent: Vec<(Option<std::time::SystemTime>, String)> = file_names(&timelines)
         .map(|name| {
-            let modified = std::fs::metadata(timelines.join(&name))
-                .and_then(|meta| meta.modified());
+            let modified =
+                std::fs::metadata(timelines.join(&name)).and_then(|meta| meta.modified());
             (modified.ok(), name)
         })
         .collect();

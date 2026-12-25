@@ -806,7 +806,11 @@ fn merged_settings(current: &Settings, file: &[u8]) -> Result<Settings> {
     if let Some(key) = unknown_key(&changes, &serde_json::to_value(&settings)?) {
         bail!(
             "{}",
-            crate::i18n::ui_format!("Bilinmeyen ayar: {key}", "Unknown setting: {key}", key = key)
+            crate::i18n::ui_format!(
+                "Bilinmeyen ayar: {key}",
+                "Unknown setting: {key}",
+                key = key
+            )
         );
     }
     Ok(settings)

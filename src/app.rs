@@ -90,12 +90,10 @@ impl App {
         };
         let log_error = crate::logging::start(&paths, session, log_config).err();
         Self::open_profile(paths, log_error, unreadable).inspect_err(|error| {
-            let mut event = crate::logging::Event::new(
-                "app.start_failed",
-                crate::logging::EventLevel::Error,
-            )
-            .outcome(crate::logging::Outcome::Failed)
-            .detail(format!("{error:#}"));
+            let mut event =
+                crate::logging::Event::new("app.start_failed", crate::logging::EventLevel::Error)
+                    .outcome(crate::logging::Outcome::Failed)
+                    .detail(format!("{error:#}"));
             if let Some(code) = crate::error_codes::code_of(error) {
                 event = event.code(code);
             }
@@ -3424,7 +3422,10 @@ mod tests {
             let mut events = Vec::new();
             for entry in std::fs::read_dir(root.join("logs")).into_iter().flatten() {
                 let path = entry.unwrap().path();
-                if path.extension().is_some_and(|extension| extension == "jsonl") {
+                if path
+                    .extension()
+                    .is_some_and(|extension| extension == "jsonl")
+                {
                     let text = std::fs::read_to_string(path).unwrap();
                     events.extend(
                         text.lines()
@@ -3523,7 +3524,9 @@ mod tests {
             .find(|event| event["event"] == "app.start_failed")
             .unwrap_or_else(|| panic!("no reason in {events:?}"));
         assert_eq!(failure["outcome"], "failed");
-        assert!(failure["detail"].as_str().is_some_and(|text| !text.is_empty()));
+        assert!(failure["detail"]
+            .as_str()
+            .is_some_and(|text| !text.is_empty()));
         cleanup(root);
     }
 
