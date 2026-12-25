@@ -1207,6 +1207,86 @@ fn a_refused_setting_opens_its_page_and_gets_the_keyboard() {
     });
 }
 
+#[test]
+fn a_refused_field_in_the_folded_options_of_new_download_unfolds_them() {
+    #[derive(PartialEq)]
+    struct State {
+        height: i32,
+        /// The visible controls and where they are.
+        places: Vec<(i32, [i32; 4])>,
+        /// The text and the picture of the button that folds.
+        button: (String, Vec<u32>),
+    }
+    unsafe fn state(dialog: &HiddenDialog) -> State {
+        pump_messages();
+        let mut window: RECT = zeroed();
+        GetWindowRect(dialog.hwnd, &mut window);
+        let mut places = Vec::new();
+        let mut child = GetWindow(dialog.hwnd, GW_CHILD);
+        while !child.is_null() {
+            if IsWindowVisible(child) != 0 {
+                let mut area: RECT = zeroed();
+                GetWindowRect(child, &mut area);
+                MapWindowPoints(null_mut(), dialog.hwnd, (&mut area as *mut RECT).cast(), 2);
+                places.push((
+                    GetDlgCtrlID(child),
+                    [area.left, area.top, area.right, area.bottom],
+                ));
+            }
+            child = GetWindow(child, GW_HWNDNEXT);
+        }
+        let button = GetDlgItem(dialog.hwnd, D_ADVANCED);
+        State {
+            height: window.bottom - window.top,
+            places,
+            button: (text(button), picture(button)),
+        }
+    }
+    in_both_themes(add_kind, 620, 340, |dialog, in_modern| unsafe {
+        show(dialog);
+        let DialogKind::Add(f) = dialog.kind() else {
+            unreachable!()
+        };
+        set_text(f.urls, "https://files.example/a.bin");
+        // What a press on the button makes of the window, with the button painted anew.
+        let pressed = |unfolded: bool| {
+            command(dialog, D_ADVANCED);
+            assert_eq!(IsWindowVisible(f.connections) != 0, unfolded);
+            InvalidateRect(GetDlgItem(dialog.hwnd, D_ADVANCED), null(), 0);
+            state(dialog)
+        };
+        let unfolded = pressed(true);
+        let folded = pressed(false);
+        assert!(unfolded.height > folded.height, "modern {in_modern}");
+        for (field, wrong) in [
+            (f.connections, "99"),
+            (f.checksum, "abc"),
+            (f.schedule, "tomorrow"),
+        ] {
+            let case = format!("modern {in_modern}, {wrong:?}");
+            set_text(field, wrong);
+            assert_eq!(IsWindowVisible(field), 0, "{case}: the options are folded");
+            // The second time the field is visible already.
+            for time in ["first", "second"] {
+                command(dialog, D_ADD_OK);
+                assert!(dialog.is_open(), "{case}: nothing is added");
+                assert!(!text(dialog.error_line()).is_empty(), "{case}");
+                assert_ne!(IsWindowVisible(field), 0, "{case}, {time}: it is shown");
+                assert_eq!(GetFocus(), field, "{case}, {time}");
+                assert!(state(dialog) == unfolded, "{case}, {time}: as pressed");
+            }
+            set_text(field, "");
+            command(dialog, D_ADVANCED);
+        }
+        // A field above the options leaves them folded.
+        set_text(f.filename, "a/b");
+        command(dialog, D_ADD_OK);
+        assert_eq!(GetFocus(), f.filename, "modern {in_modern}");
+        assert_eq!(IsWindowVisible(f.connections), 0, "modern {in_modern}");
+        assert!(state(dialog) == folded, "modern {in_modern}: still folded");
+    });
+}
+
 /// The picture of every visible control of a shown dialog.
 unsafe fn control_pictures(dialog: HWND) -> Vec<(i32, String, Vec<u32>)> {
     let mut found = Vec::new();
