@@ -6568,6 +6568,17 @@ fn a_playlist_that_changed_since_its_analysis_is_analysed_again() {
     assert_eq!(started(&["entry-0"; 6]), 8);
 }
 
+/// The tool numbers the items of a list within the list from one again.
+#[test]
+fn the_numbers_of_a_list_of_lists_stand_for_no_entry() {
+    let item = |id: &str| json!({"id": id, "extractor_key": "Site", "_type": "video"});
+    let flat = json!({"entries": [item("a"), item("b")]});
+    assert_eq!(entry_ids(&flat).len(), 2);
+    let page = json!({"id": "page", "_type": "playlist", "entries": [item("a"), item("b")]});
+    let nested = json!({"entries": [page, item("clip")]});
+    assert_eq!(entry_ids(&nested), EntryIds::new());
+}
+
 /// Another program reads one of the files, so the folder cannot be moved. The file itself can.
 #[test]
 fn a_publication_that_fails_leaves_the_files_where_they_were() {

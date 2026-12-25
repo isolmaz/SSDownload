@@ -38,7 +38,12 @@ pub(super) fn recorded_ids(workspace: &Path) -> EntryIds {
     Numbers::read(workspace).ids
 }
 
+/// What identifies every entry. Nothing does where an entry is a playlist itself: the tool numbers
+/// the items in it from one again, so that a number can stand for several of them.
 pub(super) fn entry_ids(inspection: &Value) -> EntryIds {
+    if playlist_entries(inspection).any(|(_, entry)| entry["_type"] == "playlist") {
+        return EntryIds::new();
+    }
     playlist_entries(inspection)
         .filter_map(|(number, entry)| {
             let id = entry["id"].as_str()?;
