@@ -144,6 +144,27 @@ fn publish_if_absent(temporary: &mut TemporarySyncFile, target: &Path) -> Result
     }
 }
 
+/// The protocols that a redirect of `source` may lead to: never ftp(s), which libcurl's default
+/// would also follow, and from HTTPS only HTTPS.
+pub(super) fn redirect_protocols(source: &Url) -> std::os::raw::c_long {
+    let protocols = if source.scheme() == "https" {
+        curl_sys::CURLPROTO_HTTPS
+    } else {
+        curl_sys::CURLPROTO_HTTP | curl_sys::CURLPROTO_HTTPS
+    };
+    protocols as std::os::raw::c_long
+}
+
+/// The address that the header `line` of an answer from `current` leads to.
+pub(super) fn redirect_target(current: &Url, line: &[u8]) -> Option<Url> {
+    let line = transfer::header_text(line);
+    let (name, value) = line.split_once(':')?;
+    if !name.eq_ignore_ascii_case("location") {
+        return None;
+    }
+    current.join(value.trim()).ok()
+}
+
 pub(super) fn perform_synchronization(
     policy: &SyncPolicy,
     network: &NetworkGovernor,
@@ -181,15 +202,13 @@ pub(super) fn perform_synchronization(
     easy.progress(true)?;
     easy.follow_location(true)?;
     easy.max_redirections(10)?;
-    // Redirects may only lead to http(s): libcurl's default would also follow ftp(s).
+    let source = Url::parse(&policy.url)?;
     // CURLOPT_REDIR_PROTOCOLS is not wrapped by the curl crate.
-    let redirect_protocols =
-        (curl_sys::CURLPROTO_HTTP | curl_sys::CURLPROTO_HTTPS) as std::os::raw::c_long;
     if unsafe {
         curl_sys::curl_easy_setopt(
             easy.raw(),
             curl_sys::CURLOPT_REDIR_PROTOCOLS,
-            redirect_protocols,
+            redirect_protocols(&source),
         )
     } != curl_sys::CURLE_OK
     {
@@ -226,7 +245,7 @@ pub(super) fn perform_synchronization(
     easy.http_headers(conditional)?;
 
     let headers = RefCell::new(SyncHeaders::default());
-    let current = RefCell::new(Url::parse(&policy.url)?);
+    let current = RefCell::new(source);
     let downgraded = std::cell::Cell::new(false);
     let mut digest = Sha256::new();
     let mut written = 0u64;
@@ -238,19 +257,17 @@ pub(super) fn perform_synchronization(
                 *headers.borrow_mut() = SyncHeaders::default();
                 return true;
             }
+            let mut current = current.borrow_mut();
+            if let Some(next) = redirect_target(&current, line) {
+                if current.scheme() == "https" && next.scheme() != "https" {
+                    downgraded.set(true);
+                    return false;
+                }
+                *current = next;
+            }
             if let Ok(line) = std::str::from_utf8(line) {
                 if let Some((name, value)) = line.split_once(':') {
                     let value = value.trim().to_owned();
-                    if name.eq_ignore_ascii_case("location") {
-                        let mut current = current.borrow_mut();
-                        if let Ok(next) = current.join(&value) {
-                            if current.scheme() == "https" && next.scheme() != "https" {
-                                downgraded.set(true);
-                                return false;
-                            }
-                            *current = next;
-                        }
-                    }
                     let mut headers = headers.borrow_mut();
                     if name.eq_ignore_ascii_case("etag") {
                         headers.etag = Some(value);

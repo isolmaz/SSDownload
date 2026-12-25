@@ -5508,7 +5508,7 @@ pub(crate) fn header_is_safe_across_origin(name: &str, same_origin: bool) -> boo
 /// A header line as text. A line that is not UTF-8 is read as ISO-8859-1, one character per byte,
 /// except that an address keeps such bytes as percent escapes: it has to be asked for with the
 /// very bytes the server sent.
-fn header_text(line: &[u8]) -> Cow<'_, str> {
+pub(crate) fn header_text(line: &[u8]) -> Cow<'_, str> {
     if let Ok(text) = std::str::from_utf8(line) {
         return Cow::Borrowed(text);
     }
