@@ -705,6 +705,9 @@ pub(super) fn capture_media_source(
                     return Ok(unavailable());
                 }
                 refuse_unsupported_segments(&snapshot.body)?;
+                if hides_addresses(&snapshot.body) {
+                    return Ok(unavailable());
+                }
                 let marker = format!("{PINNED_URL_PREFIX}{}", manifests.len());
                 if !pin_selected_hls_format(&mut pinned_inspection, entry_index, &id, &marker) {
                     return Ok(unavailable());
@@ -805,6 +808,29 @@ fn refuse_unsupported_segments(body: &str) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Whether the media tools can find an address in the `playlist` that `absolutize_hls_manifest` did
+/// not take for one, that of a network share included: they end a line at more characters than the
+/// app, and take a `URI` without quotes.
+pub(super) fn hides_addresses(playlist: &str) -> bool {
+    let ends_a_line = |character: char| {
+        character.is_control() && !matches!(character, '\n' | '\t')
+            || matches!(character, '\u{2028}' | '\u{2029}')
+    };
+    let on_the_web = |address: &str| {
+        let address = address.strip_prefix('"').unwrap_or(address);
+        let mut schemes = ["https://", "http://", "data:"].iter();
+        schemes.any(|scheme| address.starts_with(scheme))
+    };
+    playlist.contains(ends_a_line)
+        || !playlist.lines().map(str::trim).all(|line| {
+            if line.starts_with('#') {
+                line.split("URI=").skip(1).all(on_the_web)
+            } else {
+                line.is_empty() || on_the_web(line)
+            }
+        })
 }
 
 pub(super) fn stream_evidence(

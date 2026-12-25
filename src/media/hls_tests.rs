@@ -3147,6 +3147,28 @@ fn a_recording_is_as_long_as_its_longest_stream() {
     assert!(video >= 76.0 && audio >= 76.0, "{video} s and {audio} s");
 }
 
+/// The first run is filled up to a constant rate, and larger than the longer one after it.
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn the_longest_run_from_the_beginning_is_published_and_not_the_largest() {
+    let fixture = muxed_fixture();
+    let filled = ["-c", "copy", "-muxrate", "8M", "-f", "mpegts"];
+    let short = converted(&fixture, &recorded_segments(&fixture, 0..5), &filled);
+    let long = recorded_segments(&fixture, 0..15);
+    assert!(short.len() > long.len() * 2);
+
+    let result = publish_recorded(
+        &fixture,
+        &[
+            ("recording-001-start-media.mp4.part", &short),
+            ("recording-002-start-media.mp4.part", &long),
+        ],
+    );
+
+    let seconds = fixture.stream_seconds(&result.path, "video");
+    assert!((28.0..31.0).contains(&seconds), "{seconds} s");
+}
+
 /// The sound broke off within its first second.
 #[test]
 #[ignore = "needs the installed media tools; run explicitly"]
@@ -3317,7 +3339,7 @@ fn the_tool_opens_no_file_that_a_download_only_names() {
         });
         fs::write(&info, document.to_string()).unwrap();
         let mut args = common_args(&tools.deno, &tools.ffmpeg, plugins, false);
-        args.extend(tool_format_options());
+        args.extend(tool_format_options(Some(&manifests)));
         args.extend(load_info_args(&info, protocol == "m3u8"));
         args.extend(options.iter().map(|option| option.to_string()));
         let template = output.join("out.%(ext)s").to_string_lossy().into_owned();
@@ -3339,6 +3361,15 @@ fn the_tool_opens_no_file_that_a_download_only_names() {
         download(plugins, &manifest, "m3u8", &[]),
         (true, files(&["out.mp4"]))
     );
+    // A file of this computer that is no manifest of the app, as FFmpeg would open it.
+    let other = Url::from_file_path(&named).unwrap();
+    for address in [other.to_string(), format!("concat:{other}")] {
+        assert_eq!(
+            download(plugins, &address, "m3u8", &[]),
+            (false, files(&[])),
+            "{address}"
+        );
+    }
     assert_eq!(
         download(plugins, &address("text.mp4"), "http", &audio),
         (false, files(&["out.mp4"]))

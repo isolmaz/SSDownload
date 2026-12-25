@@ -106,11 +106,16 @@ pub(super) const MEDIA_FORMATS: &str =
     jpeg_pipe,png_pipe,webp_pipe,webp_anim,gif,gif_pipe,apng,bmp_pipe,tiff_pipe,jpegxl_pipe,\
     jpegxl_anim";
 
-/// The options that hold every FFmpeg and ffprobe that yt-dlp starts to `MEDIA_FORMATS`, except
-/// for the manifests the app pinned. They name a plugin of the app, and yt-dlp does not start
-/// without it.
-pub(super) fn tool_format_options() -> [String; 2] {
-    let options = format!("manifests={PINNED_LEASE_PREFIX};formats={MEDIA_FORMATS}");
+/// The options that hold every FFmpeg and ffprobe that yt-dlp starts to addresses on the web, the
+/// files of the download and `MEDIA_FORMATS`. Of all other files, yt-dlp and they open only those
+/// in the folder `given`, which the app gives yt-dlp by their address. The options name a plugin
+/// of the app, and yt-dlp does not start without it.
+pub(super) fn tool_format_options(given: Option<&Path>) -> [String; 2] {
+    let mut options = format!("formats={MEDIA_FORMATS}");
+    if let Some(folder) = given.and_then(|folder| Url::from_directory_path(folder).ok()) {
+        // A `;` would end the option.
+        options.push_str(&format!(";manifests={}", hex::encode(folder.as_str())));
+    }
     [
         "--use-postprocessor".into(),
         // It acts from its creation on; its own turn comes where it does nothing.
@@ -1096,10 +1101,15 @@ pub(super) fn machine_error(reason: &str, error: anyhow::Error) -> anyhow::Error
     std::io::Error::new(kind, error).into()
 }
 
-/// `crate::output::require_space` with an error that `disk_is_full` knows.
+/// `crate::output::require_space` with an error that `disk_is_full` knows where the space is known
+/// and too little.
 pub(super) fn require_space(output: &Path, required: u64) -> Result<()> {
-    crate::output::require_space(output, required)
-        .map_err(|error| std::io::Error::new(std::io::ErrorKind::StorageFull, error).into())
+    crate::output::require_space(output, required).map_err(|error| {
+        if error.is::<std::io::Error>() {
+            return error;
+        }
+        std::io::Error::new(std::io::ErrorKind::StorageFull, error).into()
+    })
 }
 
 pub(super) fn disk_is_full(error: &anyhow::Error) -> bool {

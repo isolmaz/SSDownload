@@ -706,11 +706,14 @@ fn recorded_runs(
     Ok(entries)
 }
 
+/// Gives the seconds a run recorded, or `None` where they cannot be told.
+type Measure<'a> = &'a mut dyn FnMut(&Run) -> Result<Option<f64>>;
+
 /// Applies `keep_longest_of_broadcast` to the runs of each broadcast. The broadcasts follow each
 /// other in the order in which their first runs were made, also where the address led to another one
 /// in between. A run whose broadcast is not known counts as one of the broadcast before it, or after
 /// it where none comes before.
-fn keep_longest_from_start(runs: &mut Vec<Run>) {
+fn keep_longest_from_start(runs: &mut Vec<Run>, measure: Measure) -> Result<()> {
     let mut broadcasts = Vec::<(String, Vec<Run>)>::new();
     let mut current = 0;
     for run in runs.drain(..) {
@@ -727,46 +730,66 @@ fn keep_longest_from_start(runs: &mut Vec<Run>) {
         broadcasts[current].1.push(run);
     }
     for (_, mut broadcast) in broadcasts {
-        keep_longest_of_broadcast(&mut broadcast);
+        keep_longest_of_broadcast(&mut broadcast, measure)?;
         runs.append(&mut broadcast);
     }
+    Ok(())
 }
 
 /// Runs that started at the beginning of the stream hold the same from there on: only the longest
 /// of them is of use, and it comes before every run that started later. Where the tool ended it by
 /// itself, it had reached the moment at which it ran, and so it holds the runs before it as well.
-fn keep_longest_of_broadcast(runs: &mut Vec<Run>) {
-    let longest = runs
-        .iter()
-        .filter(|run| run.from_start)
-        .max_by_key(|run| run.bytes())
-        .map(|run| run.number);
-    runs.retain(|run| !run.from_start || Some(run.number) == longest);
-    runs.sort_by_key(|run| !run.from_start);
-    let whole = |run: &&Run| {
+///
+/// A source can keep only the last part of a stream. A run that ended by itself and is shorter than
+/// what was recorded before it holds just that part: it stays behind the runs before it.
+///
+/// The sizes stand in for the seconds where those of a run cannot be told.
+fn keep_longest_of_broadcast(runs: &mut Vec<Run>, measure: Measure) -> Result<()> {
+    let whole = |run: &Run| {
         let file = run.finished_file().filter(|file| !is_half(file));
         run.from_start && file.is_some()
     };
-    let Some((number, bytes)) = runs
-        .first()
-        .filter(whole)
-        .map(|run| (run.number, run.bytes()))
-    else {
-        return;
-    };
-    let before = runs.iter().filter(|run| run.number < number);
-    if bytes >= before.map(Run::bytes).sum() {
-        runs.retain(|run| run.number >= number);
+    let from_start = runs.iter().filter(|run| run.from_start).count();
+    if from_start < 2 && !runs.iter().skip(1).any(whole) {
+        runs.sort_by_key(|run| !run.from_start);
+        return Ok(());
     }
+    let seconds = runs
+        .iter()
+        .map(measure)
+        .collect::<Result<Option<Vec<_>>>>()?;
+    let lengths = seconds.unwrap_or_else(|| runs.iter().map(|run| run.bytes() as f64).collect());
+    let lengths = runs.iter().map(|run| run.number).zip(lengths);
+    let lengths = lengths.collect::<BTreeMap<_, _>>();
+    let candidates = runs.iter().filter(|run| run.from_start);
+    let Some(longest) = candidates
+        .max_by(|a, b| lengths[&a.number].total_cmp(&lengths[&b.number]))
+        .map(|run| run.number)
+    else {
+        return Ok(());
+    };
+    runs.retain(|run| {
+        !run.from_start || run.number == longest || run.number > longest && whole(run)
+    });
+    if !runs.iter().any(|run| run.number == longest && whole(run)) {
+        runs.sort_by_key(|run| run.number != longest);
+        return Ok(());
+    }
+    let before = runs.iter().filter(|run| run.number < longest);
+    if lengths[&longest] >= before.map(|run| lengths[&run.number]).sum::<f64>() {
+        runs.retain(|run| run.number >= longest);
+    }
+    Ok(())
 }
 
-/// Whether the files that are not set aside hold more of the stream than any earlier run.
+/// Whether the files that are not set aside hold more of the stream than any earlier run. It goes by
+/// their sizes: reading them takes minutes, in which the source moves on.
 pub(super) fn outgrew_earlier_runs(workspace: &Path, request: &AddRequest, last: &LiveRun) -> bool {
     let current = last_number(workspace).unwrap_or(1);
     recorded_runs(workspace, request, last).is_ok_and(|entries| {
         entries.into_values().any(|mut runs| {
-            keep_longest_from_start(&mut runs);
-            runs.iter().any(|run| run.number == current)
+            let kept = keep_longest_from_start(&mut runs, &mut |_| Ok(None));
+            kept.is_ok() && runs.iter().any(|run| run.number == current)
         })
     })
 }
@@ -830,7 +853,7 @@ pub(super) fn join_recording(
     let mut to_join = 0;
     let mut recording = Recording::default();
     for runs in entries.values_mut() {
-        keep_longest_from_start(runs);
+        keep_longest_from_start(runs, &mut |run| recorded_seconds(job, run))?;
         match runs.as_slice() {
             [run] if job.request.kind != DownloadKind::Audio && run.finished_file().is_some() => {
                 let (name, path) = run.files[0].clone();
@@ -848,7 +871,11 @@ pub(super) fn join_recording(
     }
     if to_join > 0 {
         fs::create_dir_all(&joined)?;
-        require_space(&joined, to_join)?;
+        if let Err(error) = require_space(&joined, to_join) {
+            if left_to_the_next_attempt(job, &error) {
+                return Err(error);
+            }
+        }
         for runs in entries.into_values().filter(|runs| !runs.is_empty()) {
             let stem = runs[0].stem().to_owned();
             let parts = join_runs(job, &workspace, &joined, runs, run, &mut recording.warnings)?;
@@ -906,8 +933,11 @@ impl Piece {
         } else {
             ends[0].max(ends[1])
         };
-        // A run of up to two seconds is kept whole.
-        let cut = forced && seconds > 2.0;
+        let kept = if forced {
+            without_unfinished_end(seconds)
+        } else {
+            seconds
+        };
         let streams = streams.iter().map(|stream| {
             let of_audio = ["codec_name", "profile", "sample_rate", "channels"];
             let fields = match stream["codec_type"] == "audio" {
@@ -919,8 +949,8 @@ impl Piece {
         });
         Self {
             path,
-            seconds: if cut { seconds - 1.0 } else { seconds },
-            cut,
+            seconds: kept,
+            cut: kept < seconds,
             ends,
             streams: streams.collect(),
         }
@@ -1119,22 +1149,75 @@ fn join_pieces(
     Ok((output, gaps))
 }
 
+/// The streams of a recording that its joined file holds, as FFmpeg names their kinds.
+fn joined_kinds(job: &MediaJob) -> &'static [&'static str] {
+    match job.request.kind {
+        DownloadKind::Audio => &["a"],
+        _ => &["v", "a"],
+    }
+}
+
+/// How many seconds of `run` a joined file would hold. FFmpeg says it of the copy it would make,
+/// because the durations that the files give are unreliable or missing. `None` where it cannot read
+/// a run that holds more than its first moments.
+fn recorded_seconds(job: &MediaJob, run: &Run) -> Result<Option<f64>> {
+    let files = run.held_by().map(|(_, path)| path.clone());
+    let files = files.collect::<Vec<_>>();
+    let report = ["-progress", "pipe:1", "-nostats"].map(String::from);
+    let args = copy_args(&files, joined_kinds(job), &report, Path::new("NUL"));
+    let timeout = copy_timeout(run.bytes());
+    let mut seconds = 0.0;
+    let mut note = |time: Duration| seconds = time.as_secs_f64();
+    let read = run_ffmpeg_reporting(
+        &job.toolchain.ffmpeg,
+        &args,
+        timeout,
+        job.control,
+        &mut note,
+    );
+    let read = match read.map(|result| (kept_from_work(&result), result)) {
+        Ok((Some(error), _)) => Err(error),
+        Ok((None, result)) => Ok(result.status.success()),
+        Err(error) => Err(unfinished_merge(error, timeout)),
+    };
+    match read {
+        Err(error) if left_to_the_next_attempt(job, &error) => Err(error),
+        Ok(true) if seconds > 0.0 => {
+            let mut names = run.held_by().map(|(name, _)| name);
+            let forced = names.any(|name| is_part(name) || name.ends_with(CUT_SHORT));
+            Ok(Some(if forced {
+                without_unfinished_end(seconds)
+            } else {
+                seconds
+            }))
+        }
+        _ => Ok((run.bytes() < EMPTY_RUN_BYTES).then_some(0.0)),
+    }
+}
+
+/// How long a run that was ended by force is without its last second. One of up to two seconds is
+/// kept whole.
+fn without_unfinished_end(seconds: f64) -> f64 {
+    if seconds > 2.0 {
+        seconds - 1.0
+    } else {
+        seconds
+    }
+}
+
 /// Copies what one run recorded into one file beside it and deletes the run's own files once that
-/// file is on the disk and holds as many packets as they do, so that joining takes no more than the
-/// size of the recording once over. `None` for a run that ended before its first picture or sound.
-/// The files of a run end at different moments (video and audio are recorded apart), and their own
-/// durations are unreliable (fragmented files carry the stream's absolute timestamps), so the copy
-/// is what tells how long the run is.
+/// file is on the disk and holds all of their sound and every picture from the first keyframe on,
+/// so that joining takes no more than the size of the recording once over. `None` for a run that
+/// ended before its first picture or sound. The files of a run end at different moments (video and
+/// audio are recorded apart), and their own durations are unreliable (fragmented files carry the
+/// stream's absolute timestamps), so the copy is what tells how long the run is.
 fn copy_run(job: &MediaJob, workspace: &Path, joined: &Path, run: &Run) -> Result<Option<Piece>> {
     if let Some((_, copy)) = run.files.iter().find(|(name, _)| is_copy(name)) {
         let streams = recorded_streams(job, copy)?;
         run.delete_sources(copy);
         return Ok(Some(Piece::new(copy.clone(), &streams)));
     }
-    let kinds: &[&str] = match job.request.kind {
-        DownloadKind::Audio => &["a"],
-        _ => &["v", "a"],
-    };
+    let kinds = joined_kinds(job);
     let mut sources = Vec::new();
     let mut held = [0, 0];
     let mut expected = 0;
@@ -1169,11 +1252,11 @@ fn copy_run(job: &MediaJob, workspace: &Path, joined: &Path, run: &Run) -> Resul
     let args = copy_args(&sources, kinds, &[], &staged);
     write_recording(job, &args, &staged, copy_timeout(bytes))?;
     let mut streams = recorded_streams(job, &staged)?;
-    // Pictures in front of the first keyframe are of no use and are not copied.
-    let short = |(held, copied): (&u64, u64)| copied + (held / 100).max(100) < *held;
     let ends = stream_ends(&streams);
+    let copied = packets(job, &staged)?;
     if streams.len() < expected
-        || held.iter().zip(packets(job, &staged)?).any(short)
+        || copied[1] < held[1]
+        || (copied[0] < held[0] && !undecodable_opening(job, &sources, held[0] - copied[0])?)
         || (ends == [0.0, 0.0] && bytes >= EMPTY_RUN_BYTES)
     {
         return Err(unwritten_recording("FFmpeg"));
@@ -1195,7 +1278,7 @@ fn copy_run(job: &MediaJob, workspace: &Path, joined: &Path, run: &Run) -> Resul
         write_recording(job, &args, &trimmed, copy_timeout(bytes))?;
         streams = recorded_streams(job, &trimmed)?;
         let longer = 1 - shorter;
-        if stream_ends(&streams)[longer] + 1.0 < ends[longer] {
+        if packets(job, &trimmed)?[longer] < copied[longer] {
             return Err(unwritten_recording("FFmpeg"));
         }
         fs::remove_file(&staged)?;
@@ -1208,6 +1291,45 @@ fn copy_run(job: &MediaJob, workspace: &Path, joined: &Path, run: &Run) -> Resul
     fs::rename(&staged, &copy)?;
     run.delete_sources(&copy);
     Ok(Some(Piece::new(copy, &streams)))
+}
+
+/// Whether the `missing` pictures that a copy of `files` lacks are the ones in front of the first
+/// keyframes, which FFmpeg leaves out because nothing can show them.
+fn undecodable_opening(job: &MediaJob, files: &[PathBuf], missing: u64) -> Result<bool> {
+    let mut opening = 0;
+    for file in files {
+        let streams = recorded_streams(job, file)?;
+        let videos = streams
+            .iter()
+            .filter(|stream| stream["codec_type"] == "video");
+        for index in 0..videos.count() {
+            let mut args = [
+                "-v",
+                "error",
+                "-show_entries",
+                "packet=flags",
+                "-of",
+                "csv=p=0",
+            ]
+            .map(str::to_string)
+            .to_vec();
+            args.extend(["-select_streams".into(), format!("v:{index}")]);
+            args.extend(["-read_intervals".into(), format!("%+#{}", missing + 1)]);
+            args.push(file.to_string_lossy().into_owned());
+            let timeout = copy_timeout(path_bytes(file)?);
+            let result = run_capture(&job.toolchain.ffprobe, &args, b"", timeout, job.control)?;
+            if let Some(error) = kept_from_work(&result) {
+                return Err(error);
+            }
+            let listing = String::from_utf8_lossy(&result.stdout);
+            let mut pictures = listing.lines().filter(|line| !line.trim().is_empty());
+            match pictures.position(|flags| flags.contains('K')) {
+                Some(position) => opening += position as u64,
+                None => return Ok(false),
+            }
+        }
+    }
+    Ok(opening == missing)
 }
 
 /// The one of video and audio that ends so long before the other that the end of the run is not
@@ -1470,6 +1592,10 @@ mod tests {
         LiveRun::new(&MediaInfo::default(), from_start, &json!({}), false)
     }
 
+    fn keep_longest_by_size(runs: &mut Vec<Run>) {
+        keep_longest_from_start(runs, &mut |_| Ok(None)).unwrap();
+    }
+
     #[test]
     fn every_run_finds_the_files_of_the_runs_before_it_under_their_numbers() {
         let folder = TempDir::new("recording");
@@ -1614,7 +1740,7 @@ mod tests {
         let numbers = |last: &LiveRun| {
             let mut runs = recorded_runs(&folder.0, &request, last).unwrap();
             let runs = runs.get_mut("").unwrap();
-            keep_longest_from_start(runs);
+            keep_longest_by_size(runs);
             runs.iter().map(|run| run.number).collect::<Vec<_>>()
         };
         assert_eq!(numbers(&single(true)), [1, 3]);
@@ -1628,6 +1754,49 @@ mod tests {
         );
         assert!(outgrew_earlier_runs(&folder.0, &request, &last));
         assert_eq!(numbers(&last), [4, 3]);
+    }
+
+    /// A run can be recorded in another quality than the one before it, so its size says nothing.
+    #[test]
+    fn runs_are_compared_by_the_time_they_recorded() {
+        const ENDED: &str = "media.mp4";
+        const BROKEN_OFF: &str = "media.mp4.part";
+        let kept = |recorded: &[(bool, &str, f64)]| {
+            let runs = (1..)
+                .zip(recorded)
+                .map(|(number, (from_start, file, _))| Run {
+                    number,
+                    from_start: *from_start,
+                    broadcast: String::new(),
+                    files: vec![(file.to_string(), file.into())],
+                });
+            let mut runs = runs.collect::<Vec<_>>();
+            let mut seconds = |run: &Run| Ok(Some(recorded[run.number as usize - 1].2));
+            keep_longest_from_start(&mut runs, &mut seconds).unwrap();
+            runs.iter().map(|run| run.number).collect::<Vec<_>>()
+        };
+        let (start, now) = (true, false);
+
+        assert_eq!(
+            kept(&[(start, BROKEN_OFF, 90.0), (start, BROKEN_OFF, 100.0)]),
+            [2]
+        );
+        assert_eq!(
+            kept(&[(start, BROKEN_OFF, 100.0), (start, BROKEN_OFF, 90.0)]),
+            [1]
+        );
+        // The whole stream holds what was recorded of it before.
+        let earlier = [(now, BROKEN_OFF, 40.0), (now, BROKEN_OFF, 50.0)];
+        let ended = |seconds| [&earlier[..], &[(start, ENDED, seconds)]].concat();
+        assert_eq!(kept(&ended(100.0)), [3]);
+        // The source had only the last minute left.
+        assert_eq!(kept(&ended(60.0)), [1, 2, 3]);
+        let window = [
+            (start, BROKEN_OFF, 90.0),
+            (now, BROKEN_OFF, 10.0),
+            (start, ENDED, 60.0),
+        ];
+        assert_eq!(kept(&window), [1, 2, 3]);
     }
 
     /// A crash leaves the copy of a run beside the files it was made of.
@@ -1649,7 +1818,7 @@ mod tests {
         assert_eq!(published.len(), 1);
         assert_eq!(published[0].1, ".mkv");
 
-        keep_longest_from_start(runs);
+        keep_longest_by_size(runs);
 
         assert_eq!(runs[0].number, 2);
     }
@@ -1697,7 +1866,7 @@ mod tests {
         let numbers = |last: &LiveRun| {
             let mut runs = recorded_runs(&folder.0, &request, last).unwrap();
             let runs = runs.get_mut("").unwrap();
-            keep_longest_from_start(runs);
+            keep_longest_by_size(runs);
             runs.iter().map(|run| run.number).collect::<Vec<_>>()
         };
         assert_eq!(numbers(&single(true)), [3, 2]);
@@ -1748,7 +1917,7 @@ mod tests {
             let numbers = |last: &LiveRun| {
                 let mut runs = recorded_runs(&folder.0, &AddRequest::default(), last).unwrap();
                 let runs = runs.get_mut("").unwrap();
-                keep_longest_from_start(runs);
+                keep_longest_by_size(runs);
                 runs.iter().map(|run| run.number).collect::<Vec<_>>()
             };
             // The record in the work folder is all that the next start of the app has.
@@ -1764,9 +1933,15 @@ mod tests {
                 };
                 let case = format!("{first} {short}, {second} {long}");
                 assert_eq!(runs(["monday", "tuesday"]), [1, 2], "{case}");
-                let longest = if short > long { 1 } else { 2 };
+                // A shorter run that ended by itself holds the end of a stream whose beginning
+                // the source no longer has.
+                let kept = match (short > long, second) {
+                    (true, ENDED) => vec![1, 2],
+                    (true, _) => vec![1],
+                    (false, _) => vec![2],
+                };
                 for ids in [["monday", "monday"], ["", "tuesday"], ["", ""]] {
-                    assert_eq!(runs(ids), [longest], "{case}, {ids:?}");
+                    assert_eq!(runs(ids), kept, "{case}, {ids:?}");
                 }
             }
         }
