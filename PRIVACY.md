@@ -29,8 +29,8 @@ The installer also registers the extension with Chrome and Edge (`HKCU\Software\
 - The extension sends data **only to the SSDownload app on the same computer**, through the browser's native messaging channel.
 - **Browsing alone sends no address, no title and no site name.** Without an action of yours the app receives:
   - the question which features it offers, at most once a minute while it answers (when the extension starts, when you open, load or switch tabs, and for three hours after a handover);
-  - the extension's version, for the app's log;
-  - for a page whose players gave no usable source, a log line with counts and browser capabilities. It does not name the page, and none is sent while **Detection** is off or for an incognito tab.
+  - the extension's version, for the app's log (in Firefox only with your permission, see the table below);
+  - for a page whose players gave no usable source, a log line with counts and browser capabilities. It does not name the page, and none is sent while **Detection** is off or for an incognito tab, in Firefox also not without that permission.
 - **What the extension learns from the app:** the answer to that question holds the usage modes, the settings for site entries and for taking over downloads, the interface language and the number of completed downloads. For each download that waits for a new source address, it also holds the ID, the name and the address of its page without credentials, query string and fragment, so that its right-click menu can offer to renew the source.
 - **When you hand something over** (a link, the picker, a page or a taken-over browser download), the app receives:
   - the address of the file, stream or page, and the address of the page or frame it is on;
@@ -52,6 +52,19 @@ The installer also registers the extension with Chrome and Edge (`HKCU\Software\
 - The extension contains no remote code. In the browser's storage it keeps only its on/off state, the interface language the app reported (one of its ten languages), the app's lists of the file types and sites for taking over downloads, the sites where you hid the button in regular tabs, where you dragged the button on the player, the sites where you allowed session cookies in regular tabs (each with the ID of its cookie store and the time of the grant) and, for each taken-over download that still waits for the app's answer or for its job (at most 100 of each), the browser's download number and start time, the random ID, the host name of its address and whether the app is still asking you about it.
 - In the browser's short-lived session storage it keeps per-tab discovery state: the addresses, titles and subtitle track addresses of the media a page loads, the addresses and titles of its frames and embeds, the host name of the tab they are in and the site names those documents declare, whether the page gave a sign of DRM, and the addresses, redirects and request headers (Referer, Origin, Accept, Accept-Language and User-Agent) of the page's media, XHR/fetch and other background requests, and the last 100 page addresses that answered a form, whose files stay in the browser.
 - Also in session storage: the sites where you hid the button or allowed session cookies in incognito tabs, the random ID and tab of each right-click link download (with its time and two SHA-256 hashes: one of its address, file name and whether session cookies were sent with it, and one of the same together with those cookies; the cookies themselves are not kept) and of each picker launch (with the media address) it started, the count of completed downloads with the time of the last handover, and for each running browser transfer the app's request for it without cookies, request headers, page markup or destination folder, its authorization token and the tab, frame and document it runs in. No address in it holds a user name or password, and its subtitle requests keep only the headers User-Agent, Accept, Accept-Language and Origin.
+
+### What the Firefox add-on declares
+
+Firefox tells you before the installation which data leaves an add-on, and Mozilla counts data for a program on the same computer as well. All of it goes **only to the SSDownload app on your computer**. There is no SSDownload server that could receive it.
+
+| Data type in Firefox | What it is here | Why | Required or optional |
+|---|---|---|---|
+| Browsing activity (`browsingActivity`) | The address of the page or frame you hand something over from, of the tab that holds it, and of the page a taken-over download came from. | The app asks for the file as that page does, and finds the page again when an address has expired. | Required |
+| Website content (`websiteContent`) | Addresses of files, streams, subtitles and links; titles and link texts; the request headers listed above; for the picker the page's markup; the cookies of a site you allowed; the media data of a browser transfer. | To download what you chose, under its name and with the access the page has. | Required |
+| Website activity (`websiteActivity`) | That you chose a download, opened the picker or the app or, with the takeover on, started a browser download, and the questions about how those downloads go. | To start and follow the download. | Required |
+| Technical and interaction data (`technicalAndInteraction`) | The extension's version and lines for the app's log: which step worked or failed, and for a handover the site names of its addresses. | To find the cause of a problem in the app's log or a **Report problem** folder. | Optional: Firefox asks during the installation, and you can change it in the add-on's settings under **Permissions and data** at any time. Without it only these lines are missing. |
+
+The extension reads no passwords, and cookies only of a site you allowed. Chrome and Edge have no such switch; there the app always gets the log lines.
 
 ### Extension permissions
 

@@ -998,7 +998,20 @@ async function sendNative(action) {
 // Every call starts a native host process, so a desktop the last probe could not
 // reach is sent nothing.
 if (globalThis.SSDownloadEvents?.connect) {
-  globalThis.SSDownloadEvents.connect(events => capabilityState.status === "error" ? null : sendNative({ type: "log", request: { events } }));
+  // In Firefox the lines are technical data that the user allows or refuses when installing the
+  // add-on and later in its settings. Nothing is sent before the answer is known.
+  let allowed = true, answer = null;
+  if (isFirefoxRuntime) {
+    const names = value => value?.data_collection?.includes("technicalAndInteraction") === true;
+    const follow = value => { allowed = value; globalThis.SSDownloadEvents.allow(value); };
+    api.permissions.onAdded?.addListener(added => { if (names(added)) follow(true); });
+    api.permissions.onRemoved?.addListener(removed => { if (names(removed)) follow(false); });
+    answer = invoke(api.permissions, "getAll").then(all => follow(names(all)), () => follow(false));
+  }
+  globalThis.SSDownloadEvents.connect(async events => {
+    await answer;
+    return !allowed || capabilityState.status === "error" ? null : sendNative({ type: "log", request: { events } });
+  });
 }
 
 // The markup the content script hands over is bounded in bytes before it leaves the worker:
