@@ -5765,7 +5765,7 @@ static FR: &[(&str, &str)] = &[
     ("The media component printed no post-processor line", "Le composant média n'a affiché aucune ligne de post-traitement"),
     ("The media component printed no progress line", "Le composant média n'a affiché aucune ligne de progression"),
     ("The media component version information could not be retrieved", "Les informations de version du composant média n'ont pas pu être récupérées"),
-    ("The media components folder cannot be used, so the download was not started", "Le dossier des composants multimédias est inutilisable ; le téléchargement n'a pas été lancé"),
+    ("The media components folder cannot be used, so the download was not started", "Le dossier des composants média est inutilisable ; le téléchargement n'a pas été lancé"),
     ("The media components folder could not be created", "Le dossier des composants média n'a pas pu être créé"),
     ("The media could not be analyzed.", "Le média n'a pas pu être analysé."),
     ("The media extractor failed", "L'extracteur média a échoué"),

@@ -1876,5 +1876,5 @@
   "The user name has changed; enter its password too.": "Le nom d'utilisateur a changé ; saisissez aussi son mot de passe.",
   "The proxy address or user name has changed; enter its password too.": "L'adresse du proxy ou le nom d'utilisateur a changé ; saisissez aussi le mot de passe.",
   "The app cannot prove that this is the file it downloaded, so it was not deleted; you can delete it yourself": "L'application ne peut pas prouver que ce fichier est celui qu'elle a téléchargé ; il n'a donc pas été supprimé, vous pouvez le supprimer vous-même",
-  "The media components folder cannot be used, so the download was not started": "Le dossier des composants multimédias est inutilisable ; le téléchargement n'a pas été lancé"
+  "The media components folder cannot be used, so the download was not started": "Le dossier des composants média est inutilisable ; le téléchargement n'a pas été lancé"
 }
