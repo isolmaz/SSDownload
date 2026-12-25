@@ -175,11 +175,9 @@ fn event_may_leave(event: &serde_json::Value, sites: &BTreeSet<String>) -> bool 
 fn line_may_leave(line: &str, sites: &BTreeSet<String>) -> bool {
     let mut fields = line.split(" | ").skip(1);
     let event = fields.next().unwrap_or_default();
-    let (mut host, mut job) = (None, None);
-    for field in fields {
-        host = host.or(field.strip_prefix("site="));
-        job = job.or(field.strip_prefix("job="));
-    }
+    let host = fields.find_map(|field| field.strip_prefix("site="));
+    // The job stands right behind the site; the detail after them can hold a text of a page.
+    let job = fields.next().and_then(|field| field.strip_prefix("job="));
     may_leave(event, host, job, sites)
 }
 
@@ -572,12 +570,40 @@ fn collect_entries(
     Ok(entries)
 }
 
-/// Writes one folder plus the same contents as a ZIP under a shared stem.
+/// `text` with `folder`, the user's own in Windows, written as `%USERPROFILE%`, because its name
+/// is that of the account. It is found as JSON escapes it, as it is and with forward slashes.
+fn without_user_folder(text: &str, folder: &str) -> String {
+    let mut text = text.to_owned();
+    for spelling in [
+        folder.replace('\\', r"\\"),
+        folder.to_owned(),
+        folder.replace('\\', "/"),
+    ] {
+        let mut hidden = String::with_capacity(text.len());
+        let mut from = 0;
+        while let Some(at) = find_ignore_ascii_case(&text, &spelling, from) {
+            hidden.push_str(&text[from..at]);
+            hidden.push_str("%USERPROFILE%");
+            from = at + spelling.len();
+        }
+        hidden.push_str(&text[from..]);
+        text = hidden;
+    }
+    text
+}
+
+/// Writes one folder plus the same contents as a ZIP under a shared stem. The files can be handed
+/// on, so none names the Windows account in a path.
 fn write_package(
     paths: &AppPaths,
     prefix: &str,
-    entries: Vec<(String, Vec<u8>)>,
+    mut entries: Vec<(String, Vec<u8>)>,
 ) -> Result<Package> {
+    if let Ok(folder) = std::env::var("USERPROFILE") {
+        for (_, bytes) in &mut entries {
+            *bytes = without_user_folder(&String::from_utf8_lossy(bytes), &folder).into_bytes();
+        }
+    }
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M").to_string();
     let stem = format!("{prefix}-{}-{stamp}", env!("CARGO_PKG_VERSION"));
     let (folder, zip_path) = free_names(&paths.base_dir, &stem);
@@ -1018,6 +1044,9 @@ mod tests {
                          <script src=\"tracker.js\"></script><!-- gizli -->son</body></html>"
                             .to_owned(),
                     )
+                } else if request.starts_with("GET /large") {
+                    let rest = "x".repeat(2 * PAGE_FETCH_LIMIT);
+                    ("200 OK", format!("<html>baş{rest}"))
                 } else {
                     ("404 Not Found", "yok".to_owned())
                 };
@@ -1044,15 +1073,16 @@ mod tests {
         assert!(!markup.contains("color:red"), "{markup}");
         assert!(!markup.contains("gizli"), "{markup}");
 
-                } else if request.starts_with("GET /large") {
-                    let rest = "x".repeat(2 * PAGE_FETCH_LIMIT);
-                    ("200 OK", format!("<html>baş{rest}"))
         // A failing page's own body is the evidence a report wants, so it is
         // carried with the status instead of being dropped; an address that is
         // not a page at all leaves the report without markup.
         let missing = fetch_page_markup(&governor, &format!("{base}/missing")).expect("gövde");
         assert_eq!(missing.status, 404);
         assert_eq!(missing.html, "yok");
+        // The head of a page that is larger than what is read.
+        let large = fetch_page_markup(&governor, &format!("{base}/large")).expect("sayfanın başı");
+        assert_eq!(large.status, 200);
+        assert!(large.html.starts_with("<html>başx"));
         assert!(fetch_page_markup(&governor, "file:///C:/gizli.html").is_none());
         assert!(fetch_page_markup(&governor, "ftp://127.0.0.1/gizli.html").is_none());
         server.join().unwrap();
@@ -1079,10 +1109,6 @@ mod tests {
         // newest.
         let days = (22..=26).map(|day| format!("202612{day}"));
         let archives = (1..=4).map(|index| format!("20261226.{index}"));
-        // The head of a page that is larger than what is read.
-        let large = fetch_page_markup(&governor, &format!("{base}/large")).expect("sayfanın başı");
-        assert_eq!(large.status, 200);
-        assert!(large.html.starts_with("<html>başx"));
         for part in days.chain(archives) {
             std::fs::write(logs.join(format!("events-{part}.jsonl")), "{}\n").unwrap();
             std::fs::write(logs.join(format!("ssdownload-{part}.log")), "line\n").unwrap();
@@ -1103,6 +1129,68 @@ mod tests {
             assert!(!holds(name), "{name} is older than what fits");
         }
         std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn a_package_writes_the_users_folder_without_the_name_of_the_account() {
+        let user = std::env::var("USERPROFILE").unwrap();
+        let base = std::env::temp_dir().join(format!("ssdownload-user-{}", uuid::Uuid::new_v4()));
+        let logs = base.join("logs");
+        std::fs::create_dir_all(logs.join("jobs")).unwrap();
+        let path = format!(r"{}\Downloads\film.mp4", user.to_ascii_uppercase());
+        let event = serde_json::json!({"event": "shell.open", "detail": format!("path={path}")});
+        for (name, text) in [
+            ("events-20261226.jsonl", event.to_string()),
+            (
+                "ssdownload-20261226.log",
+                format!("line | shell.open | path={path}"),
+            ),
+            ("jobs/job-a.jsonl", event.to_string()),
+        ] {
+            std::fs::write(logs.join(name), text).unwrap();
+        }
+        let paths = AppPaths::new(base.clone()).unwrap();
+        let context = ReportContext {
+            message: format!("file:///{}/film.mp4 {path}", user.replace('\\', "/")),
+            ..Default::default()
+        };
+        let written = report(&paths, &[], &BTreeSet::new(), 24, &context).unwrap();
+        for (name, shown) in [
+            (
+                "logs/events-20261226.jsonl",
+                r"%USERPROFILE%\\Downloads\\film.mp4",
+            ),
+            (
+                "logs/ssdownload-20261226.log",
+                r"%USERPROFILE%\Downloads\film.mp4",
+            ),
+            (
+                "logs/jobs/job-a.jsonl",
+                r"%USERPROFILE%\\Downloads\\film.mp4",
+            ),
+            ("hata.json", "file:///%USERPROFILE%/film.mp4 %USERPROFILE%"),
+        ] {
+            let text = std::fs::read_to_string(written.folder.join(name)).unwrap();
+            assert!(text.contains(shown), "{name}: {text}");
+        }
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    /// The detail of an event can hold a text of a page, such as the language of a subtitle.
+    #[test]
+    fn only_the_job_field_of_a_text_line_names_a_job() {
+        let sites = BTreeSet::from(["files.example".to_owned()]);
+        let line = |fields: &str| {
+            line_may_leave(
+                &format!("2026-12-26 10:00:00 INFO  app | ext.submit | ok | {fields}"),
+                &sites,
+            )
+        };
+        assert!(line("site=files.example | mp4"));
+        assert!(line("site=cdn.example | job=1 | mp4"));
+        assert!(line("job=1 | mp4"));
+        assert!(!line("site=visited.example | mp4"));
+        assert!(!line("site=visited.example | mp4 subtitle=en | job=1"));
     }
 
     #[test]

@@ -1653,10 +1653,9 @@ impl App {
             if let Some(detail) = &relayed.detail {
                 event = event.detail(detail.clone());
             }
-            if relayed.event.starts_with("ext.")
-                && !HAND_OVER_EVENTS
-                    .iter()
-                    .any(|name| relayed.event.starts_with(name))
+            if !HAND_OVER_EVENTS
+                .iter()
+                .any(|name| relayed.event.starts_with(name))
             {
                 event = event.without_site();
             }
@@ -3612,7 +3611,7 @@ mod tests {
                 request: LogBatch {
                     events: vec![
                         RelayEvent {
-                            event: "relay.capture.ok".into(),
+                            event: "ext.relay.capture.ok".into(),
                             level: Some("info".into()),
                             outcome: Some("ok".into()),
                             code: Some("SSD-EXT-010".into()),
@@ -3621,7 +3620,7 @@ mod tests {
                             detail: Some("capture relayed from the extension".into()),
                         },
                         RelayEvent {
-                            event: "relay.page.scanned".into(),
+                            event: "ext.relay.page.scanned".into(),
                             level: Some("warn".into()),
                             outcome: Some("partial".into()),
                             code: None,
@@ -3641,12 +3640,12 @@ mod tests {
             "opening the app starts the session log"
         );
 
-        let captured = relay_line("relay.capture.ok")
+        let captured = relay_line("ext.relay.capture.ok")
             .expect("the relayed event should reach the session writer");
         assert!(captured.contains("SSD-EXT-010"), "{captured}");
         assert!(captured.contains("site=site.example"), "{captured}");
         assert!(captured.contains(&format!("job={job}")), "{captured}");
-        let scanned = relay_line("relay.page.scanned")
+        let scanned = relay_line("ext.relay.page.scanned")
             .expect("the second relayed event should reach the session writer");
         assert!(scanned.contains("site=cdn.example"), "{scanned}");
 
@@ -3677,6 +3676,11 @@ mod tests {
                         "page-mark-7f1c https://private-page.example/a".into(),
                     ),
                     event(
+                        "content.session",
+                        "private-page.example",
+                        "unnamed-mark-7f1c".into(),
+                    ),
+                    event(
                         "ext.takeover.refused",
                         "handed-over.example",
                         "handover-mark-7f1c".into(),
@@ -3688,6 +3692,8 @@ mod tests {
         let page = relay_line("page-mark-7f1c").expect("the event itself is recorded");
         assert!(page.contains("ext.content.session"), "{page}");
         assert!(!page.contains("private-page.example"), "{page}");
+        let unnamed = relay_line("unnamed-mark-7f1c").expect("the event itself is recorded");
+        assert!(!unnamed.contains("private-page.example"), "{unnamed}");
         let handover = relay_line("handover-mark-7f1c").expect("the event is recorded");
         assert!(handover.contains("site=handed-over.example"), "{handover}");
 
