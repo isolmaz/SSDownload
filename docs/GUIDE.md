@@ -349,7 +349,7 @@ The Basic level shows only **General**, with the concurrent jobs and connections
 | `--pause ID`, `--resume ID`, `--remove ID [--delete-file]`, `--pause-all`, `--resume-all`, `--clear-completed` | Queue control |
 | `--diagnose [--diagnose-hours 24]` | Event log summary |
 | `--get-settings` | Print the settings as JSON, without the passwords |
-| `--set-settings FILE` | Change the settings a JSON file names and keep all others. A list (queues, folder rules, site logins) replaces the whole list; a login or proxy without `password` keeps the saved one; an unknown key is refused and nothing changes |
+| `--set-settings FILE` | Change the settings a JSON file names and keep all others. A list (queues, folder rules, site logins) replaces the whole list; a login or proxy whose `password` is missing or empty keeps the saved one while its address and user name stay the same, and has none otherwise; an unknown key is refused and nothing changes |
 | `--install-tools [--update-tools]` | Install or refresh the verified media tools |
 | `--setup-tools` | Install missing media tools without starting the app |
 | `--register-host`, `--unregister-host` | Browser connection registration. Without `--data-dir`, `--register-host` keeps the profile this copy is registered for and `--unregister-host` removes whatever this copy registered |

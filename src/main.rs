@@ -778,8 +778,8 @@ fn running_settings(paths: &AppPaths) -> Result<Settings> {
         _ => bail!("{}", answer.message),
     }
 }
-/// The settings as `--get-settings` prints them. `merged_settings` keeps a password that a file
-/// leaves out, so the output can be edited and saved again.
+/// The settings as `--get-settings` prints them. A password that a file leaves out stays as it is
+/// saved, so the output can be edited and saved again.
 fn settings_without_passwords(settings: &Settings) -> Result<Value> {
     let mut shown = serde_json::to_value(settings)?;
     if let Some(proxy) = shown["proxy"].as_object_mut() {
@@ -798,28 +798,15 @@ fn merged_settings(current: &Settings, file: &[u8]) -> Result<Settings> {
     let invalid = || ui("Ayar şeması geçersiz", "Invalid settings schema");
     let changes: serde_json::Map<String, Value> =
         serde_json::from_slice(file).with_context(invalid)?;
-    let mut merged = serde_json::to_value(current)?;
+    let mut merged = settings_without_passwords(current)?;
     // A file from before `color_mode` chooses the colours with `dark_mode` alone.
     if changes.contains_key("dark_mode") && !changes.contains_key("color_mode") {
         merged["color_mode"] = "".into();
     }
-    let mut changes = Value::Object(changes);
-    let logins = changes.get_mut("site_logins").and_then(Value::as_array_mut);
-    for login in logins.into_iter().flatten() {
-        let known = current.site_logins.iter().find(|known| {
-            login["host"]
-                .as_str()
-                .is_some_and(|host| host.eq_ignore_ascii_case(&known.host))
-                && login["username"] == known.username.as_str()
-        });
-        if let (Some(login), Some(known)) = (login.as_object_mut(), known) {
-            login
-                .entry("password")
-                .or_insert_with(|| known.password.as_str().into());
-        }
-    }
+    let changes = Value::Object(changes);
     merge(&mut merged, &changes);
-    let settings: Settings = serde_json::from_value(merged).with_context(invalid)?;
+    let mut settings: Settings = serde_json::from_value(merged).with_context(invalid)?;
+    settings.keep_passwords(current);
     if let Some(key) = unknown_key(&changes, &serde_json::to_value(&settings)?) {
         bail!(
             "{}",
@@ -1809,8 +1796,49 @@ mod tests {
             }],
             ..Default::default()
         };
+        settings.proxy.url = "http://proxy.example:8080".into();
+        settings.proxy.username = "me".into();
         settings.proxy.password = "sealed-proxy".into();
         settings
+    }
+
+    /// An app of an earlier version answers with the passwords and saves what it is sent.
+    #[test]
+    fn a_password_never_follows_to_another_proxy_or_account() {
+        let current = settings_with_passwords();
+        for (file, proxy, login) in [
+            (r#"{"max_active":5}"#, "sealed-proxy", "sealed-login"),
+            (
+                r#"{"proxy":{"mode":"none","password":""}}"#,
+                "sealed-proxy",
+                "sealed-login",
+            ),
+            (
+                r#"{"proxy":{"url":"http://other.example:8080"}}"#,
+                "",
+                "sealed-login",
+            ),
+            (r#"{"proxy":{"username":"another"}}"#, "", "sealed-login"),
+            (
+                r#"{"site_logins":[{"host":"FILES.example","username":"me","password":""}]}"#,
+                "sealed-proxy",
+                "sealed-login",
+            ),
+            (
+                r#"{"site_logins":[{"host":"files.example","username":"another"}]}"#,
+                "sealed-proxy",
+                "",
+            ),
+            (
+                r#"{"proxy":{"url":"http://other.example:8080","password":"dpapi-v1:new"}}"#,
+                "dpapi-v1:new",
+                "sealed-login",
+            ),
+        ] {
+            let settings = merged_settings(&current, file.as_bytes()).unwrap();
+            assert_eq!(settings.proxy.password, proxy, "{file}");
+            assert_eq!(settings.site_logins[0].password, login, "{file}");
+        }
     }
 
     #[test]
