@@ -89,9 +89,9 @@ fn folder_of_final_name(settings: &Settings, job: &Job, result: &Path) -> Option
     if last == first {
         return None;
     }
-    // A folder that cannot be looked at now is tried, and the file stays with a note.
-    let here = crate::recovery::same_place(job.path.parent()?, &last).unwrap_or(false);
-    (!here).then_some(last)
+    // A folder that takes no file is tried, and the file stays with a note.
+    let apart = crate::recovery::are_apart(job.path.parent()?, &last);
+    apart.unwrap_or(true).then_some(last)
 }
 
 /// Publishes the finished `result` of `job`, in the folder its final name leads to. When it cannot
@@ -321,11 +321,16 @@ impl Actor {
             .get(id)
             .cloned()
             .context(crate::i18n::ui("İş bulunamadı", "Job not found"))?;
-        let here = match job.path.parent() {
-            Some(parent) => crate::recovery::same_place(parent, folder)?,
-            None => false,
+        let parent = job.path.parent().context(crate::i18n::ui(
+            "Hedef klasör eksik",
+            "The target folder is missing",
+        ))?;
+        // For a folder that is not there, `relocate` finds out whether files of the job are in it.
+        let apart = match crate::recovery::are_apart(parent, folder) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => true,
+            apart => apart?,
         };
-        if here {
+        if !apart {
             job.request.directory = Some(folder.to_path_buf());
             self.store.save_job(&job)?;
             self.jobs.insert(id.into(), job);

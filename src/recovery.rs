@@ -114,10 +114,6 @@ fn receipt_path(paths: &AppPaths, id: &str) -> Result<PathBuf> {
 }
 fn look(path: &Path) -> Result<Found> {
     reject_link(path)?;
-    Ok(look_through(path)?)
-}
-/// `look` at what the links in `path` lead to.
-fn look_through(path: &Path) -> std::io::Result<Found> {
     unsafe {
         let handle = CreateFileW(
             wide(path).as_ptr(),
@@ -129,7 +125,7 @@ fn look_through(path: &Path) -> std::io::Result<Found> {
             std::ptr::null_mut(),
         );
         if handle == INVALID_HANDLE_VALUE {
-            return Err(std::io::Error::last_os_error());
+            return Err(std::io::Error::last_os_error().into());
         }
         let mut info: BY_HANDLE_FILE_INFORMATION = std::mem::zeroed();
         let ok = GetFileInformationByHandle(handle, &mut info);
@@ -147,7 +143,7 @@ fn look_through(path: &Path) -> std::io::Result<Found> {
         );
         CloseHandle(handle);
         if ok == 0 {
-            return Err(error);
+            return Err(error.into());
         }
         let joined = |high: u32, low: u32| (u64::from(high) << 32) | u64::from(low);
         let written = info.ftLastWriteTime;
@@ -168,16 +164,25 @@ fn look_through(path: &Path) -> std::io::Result<Found> {
         Ok(found)
     }
 }
-/// Whether two paths lead to the same file or folder, whatever names the drive, the server and the
-/// links on the way have in them. What is not there is the same as nothing.
-pub(crate) fn same_place(left: &Path, right: &Path) -> std::io::Result<bool> {
-    let identity = |path| match look_through(path) {
-        Ok(found) => Ok(Some(found.identity)),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error),
+/// Whether two folders are really two: both take a new file of the same name. Neither paths nor
+/// identities tell, because a server can show a folder in several shares, each with a serial number
+/// of its own.
+pub(crate) fn are_apart(left: &Path, right: &Path) -> std::io::Result<bool> {
+    let name = format!(".ssdownload-{}.tmp", uuid::Uuid::new_v4());
+    let take = |folder: &Path| {
+        OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .access_mode(DELETE)
+            .custom_flags(FILE_FLAG_DELETE_ON_CLOSE)
+            .open(folder.join(&name))
     };
-    let left = identity(left)?;
-    Ok(left.is_some() && left == identity(right)?)
+    let _taken = take(left)?;
+    match take(right) {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+        Err(error) => Err(error),
+    }
 }
 fn reject_link(path: &Path) -> Result<()> {
     if fs::symlink_metadata(path)?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
@@ -498,10 +503,17 @@ pub(crate) fn release(path: &Path, id: &str) -> Result<()> {
     fs::remove_file(marker)?;
     Ok(())
 }
+fn folder_of(output: &Path) -> &Path {
+    output.parent().unwrap_or_else(|| Path::new("."))
+}
+/// Whether two outputs have the same claim. Two that cannot be told apart count as one.
+fn share_a_claim(left: &Path, right: &Path) -> bool {
+    left == right
+        || (left.file_name() == right.file_name()
+            && !are_apart(folder_of(left), folder_of(right)).unwrap_or(false))
+}
 pub(crate) fn work_dir(output: &Path, id: &str) -> PathBuf {
-    output
-        .parent()
-        .unwrap_or_else(|| Path::new("."))
+    folder_of(output)
         .join(".ssdownload-work")
         .join("jobs")
         .join(id)
@@ -656,7 +668,7 @@ pub(crate) fn publish_in(
             .ok()
             .flatten()
             .map(|earlier| earlier.target)
-            .filter(|earlier| !same_place(&claim_path(earlier), &marker).unwrap_or(true));
+            .filter(|earlier| !share_a_claim(earlier, &target));
         atomic_write(
             &receipt_path(paths, &job.id)?,
             secure::seal(serde_json::to_string(&receipt)?)?.as_bytes(),
@@ -786,16 +798,19 @@ pub(crate) fn finished_result(job: &Job) -> Result<Option<TransferResult>> {
 
 pub(crate) fn cleanup_work(job: &Job) -> Result<()> {
     match &job.work_dir {
-        Some(path) => clean_work_dir(path, &job.id),
+        Some(path) => clean_work_dir(path, &job.id, true),
         None => Ok(()),
     }
 }
 /// Removes the work folder `path` of the job `id`, and the folders around it that this empties.
-fn clean_work_dir(path: &Path, id: &str) -> Result<()> {
+/// One that holds all files of the job, and what a source renewal archived beside it, go only when
+/// they are `spare`.
+fn clean_work_dir(path: &Path, id: &str, spare: bool) -> Result<()> {
     if path.exists() {
         reject_link(path)?;
         // A crash before the marker was written leaves an empty folder, which is nobody else's.
         let owned = match fs::read_to_string(path.join(".job")) {
+            Ok(owner) if owner == id && !spare => bail!("{}", away_text()),
             Ok(owner) => owner.strip_prefix(ARRIVING).unwrap_or(&owner) == id,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 fs::read_dir(path)?.next().is_none()
@@ -825,7 +840,7 @@ fn clean_work_dir(path: &Path, id: &str) -> Result<()> {
         .ancestors()
         .nth(2)
         .map(|root| root.join("refresh-archives").join(id))
-        .filter(|archives| archives.exists())
+        .filter(|archives| spare && archives.exists())
     {
         reject_link(&archives)?;
         fs::remove_dir_all(archives)?;
@@ -1005,16 +1020,16 @@ fn away_text() -> &'static str {
         "The folder of the download cannot be reached now; its files stay where they are",
     )
 }
-/// Removes the work folder `other` of the job `id`, which goes on in the work folder `kept`. False
-/// when both are the same folder. The files of the job go only when `kept` holds them too.
+/// Removes the work folder that the job `id` has for the output `other`, when it goes on at the
+/// output `kept`. False when both are in the same folder. All files of the job go only when the
+/// folders are proven to be two and the other one holds them too.
 fn clean_other_work_dir(other: &Path, kept: &Path, id: &str) -> Result<bool> {
-    if same_place(other, kept)? {
+    let apart = are_apart(folder_of(other), folder_of(kept));
+    if matches!(apart, Ok(false)) {
         return Ok(false);
     }
-    if is_marked(&other.join(".job"), id)? && !is_marked(&kept.join(".job"), id)? {
-        bail!("{}", away_text());
-    }
-    clean_work_dir(other, id)?;
+    let spare = apart.is_ok() && is_marked(&work_dir(kept, id).join(".job"), id).unwrap_or(false);
+    clean_work_dir(&work_dir(other, id), id, spare)?;
     Ok(true)
 }
 /// The jobs whose change of folder has not ended.
@@ -1038,11 +1053,15 @@ pub(crate) fn withdraw(paths: &AppPaths, job: &Job) -> Result<bool> {
     if receipt.directory || !receipt.source.exists() || receipt.target.exists() {
         return Ok(false);
     }
-    forget(paths, &job.id)?;
-    if !same_place(&claim_path(&receipt.target), &claim_path(&job.path))? {
-        release(&receipt.target, &job.id)?;
-    }
+    forget_publication(paths, job, &receipt)?;
     Ok(true)
+}
+fn forget_publication(paths: &AppPaths, job: &Job, receipt: &Receipt) -> Result<()> {
+    forget(paths, &job.id)?;
+    if !share_a_claim(&receipt.target, &job.path) {
+        let _ = release_own(&receipt.target, &job.id);
+    }
+    Ok(())
 }
 /// Records that `job` goes on to the output `to`, whose name it has claimed.
 pub(crate) fn record_move(paths: &AppPaths, job: &Job, to: &Path, chosen: bool) -> Result<()> {
@@ -1086,7 +1105,7 @@ pub(crate) fn relocate(job: &Job, to: &Path, stopped: &dyn Fn() -> bool) -> Resu
     if !present && !is_marked(&claim, &job.id)? {
         bail!("{}", away_text());
     }
-    if !clean_other_work_dir(&target, from, &job.id)? {
+    if !clean_other_work_dir(to, &job.path, &job.id)? {
         bail!("{}", not_moved_text());
     }
     if present {
@@ -1200,7 +1219,10 @@ pub(crate) fn settle_move(paths: &AppPaths, job: &mut Job) -> Result<bool> {
     let from = work_dir(&moved.from, &job.id);
     let work = work_dir(&moved.to, &job.id);
     let arrived = match is_marked(&work.join(".job"), &job.id) {
-        Ok(true) => !same_place(&from, &work)?,
+        Ok(true) => {
+            !is_marked(&from.join(".job"), &job.id).unwrap_or(false)
+                || are_apart(folder_of(&moved.from), folder_of(&moved.to))?
+        }
         // A copy leaves the old place whole. The job changes the files there from now on, so a
         // copy that turns out to be complete later is out of date.
         _ if is_marked(&from.join(".job"), &job.id).unwrap_or(false) => {
@@ -1274,18 +1296,17 @@ pub(crate) fn end_move(paths: &AppPaths, id: &str, kept: Option<&Path>) -> Resul
         if kept == Some(output.as_path()) {
             continue;
         }
-        let work = work_dir(output, id);
         let marker = claim_path(output);
         let claimed = match kept {
             Some(kept) => {
                 if output.ancestors().last().is_some_and(|root| !root.exists()) {
                     bail!("{}", away_text());
                 }
-                clean_other_work_dir(&work, &work_dir(kept, id), id)?;
-                is_marked(&marker, id)? && !same_place(&marker, &claim_path(kept))?
+                clean_other_work_dir(output, kept, id)?;
+                is_marked(&marker, id)?
             }
             None => {
-                clean_work_dir(&work, id)?;
+                clean_work_dir(&work_dir(output, id), id, true)?;
                 is_marked(&marker, id).unwrap_or(false)
             }
         };
