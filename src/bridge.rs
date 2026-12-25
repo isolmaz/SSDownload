@@ -16,9 +16,10 @@ use std::{
 };
 use windows_sys::Win32::{
     Foundation::{
-        CloseHandle, GetLastError, LocalFree, ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND,
-        ERROR_NO_DATA, ERROR_PATH_NOT_FOUND, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, FILETIME,
-        GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE,
+        CloseHandle, GetLastError, LocalFree, SetHandleInformation, ERROR_ACCESS_DENIED,
+        ERROR_FILE_NOT_FOUND, ERROR_NO_DATA, ERROR_PATH_NOT_FOUND, ERROR_PIPE_BUSY,
+        ERROR_PIPE_CONNECTED, FILETIME, GENERIC_READ, GENERIC_WRITE, HANDLE, HANDLE_FLAG_INHERIT,
+        INVALID_HANDLE_VALUE,
     },
     Security::{
         Authorization::{
@@ -32,6 +33,7 @@ use windows_sys::Win32::{
         OPEN_EXISTING, PIPE_ACCESS_DUPLEX, SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT,
     },
     System::{
+        Console::{GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE},
         Pipes::{
             ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeServerProcessId,
             ImpersonateNamedPipeClient, PeekNamedPipe, SetNamedPipeHandleState, TransactNamedPipe,
@@ -72,6 +74,9 @@ const PIPE_POLL_INTERVAL: Duration = Duration::from_millis(15);
 /// How long a client waits for the pipe name to reappear while the server swaps instances. It
 /// only covers failures observed before a request could have been written to the pipe.
 const PIPE_RECONNECT_WINDOW: Duration = Duration::from_millis(250);
+/// How long whoever started the desktop waits for its bridge. A first start after a sign-in reads
+/// everything from the disk.
+const START_PATIENCE: Duration = Duration::from_secs(20);
 /// How long a new instance waits for the previous one to release the pipe name before it gives up
 /// creating its first listener.
 const PIPE_NAME_RELEASE_WINDOW: Duration = Duration::from_secs(5);
@@ -328,6 +333,25 @@ fn same_user_client(pipe: windows_sys::Win32::Foundation::HANDLE) -> Result<bool
     result
 }
 
+/// The likely reason why Windows refuses to open what belongs to a running instance.
+pub fn elevated_instance_text() -> &'static str {
+    ui(
+        "SSDownload yönetici olarak çalışıyor olabilir; onu kapatıp yönetici izni olmadan başlatın.",
+        "SSDownload may be running as administrator; close it and start it without administrator rights.",
+    )
+}
+
+/// `win32_error` for a server process that cannot be looked at.
+fn server_error(tr: &'static str, en: &'static str) -> anyhow::Error {
+    let refused = unsafe { GetLastError() } == ERROR_ACCESS_DENIED;
+    let error = win32_error(tr, en);
+    if refused {
+        error.context(elevated_instance_text())
+    } else {
+        error
+    }
+}
+
 /// Confirms `pid` runs under this user's identity before anything is handed to it, a request
 /// or a foreground permission. The pipe DACL limits who may connect to a server this application
 /// created; it says nothing about a server another process created under the same name, so
@@ -335,7 +359,7 @@ fn same_user_client(pipe: windows_sys::Win32::Foundation::HANDLE) -> Result<bool
 fn same_user_process(pid: u32) -> Result<bool> {
     let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
     if process.is_null() {
-        return Err(win32_error(
+        return Err(server_error(
             "Named pipe sunucu süreci açılamadı",
             "The named pipe server process could not be opened",
         ));
@@ -343,7 +367,7 @@ fn same_user_process(pid: u32) -> Result<bool> {
     let process = OwnedHandle(process);
     let mut endpoint_token = ptr::null_mut();
     if unsafe { OpenProcessToken(process.0, TOKEN_QUERY, &mut endpoint_token) } == 0 {
-        return Err(win32_error(
+        return Err(server_error(
             "Sunucu erişim belirteci okunamadı",
             "The server access token could not be read",
         ));
@@ -643,11 +667,11 @@ fn process_pipe_client(app: &App, pipe: windows_sys::Win32::Foundation::HANDLE) 
                     action,
                     Action::Inspect { .. } | Action::InspectStatus { .. }
                 );
-                let page = match &action {
-                    Action::StatusPage { offset, limit } => (*offset, *limit),
-                    _ => (0, 100),
+                let (offset, limit, ids) = match &action {
+                    Action::StatusPage { offset, limit, ids } => (*offset, *limit, ids.clone()),
+                    _ => (0, 100, Vec::new()),
                 };
-                response_offset = page.0;
+                response_offset = offset;
                 let include_snapshot = media_only
                     || matches!(
                         action,
@@ -663,9 +687,9 @@ fn process_pipe_client(app: &App, pipe: windows_sys::Win32::Foundation::HANDLE) 
                         message: ui("İstek kabul edildi", "Request accepted").into(),
                         snapshot: include_snapshot.then(|| {
                             if media_only {
-                                redact_snapshot(app.snapshot_page(0, 0))
+                                redact_snapshot(app.snapshot_page(0, 0, &[]))
                             } else {
-                                public_snapshot(app.snapshot_page(page.0, page.1))
+                                public_snapshot(app.snapshot_page(offset, limit, &ids))
                             }
                         }),
                     },
@@ -1283,6 +1307,16 @@ fn spawn_background(paths: &AppPaths) -> Result<()> {
         "SSDownload çalıştırılabilir dosyası bulunamadı",
         "The SSDownload executable was not found",
     ))?;
+    // A caller that captures this process's output reads until the last copy of the pipe closes,
+    // so the desktop must not inherit one.
+    for stream in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+        unsafe {
+            let handle = GetStdHandle(stream);
+            if !handle.is_null() && handle != INVALID_HANDLE_VALUE {
+                SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0);
+            }
+        }
+    }
     let mut command = Command::new(executable);
     command
         .arg("--background")
@@ -1313,12 +1347,12 @@ fn spawn_background(paths: &AppPaths) -> Result<()> {
 /// Runs the side-effect-free readiness handshake every action shares, starting the desktop
 /// instance when nothing answers yet. Retries here only transmit requests without an action,
 /// so a handoff sent through `send_browser_media` is still written at most once.
-fn ensure_desktop_ready(paths: &AppPaths) -> Result<BridgeResponse> {
+pub fn ensure_desktop_ready(paths: &AppPaths) -> Result<BridgeResponse> {
     match transact(paths, None) {
         Ok(response) => Ok(response),
         Err(first_error) => {
             spawn_background(paths)?;
-            let deadline = Instant::now() + Duration::from_secs(8);
+            let deadline = Instant::now() + START_PATIENCE;
             loop {
                 match transact(paths, None) {
                     Ok(response) => return Ok(response),
@@ -2431,6 +2465,22 @@ mod tests {
         );
         assert!(!app.quit_requested());
         drop(holder);
+    }
+
+    /// Without administrator rights Windows refuses to open the System process, as it refuses an
+    /// instance that has them; with them the process turns out to be another user's.
+    #[test]
+    fn a_server_that_may_not_be_looked_at_is_explained() {
+        const SYSTEM_PROCESS: u32 = 4;
+        match same_user_process(SYSTEM_PROCESS) {
+            Ok(ours) => assert!(!ours),
+            Err(error) => {
+                assert!(
+                    format!("{error:#}").contains(elevated_instance_text()),
+                    "{error:#}"
+                );
+            }
+        }
     }
 
     /// As many clients as there are workers send a request and never read the answer.

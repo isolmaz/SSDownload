@@ -310,23 +310,36 @@ The Basic level shows only **General**, with the concurrent jobs and connections
 
 ## Command line
 
-`ssdownload-cli.exe` (next to `ssdownload.exe`) forwards commands to the running app and prints JSON for scripts. `ssdownload-cli --help` lists everything:
+`ssdownload-cli.exe` (next to `ssdownload.exe`) forwards commands to the app and prints JSON for scripts. The JSON is plain ASCII (other characters as `\uXXXX`), so Windows PowerShell and any UTF-8 reader get the same text. `ssdownload-cli --help` lists everything:
 
 | Command | Purpose |
 |---|---|
-| `--add URL [--kind auto\|file\|video\|audio] [--output DIR] [--name FILE]` | Queue a download; also `--connections 1..16`, `--sha256 HEX`, `--container mp4\|mkv`, `--max-height 1080`, `--format ID`, `--audio-format best\|mp3\|m4a\|opus\|flac`, `--subtitle LANG`, `--playlist`, `--referer URL`, `--start-at TIME`, `--request-id ID` (repeating it returns the same job) |
+| `--add URL [--kind auto\|file\|video\|audio] [--output DIR] [--name FILE]` | Queue a download. A relative `--output` starts at the folder you call from. Repeat `--add`, or list bare addresses, to queue several with the same options; also `--connections 1..16`, `--sha256 HEX`, `--container mp4\|mkv`, `--max-height 1080`, `--format ID`, `--audio-format best\|mp3\|m4a\|opus\|flac`, `--subtitle LANG`, `--playlist`, `--referer URL`, `--start-at TIME`, `--request-id ID` (repeating it returns the same job) |
+| `--wait` with `--add` or `--request-json` | Return when every download of the call has ended, with its result as the exit code and the jobs in `snapshot.jobs`. A download ends when it completes, fails, is cancelled or removed, or waits for **Refresh source address**; a paused one keeps the call waiting |
 | `--request-json FILE`, `--action-json FILE` | Queue a download from an AddRequest JSON file; run an action JSON file (for example a site crawl) |
 | `--inspect URL` | Print the media analysis as JSON |
 | `--status [--status-offset 0 --status-limit 100]` | Paged queue status |
 | `--pause ID`, `--resume ID`, `--remove ID [--delete-file]`, `--pause-all`, `--resume-all`, `--clear-completed` | Queue control |
 | `--diagnose [--diagnose-hours 24]` | Event log summary |
-| `--set-settings FILE` | Save the settings from a Settings JSON file |
+| `--get-settings` | Print the settings as JSON, without the passwords |
+| `--set-settings FILE` | Change the settings a JSON file names and keep all others. A list (queues, folder rules, site logins) replaces the whole list; a login or proxy without `password` keeps the saved one; an unknown key is refused and nothing changes |
 | `--install-tools [--update-tools]` | Install or refresh the verified media tools |
 | `--setup-tools` | Install missing media tools without starting the app (used by the installer) |
 | `--register-host`, `--unregister-host` | Browser connection registration |
 | `--remove-extension-policies`, `--browser-setup` | Remove the force-install policy that versions up to 1.6.1 wrote; open the browser setup page |
 | `--enable-autostart`, `--disable-autostart` | Start with Windows |
 | `--background`, `--data-dir DIR`, `--debug`, `--quit`, `--version` | Start options |
+
+- **Files:** a `FILE` can be `-` for standard input. UTF-8 (with or without a byte order mark) and UTF-16 with one are read, so files that Windows PowerShell writes work.
+- **Starting the app:** a command that adds or changes something starts the app in the background when it is not running. `--status`, `--get-settings`, `--pause`, `--pause-all` and `--quit` never start it.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Done |
+| 1 | Failed: a wrong option, an unreadable file, or an app that does not answer |
+| 2 | The app refused the command; `message` says why |
+| 3 | The command needs the running app, and it is not running |
+| 4 | A download that `--wait` waited for did not complete; `message` names the first one |
 
 ## Data and uninstall
 

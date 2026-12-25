@@ -270,11 +270,19 @@ impl App {
             quit_requested: ui.quit_requested,
         }
     }
-    pub(crate) fn snapshot_page(&self, offset: usize, limit: usize) -> AppSnapshot {
+    /// One page of the list, or of the jobs in `ids` when it names any.
+    pub(crate) fn snapshot_page(&self, offset: usize, limit: usize, ids: &[String]) -> AppSnapshot {
         let mut snapshot = self.snapshot();
-        let total = snapshot.jobs.len();
+        let listed: Vec<&Job> = snapshot
+            .jobs
+            .iter()
+            .filter(|job| ids.is_empty() || ids.contains(&job.id))
+            .collect();
+        let total = listed.len();
         let end = offset.saturating_add(limit.min(500)).min(total);
-        snapshot.jobs = Arc::new(snapshot.jobs.get(offset..end).unwrap_or_default().to_vec());
+        let page = listed.get(offset..end).unwrap_or_default();
+        let page: Vec<Job> = page.iter().map(|job| (*job).clone()).collect();
+        snapshot.jobs = Arc::new(page);
         snapshot.next_offset = (end < total).then_some(end);
         snapshot.total_jobs = total;
         snapshot
@@ -2833,20 +2841,58 @@ mod tests {
             .dispatch_result(Action::StatusPage {
                 offset: 0,
                 limit: 1,
+                ids: Vec::new(),
             })
             .is_ok());
         assert!(app
             .dispatch_result(Action::StatusPage {
                 offset: 0,
                 limit: 0,
+                ids: Vec::new(),
             })
             .is_err());
         assert!(app
             .dispatch_result(Action::StatusPage {
                 offset: 0,
                 limit: 501,
+                ids: Vec::new(),
             })
             .is_err());
+
+        app.shutdown();
+        cleanup(root);
+    }
+
+    #[test]
+    fn a_status_page_holds_only_the_jobs_it_is_asked_for() {
+        let (app, root) = isolated_app();
+        let ids: Vec<String> = (0..3)
+            .map(|index| {
+                let request = AddRequest {
+                    url: format!("https://files.example/{index}.zip"),
+                    kind: DownloadKind::File,
+                    // The job waits for its time and performs no network I/O.
+                    start_at: Some(chrono::Utc::now().timestamp() + 3_600),
+                    ..Default::default()
+                };
+                let added = app.dispatch_result(Action::Add { request }).unwrap();
+                added.job_ids[0].clone()
+            })
+            .collect();
+        let listed = |offset: usize, limit: usize, asked: &[String]| {
+            let page = app.snapshot_page(offset, limit, asked);
+            let ids: Vec<String> = page.jobs.iter().map(|job| job.id.clone()).collect();
+            (ids, page.next_offset, page.total_jobs)
+        };
+        assert_eq!(listed(0, 100, &[]).0.len(), 3);
+        let asked = [ids[2].clone(), "removed".into(), ids[0].clone()];
+        let (mut both, next, total) = listed(0, 100, &asked);
+        both.sort();
+        let mut expected = vec![ids[0].clone(), ids[2].clone()];
+        expected.sort();
+        assert_eq!((both, next, total), (expected, None, 2));
+        assert_eq!(listed(0, 1, &asked).1, Some(1));
+        assert_eq!(listed(1, 1, &asked).1, None);
 
         app.shutdown();
         cleanup(root);

@@ -1900,6 +1900,9 @@ pub enum Action {
     StatusPage {
         offset: usize,
         limit: usize,
+        /// Only these jobs; empty for the whole list.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        ids: Vec<String>,
     },
     OpenFolder {
         id: Option<String>,
