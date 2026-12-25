@@ -628,6 +628,19 @@ fn the_space_an_unfinished_file_has_already_is_not_reserved_for_its_download_aga
     assert_eq!(reserved(&job), 0);
 }
 
+#[test]
+fn the_space_of_a_drive_is_shared_by_its_root_and_its_folders() {
+    let root = TempDir::new("space-root");
+    let (mut job, output) = job_with_a_work_folder(&root.0, "https://example.test/file.bin".into());
+    let in_the_root = root.0.ancestors().last().unwrap().join("other.bin");
+    assert!(volume_of(&output).is_some());
+    assert_eq!(volume_of(&in_the_root), volume_of(&output));
+
+    job.total = Some(1_000);
+    let running = std::iter::once(&job);
+    assert_eq!(reserved_by_running_jobs(running, &in_the_root), 1_000);
+}
+
 /// The mark Windows puts on a file from the internet, if the file has one.
 fn internet_mark(path: &Path) -> Option<String> {
     fs::read_to_string(append_path_suffix(path, ":Zone.Identifier")).ok()

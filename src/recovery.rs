@@ -81,6 +81,9 @@ struct Receipt {
     bytes: u64,
     directory: bool,
     files: Vec<Entry>,
+    /// The note of the download, for a file that is found published or is moved later.
+    #[serde(default)]
+    warning: Option<String>,
 }
 impl Receipt {
     /// Whether the file or folder at `path` is the one the journal names.
@@ -187,24 +190,47 @@ fn look(path: &Path) -> Result<Found> {
         Ok(found)
     }
 }
-/// Whether two folders are really two: both take a new file of the same name. Neither paths nor
-/// identities tell, because a server can show a folder in several shares, each with a serial number
-/// of its own.
+/// Makes a new file in `folder` that is gone when its handle closes.
+fn probe(folder: &Path, name: &str) -> std::io::Result<fs::File> {
+    #[cfg(test)]
+    if tests::is_write_protected(folder) {
+        return Err(std::io::ErrorKind::PermissionDenied.into());
+    }
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .access_mode(DELETE)
+        .custom_flags(FILE_FLAG_DELETE_ON_CLOSE)
+        .open(folder.join(name))
+}
+fn probe_name() -> String {
+    format!(".ssdownload-{}.tmp", uuid::Uuid::new_v4())
+}
+/// Whether two folders are really two: a new file in one of them is not in the other. Neither
+/// paths nor identities tell, because a server can show a folder in several shares, each with a
+/// serial number of its own. One of the folders may be write-protected, also when they are the same
+/// one: a share can refuse what another share of its folder allows.
 pub(crate) fn are_apart(left: &Path, right: &Path) -> std::io::Result<bool> {
-    let name = format!(".ssdownload-{}.tmp", uuid::Uuid::new_v4());
-    let take = |folder: &Path| {
-        OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .access_mode(DELETE)
-            .custom_flags(FILE_FLAG_DELETE_ON_CLOSE)
-            .open(folder.join(&name))
+    let name = probe_name();
+    let (_probe, other) = match probe(left, &name) {
+        Ok(probe) => (probe, right),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Err(error),
+        Err(_) => (probe(right, &name)?, left),
     };
-    let _taken = take(left)?;
-    match take(right) {
+    match probe(other, &name) {
         Ok(_) => Ok(true),
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
-        Err(error) => Err(error),
+        Err(_) => match fs::symlink_metadata(other.join(&name)) {
+            Ok(_) => Ok(false),
+            // Any other error, a folder that is not there included, tells nothing about the file.
+            Err(error)
+                if error.raw_os_error()
+                    == Some(windows_sys::Win32::Foundation::ERROR_FILE_NOT_FOUND as i32) =>
+            {
+                Ok(true)
+            }
+            Err(error) => Err(error),
+        },
     }
 }
 fn reject_link(path: &Path) -> Result<()> {
@@ -263,26 +289,29 @@ pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
         file.write_all(bytes)?;
         file.sync_all()
     })?;
+    move_patiently(
+        &temp,
+        &path,
+        MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+    )
+    .map_err(|error| {
+        let _ = fs::remove_file(&temp);
+        error.into()
+    })
+}
+/// `MoveFileExW` that waits for a scanner or indexer to let go.
+fn move_patiently(from: &Path, to: &Path, flags: MOVE_FILE_FLAGS) -> std::io::Result<()> {
     let mut attempt = 0u32;
     loop {
-        let ok = unsafe {
-            MoveFileExW(
-                wide(&temp).as_ptr(),
-                wide(&path).as_ptr(),
-                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
-            )
-        };
-        if ok != 0 {
+        if unsafe { MoveFileExW(wide(from).as_ptr(), wide(to).as_ptr(), flags) } != 0 {
             return Ok(());
         }
         let error = std::io::Error::last_os_error();
-        if attempt < crate::output::LOCK_RETRIES && crate::output::is_transient_lock(&error) {
-            attempt += 1;
-            std::thread::sleep(crate::output::LOCK_RETRY_STEP * attempt);
-            continue;
+        if attempt >= crate::output::LOCK_RETRIES || !crate::output::is_transient_lock(&error) {
+            return Err(error);
         }
-        let _ = fs::remove_file(temp);
-        return Err(error.into());
+        attempt += 1;
+        std::thread::sleep(crate::output::LOCK_RETRY_STEP * attempt);
     }
 }
 fn read_receipt(paths: &AppPaths, id: &str) -> Result<Option<Receipt>> {
@@ -321,21 +350,12 @@ pub(crate) fn recovered(paths: &AppPaths, id: &str) -> Result<Option<TransferRes
         return Ok(Some(TransferResult {
             path: value.target,
             bytes: value.bytes,
-            warning: None,
+            warning: value.warning,
         }));
     }
     if value.source.exists() && !value.target.exists() && value.is_at(&value.source)? {
         let _lock = crate::output::OutputLock::acquire(&value.target)?;
-        if unsafe {
-            MoveFileExW(
-                wide(&value.source).as_ptr(),
-                wide(&value.target).as_ptr(),
-                MOVEFILE_WRITE_THROUGH,
-            )
-        } == 0
-        {
-            return Err(std::io::Error::last_os_error().into());
-        }
+        move_patiently(&value.source, &value.target, MOVEFILE_WRITE_THROUGH)?;
         return recovered(paths, id);
     }
     if !value.source.exists() {
@@ -684,6 +704,7 @@ pub(crate) fn publish_in(
             bytes: result.bytes,
             directory,
             files: entries.clone(),
+            warning: result.warning.clone(),
         };
         // The target of an earlier try that failed to move the file. The journal below replaces
         // it, so nothing would release its claim.
@@ -699,21 +720,13 @@ pub(crate) fn publish_in(
         if let Some(earlier) = earlier {
             let _ = release(&earlier, &job.id);
         }
-        if unsafe {
-            MoveFileExW(
-                wide(&result.path).as_ptr(),
-                wide(&target).as_ptr(),
-                MOVEFILE_WRITE_THROUGH,
-            )
-        } != 0
-        {
+        let Err(error) = move_patiently(&result.path, &target, MOVEFILE_WRITE_THROUGH) else {
             return Ok(TransferResult {
                 path: target,
                 bytes: result.bytes,
                 warning: result.warning,
             });
-        }
-        let error = std::io::Error::last_os_error();
+        };
         if !target.exists() {
             // The journal names this target; the claim keeps the name for the retry in `recovered`.
             return Err(error).context(crate::i18n::ui(
@@ -1178,7 +1191,11 @@ pub(crate) fn relocate(job: &Job, to: &Path, stopped: &dyn Fn() -> bool) -> Resu
         prepare_work(job)?;
         create_work_dirs(target.parent().unwrap_or(&target))?;
         match rename_folder(from, &target) {
-            Err(error) if !crate::output::is_transient_lock(&error) => {
+            // A write-protected place refuses the move with the error of a file that is in use.
+            Err(error)
+                if !crate::output::is_transient_lock(&error)
+                    || probe(from, &probe_name()).is_err() =>
+            {
                 copy_work(job, from, &target, stopped)?
             }
             moved => moved.context(not_moved_text())?,
@@ -1486,6 +1503,28 @@ pub(crate) mod tests {
             found.identity[0] = !found.identity[0];
         }
         found
+    }
+
+    thread_local! {
+        static WRITE_PROTECTED: RefCell<Vec<PathBuf>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// Makes folders take no new file from this thread under these names while it lives, as a share
+    /// does that is for reading only.
+    pub(crate) struct WriteProtected;
+    impl WriteProtected {
+        pub(crate) fn new(folders: &[&Path]) -> Self {
+            WRITE_PROTECTED.set(folders.iter().map(|folder| folder.to_path_buf()).collect());
+            Self
+        }
+    }
+    impl Drop for WriteProtected {
+        fn drop(&mut self) {
+            WRITE_PROTECTED.take();
+        }
+    }
+    pub(super) fn is_write_protected(folder: &Path) -> bool {
+        WRITE_PROTECTED.with_borrow(|names| names.iter().any(|name| folder.starts_with(name)))
     }
 
     /// What `run_job` does with a result that an earlier run left.
@@ -2112,6 +2151,65 @@ pub(crate) mod tests {
             "{error:#}"
         );
         assert_eq!(fs::read(&scratch).unwrap(), b"movie bytes");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Keeps `path` from being moved, as a scanner does, and lets go of it after a moment.
+    pub(crate) fn hold_for_a_moment(path: &Path) -> std::thread::JoinHandle<()> {
+        let held = OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .open(path)
+            .unwrap();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            drop(held);
+        })
+    }
+
+    #[test]
+    fn a_result_that_a_scanner_holds_for_a_moment_is_published_and_recovered() {
+        let (paths, root) = fixture();
+        let (job, result) = stopped_before_the_journal(&root, "movie.mp4", b"movie bytes");
+        let scanner = hold_for_a_moment(&result);
+        let published = adopt_finished(&paths, &job).unwrap().unwrap();
+        assert_eq!(published.path, job.path);
+        scanner.join().unwrap();
+
+        // The app ended between the journal and the move.
+        fs::rename(&job.path, &result).unwrap();
+        let scanner = hold_for_a_moment(&result);
+        assert_eq!(recovered(&paths, &job.id).unwrap().unwrap().path, job.path);
+        scanner.join().unwrap();
+        assert_eq!(fs::read(&job.path).unwrap(), b"movie bytes");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_folder_that_takes_no_file_is_told_from_another_one_and_known_by_its_other_name() {
+        let (_, root) = fixture();
+        let [out, other, link, gone] =
+            ["out", "other", "link", "gone"].map(|folder| root.join(folder));
+        fs::create_dir_all(&other).unwrap();
+        junction(&link, &out);
+        for protected in [&out, &link] {
+            let _protected = WriteProtected::new(&[protected]);
+            assert!(!are_apart(&out, &link).unwrap(), "{}", protected.display());
+            assert!(!are_apart(&link, &out).unwrap(), "{}", protected.display());
+        }
+        for protected in [&out, &other] {
+            let _protected = WriteProtected::new(&[protected]);
+            assert!(are_apart(&out, &other).unwrap(), "{}", protected.display());
+            assert!(are_apart(&other, &out).unwrap(), "{}", protected.display());
+        }
+        // Without a file in one of the two nothing tells, nor does a folder that is away.
+        let protected = WriteProtected::new(&[&out, &other]);
+        are_apart(&out, &other).unwrap_err();
+        drop(protected);
+        let _protected = WriteProtected::new(&[&gone]);
+        are_apart(&out, &gone).unwrap_err();
+        are_apart(&gone, &out).unwrap_err();
+        fs::remove_dir(&link).unwrap();
         fs::remove_dir_all(root).unwrap();
     }
 

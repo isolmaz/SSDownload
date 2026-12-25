@@ -5227,6 +5227,15 @@ fn run_job(
             )
         );
     }
+    if request.kind == DownloadKind::Auto {
+        // The media tools give a request that leaves the type open a video.
+        let found = if use_media {
+            DownloadKind::Video
+        } else {
+            DownloadKind::File
+        };
+        record_found_kind(job, found)?;
+    }
     let retained = |output: &Path| {
         if use_media {
             media::retained_bytes(output)
@@ -5832,7 +5841,10 @@ fn volume_of(path: &Path) -> Option<String> {
         )
     };
     let length = mount.iter().position(|unit| *unit == 0)?;
-    (ok != 0).then(|| String::from_utf16_lossy(&mount[..length]).to_lowercase())
+    // The answer has the prefix of the question, which `wide_long` gives no drive root.
+    (ok != 0).then(|| {
+        crate::winpath::without_prefix(&String::from_utf16_lossy(&mount[..length])).to_lowercase()
+    })
 }
 
 /// Divides the global limit among jobs with these own limits, all in bytes per second (0 = no
