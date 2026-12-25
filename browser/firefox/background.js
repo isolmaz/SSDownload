@@ -1488,8 +1488,11 @@ async function sessionMetadata(tabId, item) {
       if (cookie.partitionKey && !inPartition(cookie) || !sent(cookie)) continue;
       const value = scopedCookie(cookie, storeId, cookie.partitionKey ? partitionSite(cookie.partitionKey) : null);
       if (cookie.partitionKey) {
-        // The app holds one value of a cookie.
-        if (cookies.has(cookieKey({ ...value, partition_key: null }))) continue;
+        // The app holds one value of a cookie. The browser sends its own site the ordinary one in any
+        // case, another site the partitioned one: it can be set to block the other's ordinary cookies.
+        const ordinaryKey = cookieKey({ ...value, partition_key: null });
+        if (own && cookies.has(ordinaryKey)) continue;
+        cookies.delete(ordinaryKey);
         if (embedded) value.partition_cross_site = true;
       }
       cookies.set(cookieKey(value), value);

@@ -111,6 +111,18 @@ for (const firefox of [false, true]) {
     assert.deepEqual(request.session_cookies.filter(({ name }) => name === "lax").map(({ value, partition_key }) => [value, partition_key]), [["v", null]]);
   });
 
+  // Where the browser blocks third-party cookies it sends only the partitioned value to another site.
+  test(`${browser}: an embedded player's cookie with both values goes over with the partitioned one`, async () => {
+    const h = await openEmbedded(firefox, [{ frameId: 3, url: EMBED }], { cross_site_partitions: true });
+    h.cookies.push({ ...h.cookies.find(({ name, domain }) => name === "framed" && domain === "player.example"), name: "none", value: "partitioned" });
+    const url = "https://player.example/film.mp4", tracks = [{ url: "https://player.example/en.vtt", language: "en", label: "English", kind: "subtitles" }];
+    await h.scan({ frame: 3, players: [{ id: "1", title: "Film", urls: [url], active: true }] });
+    await h.advance(1000);
+    await h.click(h.entry("Allow session cookies for player.example"), { frameId: 3, frameUrl: EMBED });
+    const request = await handOver(h, url, { frame: 3, tracks });
+    assert.deepEqual(request.session_cookies.filter(({ name }) => name === "none").map(({ value, partition_key }) => [value, partition_key]), [["partitioned", "https://site.example"]]);
+  });
+
   test(`${browser}: a sandboxed frame gets no cookies of the page around it`, async () => {
     const video = "https://cdn.site.example/film.mp4";
     for (const url of ["about:srcdoc", "https://site.example/embed"]) {
