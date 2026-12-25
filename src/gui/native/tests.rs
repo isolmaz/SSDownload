@@ -5458,6 +5458,8 @@ fn settings_save_the_question_for_browser_downloads_and_the_program_for_files() 
                 unreachable!()
             };
             unsafe {
+                // The test profile has no download folder of its own, and Settings asks for one.
+                set_text(f.dir, &std::env::temp_dir().to_string_lossy());
                 let before = collect_settings(f).ok().unwrap();
                 assert!(!before.ask_browser_downloads);
                 assert!(before.file_program.as_os_str().is_empty());
