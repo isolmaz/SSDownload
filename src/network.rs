@@ -2404,9 +2404,7 @@ fn relay(
                     };
                     if lease.is_none() {
                         lease = acquire_tunnel_slot(shared, host, None);
-                        if lease.is_none() {
-                            return None;
-                        }
+                        lease.as_ref()?;
                     }
                     pending = 0..read;
                     upstream_spoke_last = true;
@@ -2453,9 +2451,7 @@ fn relay(
                 Ok(read) => {
                     if lease.is_none() {
                         lease = acquire_tunnel_slot(shared, host, None);
-                        if lease.is_none() {
-                            return None;
-                        }
+                        lease.as_ref()?;
                     }
                     body = body.map(|left| left - read as u64);
                     upstream.write_all(&request[..read]).ok().map(|()| true)
