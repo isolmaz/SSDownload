@@ -491,7 +491,7 @@ test("a placeholder of the extension, in any of its languages, is not handed ove
 
 test("a page with no title reports none, whatever the language, so no placeholder reaches the file name", async () => {
   const ready = { status: "ready", usageModes: { video: true, file: true, audio: true }, siteEntries: true };
-  for (const browserLanguage of ["es", "pt", "fr", "ar", "tr", "de", "en", "id", "ro", "zh"]) {
+  for (const browserLanguage of ["es", "pt", "fr", "ar", "tr", "de", "en", "id", "ro", "zh", "pl"]) {
     const h = contentHarness({ browserLanguage, reply: ready });
     await vm.runInContext("refreshUsageModes()", h.context);
     const scans = h.sent.filter(message => message.event === "scan");

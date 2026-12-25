@@ -281,4 +281,5 @@ test("before the app reports a language the browser's own decides, by its primar
   assert.deepEqual(languageFor("zh-TW"), ["en", "ltr"], "Traditional Chinese gets English, never the Simplified text");
   assert.deepEqual(languageFor("id-ID"), ["id", "ltr"]);
   assert.deepEqual(languageFor("ro-RO"), ["ro", "ltr"]);
+  assert.deepEqual(languageFor("pl-PL"), ["pl", "ltr"]);
 });
