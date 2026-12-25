@@ -859,12 +859,14 @@ impl Settings {
     }
 
     /// The settings of a profile that has none stored yet: the defaults, in the Windows display
-    /// language and following Windows' light or dark mode. `Default` stays Turkish and light, so
-    /// a stored value that predates `ui_language` or `color_mode` reads as it always did.
+    /// language, following Windows' light or dark mode and without the global Ctrl+Shift+D, which
+    /// browsers use themselves. `Default` stays Turkish, light and with the key, so a stored value
+    /// that predates `ui_language`, `color_mode` or `global_hotkey` reads as it always did.
     pub(crate) fn first_run() -> Self {
         Self {
             ui_language: crate::i18n::system_language().into(),
             color_mode: ColorMode::System.as_str().into(),
+            global_hotkey: false,
             ..Self::default()
         }
     }

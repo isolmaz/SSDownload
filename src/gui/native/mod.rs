@@ -634,8 +634,6 @@ struct MainUi {
     /// whose click opens `last_completed`'s folder.
     balloon_is_completion: std::cell::Cell<bool>,
     hotkey_registered: bool,
-    /// Registration was refused (another program owns the key) this session.
-    hotkey_failed: bool,
     /// Rows being dragged to a new place in the queue order.
     dragging: Option<Vec<String>>,
     /// The list's columns in display order, as indexes into `MAIN_COLUMNS`.
@@ -1562,7 +1560,6 @@ unsafe fn create_main_window(
         last_completed: None,
         balloon_is_completion: std::cell::Cell::new(false),
         hotkey_registered: false,
-        hotkey_failed: false,
         dragging: None,
         filter_counts: Vec::new(),
         // Classic shows every column in the queue order.
@@ -4341,6 +4338,9 @@ unsafe fn main_command(ui: &mut MainUi, id: i32, notify_code: u16) {
             // committed snapshot now rather than resurrecting that stale timer snapshot.
             let snapshot = ui.app.snapshot();
             ui.snapshot = snapshot.clone();
+            // The program that had the key can be gone, and Settings says whether it works.
+            HOTKEY_REFUSED.set(false);
+            sync_hotkey(ui);
             show_settings_dialog(ui.hwnd, ui.app.clone(), snapshot.settings);
         }
         ID_QUEUE_MANAGER if ui.management_capable => {
@@ -4383,12 +4383,18 @@ unsafe fn main_command(ui: &mut MainUi, id: i32, notify_code: u16) {
             refresh(ui, true);
         }
         1401 => {
+            let mut keys = crate::i18n::ui(
+                "Ctrl+N  Yeni indirme\nCtrl+Shift+N  Video indir\nCtrl+V  Panodaki URL'leri ekle\nCtrl+C  Adresi kopyala\nCtrl+F  Arama\nCtrl+A  Tümünü seç\nDelete  Seçilenleri kaldır\nF2  Yeniden adlandır\nF5  Yenile\nEnter  Dosyayı aç\nBoşluk  Duraklat / sürdür\nAlt+Home / Alt+End  En üste / en alta taşı",
+                "Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+C  Copy address\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF2  Rename\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom",
+            )
+            .to_string();
+            if ui.hotkey_registered {
+                keys.push('\n');
+                keys.push_str(hotkey_label());
+            }
             message(
                 ui.hwnd,
-                crate::i18n::ui(
-                    "Ctrl+N  Yeni indirme\nCtrl+Shift+N  Video indir\nCtrl+V  Panodaki URL'leri ekle\nCtrl+F  Arama\nCtrl+A  Tümünü seç\nDelete  Seçilenleri kaldır\nF5  Yenile\nEnter  Dosyayı aç\nBoşluk  Duraklat / sürdür\nAlt+Home / Alt+End  En üste / en alta taşı\nCtrl+Shift+D  Panodaki bağlantıyı her yerden ekle",
-                    "Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom\nCtrl+Shift+D  Add the clipboard link from anywhere",
-                ),
+                &keys,
                 crate::i18n::ui("Klavye kısayolları", "Keyboard shortcuts"),
                 MB_OK | MB_ICONINFORMATION,
             );
@@ -4659,10 +4665,34 @@ unsafe fn icon_with_progress(base: HICON, fraction: f64, indeterminate: bool) ->
     result
 }
 
-/// Ctrl+Shift+D follows `Settings.global_hotkey`; a key another program owns is skipped.
+thread_local! {
+    /// Whether another program had Ctrl+Shift+D when it was last asked for.
+    static HOTKEY_REFUSED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// What the setting for Ctrl+Shift+D says, which includes that the key does not work now.
+fn hotkey_label() -> &'static str {
+    if HOTKEY_REFUSED.get() {
+        crate::i18n::ui(
+            "Ctrl+Shift+D ile panodaki bağlantıyı ekle (tuşu şu anda başka bir program kullanıyor)",
+            "Add the clipboard's link with Ctrl+Shift+D (another program uses the key now)",
+        )
+    } else {
+        crate::i18n::ui(
+            "Ctrl+Shift+D ile panodaki bağlantıyı her yerden ekle",
+            "Add the clipboard's link from anywhere with Ctrl+Shift+D",
+        )
+    }
+}
+
+/// Ctrl+Shift+D follows `Settings.global_hotkey`. A refusal is not retried every tick: the key
+/// stays with its owner until the setting or Settings is opened again.
 unsafe fn sync_hotkey(ui: &mut MainUi) {
     let wanted = ui.snapshot.settings.global_hotkey;
-    if wanted == ui.hotkey_registered || (wanted && ui.hotkey_failed) {
+    if !wanted {
+        HOTKEY_REFUSED.set(false);
+    }
+    if wanted == ui.hotkey_registered || HOTKEY_REFUSED.get() {
         return;
     }
     if wanted {
@@ -4672,8 +4702,17 @@ unsafe fn sync_hotkey(ui: &mut MainUi) {
             MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT,
             b'D' as u32,
         ) != 0;
-        // A refusal is not retried every tick: the key stays with its owner.
-        ui.hotkey_failed = !ui.hotkey_registered;
+        HOTKEY_REFUSED.set(!ui.hotkey_registered);
+        if !ui.hotkey_registered {
+            ui.app.message(
+                crate::i18n::ui(
+                    "Ctrl+Shift+D tuşunu başka bir program kullanıyor; panodaki bağlantıyı eklemez.",
+                    "Another program uses Ctrl+Shift+D, so it does not add the clipboard's link.",
+                )
+                .into(),
+                false,
+            );
+        }
     } else {
         UnregisterHotKey(ui.hwnd, HOTKEY_ADD);
         ui.hotkey_registered = false;
@@ -4813,8 +4852,8 @@ unsafe fn show_tour(ui: &mut MainUi, replay: bool) {
             "This is the download list. Double-click a row to open the file; the right-click menu has pause, move up, copy address and more. Drag rows to change their order.",
         ),
         crate::i18n::ui(
-            "Yeni indirme için Ctrl+N'ye bas ya da bir bağlantıyı pencereye sürükle. Uygulama arka plandayken bile Ctrl+Shift+D panodaki bağlantıyı ekler. Tarayıcıda videonun üstündeki SSDownload düğmesi kaliteyi seçtirir.",
-            "Press Ctrl+N for a new download or drop a link on the window. Even in the background, Ctrl+Shift+D adds the clipboard's link. In the browser, the SSDownload button over a video lets you pick the quality.",
+            "Yeni indirme için Ctrl+N'ye bas ya da bir bağlantıyı pencereye sürükle. Tarayıcıda videonun üstündeki SSDownload düğmesi kaliteyi seçtirir.",
+            "Press Ctrl+N for a new download or drop a link on the window. In the browser, the SSDownload button over a video lets you pick the quality.",
         ),
         crate::i18n::ui(
             "Sağ alttaki simgeye sağ tıkla: hız sınırı, bitince kapatma, sessiz mod ve mini panel oradadır. Ayarların Ağ ve Davranış sekmeleri proxy, uyku engeli ve bildirimleri yönetir.",

@@ -886,10 +886,7 @@ pub(super) unsafe fn create_kind_controls(dlg: &mut DialogUi) {
             f.hotkey = dialog_check(
                 dlg.hwnd,
                 dlg.font,
-                crate::i18n::ui(
-                    "Ctrl+Shift+D ile panodaki bağlantıyı her yerden ekle",
-                    "Add the clipboard's link from anywhere with Ctrl+Shift+D",
-                ),
+                hotkey_label(),
                 S_HOTKEY,
             );
             set_check(f.hotkey, f.value.global_hotkey);
