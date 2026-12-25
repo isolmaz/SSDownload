@@ -4177,8 +4177,12 @@ impl Actor {
                 if job.state == JobState::Completed {
                     run_for_finished_files(&self.paths, &self.settings, &job, &self.sender);
                     if let Err(error) = crate::recovery::acknowledge(&self.paths, &job) {
-                        job.error = Some(leftovers_text(&error));
-                        self.warning = job.error.clone();
+                        let leftovers = leftovers_text(&error);
+                        job.error = Some(match job.error.take() {
+                            Some(note) => format!("{note}; {leftovers}"),
+                            None => leftovers.clone(),
+                        });
+                        self.warning = Some(leftovers);
                         self.jobs.insert(id.into(), job.clone());
                         if let Err(error) = self.store.save_job(&job) {
                             self.persistence_error = Some(queue_save_stopped(&error));
