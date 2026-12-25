@@ -1468,8 +1468,16 @@ fn publish_files(
             }
             None => check_file(job, request, info, tags, &file, finished.fragments),
         };
+        // What was added to a recording can fail for ever; what this computer keeps from the check
+        // does not.
+        let of_the_file = |error: &anyhow::Error| {
+            let code = crate::error_codes::code_of(error);
+            judges_the_content(error) || code == Some(crate::error_codes::TRF_002)
+        };
         let checked = match checked {
-            Err(error) if recorded && !job.control.stop_requested() => Check::Rejected(error),
+            Err(error) if recorded && of_the_file(&error) && !job.control.stop_requested() => {
+                Check::Rejected(error)
+            }
             checked => checked?,
         };
         match checked {

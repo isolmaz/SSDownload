@@ -2884,7 +2884,7 @@ fn recorded_segments(fixture: &Fixture, range: std::ops::Range<usize>) -> Vec<u8
 }
 
 /// Neither an error of the disk nor another program that holds a file ends FFmpeg with an error:
-/// it writes what it could read. A run stays as it was recorded until all of it can be read.
+/// it writes what it could read. The recording stays as it is until all of it can be read.
 #[test]
 #[ignore = "needs the installed media tools; run explicitly"]
 fn a_recording_is_joined_only_from_all_that_was_recorded() {
@@ -2911,7 +2911,7 @@ fn a_recording_is_joined_only_from_all_that_was_recorded() {
     fs::write(part(1), &recorded).unwrap();
     fs::write(part(2), &recorded).unwrap();
     let tools = tools::verified_toolchain(&fixture.paths, &TransferControl::default()).unwrap();
-    let join = || {
+    let join = || -> Result<f64> {
         let job = MediaJob {
             request: &request,
             output: &output,
@@ -2922,15 +2922,8 @@ fn a_recording_is_joined_only_from_all_that_was_recorded() {
         };
         let run = LiveRun::new(&MediaInfo::default(), false, &Value::Null, false);
         let (mut files, mut last) = (HashSet::new(), None);
-        let recording = join_recording(&job, &plan, &run, &mut files, &mut last).unwrap();
-        let names = recording.names.into_values().collect::<Vec<_>>();
-        let last = last.expect("a file");
-        (names, last)
-    };
-    let is_whole = |(names, file): (Vec<String>, PathBuf)| {
-        assert_eq!(names, Vec::<String>::new());
-        let seconds = fixture.stream_seconds(&file, "video");
-        assert!(seconds >= 116.0, "{seconds}");
+        join_recording(&job, &plan, &run, &mut files, &mut last)?;
+        Ok(fixture.stream_seconds(&last.expect("a joined file"), "video"))
     };
 
     // Nothing else can read a locked range, as if the disk had lost it.
@@ -2938,14 +2931,10 @@ fn a_recording_is_joined_only_from_all_that_was_recorded() {
     let from = u32::try_from(recorded.len() * 2 / 5).unwrap();
     let handle = locked.as_raw_handle();
     assert_ne!(unsafe { LockFile(handle, from, 0, 4096, 0) }, 0);
-    assert_eq!(
-        join().0,
-        ["media - part 1.mp4", "media - part 2.ts"],
-        "the run that cannot be read is left as it is"
-    );
+    assert!(join().is_err());
     assert_eq!(fs::metadata(part(2)).unwrap().len(), recorded.len() as u64);
     drop(locked);
-    is_whole(join());
+    assert!(join().unwrap() >= 116.0);
 
     let copy = plan.workspace.join("recording-002-now-media.cut.mkv");
     let held = fs::OpenOptions::new()
@@ -2953,9 +2942,9 @@ fn a_recording_is_joined_only_from_all_that_was_recorded() {
         .share_mode(0)
         .open(copy)
         .unwrap();
-    assert_eq!(join().0, ["media - part 1.mp4", "media - part 2.mkv"]);
+    assert!(join().is_err());
     drop(held);
-    is_whole(join());
+    assert!(join().unwrap() >= 116.0);
 }
 
 /// What FFmpeg makes of `input` with `args`.

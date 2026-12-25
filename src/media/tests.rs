@@ -6331,7 +6331,7 @@ fn scripted_recorder(said: &str, copied: &str) -> ScriptedTools {
 fn a_recording_is_deleted_only_for_a_copy_that_holds_all_of_it() {
     let refused = "[in#0/mpegts] Error during demuxing: Permission denied";
     for (said, copied, published) in [
-        (refused, "1000", Some("part")),
+        (refused, "1000", None),
         ("nothing of note", "400", Some("part")),
         ("nothing of note", "1000", Some("mp4")),
     ] {
@@ -6360,6 +6360,40 @@ fn a_recording_is_deleted_only_for_a_copy_that_holds_all_of_it() {
         let deleted = published == Some("mp4");
         assert_eq!(recording.exists(), !deleted, "{said}, {copied}");
     }
+}
+
+/// The joined file is whole, and this computer does not let ffprobe look at it.
+#[test]
+fn a_recording_that_could_not_be_checked_stays_for_another_try() {
+    let scripted = scripted_recorder("nothing of note", "1000");
+    let ffprobe = scripted.root.join("ffprobe.cmd");
+    let refuse =
+        ":next\r\nif \"%~1\"==\"-show_format\" (>&2 echo Permission denied& exit /b 1)\r\n";
+    let script = fs::read_to_string(&ffprobe).unwrap();
+    fs::write(&ffprobe, script.replace(":next\r\n", refuse)).unwrap();
+    let request = hls_request();
+    let output = scripted.root.join("channel");
+    let workspace = OutputPlan::new(&output, &request, None).unwrap().workspace;
+    fs::write(workspace.join("media.mp4.part"), "recorded").unwrap();
+    let job = MediaJob {
+        request: &request,
+        output: &output,
+        toolchain: &scripted.tools,
+        control: &TransferControl::default(),
+        network: &NetworkGovernor::new(2),
+        id: "job-1",
+    };
+    let run = LiveRun::new(&MediaInfo::default(), false, &Value::Null, false);
+
+    let published = publish_recording(&job, &run, &Reconnects::default(), &mut |_| {});
+
+    let error = published.expect_err("no file is published unchecked");
+    assert!(
+        format!("{error:#}").contains("Permission denied"),
+        "{error:#}"
+    );
+    let copy = workspace.join("recording-001-now-media.cut.mkv");
+    assert!(copy.exists(), "the recording is gone");
 }
 
 /// A playlist whose second entry is a channel, on tools that answer with `answers`, and the work
