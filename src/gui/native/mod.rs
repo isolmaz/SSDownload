@@ -4260,18 +4260,16 @@ unsafe fn main_command(ui: &mut MainUi, id: i32, notify_code: u16) {
             }
         }
         ID_REDOWNLOAD => {
-            let requests: Vec<AddRequest> = selected_jobs(ui)
+            let batch = selected_jobs(ui)
                 .iter()
                 .map(|job| {
                     let mut request = job.request.idempotency_view();
                     request.request_id = None;
                     request.directory = job.path.parent().map(Path::to_path_buf);
-                    request
+                    Action::Add { request }
                 })
                 .collect();
-            for request in requests {
-                dispatch(ui, Action::Add { request });
-            }
+            ui.commands.send(batch);
         }
         ID_RENAME => {
             if let [job] = selected_jobs(ui)[..] {

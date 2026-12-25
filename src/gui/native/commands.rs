@@ -42,24 +42,9 @@ impl Commands {
     }
 }
 
-/// Runs every action of `batch` and names the first failure in the status line.
+/// Runs every action of `batch`. The app reports each one that fails.
 fn run(app: &App, batch: Vec<Action>) {
-    let mut failure = None;
     for action in batch {
-        if let Err(error) = app.dispatch(action) {
-            failure.get_or_insert(error);
-        }
-    }
-    if let Some(error) = failure {
-        app.message(
-            format!(
-                "{}: {error:#}",
-                crate::i18n::ui(
-                    "İşlem tamamlanamadı",
-                    "The operation could not be completed",
-                )
-            ),
-            true,
-        );
+        let _ = app.dispatch(action);
     }
 }
