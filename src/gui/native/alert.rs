@@ -936,9 +936,8 @@ pub(super) unsafe fn run_alert_linked(
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
         );
     }
-    if !owner.is_null() {
-        EnableWindow(owner, 0);
-    }
+    // A dialog that has the owner disabled already keeps it.
+    let owner_enabled = !owner.is_null() && EnableWindow(owner, 0) == 0;
     ShowWindow(hwnd, SW_SHOW);
     if flags & MB_SETFOREGROUND != 0 || owner.is_null() {
         SetForegroundWindow(hwnd);
@@ -961,7 +960,7 @@ pub(super) unsafe fn run_alert_linked(
         // (WM_QUIT or pump failure leaves one here; the normal path destroys it itself).
         DestroyWindow(hwnd);
     }
-    if !owner.is_null() {
+    if owner_enabled {
         EnableWindow(owner, 1);
         SetForegroundWindow(owner);
     }

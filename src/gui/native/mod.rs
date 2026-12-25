@@ -66,6 +66,7 @@ mod dialog_controls;
 mod dialog_layout;
 mod dialog_refresh;
 mod fluent;
+mod focus;
 mod links;
 mod theme;
 use alert::*;
@@ -75,6 +76,7 @@ use dialog_controls::*;
 use dialog_layout::*;
 use dialog_refresh::*;
 use fluent::*;
+use focus::*;
 use links::*;
 use theme::*;
 
@@ -190,26 +192,35 @@ unsafe extern "system" fn drop_release(this: *mut DropTarget) -> u32 {
     }
     left
 }
+/// What a drop on the target would do: nothing while a modal dialog keeps its window disabled,
+/// because OLE delivers to disabled windows too.
+unsafe fn drop_effect(target: *const DropTarget) -> u32 {
+    if IsWindowEnabled((*target).hwnd) != 0 {
+        DROPEFFECT_COPY
+    } else {
+        DROPEFFECT_NONE
+    }
+}
 unsafe extern "system" fn drop_drag_enter(
-    _this: *mut DropTarget,
+    this: *mut DropTarget,
     _data: *mut c_void,
     _keys: u32,
     _point: i64,
     effect: *mut u32,
 ) -> i32 {
     if !effect.is_null() {
-        *effect = DROPEFFECT_COPY;
+        *effect = drop_effect(this);
     }
     S_OK_
 }
 unsafe extern "system" fn drop_drag_over(
-    _this: *mut DropTarget,
+    this: *mut DropTarget,
     _keys: u32,
     _point: i64,
     effect: *mut u32,
 ) -> i32 {
     if !effect.is_null() {
-        *effect = DROPEFFECT_COPY;
+        *effect = drop_effect(this);
     }
     S_OK_
 }
@@ -547,6 +558,8 @@ struct MainUi {
     /// The saved placement the first show of the window applies, so a window that started hidden
     /// opens where and as the user left it.
     first_show: std::cell::Cell<Option<[i32; 5]>>,
+    /// The control that had the keyboard when the window was last the active one.
+    kept_focus: std::cell::Cell<HWND>,
     visible_ids: Vec<String>,
     row_cache: HashMap<String, Vec<String>>,
     /// The Job log tab's page with the job and the file stamps it was read
@@ -1405,6 +1418,13 @@ pub fn run(app: App, start_hidden: bool) -> Result<()> {
             if main_message && msg.message == WM_SYSCHAR && pause_access_key(hwnd, msg.wParam) {
                 continue;
             }
+            if main_message && loword(msg.wParam) == VK_MENU {
+                match msg.message {
+                    WM_SYSKEYDOWN => show_menu_hint(&mut *raw, true),
+                    WM_SYSKEYUP => show_menu_hint(&mut *raw, false),
+                    _ => {}
+                }
+            }
             if !(main_message && !accel.is_null() && TranslateAcceleratorW(hwnd, accel, &msg) != 0)
                 && !dialog_message(hwnd, &msg)
             {
@@ -1469,6 +1489,7 @@ unsafe fn create_main_window(
         labels_hidden: std::cell::Cell::new(false),
         shown: std::cell::Cell::new(false),
         first_show: std::cell::Cell::new(None),
+        kept_focus: std::cell::Cell::new(null_mut()),
         visible_ids: Vec::new(),
         row_cache: HashMap::new(),
         job_log: std::cell::RefCell::new(None),
@@ -1713,6 +1734,17 @@ unsafe extern "system" fn main_proc(
         return 0;
     }
     match msg {
+        WM_ACTIVATE => {
+            if loword(wparam) as u32 == WA_INACTIVE {
+                keep_focus(hwnd, &ui.kept_focus);
+                show_menu_hint(ui, false);
+            }
+            DefWindowProcW(hwnd, msg, wparam, lparam)
+        }
+        WM_SETFOCUS => {
+            pass_focus(hwnd, &ui.kept_focus, ui.list);
+            0
+        }
         WM_NCPAINT => {
             // The default paints the frame and the system's menu bar strip; the
             // strip is repainted here so the whole bar sits on the base layer.
@@ -1752,20 +1784,6 @@ unsafe extern "system" fn main_proc(
             }
             0
         }
-        WM_SYSKEYDOWN | WM_SYSKEYUP if wparam & 0xffff == VK_MENU as usize => {
-            // Windows reserves the underline for keyboard mode: it appears
-            // when Alt goes down and is gone once Alt is released.
-            let hint = msg == WM_SYSKEYDOWN;
-            if ui.menu_hint != hint {
-                ui.menu_hint = hint;
-                DrawMenuBar(hwnd);
-                // The menu code paints the activated bar itself, and it paints
-                // after this message. The strip is repainted one message later,
-                // from inside the menu loop, so the dark surface wins.
-                PostMessageW(hwnd, WM_PAINT_MENU, 0, 0);
-            }
-            DefWindowProcW(hwnd, msg, wparam, lparam)
-        }
         WM_INITMENUPOPUP if modern() => {
             update_view_menu(ui);
             DefWindowProcW(hwnd, msg, wparam, lparam)
@@ -1777,11 +1795,6 @@ unsafe extern "system" fn main_proc(
         WM_ENTERMENULOOP => {
             ui.menu_open = true;
             PostMessageW(hwnd, WM_PAINT_MENU, 0, 0);
-            DefWindowProcW(hwnd, msg, wparam, lparam)
-        }
-        WM_KILLFOCUS if ui.menu_hint => {
-            ui.menu_hint = false;
-            DrawMenuBar(hwnd);
             DefWindowProcW(hwnd, msg, wparam, lparam)
         }
         WM_EXITMENULOOP => {
@@ -2207,17 +2220,6 @@ unsafe extern "system" fn main_proc(
             SetBkMode(wparam as HDC, TRANSPARENT as i32);
             GetSysColorBrush(COLOR_WINDOW) as LRESULT
         }
-        WM_KEYDOWN => {
-            if wparam as u16 == VK_DELETE {
-                remove_selected(ui);
-                return 0;
-            }
-            if wparam as u16 == VK_F5 {
-                refresh(ui, true);
-                return 0;
-            }
-            DefWindowProcW(hwnd, msg, wparam, lparam)
-        }
         WM_DROPFILES => {
             handle_drop(ui, wparam as HDROP);
             0
@@ -2229,6 +2231,10 @@ unsafe extern "system" fn main_proc(
         }
         WM_DROP_TEXT => {
             let value = Box::from_raw(lparam as *mut String);
+            if IsWindowEnabled(hwnd) == 0 {
+                // A modal dialog opened between the drop and this message.
+                return 0;
+            }
             let urls = extract_urls(&value);
             if !urls.is_empty() {
                 show_add_dialog(ui.hwnd, ui.app.clone(), urls.join("\r\n"), false);
@@ -2345,6 +2351,19 @@ unsafe extern "system" fn main_proc(
             DefWindowProcW(hwnd, msg, wparam, lparam)
         }
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+    }
+}
+
+/// Underlines the access keys of the menu bar, or stops to. Windows reserves the underline for
+/// the time Alt is held.
+unsafe fn show_menu_hint(ui: &mut MainUi, hint: bool) {
+    if ui.menu_hint != hint {
+        ui.menu_hint = hint;
+        DrawMenuBar(ui.hwnd);
+        // The menu code paints the activated bar itself, after the key that activated it. The
+        // strip is repainted one message later, from inside the menu loop, so the dark surface
+        // wins.
+        PostMessageW(ui.hwnd, WM_PAINT_MENU, 0, 0);
     }
 }
 
@@ -5965,6 +5984,10 @@ unsafe fn update_details(ui: &MainUi) {
         // Job log and source refresh only exist in the menu.
         let control = GetDlgItem(ui.hwnd, id);
         if !control.is_null() {
+            // A disabled button would keep the keyboard and answer to no key.
+            if !enabled && GetFocus() == control {
+                SetFocus(ui.list);
+            }
             EnableWindow(control, enabled as BOOL);
         }
         EnableMenuItem(
@@ -8094,6 +8117,8 @@ struct DialogUi {
     scroll_y: std::cell::Cell<i32>,
     /// Content height behind the scrollable area, zero when everything fits.
     scroll_range: std::cell::Cell<i32>,
+    /// The control that had the keyboard when the dialog was last the active window.
+    kept_focus: std::cell::Cell<HWND>,
     /// How many times the dialog has been laid out, so that a layout can tell that another one
     /// ran inside it.
     layout_pass: std::cell::Cell<u32>,
@@ -8203,6 +8228,7 @@ unsafe fn create_dialog(
         dpi: 96,
         scroll_y: std::cell::Cell::new(0),
         scroll_range: std::cell::Cell::new(0),
+        kept_focus: std::cell::Cell::new(null_mut()),
         layout_pass: std::cell::Cell::new(0),
         tab: std::cell::Cell::new(0),
         superseded: std::cell::Cell::new(false),
@@ -8462,7 +8488,8 @@ unsafe fn run_modal_at(
     ) else {
         return;
     };
-    EnableWindow(owner, 0);
+    // Another dialog can have the owner disabled already, and then keeps it.
+    let owner_enabled = EnableWindow(owner, 0) == 0;
     ShowWindow(hwnd, SW_SHOW);
     SetForegroundWindow(hwnd);
     let mut msg: MSG = zeroed();
@@ -8507,9 +8534,11 @@ unsafe fn run_modal_at(
             scroll_into_view(&*raw, now);
         }
     }
-    EnableWindow(owner, 1);
-    if IsWindow(owner) != 0 && !another_window_in_front(owner) {
-        SetForegroundWindow(owner);
+    if owner_enabled {
+        EnableWindow(owner, 1);
+        if IsWindow(owner) != 0 && !another_window_in_front(owner) {
+            SetForegroundWindow(owner);
+        }
     }
     if IsWindow(hwnd) != 0 {
         // A quit request ends the loop with the dialog alive. It is destroyed
@@ -9411,6 +9440,16 @@ unsafe extern "system" fn dialog_proc(
     match msg {
         WM_CREATE => {
             create_dialog_controls(dlg);
+            0
+        }
+        WM_ACTIVATE => {
+            if loword(wparam) as u32 == WA_INACTIVE {
+                keep_focus(hwnd, &dlg.kept_focus);
+            }
+            DefWindowProcW(hwnd, msg, wparam, lparam)
+        }
+        WM_SETFOCUS => {
+            pass_focus(hwnd, &dlg.kept_focus, opening_control(dlg));
             0
         }
         WM_GETMINMAXINFO => {
