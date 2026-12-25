@@ -52,7 +52,7 @@ use windows_sys::Win32::{
             EnableWindow, GetFocus, GetKeyState, IsWindowEnabled, RegisterHotKey, ReleaseCapture,
             SetCapture, SetFocus, TrackMouseEvent, UnregisterHotKey, MOD_CONTROL, MOD_NOREPEAT,
             MOD_SHIFT, TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT, VK_DELETE, VK_DOWN, VK_END,
-            VK_F5, VK_HOME, VK_MENU, VK_NEXT, VK_PRIOR, VK_RETURN, VK_TAB, VK_UP,
+            VK_F2, VK_F5, VK_HOME, VK_MENU, VK_NEXT, VK_PRIOR, VK_RETURN, VK_TAB, VK_UP,
         },
         Shell::*,
         WindowsAndMessaging::*,
@@ -62,6 +62,7 @@ use windows_sys::Win32::{
 mod accessible;
 mod alert;
 mod card;
+mod commands;
 mod dialog_commands;
 mod dialog_controls;
 mod dialog_layout;
@@ -73,6 +74,7 @@ mod theme;
 use accessible::*;
 use alert::*;
 use card::*;
+use commands::*;
 use dialog_commands::*;
 use dialog_controls::*;
 use dialog_layout::*;
@@ -371,6 +373,8 @@ const ID_SORT_QUEUE: i32 = 1048;
 const ID_PAGE_LARGER: i32 = 1049;
 const ID_PAGE_SMALLER: i32 = 1050;
 const WM_FIT_COLUMNS: u32 = WM_APP + 42;
+/// Posted once for any number of rows whose selection changed.
+const WM_SELECTION: u32 = WM_APP + 43;
 pub const ID_PAUSE_ALL: i32 = 1101;
 pub const ID_RESUME_ALL: i32 = 1102;
 pub const ID_CLEAR_COMPLETED: i32 = 1103;
@@ -396,6 +400,8 @@ const ID_UPDATE_CHECK: i32 = 1214;
 const ID_INSTALL_TOOLS: i32 = 1216;
 /// Ctrl+A over the download list. Text controls keep their own select-all.
 const ID_SELECT_ALL: i32 = 1406;
+/// Ctrl+C.
+const ID_COPY_KEY: i32 = 1407;
 const ID_SHOW_TOUR: i32 = 1420;
 
 pub const ID_WIZARD_VIDEO: i32 = 2401;
@@ -568,6 +574,9 @@ struct MainUi {
     /// for: a refresh that finds the same stamps keeps the page.
     job_log: std::cell::RefCell<Option<JobLogPage>>,
     taskbar_created: u32,
+    /// Whether a `WM_SELECTION` is on its way.
+    selection_posted: std::cell::Cell<bool>,
+    commands: Commands,
     snapshot: AppSnapshot,
     filter_value: Filter,
     last_show_seq: u64,
@@ -1374,6 +1383,16 @@ pub fn run(app: App, start_hidden: bool) -> Result<()> {
                 cmd: ID_SELECT_ALL as u16,
             },
             ACCEL {
+                fVirt: FVIRTKEY | FCONTROL,
+                key: b'C' as u16,
+                cmd: ID_COPY_KEY as u16,
+            },
+            ACCEL {
+                fVirt: FVIRTKEY,
+                key: VK_F2,
+                cmd: ID_RENAME as u16,
+            },
+            ACCEL {
                 fVirt: FVIRTKEY,
                 key: VK_F5,
                 cmd: 1405,
@@ -1463,6 +1482,7 @@ unsafe fn create_main_window(
     management_capable: bool,
 ) -> Result<(*mut MainUi, HWND)> {
     let state = Box::new(MainUi {
+        commands: Commands::start(app.clone()),
         app,
         hwnd: null_mut(),
         font: null_mut(),
@@ -1500,6 +1520,7 @@ unsafe fn create_main_window(
         row_cache: HashMap::new(),
         job_log: std::cell::RefCell::new(None),
         taskbar_created: RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()),
+        selection_posted: std::cell::Cell::new(false),
         snapshot: snapshot.clone(),
         filter_value: Filter::All,
         last_show_seq: snapshot.show_window_seq,
@@ -1751,6 +1772,11 @@ unsafe extern "system" fn main_proc(
         }
         WM_SETFOCUS => {
             pass_focus(hwnd, &ui.kept_focus, ui.list);
+            0
+        }
+        WM_SELECTION => {
+            ui.selection_posted.set(false);
+            update_details(ui);
             0
         }
         WM_NCPAINT => {
@@ -2193,8 +2219,17 @@ unsafe extern "system" fn main_proc(
                 return 0;
             }
             if hdr.hwndFrom == ui.list {
-                if hdr.code == LVN_ITEMCHANGED
-                    || hdr.code == NM_CLICK
+                if hdr.code == LVN_ITEMCHANGED {
+                    // One arrives for every row, thousands for Ctrl+A on a long list, and for
+                    // every text written to a cell.
+                    let change = &*(lparam as *const NMLISTVIEW);
+                    if (change.uNewState ^ change.uOldState) & LVIS_SELECTED != 0
+                        && !ui.selection_posted.get()
+                    {
+                        ui.selection_posted
+                            .set(PostMessageW(hwnd, WM_SELECTION, 0, 0) != 0);
+                    }
+                } else if hdr.code == NM_CLICK
                     || hdr.code == LVN_ITEMACTIVATE
                     || hdr.code == NM_DBLCLK
                 {
@@ -4129,40 +4164,62 @@ unsafe fn main_command(ui: &mut MainUi, id: i32, notify_code: u16) {
         ID_MINI_PANEL => open_card(ui.hwnd, ui.app.clone(), CardKind::Panel),
         ID_INSTALL_UPDATE => crate::update::check_now(ui.app.clone()),
         ID_COPY_URL => {
-            let urls = selected_ids(ui)
+            let urls: Vec<&str> = selected_jobs(ui)
                 .iter()
-                .filter_map(|id| ui.snapshot.jobs.iter().find(|job| &job.id == id))
-                .map(|job| job.request.url.clone())
-                .collect::<Vec<_>>();
+                .map(|job| job.request.url.as_str())
+                .collect();
+            if urls.is_empty() {
+                return;
+            }
             let joined = urls.join("\r\n");
-            if !urls.is_empty() && set_clipboard_text(&joined) {
+            let copied = set_clipboard_text(&joined);
+            if copied {
                 // The clipboard listener must not announce our own copy as a
                 // newly found link.
                 ui.clipboard_sequence_text = joined;
-                set_text(
-                    ui.status,
+            }
+            show_message(
+                ui,
+                if copied {
                     crate::i18n::ui(
                         "Adres panoya kopyalandı.",
                         "Address copied to the clipboard.",
-                    ),
-                );
+                    )
+                } else {
+                    crate::i18n::ui(
+                        "Adres panoya kopyalanamadı.",
+                        "The address could not be copied to the clipboard.",
+                    )
+                },
+            );
+        }
+        ID_COPY_KEY => {
+            let focus = GetFocus();
+            if focus == ui.search || focus == ui.details {
+                SendMessageW(focus, WM_COPY, 0, 0);
+            } else {
+                main_command(ui, ID_COPY_URL, 0);
             }
         }
         ID_REDOWNLOAD => {
-            for id in selected_ids(ui) {
-                if let Some(job) = ui.snapshot.jobs.iter().find(|job| job.id == id) {
+            let requests: Vec<AddRequest> = selected_jobs(ui)
+                .iter()
+                .map(|job| {
                     let mut request = job.request.idempotency_view();
                     request.request_id = None;
                     request.directory = job.path.parent().map(Path::to_path_buf);
-                    dispatch(ui, Action::Add { request });
-                }
+                    request
+                })
+                .collect();
+            for request in requests {
+                dispatch(ui, Action::Add { request });
             }
         }
         ID_RENAME => {
-            if let Some(job) = selected_id(ui)
-                .and_then(|id| ui.snapshot.jobs.iter().find(|job| job.id == id).cloned())
-            {
-                show_rename(ui.hwnd, ui.app.clone(), job.id.clone(), job.name.clone());
+            if let [job] = selected_jobs(ui)[..] {
+                if renamable(job) {
+                    show_rename(ui.hwnd, ui.app.clone(), job.id.clone(), job.name.clone());
+                }
             }
         }
         ID_MOVE_TOP | ID_MOVE_BOTTOM => {
@@ -4178,19 +4235,18 @@ unsafe fn main_command(ui: &mut MainUi, id: i32, notify_code: u16) {
             }
         }
         ID_START_NOW => {
-            for id in selected_ids(ui) {
-                dispatch(ui, Action::StartNow { id });
-            }
+            let batch = selected_jobs(ui)
+                .into_iter()
+                .filter(|job| startable(job))
+                .map(|job| Action::StartNow { id: job.id.clone() })
+                .collect();
+            ui.commands.send(batch);
         }
         ID_FINISH_RECORDING => {
-            let ids: Vec<String> = selected_ids(ui)
-                .into_iter()
-                .filter(|id| {
-                    ui.snapshot
-                        .jobs
-                        .iter()
-                        .any(|job| &job.id == id && recording_live(job))
-                })
+            let ids: Vec<String> = selected_jobs(ui)
+                .iter()
+                .filter(|job| recording_live(job))
+                .map(|job| job.id.clone())
                 .collect();
             for id in ids {
                 dispatch(ui, Action::FinishRecording { id });
@@ -4969,14 +5025,12 @@ unsafe fn import_url_list(ui: &MainUi) {
 /// Writes the addresses of the selected downloads (all of them when nothing is
 /// selected) to a UTF-8 text file, one per line.
 unsafe fn export_url_list(ui: &MainUi) {
-    let selected = selected_ids(ui);
-    let urls = ui
-        .snapshot
-        .jobs
-        .iter()
-        .filter(|job| selected.is_empty() || selected.contains(&job.id))
-        .map(|job| job.request.url.clone())
-        .collect::<Vec<_>>();
+    let mut jobs = selected_jobs(ui);
+    if jobs.is_empty() {
+        jobs = ui.snapshot.jobs.iter().collect();
+    }
+    // Own copies: the list can change while the dialog is open.
+    let urls: Vec<String> = jobs.iter().map(|job| job.request.url.clone()).collect();
     if urls.is_empty() {
         message(
             ui.hwnd,
@@ -5574,7 +5628,7 @@ unsafe fn update_status(ui: &MainUi) {
         .filter(|j| j.state == JobState::Failed)
         .count();
     let speed: u64 = ui.snapshot.jobs.iter().map(|j| j.speed).sum();
-    let selection = selected_ids(ui).len();
+    let selection = SendMessageW(ui.list, LVM_GETSELECTEDCOUNT, 0, 0);
     set_text(
         ui.status,
         &format!(
@@ -5635,6 +5689,23 @@ fn in_queue_order(jobs: &[Job], mut ids: Vec<String>) -> Vec<String> {
         .collect();
     ids.sort_by_key(|id| place.get(id.as_str()).copied().unwrap_or(usize::MAX));
     ids
+}
+
+/// The selected jobs, in queue order like `selected_ids`. They go with the next refresh, which a
+/// dialog or a message box runs too.
+unsafe fn selected_jobs(ui: &MainUi) -> Vec<&Job> {
+    selected_in(ui, &ui.snapshot)
+}
+
+/// The jobs of `snapshot` that are selected in the list.
+unsafe fn selected_in<'a>(ui: &MainUi, snapshot: &'a AppSnapshot) -> Vec<&'a Job> {
+    let rows = selected_rows(ui);
+    let selected: HashSet<&str> = rows.iter().map(String::as_str).collect();
+    snapshot
+        .jobs
+        .iter()
+        .filter(|job| selected.contains(job.id.as_str()))
+        .collect()
 }
 
 /// Every selected row, in list order.
@@ -5783,8 +5854,14 @@ unsafe fn update_rows(ui: &mut MainUi, force: bool) {
         ui.row_cache.insert(job.id.clone(), cells);
     }
     if rebuild {
+        let places: HashMap<&str, usize> = ui
+            .visible_ids
+            .iter()
+            .enumerate()
+            .map(|(place, id)| (id.as_str(), place))
+            .collect();
         for (order, id) in prior.iter().enumerate() {
-            if let Some(pos) = ui.visible_ids.iter().position(|v| v == id) {
+            if let Some(&pos) = places.get(id.as_str()) {
                 let focus = match &focused {
                     Some(focused) => focused == id,
                     None => order == 0,
@@ -5812,7 +5889,7 @@ unsafe fn update_rows(ui: &mut MainUi, force: bool) {
         // A focused row that is not selected keeps the focus too.
         if let Some(pos) = focused
             .filter(|id| !prior.contains(id))
-            .and_then(|id| ui.visible_ids.iter().position(|v| *v == id))
+            .and_then(|id| places.get(id.as_str()).copied())
         {
             let mut item: LVITEMW = zeroed();
             item.state = LVIS_FOCUSED;
@@ -5886,13 +5963,21 @@ fn source_refresh_available(job: &Job) -> bool {
         && matches!(job.state, JobState::AwaitingSource | JobState::Failed)
 }
 /// A running download that records a live stream, which can be finished and kept now.
-/// Audio jobs are left out: what a recording keeps is the stream's own container, not the
-/// requested audio format.
 fn recording_live(job: &Job) -> bool {
-    job.live
-        && job.request.kind != DownloadKind::Audio
-        && job.remove_requested.is_none()
-        && job.state == JobState::Downloading
+    job.live && job.remove_requested.is_none() && job.state == JobState::Downloading
+}
+/// Whether Start now changes anything for `job`: a running one has started, and the others have
+/// nothing to start or wait for a new address or a browser.
+fn startable(job: &Job) -> bool {
+    job.remove_requested.is_none()
+        && !job.browser_transfer_authorized
+        && matches!(
+            job.state,
+            JobState::Queued | JobState::Scheduled | JobState::Paused | JobState::Failed
+        )
+}
+fn renamable(job: &Job) -> bool {
+    job.state == JobState::Completed && job.remove_requested.is_none()
 }
 fn can_pause_or_resume(job: &Job) -> bool {
     job.remove_requested.is_none()
@@ -5963,11 +6048,7 @@ fn display_url(value: &str) -> String {
     }
 }
 unsafe fn update_details(ui: &MainUi) {
-    let ids = selected_ids(ui);
-    let jobs: Vec<&Job> = ids
-        .iter()
-        .filter_map(|id| ui.snapshot.jobs.iter().find(|job| &job.id == id))
-        .collect();
+    let jobs = selected_jobs(ui);
     for (id, enabled) in [
         (
             ID_PAUSE_RESUME,
@@ -6210,44 +6291,32 @@ fn pause_resume_plan(jobs: &[&Job]) -> Vec<(String, bool)> {
 
 unsafe fn pause_resume_selected(ui: &MainUi) {
     let snapshot = ui.app.snapshot();
-    let ids = selected_ids(ui);
-    let jobs: Vec<&Job> = ids
-        .iter()
-        .filter_map(|id| snapshot.jobs.iter().find(|job| &job.id == id))
-        .collect();
-    for (id, resume) in pause_resume_plan(&jobs) {
-        dispatch(
-            ui,
-            if resume {
-                Action::Resume { id }
-            } else {
-                Action::Pause { id }
-            },
-        );
+    let (mut pause, mut resume) = (Vec::new(), Vec::new());
+    for (id, resumes) in pause_resume_plan(&selected_in(ui, &snapshot)) {
+        if resumes {
+            resume.push(id);
+        } else {
+            pause.push(id);
+        }
     }
+    let mut batch = Vec::new();
+    if !pause.is_empty() {
+        batch.push(Action::PauseJobs { ids: pause });
+    }
+    if !resume.is_empty() {
+        batch.push(Action::ResumeJobs { ids: resume });
+    }
+    ui.commands.send(batch);
 }
 unsafe fn remove_selected(ui: &MainUi) {
     let snapshot = ui.app.snapshot();
-    let targets: Vec<String> = selected_ids(ui)
-        .into_iter()
-        .filter(|id| {
-            snapshot
-                .jobs
-                .iter()
-                .find(|job| &job.id == id)
-                .is_some_and(|job| job.remove_requested.is_none())
-        })
-        .collect();
+    let mut targets = selected_in(ui, &snapshot);
+    targets.retain(|job| job.remove_requested.is_none());
     let Some(first) = targets.first() else {
         return;
     };
     let (body, title) = if targets.len() == 1 {
-        let name = snapshot
-            .jobs
-            .iter()
-            .find(|job| &job.id == first)
-            .map(|job| job.name.as_str())
-            .unwrap_or_default();
+        let name = first.name.as_str();
         (
             crate::i18n::ui_format!("\"{name}\" kuyruktan kaldırılsın mı?\n\nEvet: indirilen/parça dosyasını da sil\nHayır: dosyayı diskte bırak\nİptal: işlem yapma", "Remove \"{name}\" from the queue?\n\nYes: also delete the downloaded/partial file\nNo: keep the file on disk\nCancel: do nothing", name = name),
             crate::i18n::ui("İndirmeyi kaldır", "Remove download"),
@@ -6267,10 +6336,10 @@ unsafe fn remove_selected(ui: &MainUi) {
     if answer != IDYES && answer != IDNO {
         return;
     }
-    let delete_file = answer == IDYES;
-    for id in targets {
-        dispatch(ui, Action::Remove { id, delete_file });
-    }
+    ui.commands.send(vec![Action::RemoveJobs {
+        ids: targets.iter().map(|job| job.id.clone()).collect(),
+        delete_file: answer == IDYES,
+    }]);
 }
 unsafe fn open_selected_folder(ui: &MainUi) {
     let ids = selected_ids(ui);
@@ -6640,10 +6709,7 @@ unsafe fn show_job_menu(ui: &mut MainUi, position: LPARAM) {
     }
     // Actions follow current engine state, independently of the last painted row.
     let snapshot = ui.app.snapshot();
-    let jobs: Vec<&Job> = selected_ids(ui)
-        .iter()
-        .filter_map(|id| snapshot.jobs.iter().find(|job| &job.id == id))
-        .collect();
+    let jobs = selected_in(ui, &snapshot);
     let Some(first) = jobs.first().copied() else {
         return;
     };
@@ -6681,6 +6747,32 @@ unsafe fn show_job_menu(ui: &mut MainUi, position: LPARAM) {
     } else if command != 0 {
         main_command(ui, command, 0);
     }
+}
+
+/// Adds the queues `jobs` can move to, the one they are all in with a check.
+unsafe fn append_queue_menu(ui: &MainUi, menu: HMENU, jobs: &[&Job]) {
+    if ui.ui_mode.is_simple() || ui.snapshot.settings.queues.len() < 2 {
+        return;
+    }
+    let queues = CreatePopupMenu();
+    for (index, queue) in ui.snapshot.settings.queues.iter().enumerate().take(64) {
+        let current = jobs
+            .iter()
+            .all(|job| job.request.queue_id.as_deref() == Some(queue.id.as_str()));
+        AppendMenuW(
+            queues,
+            MF_STRING | if current { MF_CHECKED } else { 0 },
+            (ID_QUEUE_BASE + index as i32) as usize,
+            // A queue named "Work & home" must not turn into a mnemonic.
+            wide(&queue.display_name().replace('&', "&&")).as_ptr(),
+        );
+    }
+    AppendMenuW(
+        menu,
+        MF_POPUP,
+        queues as usize,
+        wide(crate::i18n::ui("Kuyruğa taşı", "Move to queue")).as_ptr(),
+    );
 }
 
 /// The Classic row menu: the commands in their plain order. Returns the
@@ -6740,7 +6832,10 @@ unsafe fn classic_job_menu(ui: &MainUi, menu: HMENU, jobs: &[&Job]) -> Option<St
         append(
             menu,
             ID_COPY_URL,
-            crate::i18n::ui("Adresi kopyala", "Copy address"),
+            &format!(
+                "{}\tCtrl+C",
+                crate::i18n::ui("Adresi kopyala", "Copy address")
+            ),
         );
         append(
             menu,
@@ -6750,11 +6845,14 @@ unsafe fn classic_job_menu(ui: &MainUi, menu: HMENU, jobs: &[&Job]) -> Option<St
                 "Download again to the same folder",
             ),
         );
-        if job.state == JobState::Completed && job.remove_requested.is_none() {
+        if renamable(job) {
             append(
                 menu,
                 ID_RENAME,
-                crate::i18n::ui("Yeniden adlandır...", "Rename..."),
+                &format!(
+                    "{}\tF2",
+                    crate::i18n::ui("Yeniden adlandır...", "Rename...")
+                ),
             );
         }
         if !job.state.is_terminal() && job.remove_requested.is_none() {
@@ -6764,10 +6862,7 @@ unsafe fn classic_job_menu(ui: &MainUi, menu: HMENU, jobs: &[&Job]) -> Option<St
                 ID_OPEN_WHEN_DONE as usize,
                 wide(crate::i18n::ui("Tamamlanınca aç", "Open when done")).as_ptr(),
             );
-            if matches!(
-                job.state,
-                JobState::Queued | JobState::Scheduled | JobState::Paused
-            ) {
+            if startable(job) {
                 append(
                     menu,
                     ID_START_NOW,
@@ -6785,25 +6880,7 @@ unsafe fn classic_job_menu(ui: &MainUi, menu: HMENU, jobs: &[&Job]) -> Option<St
             ID_MOVE_BOTTOM,
             crate::i18n::ui("En alta taşı\tAlt+End", "Move to bottom\tAlt+End"),
         );
-        if !ui.ui_mode.is_simple() && ui.snapshot.settings.queues.len() > 1 {
-            let queues = CreatePopupMenu();
-            for (index, queue) in ui.snapshot.settings.queues.iter().enumerate().take(64) {
-                let current = job.request.queue_id.as_deref() == Some(queue.id.as_str());
-                AppendMenuW(
-                    queues,
-                    MF_STRING | if current { MF_CHECKED } else { 0 },
-                    (ID_QUEUE_BASE + index as i32) as usize,
-                    // A queue named "Work & home" must not turn into a mnemonic.
-                    wide(&queue.display_name().replace('&', "&&")).as_ptr(),
-                );
-            }
-            AppendMenuW(
-                menu,
-                MF_POPUP,
-                queues as usize,
-                wide(crate::i18n::ui("Kuyruğa taşı", "Move to queue")).as_ptr(),
-            );
-        }
+        append_queue_menu(ui, menu, jobs);
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
         if job.remove_requested.is_none() {
             append(menu, ID_REMOVE, crate::i18n::ui("Kaldır...", "Remove..."));
@@ -6899,15 +6976,21 @@ unsafe fn classic_job_menu(ui: &MainUi, menu: HMENU, jobs: &[&Job]) -> Option<St
             menu,
             ID_COPY_URL,
             &format!(
-                "{} ({count})",
+                "{} ({count})\tCtrl+C",
                 crate::i18n::ui("Adresleri kopyala", "Copy addresses")
             ),
         );
-        append(
-            menu,
-            ID_START_NOW,
-            &format!("{} ({count})", crate::i18n::ui("Hemen başlat", "Start now")),
-        );
+        let starting = jobs.iter().filter(|job| startable(job)).count();
+        if starting > 0 {
+            append(
+                menu,
+                ID_START_NOW,
+                &format!(
+                    "{} ({starting})",
+                    crate::i18n::ui("Hemen başlat", "Start now")
+                ),
+            );
+        }
         append(
             menu,
             ID_MOVE_TOP,
@@ -6918,6 +7001,7 @@ unsafe fn classic_job_menu(ui: &MainUi, menu: HMENU, jobs: &[&Job]) -> Option<St
             ID_MOVE_BOTTOM,
             crate::i18n::ui("En alta taşı\tAlt+End", "Move to bottom\tAlt+End"),
         );
+        append_queue_menu(ui, menu, jobs);
         if foldered > 0 {
             append(
                 menu,
@@ -6978,13 +7062,8 @@ unsafe fn modern_job_menu(
             };
             append(menu, ID_PAUSE_RESUME, &format!("{label}\tSpace"));
         }
-        if !job.state.is_terminal()
-            && job.remove_requested.is_none()
-            && matches!(
-                job.state,
-                JobState::Queued | JobState::Scheduled | JobState::Paused
-            )
-        {
+        // A failed job has Retry.
+        if startable(job) && !job.state.is_terminal() {
             append(
                 menu,
                 ID_START_NOW,
@@ -7020,7 +7099,10 @@ unsafe fn modern_job_menu(
         append(
             menu,
             ID_COPY_URL,
-            crate::i18n::ui("Adresi kopyala", "Copy address"),
+            &format!(
+                "{}\tCtrl+C",
+                crate::i18n::ui("Adresi kopyala", "Copy address")
+            ),
         );
         append(
             menu,
@@ -7030,11 +7112,14 @@ unsafe fn modern_job_menu(
                 "Download again to the same folder",
             ),
         );
-        if job.state == JobState::Completed && job.remove_requested.is_none() {
+        if renamable(job) {
             append(
                 menu,
                 ID_RENAME,
-                crate::i18n::ui("Yeniden adlandır...", "Rename..."),
+                &format!(
+                    "{}\tF2",
+                    crate::i18n::ui("Yeniden adlandır...", "Rename...")
+                ),
             );
         }
         separate(menu);
@@ -7048,25 +7133,7 @@ unsafe fn modern_job_menu(
             ID_MOVE_BOTTOM,
             crate::i18n::ui("En alta taşı\tAlt+End", "Move to bottom\tAlt+End"),
         );
-        if !ui.ui_mode.is_simple() && ui.snapshot.settings.queues.len() > 1 {
-            let queues = CreatePopupMenu();
-            for (index, queue) in ui.snapshot.settings.queues.iter().enumerate().take(64) {
-                let current = job.request.queue_id.as_deref() == Some(queue.id.as_str());
-                AppendMenuW(
-                    queues,
-                    MF_STRING | if current { MF_CHECKED } else { 0 },
-                    (ID_QUEUE_BASE + index as i32) as usize,
-                    // A queue named "Work & home" must not turn into a mnemonic.
-                    wide(&queue.display_name().replace('&', "&&")).as_ptr(),
-                );
-            }
-            AppendMenuW(
-                menu,
-                MF_POPUP,
-                queues as usize,
-                wide(crate::i18n::ui("Kuyruğa taşı", "Move to queue")).as_ptr(),
-            );
-        }
+        append_queue_menu(ui, menu, jobs);
         separate(menu);
         if !ui.ui_mode.is_simple() {
             append(
@@ -7131,11 +7198,17 @@ unsafe fn modern_job_menu(
             };
             append(menu, ID_PAUSE_RESUME, &format!("{label} ({acting})\tSpace"));
         }
-        append(
-            menu,
-            ID_START_NOW,
-            &format!("{} ({count})", crate::i18n::ui("Hemen başlat", "Start now")),
-        );
+        let starting = jobs.iter().filter(|job| startable(job)).count();
+        if starting > 0 {
+            append(
+                menu,
+                ID_START_NOW,
+                &format!(
+                    "{} ({starting})",
+                    crate::i18n::ui("Hemen başlat", "Start now")
+                ),
+            );
+        }
         let renewable = jobs
             .iter()
             .filter(|job| source_refresh_available(job))
@@ -7155,7 +7228,7 @@ unsafe fn modern_job_menu(
             menu,
             ID_COPY_URL,
             &format!(
-                "{} ({count})",
+                "{} ({count})\tCtrl+C",
                 crate::i18n::ui("Adresleri kopyala", "Copy addresses")
             ),
         );
@@ -7170,6 +7243,7 @@ unsafe fn modern_job_menu(
             ID_MOVE_BOTTOM,
             crate::i18n::ui("En alta taşı\tAlt+End", "Move to bottom\tAlt+End"),
         );
+        append_queue_menu(ui, menu, jobs);
         separate(menu);
         if foldered > 0 {
             append(
