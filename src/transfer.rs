@@ -442,6 +442,9 @@ pub(crate) struct RemoteInfo {
     job_name: Option<String>,
     /// The SHA-256 (hex) that the answer to the probe published in `Repr-Digest`.
     repr_digest: Option<String>,
+    /// The status with which the address of the request refused the probe as expired, when `url`
+    /// is what its renewal address led to instead (`probe_source`).
+    expired: Option<u32>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -1232,7 +1235,7 @@ pub(crate) fn prepare_auto(
     if let Some(media) = auto_route(request, &url) {
         return Ok((media, None));
     }
-    let info = probe_http(request, url, control, network)?;
+    let info = probe_source(request, url, control, network)?;
     let media = info
         .content_type
         .as_deref()
@@ -1575,7 +1578,7 @@ fn download_http_from(
 ) -> Result<TransferResult> {
     let mut remote = prepared
         .map(Ok)
-        .unwrap_or_else(|| probe_http(request, url, control, network))?;
+        .unwrap_or_else(|| probe_source(request, url, control, network))?;
     if is_html_name(output) {
         remote.refuse_page = false;
     }
@@ -1602,7 +1605,8 @@ fn download_http_from(
 /// (no validators, a changed resource, a Range request answered with a full body), and with
 /// `restart`, the download starts from zero, so two versions are never mixed. The retained bytes
 /// go when the first byte of the new transfer comes: a source that refuses to send the file from
-/// the beginning costs nothing.
+/// the beginning costs nothing. A fresh address in place of an expired one (`probe_source`) that
+/// does not prove the file leaves the retained bytes and the refusal of the expired one.
 #[allow(clippy::too_many_arguments)]
 fn download_http(
     request: &AddRequest,
@@ -1614,6 +1618,9 @@ fn download_http(
     restart: bool,
     progress: &mut dyn FnMut(TransferProgress),
 ) -> Result<TransferResult> {
+    let refusal = remote
+        .expired
+        .filter(|_| !restart && retained_bytes(output) != Some(0));
     match download_http_resuming(
         request,
         output,
@@ -1626,6 +1633,9 @@ fn download_http(
         progress,
     ) {
         Err(error) if disproves_partial(&error) && !control.stop_requested() => {
+            if let Some(status) = refusal {
+                return Err(anyhow!(HttpStatusError { status }));
+            }
             announce_restart(remote.total, unproven_source(), control, progress);
             download_http_resuming(
                 request,
@@ -1979,7 +1989,7 @@ fn download_http_single(
         })
     };
 
-    let original = validate_source_url(&request.url)?;
+    let original = renewal_address(request)?;
     let mut current = remote.url.clone();
     let original_origin = remote.credential_origin.clone();
     let mut redirects = 0usize;
@@ -3341,7 +3351,7 @@ fn download_segmented(
     #[cfg(test)]
     let start_delay = TEST_START_DELAY.with(std::cell::Cell::get);
     let target = Arc::new(Target::new(
-        validate_source_url(&request.url)
+        renewal_address(request)
             .ok()
             .filter(|original| *original != remote.url),
         remote.url.clone(),
@@ -3853,11 +3863,11 @@ fn download_segmented(
 }
 
 /// The address that the requests of a segmented download go to. When it was reached through the
-/// redirects of the address the download was asked for, it can expire (a signed storage address,
+/// redirects of another address (`renewal_address`), it can expire (a signed storage address,
 /// for example); a worker whose request it refused like that (`lost_to_expiry`) asks `renew` for a
 /// fresh one, which is what asking the original address again yields.
 struct Target {
-    /// The address the download was asked for; `None` when the download goes to it directly.
+    /// The renewal address; `None` when the download goes to it directly.
     original: Option<Url>,
     state: Mutex<TargetState>,
     /// Signalled when a renewal ends.
@@ -4959,13 +4969,15 @@ fn probe_timeout(head: bool) -> Duration {
     }
 }
 
+/// Asks `url`, and the addresses its redirects lead to, for the metadata of the file. The headers
+/// and cookies of the request belong to the origin of its own address, whichever address `url` is.
 fn probe_http(
     request: &AddRequest,
     mut url: Url,
     control: &TransferControl,
     network: &NetworkGovernor,
 ) -> Result<RemoteInfo> {
-    let original_origin = origin(&url);
+    let credential_origin = origin(&validate_source_url(&request.url)?);
     let mut use_get = false;
     let mut redirects = 0;
     loop {
@@ -4984,7 +4996,7 @@ fn probe_http(
         easy.progress(true)?;
         easy.timeout(probe_timeout(!use_get))?;
         easy.follow_location(false)?;
-        easy.http_headers(build_headers(request, &url, &original_origin, None)?)?;
+        easy.http_headers(build_headers(request, &url, &credential_origin, None)?)?;
         let response = Rc::new(RefCell::new(ResponseHeaders::default()));
         let callback = response.clone();
         let result = {
@@ -5057,7 +5069,7 @@ fn probe_http(
         };
         return Ok(RemoteInfo {
             url,
-            credential_origin: original_origin,
+            credential_origin,
             total,
             etag: headers.etag,
             last_modified: headers.last_modified,
@@ -5068,6 +5080,7 @@ fn probe_http(
             refuse_page: redirects > 0,
             job_name: None,
             repr_digest: headers.repr_digest.as_deref().and_then(digest::repr_sha256),
+            expired: None,
         });
     }
 }
@@ -5117,6 +5130,7 @@ fn probe_ftp(
         refuse_page: false,
         job_name: None,
         repr_digest: None,
+        expired: None,
     })
 }
 
@@ -5216,6 +5230,61 @@ fn lost_to_expiry(error: &anyhow::Error) -> bool {
     })
 }
 
+/// The address that is asked for a fresh one when the address of the file expires: the one whose
+/// redirects led the browser to the address of the request, or else the address of the request.
+fn renewal_address(request: &AddRequest) -> Result<Url> {
+    request
+        .original_url
+        .as_deref()
+        .and_then(|original| validate_source_url(original).ok())
+        .filter(|original| matches!(original.scheme(), "http" | "https"))
+        .map_or_else(|| validate_source_url(&request.url), Ok)
+}
+
+/// Probes `url`, the address of the request. When it has expired (`lost_to_expiry`), as it can have
+/// before a job starts or resumes, the renewal address is probed instead. The refusal stands when
+/// that leads to a web page or to no usable address.
+fn probe_source(
+    request: &AddRequest,
+    url: Url,
+    control: &TransferControl,
+    network: &NetworkGovernor,
+) -> Result<RemoteInfo> {
+    let original = renewal_address(request)?;
+    let refusal = match probe_http(request, url.clone(), control, network) {
+        Err(error) if original != url && lost_to_expiry(&error) => error,
+        probed => return probed,
+    };
+    let fresh = probe_original(request, &original, &url, control, network)
+        .filter(|fresh| !is_web_page(fresh.content_type.as_deref(), fresh.attachment));
+    match fresh {
+        Some(fresh) => Ok(RemoteInfo {
+            refuse_page: true,
+            expired: http_status(&refusal),
+            ..fresh
+        }),
+        None if control.stop_requested() => bail!(
+            "{}",
+            crate::i18n::ui("İndirme durduruldu", "Download stopped")
+        ),
+        None => Err(refusal),
+    }
+}
+
+/// What `original` leads to now that `failed` has expired; `None` when that cannot be told or is
+/// less secure than `failed`.
+fn probe_original(
+    request: &AddRequest,
+    original: &Url,
+    failed: &Url,
+    control: &TransferControl,
+    network: &NetworkGovernor,
+) -> Option<RemoteInfo> {
+    probe_http(request, original.clone(), control, network)
+        .ok()
+        .filter(|fresh| failed.scheme() != "https" || fresh.url.scheme() == "https")
+}
+
 /// Requests `original` once more after `failed`, an address that its redirects led to, stopped
 /// answering for the file (`lost_to_expiry`), and returns the fresh address its redirects lead to
 /// now. The fresh address is
@@ -5230,10 +5299,7 @@ fn refollow(
     control: &TransferControl,
     network: &NetworkGovernor,
 ) -> Option<Url> {
-    let fresh = probe_http(request, original.clone(), control, network).ok()?;
-    if failed.scheme() == "https" && fresh.url.scheme() != "https" {
-        return None;
-    }
+    let fresh = probe_original(request, original, failed, control, network)?;
     // Bytes are already on disk, so the response itself has to vouch for them, whatever the
     // record was vouched by when the transfer began.
     let candidate = RemoteInfo {
@@ -6908,6 +6974,7 @@ mod tests {
             refuse_page: false,
             job_name: None,
             repr_digest: None,
+            expired: None,
         }
     }
 
