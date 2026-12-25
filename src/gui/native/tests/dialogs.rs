@@ -655,7 +655,11 @@ fn use_existing_answers_the_browser_with_the_download_that_is_there() {
         assert!(status.found);
         assert_eq!(status.state, Some(there.state));
         assert_eq!(status.request_id, "from-the-browser");
-        assert_eq!(hand_over().job_ids, [there.id.clone()], "sent once more");
+        assert_eq!(
+            hand_over().job_ids,
+            std::slice::from_ref(&there.id),
+            "sent once more"
+        );
         assert!(app.browser_ask().is_none(), "it is not asked again");
         for window in job_windows(&there.id) {
             DestroyWindow(window);

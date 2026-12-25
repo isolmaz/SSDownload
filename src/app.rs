@@ -2511,7 +2511,7 @@ mod tests {
         assert_eq!(waiting(), None);
         assert_eq!(status("same").state, Some(there.state));
         let again = hand_over("same", DownloadKind::File).unwrap();
-        assert_eq!(again.job_ids, [there.id.clone()]);
+        assert_eq!(again.job_ids, std::slice::from_ref(&there.id));
         assert_eq!(waiting(), None);
         app.dispatch(Action::RemoveJobs {
             ids: vec![there.id],
