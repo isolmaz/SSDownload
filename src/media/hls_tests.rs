@@ -6,7 +6,10 @@ use super::*;
 use std::{
     io::{BufRead, BufReader, Write},
     net::{TcpListener, TcpStream},
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc, Mutex,
+    },
     thread,
 };
 
@@ -373,6 +376,12 @@ impl Fixture {
 }
 
 impl Server {
+    /// How many requests for a segment came in.
+    fn served_segments(&self) -> usize {
+        let requests = self.requests.lock().unwrap();
+        requests.iter().filter(|name| name.ends_with(".ts")).count()
+    }
+
     fn serve(&self, stream: TcpStream) {
         let mut reader = BufReader::new(stream.try_clone().unwrap());
         let mut writer = stream;
@@ -2719,9 +2728,10 @@ fn a_speed_limit_holds_for_all_segments_together_and_changes_without_a_new_run()
 }
 
 /// Turns the fixture's address into a live playlist that lists the last eight segments and moves
-/// on by one every second. It is gone for two seconds before each segment in `gone_before`, and
-/// after the last segment it says that the stream has ended.
-fn broadcast(fixture: &Fixture, segments: usize, gone_before: &'static [usize]) {
+/// on by one every second. Once `gone_after` segments have been requested it is gone for four
+/// seconds, longer than FFmpeg waits before it reads the playlist again, and after the last segment
+/// it says that the stream has ended.
+fn broadcast(fixture: &Fixture, segments: usize, gone_after: Arc<AtomicUsize>) {
     let site = fixture.server.site.clone();
     let publish = move |last: usize| {
         let first = last.saturating_sub(7);
@@ -2742,13 +2752,14 @@ fn broadcast(fixture: &Fixture, segments: usize, gone_before: &'static [usize]) 
         }
     };
     publish(3);
-    let site = fixture.server.site.clone();
+    let server = Arc::clone(&fixture.server);
     thread::spawn(move || {
         for last in 4..segments {
             thread::sleep(Duration::from_secs(1));
-            if gone_before.contains(&last) {
-                let _ = fs::remove_file(site.join("master.m3u8"));
-                thread::sleep(Duration::from_secs(2));
+            if server.served_segments() >= gone_after.load(Ordering::Relaxed) {
+                gone_after.store(usize::MAX, Ordering::Relaxed);
+                fs::remove_file(server.site.join("master.m3u8")).unwrap();
+                thread::sleep(Duration::from_secs(4));
             }
             publish(last);
         }
@@ -2790,17 +2801,19 @@ fn record(
 #[ignore = "needs the installed media tools; run explicitly"]
 fn a_live_recording_holds_every_run_after_a_pause_and_a_break_of_its_source() {
     let fixture = Fixture::new(Source {
-        video_seconds: 90,
+        video_seconds: 110,
         muxed: true,
         deep_folder: true,
         ..Source::default()
     });
-    broadcast(&fixture, 45, &[28]);
+    let gone_after = Arc::new(AtomicUsize::new(usize::MAX));
+    broadcast(&fixture, 55, Arc::clone(&gone_after));
     let control = TransferControl::default();
     pause_after(&fixture, &control, 12);
     let paused = record(&fixture, DownloadKind::Video, &control).unwrap_err();
     assert!(format!("{paused:#}").contains("SSD-TRF-009"), "{paused:#}");
 
+    gone_after.store(fixture.server.served_segments() + 5, Ordering::Relaxed);
     let result = record(&fixture, DownloadKind::Video, &TransferControl::default()).unwrap();
 
     let warning = result.warning.expect("a warning that names the gaps");
@@ -2813,7 +2826,7 @@ fn a_live_recording_holds_every_run_after_a_pause_and_a_break_of_its_source() {
     let segments = requested_segments(&fixture) as f64;
     let seconds = fixture.stream_seconds(&result.path, "video");
     assert!(
-        seconds >= segments * 2.0 - 8.0 && seconds <= 100.0,
+        seconds >= segments * 2.0 - 8.0 && seconds <= 120.0,
         "{seconds} s of {segments} requested segments"
     );
     assert!(segments >= 24.0, "{segments} requested segments");
@@ -2827,7 +2840,7 @@ fn a_live_audio_recording_that_is_finished_early_is_converted_and_kept() {
         muxed: true,
         ..Source::default()
     });
-    broadcast(&fixture, 40, &[]);
+    broadcast(&fixture, 40, Arc::new(AtomicUsize::new(usize::MAX)));
     let control = TransferControl::default();
     let (server, finishing) = (Arc::clone(&fixture.server), control.clone());
     thread::spawn(move || {
@@ -3172,7 +3185,7 @@ fn a_playlist_is_published_with_the_recording_of_a_channel_that_is_gone() {
         muxed: true,
         ..Source::default()
     });
-    broadcast(&fixture, 20, &[]);
+    broadcast(&fixture, 20, Arc::new(AtomicUsize::new(usize::MAX)));
     let site = fixture.server.site.clone();
     let clip = "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:2\n\
                 #EXTINF:2.0,\nm0.ts\n#EXTINF:2.0,\nm1.ts\n#EXTINF:2.0,\nm2.ts\n#EXT-X-ENDLIST\n";
