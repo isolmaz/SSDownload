@@ -590,6 +590,7 @@ fn attempt(
         .as_deref()
         .filter(|_| request.playlist);
     let mut entries = Entries::new();
+    let mut ids = EntryIds::new();
     let (mut info, source_capture, selector, failure_stages, from_start, mut live_run, tags) =
         if let Some((pinned, evidence)) = load_pinned_source_for_request(output, request)? {
             let info = media_info_from_json(&pinned.inspection)?;
@@ -678,6 +679,7 @@ fn attempt(
                 capture_media_source(request, &inspection, &info, &selector, control, network)?;
             if request.playlist {
                 entries = entry_infos(&inspection);
+                ids = entry_ids(&inspection);
             }
             let tags = tags_of(request, &inspection);
             let mut live_run = (info.is_live || earlier.is_some())
@@ -759,6 +761,9 @@ fn attempt(
     }
     if let Some(pinned) = source_capture.pinned.as_ref() {
         output_plan.install_pinned_source(pinned)?;
+    }
+    if request.playlist {
+        follow_entries(&output_plan.workspace, &entries, &ids)?;
     }
     let ended = match (&mut live_run, &earlier) {
         (Some(run), Some((last, _))) if request.playlist => {
@@ -1270,6 +1275,16 @@ fn attempt(
         }
     }
 
+    if request.playlist {
+        // The tool knows nothing of the entries it finished before the list lost them.
+        let recorded = live_run.as_ref().map(|run| run.entries.clone());
+        let mut lost = finished_entries(&output_plan.workspace, &recorded.unwrap_or_default())?;
+        lost.retain(|path| {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            !entries.contains_key(entry_of(&name))
+        });
+        completed_files.extend(lost);
+    }
     let mut warnings = Vec::new();
     if let Some(run) = &live_run {
         let bytes = recorded_bytes(&output_plan.workspace, request.playlist);
@@ -1327,8 +1342,11 @@ fn publish_recording(
         playlist,
     )));
     let mut files = HashSet::new();
+    let mut entries = Entries::new();
     if playlist {
         files.extend(finished_entries(&plan.workspace, &run.entries)?);
+        let numbers = recorded_ids(&plan.workspace).into_keys();
+        entries.extend(numbers.map(|number| (number, None)));
     }
     let mut last = None;
     let mut warnings = join_recording(job, &plan, run, &mut files, &mut last)?;
@@ -1341,6 +1359,7 @@ fn publish_recording(
         files,
         last,
         warnings,
+        entries,
         recorded: run.entries.clone(),
         tags,
         ..Finished::default()

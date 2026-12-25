@@ -145,6 +145,17 @@ impl FragmentRecord {
         }
     }
 
+    /// Drops every recorded point. The names they are recorded under are about to belong to other
+    /// streams.
+    pub(super) fn forget(workspace: &Path) -> Result<()> {
+        let mut record = Self::open(workspace, false);
+        if record.streams.is_empty() {
+            return Ok(());
+        }
+        record.streams.clear();
+        record.save()
+    }
+
     fn save(&self) -> Result<()> {
         crate::recovery::atomic_write(
             &self.workspace.join(RECORD_FILE),
@@ -254,6 +265,7 @@ impl FragmentRecord {
                 unfinished.insert(stream.to_owned());
             }
         }
+        let recordings = LiveRun::recorded_entries(&self.workspace);
         let (mut files, mut bytes) = (0, 0);
         for stream in unfinished {
             let part = self.workspace.join(format!("{stream}.part"));
@@ -276,8 +288,10 @@ impl FragmentRecord {
             }
             self.streams.remove(&stream);
             // Without its `.part` the stream was given its name, but nothing says that the file
-            // reached the disk.
-            for path in [part, state, self.workspace.join(&stream)] {
+            // reached the disk. A recording is kept all the same.
+            let named = self.workspace.join(&stream);
+            let named = (!recordings.contains(entry_of(&stream))).then_some(named);
+            for path in [part, state].into_iter().chain(named) {
                 if let Ok(discarded) = fs::metadata(&path) {
                     fs::remove_file(&path)?;
                     files += 1;

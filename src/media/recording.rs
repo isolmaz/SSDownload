@@ -48,6 +48,9 @@ pub(super) struct LiveRun {
     /// The playlist entries recorded live, by the number the names of their files start with; the
     /// empty text stands for the one stream of any other job.
     pub(super) entries: BTreeSet<String>,
+    /// What identifies those playlist entries.
+    #[serde(skip_serializing_if = "EntryIds::is_empty")]
+    ids: EntryIds,
     /// What the source says for the finished file, sealed because it names addresses. Empty where
     /// nothing is to be written into it.
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -64,14 +67,16 @@ impl LiveRun {
         inspection: &Value,
         playlist: bool,
     ) -> Self {
-        let entries = if playlist {
-            playlist_entries(inspection)
+        let mut entries = BTreeSet::from([String::new()]);
+        let mut ids = EntryIds::new();
+        if playlist {
+            entries = playlist_entries(inspection)
                 .filter(|(_, entry)| live_value(entry))
                 .map(|(number, _)| number)
-                .collect()
-        } else {
-            BTreeSet::from([String::new()])
-        };
+                .collect();
+            ids = entry_ids(inspection);
+            ids.retain(|number, _| entries.contains(number));
+        }
         Self {
             info: MediaInfo {
                 webpage_url: String::new(),
@@ -81,6 +86,7 @@ impl LiveRun {
             },
             from_start,
             entries,
+            ids,
             ..Self::default()
         }
     }
@@ -102,7 +108,28 @@ impl LiveRun {
 
     fn read(workspace: &Path) -> Option<Self> {
         let record = fs::read(workspace.join(LIVE_RUN_FILE)).ok()?;
-        serde_json::from_slice(&record).ok()
+        let mut run: Self = serde_json::from_slice(&record).ok()?;
+        // The files of an entry follow it to another number, and so does what is recorded of it.
+        let now = recorded_ids(workspace);
+        let place = |number: &String, id: &String| {
+            let mut listed = now.iter().filter(|(_, entry)| *entry == id);
+            match now.get(number) == Some(id) {
+                true => number.clone(),
+                false => listed.next().map_or(number, |(place, _)| place).clone(),
+            }
+        };
+        let ids = run.ids.iter();
+        let places = ids.map(|(number, id)| (number.clone(), place(number, id)));
+        let places = places.collect::<BTreeMap<_, _>>();
+        if places.iter().any(|(number, place)| number != place) {
+            let place = |number: &String| places.get(number).unwrap_or(number).clone();
+            run.entries = run.entries.iter().map(place).collect();
+            let ids = run.ids.iter();
+            run.ids = ids.map(|(number, id)| (place(number), id.clone())).collect();
+            // The texts are kept by number.
+            run.tags = String::new();
+        }
+        Some(run)
     }
 
     /// The entries the last live run recorded.
@@ -173,9 +200,9 @@ impl LiveRun {
     /// more, and returns them: their recordings are over, and a download of such an entry would
     /// write to the same names.
     pub(super) fn end_recordings(&mut self, workspace: &Path) -> Result<BTreeSet<String>> {
-        let earlier = Self::recorded_entries(workspace);
+        let earlier = Self::read(workspace).unwrap_or_default();
         let mut recorded = recorded_files(workspace, true)?;
-        recorded.retain(|name| earlier.contains(entry_of(name)));
+        recorded.retain(|name| earlier.entries.contains(entry_of(name)));
         let names = file_names(workspace)?;
         let aside = names.iter().filter_map(|name| set_aside_name(name));
         let ended = recorded
@@ -186,6 +213,9 @@ impl LiveRun {
             .filter(|entry| !self.entries.contains(entry))
             .collect::<BTreeSet<_>>();
         self.entries.extend(ended.iter().cloned());
+        let ids = earlier.ids.into_iter();
+        self.ids
+            .extend(ids.filter(|(number, _)| ended.contains(number)));
         Ok(ended)
     }
 
@@ -260,7 +290,7 @@ pub(super) fn recorded_files(workspace: &Path, playlist: bool) -> Result<Vec<Str
 
 /// The run, whether it started at the beginning of the stream, and the tool's own name of a file
 /// that is set aside.
-fn set_aside_name(name: &str) -> Option<(u32, bool, &str)> {
+pub(super) fn set_aside_name(name: &str) -> Option<(u32, bool, &str)> {
     let (number, rest) = name.strip_prefix(SET_ASIDE_PREFIX)?.split_once('-')?;
     let (start, original) = rest.split_once('-')?;
     let from_start = match start {
@@ -277,7 +307,7 @@ pub(super) fn is_set_aside(path: &Path) -> bool {
         .is_some_and(|name| set_aside_name(name).is_some())
 }
 
-fn name_set_aside(number: u32, from_start: bool, original: &str) -> String {
+pub(super) fn name_set_aside(number: u32, from_start: bool, original: &str) -> String {
     let start = if from_start { "start" } else { "now" };
     format!("{SET_ASIDE_PREFIX}{number:03}-{start}-{original}")
 }
