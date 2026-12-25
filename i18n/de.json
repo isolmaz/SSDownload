@@ -1871,5 +1871,6 @@
   "Unfinished downloads and recordings are deleted in either case. To keep a recording, finish it first.": "Unfertige Downloads und Aufnahmen werden in beiden Fällen gelöscht. Um eine Aufnahme zu behalten, beenden Sie sie zuerst.",
   "Cancel the download \"{name}\"?\n\nUnfinished files are deleted, recordings included; finished output is kept.": "Download „{name}“ abbrechen?\n\nUnfertige Dateien werden gelöscht, auch Aufnahmen; die fertige Ausgabe bleibt erhalten.",
   "The stream ended while nothing was being recorded; the file holds what was recorded until then": "Der Stream endete, während nichts aufgenommen wurde; die Datei enthält, was bis dahin aufgenommen wurde",
-  "These playlist items did not pass the check and were saved as they are: {0}": "Diese Playlist-Einträge haben die Prüfung nicht bestanden und wurden unverändert gespeichert: {0}"
+  "These playlist items did not pass the check and were saved as they are: {0}": "Diese Playlist-Einträge haben die Prüfung nicht bestanden und wurden unverändert gespeichert: {0}",
+  "What was recorded is kept: “Finish live recording and keep it” saves it without asking the source.": "Das Aufgenommene ist noch da: „Live-Aufnahme beenden und behalten“ speichert es, ohne die Quelle abzufragen."
 }

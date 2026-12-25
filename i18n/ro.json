@@ -1871,5 +1871,6 @@
   "Unfinished downloads and recordings are deleted in either case. To keep a recording, finish it first.": "Descărcările și înregistrările neterminate sunt șterse în ambele cazuri. Pentru a păstra o înregistrare, încheiați-o mai întâi.",
   "Cancel the download \"{name}\"?\n\nUnfinished files are deleted, recordings included; finished output is kept.": "Anulați descărcarea „{name}”?\n\nFișierele neterminate sunt șterse, inclusiv înregistrările; rezultatul finalizat este păstrat.",
   "The stream ended while nothing was being recorded; the file holds what was recorded until then": "Transmisia s-a încheiat în timp ce nu se înregistra nimic; fișierul conține ce s-a înregistrat până atunci",
-  "These playlist items did not pass the check and were saved as they are: {0}": "Aceste elemente din playlist nu au trecut verificarea și au fost salvate așa cum sunt: {0}"
+  "These playlist items did not pass the check and were saved as they are: {0}": "Aceste elemente din playlist nu au trecut verificarea și au fost salvate așa cum sunt: {0}",
+  "What was recorded is kept: “Finish live recording and keep it” saves it without asking the source.": "Ce s-a înregistrat este păstrat: „Încheiați înregistrarea live și păstrați-o” îl salvează fără a interoga sursa."
 }

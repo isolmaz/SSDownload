@@ -1871,5 +1871,6 @@
   "Unfinished downloads and recordings are deleted in either case. To keep a recording, finish it first.": "Unduhan dan rekaman yang belum selesai dihapus dalam kedua kasus. Untuk menyimpan rekaman, selesaikan dahulu.",
   "Cancel the download \"{name}\"?\n\nUnfinished files are deleted, recordings included; finished output is kept.": "Batalkan unduhan \"{name}\"?\n\nFile yang belum selesai dihapus, termasuk rekaman; keluaran yang selesai dipertahankan.",
   "The stream ended while nothing was being recorded; the file holds what was recorded until then": "Siaran berakhir saat tidak ada yang sedang direkam; file berisi rekaman hingga saat itu",
-  "These playlist items did not pass the check and were saved as they are: {0}": "Item playlist ini tidak lolos pemeriksaan dan disimpan apa adanya: {0}"
+  "These playlist items did not pass the check and were saved as they are: {0}": "Item playlist ini tidak lolos pemeriksaan dan disimpan apa adanya: {0}",
+  "What was recorded is kept: “Finish live recording and keep it” saves it without asking the source.": "Hasil rekaman tetap ada: “Selesaikan rekaman langsung dan simpan” menyimpannya tanpa menghubungi sumber."
 }
