@@ -255,6 +255,10 @@ impl SourceInfoLease {
                 "The verified media source bundle is corrupt",
             ))?;
         reject_file_urls(&source.inspection)?;
+        let mut manifests = source.manifests.iter();
+        if manifests.any(|manifest| hides_addresses(&manifest.body)) {
+            return Err(file_address());
+        }
         let root = crate::paths::cookie_jar_dir()?
             .join(format!("{PINNED_LEASE_PREFIX}{}", uuid::Uuid::new_v4()));
         fs::create_dir(&root)?;
@@ -338,15 +342,9 @@ pub(super) fn reject_file_urls(document: &Value) -> Result<()> {
                 if matches!(
                     key.as_str(),
                     "url" | "manifest_url" | "fragment_base_url" | "path"
-                ) && field
-                    .as_str()
-                    .and_then(|value| Url::parse(value).ok())
-                    .is_some_and(|url| url.scheme() == "file")
+                ) && field.as_str().is_some_and(names_a_file)
                 {
-                    bail!(crate::i18n::ui(
-                        "Medya kaynağı yerel dosya veya ağ paylaşımı adresi içeriyor; güvenlik için indirilmedi",
-                        "The media source lists a local file or network share address; it was not downloaded for safety"
-                    ));
+                    return Err(file_address());
                 }
                 reject_file_urls(field)?;
             }
@@ -359,6 +357,33 @@ pub(super) fn reject_file_urls(document: &Value) -> Result<()> {
         _ => {}
     }
     Ok(())
+}
+
+/// Whether a media tool finds a file or a network share at `address`, or something that can be one:
+/// some protocols of FFmpeg open another address, as `concat:file://host/share/x` does.
+fn names_a_file(address: &str) -> bool {
+    const FILES: [&str; 8] = [
+        "file", "async", "cache", "concat", "concatf", "crypto", "hls", "subfile",
+    ];
+    match Url::parse(address) {
+        // A scheme of one letter is a drive.
+        Ok(url) => {
+            let mut schemes = url.scheme().split('+');
+            schemes.any(|scheme| scheme.len() == 1 || FILES.contains(&scheme))
+        }
+        Err(_) => {
+            let address = address.trim_start();
+            let options = address.get(..8).unwrap_or_default();
+            address.starts_with(r"\\") || options.eq_ignore_ascii_case("subfile,")
+        }
+    }
+}
+
+fn file_address() -> anyhow::Error {
+    anyhow!(crate::i18n::ui(
+        "Medya kaynağı yerel dosya veya ağ paylaşımı adresi içeriyor; güvenlik için indirilmedi",
+        "The media source lists a local file or network share address; it was not downloaded for safety"
+    ))
 }
 
 pub(super) fn replace_marker(value: &mut Value, marker: &str, replacement: &str) {

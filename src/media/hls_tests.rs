@@ -3317,7 +3317,7 @@ fn the_tool_opens_no_file_that_a_download_only_names() {
         });
         fs::write(&info, document.to_string()).unwrap();
         let mut args = common_args(&tools.deno, &tools.ffmpeg, plugins, false);
-        args.extend(tool_format_options());
+        args.extend(tool_format_options(Some(&manifests)));
         args.extend(load_info_args(&info, protocol == "m3u8"));
         args.extend(options.iter().map(|option| option.to_string()));
         let template = output.join("out.%(ext)s").to_string_lossy().into_owned();
@@ -3339,6 +3339,15 @@ fn the_tool_opens_no_file_that_a_download_only_names() {
         download(plugins, &manifest, "m3u8", &[]),
         (true, files(&["out.mp4"]))
     );
+    // A file of this computer that is no manifest of the app, as FFmpeg would open it.
+    let other = Url::from_file_path(&named).unwrap();
+    for address in [other.to_string(), format!("concat:{other}")] {
+        assert_eq!(
+            download(plugins, &address, "m3u8", &[]),
+            (false, files(&[])),
+            "{address}"
+        );
+    }
     assert_eq!(
         download(plugins, &address("text.mp4"), "http", &audio),
         (false, files(&["out.mp4"]))

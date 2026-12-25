@@ -3421,6 +3421,78 @@ fn the_recorded_source_gives_the_tool_no_page_and_every_position_of_its_segments
     );
 }
 
+/// The media tools read more addresses in a playlist than the app writes there, and may open the
+/// ones of files in a recorded one.
+#[test]
+fn a_playlist_that_hides_an_address_from_the_app_is_not_recorded_or_given_to_the_tool() {
+    const SHARE: &str = "file:////attacker/share/a.ts";
+    let playlist = |tag: &str| format!("#EXTM3U\n{tag}\n#EXTINF:2,\n0.ts\n#EXT-X-ENDLIST\n");
+    let hidden = [
+        format!("#EXT-X-KEY:METHOD=AES-128,URI={SHARE}"),
+        format!("#EXT-X-MAP:URI={SHARE},BYTERANGE=\"9@0\""),
+        format!("#EXT-X-KEY:METHOD=\"x,URI=\",A=1,URI={SHARE},B=\"\""),
+        format!("#EXTINF:2,\r{SHARE}"),
+        format!("#EXTINF:2,\u{2028}{SHARE}"),
+        format!("#EXTINF:2,\0{SHARE}"),
+        "#a\r#EXT-X-STREAM-INF:BANDWIDTH=1\rhttps://cdn.example/other.m3u8".into(),
+    ];
+    let recorded = |tag: &str| {
+        let server = crate::test_http::Server::start(crate::test_http::Config {
+            documents: vec![crate::test_http::Document {
+                path: "/film.m3u8".into(),
+                status: 200,
+                headers: vec!["Content-Type: application/vnd.apple.mpegurl".into()],
+                body: playlist(tag).into_bytes(),
+                unframed: false,
+            }],
+            ..crate::test_http::Config::default()
+        });
+        let inspection = json!({"id": "film", "duration": 4.0, "formats": [{
+            "format_id": "hls", "url": server.url("/film.m3u8"), "protocol": "m3u8_native",
+            "ext": "mp4", "vcodec": "avc1.64001f", "acodec": "mp4a.40.2",
+        }]});
+        let request = AddRequest {
+            url: server.url("/film.m3u8"),
+            ..hls_request()
+        };
+        let captured = capture_media_source(
+            &request,
+            &inspection,
+            &media_info_from_json(&inspection).unwrap(),
+            "hls",
+            &TransferControl::default(),
+            &NetworkGovernor::new(2),
+        );
+        captured.unwrap().pinned
+    };
+    let given = |body: String| {
+        let folder = crate::test_http::TempDir::new("pinned-hidden");
+        let plan = OutputPlan::new(&folder.0.join("film"), &hls_request(), None).unwrap();
+        plan.install_pinned_source(&PinnedMediaSource {
+            inspection: json!({"id": "film", "formats": [{
+                "format_id": "hls", "url": "ssdownload-pinned-manifest:0",
+            }]}),
+            manifests: vec![PinnedManifest {
+                marker: "ssdownload-pinned-manifest:0".into(),
+                body,
+            }],
+            dash_formats: Vec::new(),
+        })
+        .unwrap();
+        SourceInfoLease::from_pinned_workspace(&plan.workspace)
+    };
+    let base = Url::parse("https://cdn.example/film.m3u8").unwrap();
+    for tag in &hidden {
+        assert!(recorded(tag).is_none(), "{tag:?}");
+        // An earlier version has recorded it.
+        let body = absolutize_hls_manifest(&playlist(tag), &base).unwrap();
+        assert!(given(body).is_err(), "{tag:?}");
+    }
+    let plain = "#EXT-X-KEY:METHOD=AES-128,URI=\"key\"\n#EXT-X-MAP:URI=\"init.mp4\"";
+    let body = recorded(plain).unwrap().manifests.remove(0).body;
+    assert!(given(body).is_ok());
+}
+
 #[test]
 fn an_extractor_document_cannot_name_a_file_or_a_network_share() {
     let hostile = [
@@ -3437,10 +3509,23 @@ fn an_extractor_document_cannot_name_a_file_or_a_network_share() {
     for document in &hostile {
         assert!(reject_file_urls(document).is_err(), "{document}");
     }
+    for address in [
+        "concat:file://attacker/share/a.ts|b.ts",
+        r"CONCAT:\\attacker\share\a.ts",
+        "crypto+file://attacker/share/a.ts",
+        "cache:file://attacker/share/a.ts",
+        "subfile,,start,0,end,0,,:file://attacker/share/a.ts",
+        r"\\attacker\share\a.ts",
+        r"C:\Users\x\secret.ts",
+    ] {
+        let document = json!({"formats": [{"format_id": "a", "url": address}]});
+        assert!(reject_file_urls(&document).is_err(), "{address}");
+    }
     let fine = json!({"webpage_url": "https://example.test/watch", "formats": [
         {"format_id": "a", "url": "https://cdn.example/a.m3u8", "manifest_url": "https://cdn.example/m.m3u8",
          "fragments": [{"url": "https://cdn.example/1.ts"}, {"path": "2.ts"}]},
         {"format_id": "pinned", "url": "ssdownload-pinned-manifest:0"},
+        {"format_id": "live", "url": "rtmp://cdn.example/live"},
         {"format_id": "inline", "url": "data:application/vnd.apple.mpegurl;base64,I0VYVE0zVQ=="}
     ], "subtitles": {"en": [{"ext": "vtt", "url": "https://cdn.example/en.vtt"}]}});
     reject_file_urls(&fine).unwrap();
@@ -4136,12 +4221,20 @@ fn the_tool_is_told_which_formats_its_own_ffmpeg_may_read() {
     let job = (scripted, request, output);
     assert!(start_scripted(&job).is_err(), "the scripted download fails");
     let args = fs::read_to_string(job.0.root.join("args.txt")).unwrap();
-    let options = format!(
-        "SSDownloadFormats:when=playlist;manifests={PINNED_LEASE_PREFIX};formats={MEDIA_FORMATS}"
-    );
+    let options = format!("SSDownloadFormats:when=playlist;formats={MEDIA_FORMATS}");
     assert!(args.contains("--use-postprocessor"), "{args}");
     assert!(args.contains(&options), "{args}");
     assert!(args.contains("--plugin-dirs"), "{args}");
+    assert!(!args.contains("manifests="), "{args}");
+
+    // The folder is named whole: any other computer can have one whose name starts alike.
+    let folder = Path::new(r"C:\Local; Files\ssdownload-pinned-source-1");
+    let [_, options] = tool_format_options(Some(folder));
+    let (_, address) = options.rsplit_once(";manifests=").unwrap();
+    assert_eq!(
+        hex::decode(address).unwrap(),
+        b"file:///C:/Local;%20Files/ssdownload-pinned-source-1/"
+    );
 }
 
 /// This computer does not let ffprobe list the packets, which says nothing of missing segments.

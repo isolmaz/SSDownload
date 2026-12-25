@@ -895,7 +895,12 @@ fn attempt(
         base_args.push("--abort-on-unavailable-fragments".into());
     }
     base_args.extend(marker_args());
-    base_args.extend(tool_format_options());
+    let manifests = source_info
+        .as_ref()
+        .filter(|_| source_capture.pinned.is_some());
+    base_args.extend(tool_format_options(
+        manifests.map(|lease| lease.root.as_path()),
+    ));
     base_args.extend([
         "--format".into(),
         selector,

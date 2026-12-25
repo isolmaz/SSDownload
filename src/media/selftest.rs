@@ -67,7 +67,7 @@ fn check_tools(tools: &tools::VerifiedTools, scratch: &Path, run: &mut Run) -> R
     args.extend(load_info_args(&info, true));
     args.extend(["--windows-filenames".into(), "--no-overwrites".into()]);
     args.extend(marker_args());
-    args.extend(tool_format_options());
+    args.extend(tool_format_options(Some(scratch)));
     args.extend([
         "--format".into(),
         "v+a".into(),
