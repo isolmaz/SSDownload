@@ -769,6 +769,7 @@ impl App {
                         ),
                         add_status: true,
                         page_links: true,
+                        cross_site_partitions: true,
                         completed_jobs: snapshot
                             .jobs
                             .iter()
@@ -3158,6 +3159,7 @@ mod tests {
             serde_json::to_value(&capabilities).unwrap()["add_status"],
             true
         );
+        assert!(capabilities.cross_site_partitions);
         // The released extension accepts exactly this pair; an additive field needs no new one.
         assert_eq!(
             (capabilities.protocol, capabilities.capability_version),
@@ -3420,6 +3422,7 @@ mod tests {
             expires: None,
             store_id: Some("SENSITIVE-COOKIE-STORE".into()),
             partition_key: Some("https://sensitive.example.invalid".into()),
+            partition_cross_site: false,
         }];
         job.request.external_subtitles = vec![ExternalSubtitle {
             url: "https://example.invalid/subtitle?token=SENSITIVE-SUBTITLE".into(),

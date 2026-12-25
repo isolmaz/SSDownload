@@ -1087,6 +1087,9 @@ fn validate_http_url(value: &str) -> Result<()> {
     Ok(())
 }
 
+/// The request headers a browser may hand over, in lower case.
+pub(crate) const BROWSER_HEADERS: [&str; 4] = ["user-agent", "accept", "accept-language", "origin"];
+
 fn validate_browser_headers(headers: &std::collections::BTreeMap<String, String>) -> Result<()> {
     if headers.len() > 16
         || headers
@@ -1103,10 +1106,9 @@ fn validate_browser_headers(headers: &std::collections::BTreeMap<String, String>
             )
         );
     }
-    const ALLOWED_HEADERS: &[&str] = &["user-agent", "accept", "accept-language", "origin"];
     if headers
         .keys()
-        .any(|name| !ALLOWED_HEADERS.contains(&name.to_ascii_lowercase().as_str()))
+        .any(|name| !BROWSER_HEADERS.contains(&name.to_ascii_lowercase().as_str()))
     {
         crate::bail_code!(crate::error_codes::BRG_004);
     }

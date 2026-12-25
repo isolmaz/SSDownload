@@ -143,6 +143,10 @@ pub struct ScopedCookie {
     pub expires: Option<f64>,
     pub store_id: Option<String>,
     pub partition_key: Option<String>,
+    /// The partition is that of a frame with a cross-site ancestor below the site in
+    /// `partition_key`, another one than the site's own.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub partition_cross_site: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -1089,6 +1093,9 @@ pub struct Capabilities {
     /// The app takes `page_links`. Absent from an app that predates the action.
     #[serde(default)]
     pub page_links: bool,
+    /// The app knows `ScopedCookie::partition_cross_site`. Absent from an app that predates it.
+    #[serde(default)]
+    pub cross_site_partitions: bool,
     /// Number of completed jobs in the queue; the extension badges an increase.
     #[serde(default)]
     pub completed_jobs: u64,

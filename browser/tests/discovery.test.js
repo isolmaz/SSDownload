@@ -169,6 +169,99 @@ test("the popup says that the page plays protected media", async () => {
   assert.match((await h.openPopup()).status(), /does not support DRM-protected streams/);
 });
 
+// ---- the lines for the app's log
+
+const logged = h => h.calls("log").flatMap(({ request }) => request.events.map(({ event }) => event));
+const FILE = { url: "https://files.example/film.mkv" };
+async function handSomethingOver(h) {
+  await h.click(h.entry("Download link with SSDownload"), { linkUrl: "https://files.example/a.zip" });
+  await h.downloads.start(FILE);
+  await h.advance(6000);
+}
+
+test("in Firefox no log line leaves the browser without the permission for technical data, and nothing else is missing", async () => {
+  const allowed = await openBrowser({ firefox: true }), refused = await openBrowser({ firefox: true, technicalData: false });
+  for (const h of [allowed, refused]) await handSomethingOver(h);
+  assert.ok(logged(allowed).includes("ext.session") && logged(allowed).includes("ext.takeover.ok"));
+  assert.deepEqual(logged(refused), []);
+  const rest = h => h.nativeCalls().filter(({ type }) => type !== "log").map(({ type, request }) => [type, request?.url]);
+  assert.deepEqual(rest(refused), rest(allowed));
+  assert.equal(refused.adds().length, 2);
+});
+
+test("in Firefox the log follows a change of the permission at once", async () => {
+  const h = await openBrowser({ firefox: true });
+  await h.advance(6000);
+  const before = logged(h).length;
+  await h.click(h.entry("Download link with SSDownload"), { linkUrl: "https://files.example/a.zip" });
+  await h.allowTechnicalData(false);
+  await handSomethingOver(h);
+  assert.equal(logged(h).length, before, "not even a line that was waiting is sent");
+  await h.restart();
+  await h.advance(6000);
+  assert.equal(logged(h).length, before, "a new worker knows it too");
+  await h.allowTechnicalData(true);
+  await h.downloads.start(FILE);
+  await h.advance(6000);
+  assert.deepEqual(logged(h).slice(before), ["ext.takeover.ok"]);
+});
+
+test("in Firefox no log line is sent before the browser has told whether it may, nor one from between two changes", async () => {
+  let tell;
+  const h = await openBrowser({ firefox: true, technicalData: false, permissionsKnown: new Promise(resolve => { tell = resolve; }) });
+  await h.advance(6000);
+  assert.deepEqual(logged(h), []);
+  tell();
+  await h.settle();
+  await h.allowTechnicalData(true);
+  const link = () => h.click(h.entry("Download link with SSDownload"), { linkUrl: "https://files.example/a.zip" });
+  await link();
+  await h.allowTechnicalData(false);
+  await link();
+  await h.allowTechnicalData(true);
+  await h.advance(6000);
+  assert.deepEqual(logged(h), []);
+});
+
+test("Chrome asks for no data permission and keeps its log lines", async () => {
+  const h = await openBrowser({ technicalData: false });
+  await handSomethingOver(h);
+  assert.ok(logged(h).includes("ext.takeover.ok"));
+});
+
+// ---- subtitles
+
+for (const firefox of [false, true]) test(`the worker knows a subtitle by the request the document made (${firefox ? "Firefox" : "Chrome"})`, async () => {
+  const h = await openFilm({ firefox, tabs: [{ id: 7, url: PAGE, title: "Film", frames: [{ frameId: 2, url: "https://ads.example/" }] }] });
+  const known = async (url, frame = 0) => (await h.send({ channel: "ssdownload-content", event: "subtitle", url }, 7, frame))?.observed === true;
+  const url = "https://cdn.example/film.en.vtt";
+  assert.equal(await known(url), false);
+  await h.network({ url, mime: "text/vtt" });
+  assert.deepEqual([await known(url), await known(url, 2), await known(`${url}?other`)], [true, false, false]);
+});
+
+test("a blob player keeps the subtitle tracks that load after its film", async () => {
+  const h = await openFilm();
+  const tracks = [{ url: "https://cdn.example/film.en.vtt", language: "en", label: "English", kind: "subtitles" }, { url: "https://site.example/film.tr.vtt", language: "tr", label: "", kind: "captions" }];
+  await h.scan({ players: [player({ tracks })] });
+  await h.tile("1");
+  assert.deepEqual(h.handoffs().at(-1).external_subtitles.map(({ url }) => url), tracks.map(({ url }) => url));
+});
+
+const PRIVATE = ["http://localhost/a.vtt", "http://app.localhost:8080/a.vtt", "http://127.0.0.1/a.vtt", "http://0x7f.1/a.vtt", "http://10.0.0.1/a.vtt", "http://172.16.0.1/a.vtt",
+  "http://192.168.1.1/a.vtt", "http://169.254.169.254/a.vtt", "http://100.64.0.1/a.vtt", "http://0.0.0.0/a.vtt", "http://[::1]/a.vtt", "http://[::]/a.vtt", "http://[fd12::1]/a.vtt",
+  "http://[fe80::1]/a.vtt", "http://[::ffff:127.0.0.1]/a.vtt", "http://[64:ff9b::192.168.1.1]/a.vtt", "http://router/a.vtt", "http://nas.local./a.vtt"];
+const PUBLIC = ["https://cdn.example/a.vtt", "http://172.32.0.1/a.vtt", "http://192.0.3.1/a.vtt", "http://[2606:4700::1]/a.vtt", "http://[::ffff:8.8.8.8]/a.vtt", "https://local.example/a.vtt"];
+for (const [page, offered] of [[PAGE, PUBLIC], ["http://192.168.1.5/watch", [...PRIVATE, ...PUBLIC]], ["http://localhost:8080/watch", [...PRIVATE, ...PUBLIC]]]) {
+  test(`a page at ${new URL(page).host} names the subtitles it could load itself`, async () => {
+    const h = await openBrowser({ tabs: [{ id: 7, url: page, title: "Film" }] });
+    const film = "https://cdn.example/film.mp4", tracks = [...PRIVATE, ...PUBLIC].map(url => ({ url, language: "en", label: "", kind: "subtitles" }));
+    await h.scan({ players: [player({ urls: [film], tracks })], sources: [{ url: film, contentType: "video/mp4", playerId: "1" }] });
+    await h.tile("1");
+    assert.deepEqual(h.handoffs().at(-1).external_subtitles.map(({ url }) => url), offered.map(url => new URL(url).href));
+  });
+}
+
 // ---- session cookies
 
 test("the cookies of an embedded player's site are allowed by that site's name", async () => {

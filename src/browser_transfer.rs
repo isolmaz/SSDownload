@@ -398,15 +398,47 @@ fn digest_file(path: &Path) -> Result<String> {
 }
 /// The job's request as the extension receives it, with a transfer grant or a source-refresh
 /// ticket. The relay reads the address, the page and frame identity, the quality and track
-/// selection and the subtitle access; the cookies, the request headers, the page markup and
-/// the destination folder stay in the app.
+/// selection and the subtitle access; the cookies, the request headers, the page markup, the
+/// destination folder and every user name and password in an address stay in the app, and of a
+/// subtitle's headers all that a browser does not send itself.
 pub(crate) fn relay_request(request: &AddRequest) -> AddRequest {
     let mut request = request.clone();
     request.session_cookies.clear();
     request.headers.clear();
     request.page_html = None;
     request.directory = None;
+    remove_login(&mut request.url);
+    for address in [
+        &mut request.original_url,
+        &mut request.referer,
+        &mut request.page_url,
+        &mut request.top_page_url,
+    ] {
+        address.iter_mut().for_each(remove_login);
+    }
+    if let Some(identity) = &mut request.source_identity {
+        remove_login(&mut identity.page_url);
+    }
+    for subtitle in &mut request.external_subtitles {
+        remove_login(&mut subtitle.url);
+        subtitle.referer.iter_mut().for_each(remove_login);
+        subtitle.headers.retain(|name, _| {
+            crate::bridge::BROWSER_HEADERS.contains(&name.to_ascii_lowercase().as_str())
+        });
+    }
     request
+}
+/// Takes the user name and password out of an address; any other address stays as it is written.
+fn remove_login(address: &mut String) {
+    let Ok(mut url) = url::Url::parse(address) else {
+        return;
+    };
+    if url.username().is_empty() && url.password().is_none() {
+        return;
+    }
+    let _ = url.set_username("");
+    let _ = url.set_password(None);
+    *address = url.into();
 }
 fn response(state: &State, request: Option<Box<AddRequest>>) -> Response {
     Response {
@@ -1103,6 +1135,32 @@ mod tests {
         fields.insert("directory".into(), serde_json::Value::Null);
         fields.remove("page_html");
         assert_eq!(serde_json::to_value(relay_request(&job)).unwrap(), expected);
+    }
+
+    #[test]
+    fn the_copy_for_the_extension_carries_no_login_and_only_a_browsers_subtitle_headers() {
+        let mut job = job_request();
+        let plain = serde_json::to_value(relay_request(&job)).unwrap();
+        let with_login =
+            |address: &str| address.replacen("https://", "https://me:SECRET-PASSWORD@", 1);
+        job.url = with_login(&job.url);
+        for address in [
+            &mut job.original_url,
+            &mut job.referer,
+            &mut job.page_url,
+            &mut job.top_page_url,
+        ] {
+            *address = address.as_deref().map(with_login);
+        }
+        let identity = job.source_identity.as_mut().unwrap();
+        identity.page_url = with_login(&identity.page_url);
+        let subtitle = &mut job.external_subtitles[0];
+        subtitle.url = with_login(&subtitle.url);
+        subtitle.referer = subtitle.referer.as_deref().map(with_login);
+        for name in ["Cookie", "authorization", "X-Api-Key"] {
+            subtitle.headers.insert(name.into(), "SECRET-HEADER".into());
+        }
+        assert_eq!(serde_json::to_value(relay_request(&job)).unwrap(), plain);
     }
 
     fn this_process_started_at() -> u64 {

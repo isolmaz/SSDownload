@@ -2611,11 +2611,14 @@ test("a site hidden from the tile shows its button again once the popup's switch
 });
 
 test("hiding the button on a site keeps noticing what its player loads", async () => {
-  const h = contentHarness({ hiddenHosts: ["site.example"], reply: { status: "ready", usageModes: { video: true, file: true, audio: true } } });
+  const h = contentHarness({ hiddenHosts: ["site.example"],
+    reply: message => message.event === "subtitle" ? { observed: true } : { status: "ready", usageModes: { video: true, file: true, audio: true } } });
+  vm.runInContext("globalThis.performance={getEntriesByName:()=>[]}", h.context);
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(h.tiles(), []);
   assert.equal(h.window.posted.at(-1).enabled, true, "the page's observer goes on");
   h.window.listeners.message({ source: h.window, data: { channel: "ssdownload-observed-subtitle", url: "https://cdn.example/film.en.vtt" } });
+  await new Promise(resolve => setImmediate(resolve));
   h.fireTimers();
   const reported = h.sent.filter(message => message.event === "scan").at(-1);
   assert.deepEqual([...reported.players[0].tracks].map(track => track.url), ["https://cdn.example/film.en.vtt"]);

@@ -252,12 +252,18 @@ function notSubtitleFile(url) {
 function mediaSource(media) {
   return media.currentSrc || media.src || "";
 }
-function observeSubtitle(url) {
+// The page can post an address itself, so one counts only when the browser requested it for this
+// document. The timeline has the address a request started from, also one a service worker
+// answered; the worker's network record has the one a redirect ended at.
+async function observeSubtitle(url) {
   if (notSubtitleFile(url)) return;
   const videos = [...queryMediaRoots("video")];
   const playing = videos.find(video => video.paused === false) || (videos.length === 1 ? videos[0] : null);
+  const loaded = { page: pageKey(), source: playing ? mediaSource(playing) : "" };
+  if (!performance.getEntriesByName(url, "resource").length
+    && (await sendToExtension({ channel: "ssdownload-content", event: "subtitle", documentId, url }))?.observed !== true) return;
   observedSubtitles.delete(url);
-  observedSubtitles.set(url, { page: pageKey(), source: playing ? mediaSource(playing) : "" });
+  observedSubtitles.set(url, loaded);
   while (observedSubtitles.size > 32) observedSubtitles.delete(observedSubtitles.keys().next().value);
 }
 // Language names and codes a subtitle file name carries ("film.tr.vtt", "Turkish.srt"),
@@ -1364,7 +1370,7 @@ if (typeof window !== "undefined") {
     const data=event.data;
     if(data.channel==="ssdownload-observed-subtitle") {
       if(typeof data.url!=="string" || data.url.length>16384 || !/^https?:/.test(data.url)) return;
-      observeSubtitle(data.url);
+      observeSubtitle(data.url).catch(() => {});
       return;
     }
     if(data.channel!=="ssdownload-observed-manifest" || typeof data.url!=="string" || data.url.length>16384 || !/^https?:/.test(data.url)) return;

@@ -132,10 +132,11 @@ function downloadsDouble({ firefox, clock, onCreated }) {
 }
 
 const originOf = url => { try { return new URL(url).origin; } catch (_) { return "null"; } };
-// The site of a fixture address: its last two labels, as the public suffix list gives for *.example.
-const siteName = url => { const { protocol, hostname } = new URL(url); return `${protocol}//${hostname.split(".").slice(-2).join(".")}`; };
+// The site of a fixture address: its last two labels, as the public suffix list gives for *.example,
+// or three below pages.example, which gives every customer a site.
+const siteName = url => { const { protocol, hostname } = new URL(url); return `${protocol}//${hostname.split(".").slice(hostname.endsWith(".pages.example") ? -3 : -2).join(".")}`; };
 
-async function openBrowser({ firefox = false, running = true, language = "en", fetch: answer,
+async function openBrowser({ firefox = false, running = true, language = "en", fetch: answer, technicalData = true, permissionsKnown = null,
   tabs = [{ id: 7, url: "https://site.example/watch", title: "Film" }] } = {}) {
   const clock = fakeClock();
   const directory = firefox ? firefoxDir : extensionDir;
@@ -227,7 +228,7 @@ async function openBrowser({ firefox = false, running = true, language = "en", f
   function start() {
     clock.clear();
     events = { message: event(), installed: event(), startup: event(), suspend: event(), updated: event(), removed: event(), activated: event(),
-      committed: event(), history: event(), fragment: event(), focus: event(), alarm: event(), menu: event(), download: event(), storage: event(),
+      permitted: event(), refused: event(), committed: event(), history: event(), fragment: event(), focus: event(), alarm: event(), menu: event(), download: event(), storage: event(),
       beforeSendHeaders: requestEvent(), beforeRedirect: requestEvent(), headersReceived: requestEvent() };
     const browser = {
       i18n: i18nApi(language),
@@ -244,7 +245,9 @@ async function openBrowser({ firefox = false, running = true, language = "en", f
         async getAllFrames({ tabId }) { return tabList.has(tabId) ? plain([...tabList.get(tabId).frames.values()]) : null; } },
       windows: { onFocusChanged: events.focus },
       downloads: { ...downloads.api, onCreated: events.download },
-      permissions: { async contains() { return cookiesGranted; }, async request() { cookiesGranted = true; return true; } },
+      permissions: { async contains() { return cookiesGranted; }, async request() { cookiesGranted = true; return true; },
+        async getAll() { await permissionsKnown; return { permissions: [], origins: [], ...(firefox ? { data_collection: technicalData ? ["technicalAndInteraction"] : [] } : {}) }; },
+        onAdded: events.permitted, onRemoved: events.refused },
       cookies: {
         async getAllCookieStores() {
           const stores = new Map();
@@ -336,6 +339,12 @@ async function openBrowser({ firefox = false, running = true, language = "en", f
   const h = {
     storage, desktop, cookies, failures, fetches, downloads, tabMessages, settle, openPopup, send,
     advance: ms => clock.advance(ms),
+    // The user's switch for technical data in the add-on's settings.
+    async allowTechnicalData(value) {
+      technicalData = value;
+      (value ? events.permitted : events.refused).fire({ permissions: [], origins: [], data_collection: ["technicalAndInteraction"] });
+      await settle();
+    },
     nativeCalls: () => nativeCalls,
     calls: type => nativeCalls.filter(action => action.type === type),
     handoffs: () => nativeCalls.filter(action => action.type === "browser_media").map(action => action.request),
@@ -368,10 +377,10 @@ async function openBrowser({ firefox = false, running = true, language = "en", f
       return plain(reply);
     },
     // One request and its answer. A navigation names no document: it has none yet.
-    async network({ tab = 7, frame = 0, url, type = "xmlhttprequest", method = "GET", status = 200, mime = "", headers = {}, disposition }) {
+    async network({ tab = 7, frame = 0, url, type = "xmlhttprequest", method = "GET", status = 200, mime = "", headers = {}, disposition, typed = false }) {
       const { documentId, url: documentUrl } = frameOf(tab, frame);
       requests += 1;
-      const details = { tabId: tab, frameId: frame, requestId: String(requests), url, type, method, initiator: originOf(documentUrl),
+      const details = { tabId: tab, frameId: frame, requestId: String(requests), url, type, method, ...(typed ? {} : { initiator: frameOrigin(tab, frameOf(tab, frame)) }),
         ...(type === "main_frame" || type === "sub_frame" ? {} : { documentId, ...(firefox ? { documentUrl } : {}) }) };
       events.beforeSendHeaders.fire({ ...details, requestHeaders: Object.entries(headers).map(([name, value]) => ({ name, value })) });
       events.headersReceived.fire({ ...details, statusCode: status, responseHeaders: [{ name: "Content-Type", value: mime },
