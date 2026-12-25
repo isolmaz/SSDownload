@@ -224,7 +224,7 @@ function relayBrowser({answers=()=>true,refuses=()=>false}={}) {
   const frames=[{frameId:0,documentId:"document",url:"https://site.example/watch"}];
   const relay={jobId,token,started,operations,frames,connections:0,disconnections:0};
   const held=[];
-  let hostGone;
+  let hostGone,saved="[]";
   const reply=action=>{
     if(action.type==="capabilities")return {ok:true,result:{capabilities:{source_refresh_jobs:[{id:jobId}]}}};
     if(refuses(action))return {ok:false,message:"There is no active browser transfer for this job."};
@@ -242,7 +242,7 @@ function relayBrowser({answers=()=>true,refuses=()=>false}={}) {
         else held.push(()=>onMessage(reply(action)));
       }};
     }},
-    storage:{session:{async get(){return {browserRelayJobs:[]};},async set(){}}},
+    storage:{session:{async get(){return {browserRelayJobs:JSON.parse(saved)};},async set(value){saved=JSON.stringify(value.browserRelayJobs);}}},
     tabs:{async get(){return {id:7,url:frames[0].url};},onRemoved:listen("removed"),onUpdated:listen("updated"),async sendMessage(_tabId,message,options){
       if(!frames.some(frame=>frame.frameId===options.frameId&&frame.documentId===options.documentId))throw new Error("Could not establish connection. Receiving end does not exist.");
       if(message.command==="start")started.push(message);
@@ -252,14 +252,18 @@ function relayBrowser({answers=()=>true,refuses=()=>false}={}) {
     alarms:{create(){},onAlarm:{addListener(){}}}
   };
   let nextTimer=0;
-  runRelayBackground({browser,URL,TextEncoder,crypto:require("node:crypto").webcrypto,queueMicrotask,
+  const startWorker=()=>runRelayBackground({browser,URL,TextEncoder,crypto:require("node:crypto").webcrypto,queueMicrotask,
     setTimeout(callback,delay){timers.set(++nextTimer,{callback,delay});return nextTimer;},clearTimeout(id){timers.delete(id);}});
+  startWorker();
   const settle=async()=>{for(let round=0;round<10;round++)await new Promise(resolve=>setImmediate(resolve));};
   const send=(message,sender)=>new Promise(resolve=>listeners.message[0](message,sender,resolve));
   const content=(command,fields={})=>send({channel:"ssdownload-relay-internal",command,jobId,token,runToken:started.at(-1).runToken,documentId:"document",...fields},{id:"owned",tab:{id:7},frameId:0,documentId:"document"});
   return Object.assign(relay,{settle,content,
     async answerHeld(){for(const answer of held.splice(0))answer();await settle();},
     async loseHost(){hostGone();await settle();},
+    // The browser ends the worker, its host included, and an event starts a new one on the same page and storage.
+    async restartWorker(){for(const list of Object.values(listeners))list.length=0;timers.clear();held.length=0;startWorker();await settle();},
+    async closeTab(){frames.length=0;for(const listener of listeners.removed)listener(7);await settle();},
     control:command=>send({channel:"ssdownload-relay-control",command,jobId,...(command==="start"?{tabId:7,frameId:0,documentId:"document",restart:false}:{})},{id:"owned",url:"chrome-extension://owned/popup.html"}),
     // The page's transfer stopped at a limit of the desktop, which ends by itself.
     stoppedByPolicy:()=>content("failed",{error:"SSD-TRF-013 stopped"}),
@@ -364,6 +368,51 @@ for(const [operation,message] of Object.entries(LONG_WORK)) test(`a ${operation}
   assert.equal(status.state,"paused");
   assert.match(status.reason,/no active browser transfer/);
   assert.equal((await relay.control("start")).state,"running");
+});
+
+// A running job whose worker stops in the middle of `operation`. The desktop ends the transfer of the host that
+// went with it, and refuses every command for it until the next begin.
+async function stoppedDuring(operation) {
+  let ended=false;
+  const relay=relayBrowser({answers:action=>action.command?.operation!==operation,refuses:action=>{
+    if(action.command.operation==="begin")ended=false;
+    return ended;
+  }});
+  await relay.control("start");
+  relay.content(...LONG_WORK[operation]);
+  await relay.settle();
+  ended=true;
+  return relay;
+}
+
+for(const operation of Object.keys(LONG_WORK)) test(`a worker that stops during a ${operation} leaves the job ready to start again`,async()=>{
+  const relay=await stoppedDuring(operation);
+  await relay.restartWorker();
+  const status=await relay.control("status");
+  assert.equal(status.state,"paused");assert.ok(status.reason);
+  assert.equal((await relay.control("pause")).state,"paused");
+  assert.equal((await relay.control("start")).state,"running");
+});
+
+test("a job whose worker stopped can be cancelled",async()=>{
+  const relay=await stoppedDuring("finish");
+  await relay.restartWorker();
+  assert.equal((await relay.control("cancel")).state,"cancelled");
+  assert.equal((await relay.control("status")).state,"inactive");
+});
+
+test("a job whose worker stopped does not outlive its page",async()=>{
+  const closed=await stoppedDuring("finish");
+  closed.frames.length=0;
+  await closed.restartWorker();
+  await closed.closeTab();
+  assert.notEqual((await closed.control("status")).state,"running");
+
+  const left=await stoppedDuring("finish");
+  left.frames.splice(0,1,{frameId:0,documentId:"next",url:"https://site.example/next"});
+  await left.restartWorker();
+  await left.committed({frameId:0,documentId:"next"});
+  assert.equal((await left.control("status")).state,"inactive");
 });
 
 test("relay controls accept own extension tabs but reject web content and other extensions",async()=>{

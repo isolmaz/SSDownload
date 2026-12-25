@@ -2438,7 +2438,8 @@ mod tests {
         assert!(app.snapshot().jobs.is_empty());
         assert!(app.take_job_views().is_empty());
         assert_eq!(waiting().as_deref(), Some("one"));
-        assert_eq!(status("one").state, Some(JobState::Queued));
+        // Known, but without a job: a state would tell the extension that the user has confirmed.
+        assert_eq!((status("one").found, status("one").state), (true, None));
 
         // The window closes without a download: the extension gives the file back to the browser.
         app.end_browser_ask(Some("one"));
@@ -2480,7 +2481,7 @@ mod tests {
             });
             app.end_browser_ask_after(Some(id), adding);
             assert_eq!(waiting(), None, "{id}: no second window opens");
-            assert_eq!(status(id).state, Some(JobState::Queued), "{id}");
+            assert_eq!((status(id).found, status(id).state), (true, None), "{id}");
             hand_over(id, DownloadKind::File).unwrap();
             assert_eq!(waiting(), None, "{id}: nor when it is sent again");
             go.send(()).unwrap();
@@ -2510,6 +2511,14 @@ mod tests {
         app.end_browser_ask(Some("same"));
         assert_eq!(waiting(), None);
         assert_eq!(status("same").state, Some(there.state));
+        // Bytes of an earlier attempt do not bring the file once that download has ended.
+        for state in [JobState::Failed, JobState::AwaitingSource] {
+            let mut ended = there.clone();
+            ended.state = state;
+            ended.downloaded = 500;
+            let status = app.add_status(&[ended], "same");
+            assert_eq!((status.state, status.received), (Some(state), false));
+        }
         let again = hand_over("same", DownloadKind::File).unwrap();
         assert_eq!(again.job_ids, std::slice::from_ref(&there.id));
         assert_eq!(waiting(), None);
