@@ -1372,7 +1372,7 @@ pub(super) unsafe fn dialog_command(dlg: &mut DialogUi, id: i32, _code: u16) {
                 if let Some((id, name)) = target {
                     let answer = message(
                         dlg.hwnd,
-                        &crate::i18n::ui_format!("\"{name}\" indirmesi iptal edilsin mi?\n\nParça dosyaları silinir; tamamlanmış çıktı korunur.", "Cancel the download \"{name}\"?\n\nFragment files are deleted; finished output is kept.", name = name),
+                        &crate::i18n::ui_format!("\"{name}\" indirmesi iptal edilsin mi?\n\nBitmemiş dosyalar, kayıtlar dahil silinir; tamamlanmış çıktı korunur.", "Cancel the download \"{name}\"?\n\nUnfinished files are deleted, recordings included; finished output is kept.", name = name),
                         crate::i18n::ui("İndirmeyi iptal et", "Cancel the download"),
                         MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2,
                     );

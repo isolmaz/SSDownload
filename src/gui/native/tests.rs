@@ -1309,6 +1309,22 @@ fn jobs_sort_by_their_values_and_not_by_the_text_shown() {
     assert_eq!(compare_jobs(&upper, &lower, 5), Greater);
 }
 
+/// "Keep the file on disk" holds for a finished file only.
+#[test]
+fn removing_an_unfinished_job_says_that_its_recording_is_deleted() {
+    use super::removal_question;
+    use crate::model::JobState;
+    let done = sample_job("d", JobState::Completed);
+    let paused = sample_job("p", JobState::Paused);
+    let warned = |targets: &[&crate::model::Job]| {
+        let (body, _) = removal_question(targets);
+        body.contains("her iki durumda da silinir")
+    };
+    assert!(!warned(&[&done]));
+    assert!(warned(&[&paused]));
+    assert!(warned(&[&done, &paused]));
+}
+
 #[test]
 fn the_pause_command_toggles_each_job_of_a_mixed_selection() {
     use super::pause_resume_plan;
