@@ -7778,6 +7778,31 @@ mod holds {
         }
     }
 
+    /// Answers the thread that opens the engine at once, and every other one when `held` is closed.
+    struct FirstForTheOpener {
+        sensors: FakeSensors,
+        opener: thread::ThreadId,
+        held: mpsc::Receiver<()>,
+    }
+
+    impl Sensors for FirstForTheOpener {
+        fn connection_is_metered(&mut self) -> bool {
+            if thread::current().id() != self.opener {
+                let _ = self.held.recv();
+            }
+            self.sensors.connection_is_metered()
+        }
+        fn battery_saver_is_on(&mut self) -> bool {
+            self.sensors.battery_saver_is_on()
+        }
+        fn reach(&mut self) -> Reach {
+            self.sensors.reach()
+        }
+        fn keep_awake(&mut self, wanted: bool) {
+            self.sensors.keep_awake(wanted);
+        }
+    }
+
     #[test]
     fn the_hold_applies_at_startup_before_any_queued_job_starts() {
         let root = std::env::temp_dir().join(format!("ssdownload-hold-{}", Uuid::new_v4()));
@@ -7791,13 +7816,22 @@ mod holds {
 
         let restarted = FakeSensors::default();
         switch(&restarted, false, true);
+        let (go_on, held) = mpsc::channel();
+        let sensors = FirstForTheOpener {
+            sensors: restarted.clone(),
+            opener: thread::current().id(),
+            held,
+        };
         let engine = Engine::open_with(
             AppPaths::new(root.clone()).unwrap(),
-            Box::new(restarted.clone()),
+            Box::new(sensors),
             POLL,
         )
         .unwrap();
-        assert!(engine.snapshot().hold.is_active(), "known from the start");
+        // The engine thread cannot have read the sensors yet.
+        let first = engine.snapshot().hold;
+        drop(go_on);
+        assert!(first.is_active(), "known from the start");
         thread::sleep(SETTLE);
         assert!(server.hits.lock().unwrap().is_empty());
         assert_eq!(job_state(&engine, &id), JobState::Queued);
