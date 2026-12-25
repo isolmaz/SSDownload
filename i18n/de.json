@@ -690,7 +690,6 @@
   "Scheduled": "Geplant",
   "Scheduled limit (KiB/s):": "Zeitgesteuertes Limit (KiB/s):",
   "Scheduled speed limit": "Zeitgesteuertes Geschwindigkeitslimit",
-  "Segment {0} of the {1} stream failed after {attempts} attempts: {reason}": "Segment {0} des Streams {1} ist nach {attempts} Versuchen fehlgeschlagen: {reason}",
   "Select &all\tCtrl+A": "Alle a&uswählen\tCtrl+A",
   "Select a completion action": "Wählen Sie eine Aktion nach Abschluss",
   "Select a download job. Press Ctrl+N to add a URL or drag a link onto the window.": "Wählen Sie einen Download-Auftrag aus. Drücken Sie Ctrl+N, um eine URL hinzuzufügen, oder ziehen Sie einen Link in das Fenster.",
@@ -1802,5 +1801,13 @@
   "A batch pattern can hold at most {limit} ranges. Write square brackets that belong to a file name as %5B and %5D.": "Ein Stapel-Muster kann höchstens {limit} Bereiche enthalten. Schreiben Sie eckige Klammern, die zu einem Dateinamen gehören, als %5B und %5D.",
   "The password of these site logins could not be decrypted: {hosts}. Enter it again under Site logins.": "Das Passwort dieser Website-Anmeldungen konnte nicht entschlüsselt werden: {hosts}. Geben Sie es unter Website-Anmeldungen erneut ein.",
   "Verifying: {0}%": "Wird überprüft: {0} %",
-  "The file was saved, but it does not match the SHA-256 digest its source publishes; the source refused a second download to check it": "Die Datei wurde gespeichert, stimmt aber nicht mit dem SHA-256-Hash überein, den ihre Quelle veröffentlicht; die Quelle hat einen zweiten Download zur Überprüfung abgelehnt"
+  "The file was saved, but it does not match the SHA-256 digest its source publishes; the source refused a second download to check it": "Die Datei wurde gespeichert, stimmt aber nicht mit dem SHA-256-Hash überein, den ihre Quelle veröffentlicht; die Quelle hat einen zweiten Download zur Überprüfung abgelehnt",
+  "Segment {0} of the {1} stream failed (attempts: {2})": "Segment {0} des Streams {1} ist fehlgeschlagen (Versuche: {2})",
+  "The source's playlist uses variables in its addresses (EXT-X-DEFINE), which is not supported": "Die Playlist der Quelle verwendet Variablen in ihren Adressen (EXT-X-DEFINE); das wird nicht unterstützt",
+  "The source lists parts of this quality as missing; choose another quality": "Die Quelle führt Teile dieser Qualität als fehlend auf; wählen Sie eine andere Qualität",
+  "Media verification: the video is {0} pixels high, the source announced {1}": "Medienprüfung: Das Video ist {0} Pixel hoch, die Quelle hatte {1} angegeben",
+  "Media verification: the video has {0:.2} frames per second, the source announced {1:.2}": "Medienprüfung: Das Video hat {0:.2} Bilder pro Sekunde, die Quelle hatte {1:.2} angegeben",
+  "Media verification: the {0} stream has nothing from {1} to {2}, although the source lists segments for that time (missing fragment).": "Medienprüfung: Der Stream {0} enthält von {1} bis {2} nichts, obwohl die Quelle für diese Zeit Segmente aufführt (fehlendes Fragment).",
+  "Media verification: the {0} stream has nothing from {1} to {2}; the source may lack that part too": "Medienprüfung: Der Stream {0} enthält von {1} bis {2} nichts; dieser Teil fehlt möglicherweise auch in der Quelle",
+  "Media verification: the source gives its segment lengths in whole seconds and the file is shorter than their sum; a missing part could not be ruled out": "Medienprüfung: Die Quelle gibt ihre Segmentlängen in ganzen Sekunden an und die Datei ist kürzer als deren Summe; ein fehlender Teil konnte nicht ausgeschlossen werden"
 }

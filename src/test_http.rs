@@ -1345,7 +1345,7 @@ fn answer(
             .filter(|limit| refusal.is_none() && matches!(limit.kind, Limit::InFlight { .. }))
             .map(|_| shared),
     );
-    let reply = refusal.unwrap_or_else(|| plan(shared, request, index, over_limit));
+    let mut reply = refusal.unwrap_or_else(|| plan(shared, request, index, over_limit));
     let cut_after = config.cut_body.and_then(|cut| {
         let (start, length) = reply.body?;
         if start < config.cut_from || length <= cut.after_bytes {
@@ -1411,6 +1411,10 @@ fn answer(
         hold(shared, stream);
         return false;
     }
+    // A server ends the connection of a client that asks for it, which the media proxy relies on.
+    reply.close |= request
+        .header("connection")
+        .is_some_and(|options| options.eq_ignore_ascii_case("close"));
     // Noted before the answer goes out, so that a client that has its answer finds it logged.
     shared.log.lock().unwrap()[position].answered = Some(Instant::now());
     let mut head = format!("HTTP/1.1 {} {}\r\n", reply.status, reason(reply.status));

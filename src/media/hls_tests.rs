@@ -1103,6 +1103,7 @@ impl EndFixture {
             &self.tools,
             &TransferControl::default(),
         )
+        .map(|_| ())
     }
 
     /// The source as the extractor describes it: `seconds` long, with the tolerance an HLS
