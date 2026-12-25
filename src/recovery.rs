@@ -114,6 +114,10 @@ fn receipt_path(paths: &AppPaths, id: &str) -> Result<PathBuf> {
 }
 fn look(path: &Path) -> Result<Found> {
     reject_link(path)?;
+    Ok(look_through(path)?)
+}
+/// `look` at what the links in `path` lead to.
+fn look_through(path: &Path) -> std::io::Result<Found> {
     unsafe {
         let handle = CreateFileW(
             wide(path).as_ptr(),
@@ -125,7 +129,7 @@ fn look(path: &Path) -> Result<Found> {
             std::ptr::null_mut(),
         );
         if handle == INVALID_HANDLE_VALUE {
-            return Err(std::io::Error::last_os_error().into());
+            return Err(std::io::Error::last_os_error());
         }
         let mut info: BY_HANDLE_FILE_INFORMATION = std::mem::zeroed();
         let ok = GetFileInformationByHandle(handle, &mut info);
@@ -143,7 +147,7 @@ fn look(path: &Path) -> Result<Found> {
         );
         CloseHandle(handle);
         if ok == 0 {
-            return Err(error.into());
+            return Err(error);
         }
         let joined = |high: u32, low: u32| (u64::from(high) << 32) | u64::from(low);
         let written = info.ftLastWriteTime;
@@ -163,6 +167,17 @@ fn look(path: &Path) -> Result<Found> {
         let found = tests::as_on_fat(path, found);
         Ok(found)
     }
+}
+/// Whether two paths lead to the same file or folder, whatever names the drive, the server and the
+/// links on the way have in them. What is not there is the same as nothing.
+pub(crate) fn same_place(left: &Path, right: &Path) -> std::io::Result<bool> {
+    let identity = |path| match look_through(path) {
+        Ok(found) => Ok(Some(found.identity)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    };
+    let left = identity(left)?;
+    Ok(left.is_some() && left == identity(right)?)
 }
 fn reject_link(path: &Path) -> Result<()> {
     if fs::symlink_metadata(path)?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
@@ -641,7 +656,7 @@ pub(crate) fn publish_in(
             .ok()
             .flatten()
             .map(|earlier| earlier.target)
-            .filter(|earlier| *earlier != target);
+            .filter(|earlier| !same_place(&claim_path(earlier), &marker).unwrap_or(true));
         atomic_write(
             &receipt_path(paths, &job.id)?,
             secure::seal(serde_json::to_string(&receipt)?)?.as_bytes(),
@@ -928,6 +943,9 @@ struct FolderMove {
     workspace: Option<String>,
     /// Whether the user chose the folder, and not a folder rule.
     chosen: bool,
+    /// Whether the job goes on at `from`, and only what is at `to` is left to remove.
+    #[serde(default)]
+    stays: bool,
 }
 /// Stands before the job id in the marker of a work folder whose files are still arriving from
 /// another drive.
@@ -956,6 +974,40 @@ fn read_move(paths: &AppPaths, id: &str) -> Result<Option<FolderMove>> {
     }
     Ok(Some(moved))
 }
+/// Whether the file `marker` names the job `id`: the marker of a work folder that holds all files of
+/// the job, or its claim on an output name. Anything but a missing file that keeps it from being
+/// read is an error.
+fn is_marked(marker: &Path, id: &str) -> Result<bool> {
+    match fs::read_to_string(marker) {
+        Ok(owner) => Ok(owner == id),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error.into()),
+    }
+}
+fn not_moved_text() -> &'static str {
+    crate::i18n::ui(
+        "Çalışma dosyaları yeni klasöre taşınamadı",
+        "The work files could not be moved to the new folder",
+    )
+}
+fn away_text() -> &'static str {
+    crate::i18n::ui(
+        "İndirmenin klasörüne şu anda ulaşılamıyor; dosyaları olduğu yerde kalır",
+        "The folder of the download cannot be reached now; its files stay where they are",
+    )
+}
+/// Removes the work folder `other` of the job `id`, which goes on in the work folder `kept`. False
+/// when both are the same folder. The files of the job go only when `kept` holds them too.
+fn clean_other_work_dir(other: &Path, kept: &Path, id: &str) -> Result<bool> {
+    if same_place(other, kept)? {
+        return Ok(false);
+    }
+    if is_marked(&other.join(".job"), id)? && !is_marked(&kept.join(".job"), id)? {
+        bail!("{}", away_text());
+    }
+    clean_work_dir(other, id)?;
+    Ok(true)
+}
 /// The jobs whose change of folder has not ended.
 pub(crate) fn begun_moves(paths: &AppPaths) -> BTreeSet<String> {
     fs::read_dir(moves_folder(paths))
@@ -978,7 +1030,7 @@ pub(crate) fn withdraw(paths: &AppPaths, job: &Job) -> Result<bool> {
         return Ok(false);
     }
     forget(paths, &job.id)?;
-    if receipt.target != job.path {
+    if !same_place(&claim_path(&receipt.target), &claim_path(&job.path))? {
         release(&receipt.target, &job.id)?;
     }
     Ok(true)
@@ -997,10 +1049,14 @@ pub(crate) fn record_move(paths: &AppPaths, job: &Job, to: &Path, chosen: bool) 
         to: to.to_path_buf(),
         workspace,
         chosen,
+        stays: false,
     };
+    write_move(paths, &record)
+}
+fn write_move(paths: &AppPaths, record: &FolderMove) -> Result<()> {
     atomic_write(
-        &move_path(paths, &job.id),
-        secure::seal(serde_json::to_string(&record)?)?.as_bytes(),
+        &move_path(paths, &record.owner),
+        secure::seal(serde_json::to_string(record)?)?.as_bytes(),
     )
 }
 /// Takes the work folder of `job` to the place that belongs to the output `to`. Until all of it is
@@ -1014,18 +1070,24 @@ pub(crate) fn relocate(job: &Job, to: &Path, stopped: &dyn Fn() -> bool) -> Resu
     for ancestor in target.ancestors().take(3) {
         reject_link_if_present(ancestor)?;
     }
-    clean_work_dir(&target, &job.id)?;
-    if from.exists() {
+    // A drive that is away reports its files as not found, and another one can have its letter:
+    // only the claim of the job shows that there are no files to take along.
+    let claim = claim_path(job.claim.as_ref().unwrap_or(&job.path));
+    let present = from.try_exists()?;
+    if !present && !is_marked(&claim, &job.id)? {
+        bail!("{}", away_text());
+    }
+    if !clean_other_work_dir(&target, from, &job.id)? {
+        bail!("{}", not_moved_text());
+    }
+    if present {
         prepare_work(job)?;
         create_work_dirs(target.parent().unwrap_or(&target))?;
         match rename_folder(from, &target) {
             Err(error) if !crate::output::is_transient_lock(&error) => {
                 copy_work(job, from, &target, stopped)?
             }
-            moved => moved.context(crate::i18n::ui(
-                "Çalışma dosyaları yeni klasöre taşınamadı",
-                "The work files could not be moved to the new folder",
-            ))?,
+            moved => moved.context(not_moved_text())?,
         }
     } else {
         create_work_dirs(&target)?;
@@ -1117,13 +1179,34 @@ fn copy_file(from: &Path, to: &Path, stopped: &dyn Fn() -> bool) -> Result<()> {
     Ok(())
 }
 /// Points `job` at the place that holds its work files. False when no change of its folder was
-/// begun. The caller saves the job and then calls `end_move`.
+/// begun, and an error while nothing shows where the files are. The caller saves the job and then
+/// calls `end_move`.
 pub(crate) fn settle_move(paths: &AppPaths, job: &mut Job) -> Result<bool> {
-    let Some(moved) = read_move(paths, &job.id)? else {
+    let Some(mut moved) = read_move(paths, &job.id)? else {
         return Ok(false);
     };
+    if moved.stays {
+        return Ok(true);
+    }
+    let from = work_dir(&moved.from, &job.id);
     let work = work_dir(&moved.to, &job.id);
-    if fs::read_to_string(work.join(".job")).is_ok_and(|owner| owner == job.id) {
+    let arrived = match is_marked(&work.join(".job"), &job.id) {
+        Ok(true) => !same_place(&from, &work)?,
+        // A copy leaves the old place whole. The job changes the files there from now on, so a
+        // copy that turns out to be complete later is out of date.
+        _ if is_marked(&from.join(".job"), &job.id).unwrap_or(false) => {
+            if job.path == moved.from {
+                moved.stays = true;
+                write_move(paths, &moved)?;
+            }
+            false
+        }
+        // The claim shows that the new place is there, and so that no files are in it.
+        Ok(false) if is_marked(&claim_path(&moved.to), &job.id)? => false,
+        Ok(false) => bail!("{}", away_text()),
+        Err(error) => return Err(error),
+    };
+    if arrived {
         rename_work_files(&work, &moved)?;
         if moved.chosen {
             job.request.directory = moved.to.parent().map(Path::to_path_buf);
@@ -1172,7 +1255,8 @@ fn rename_work_files(work: &Path, moved: &FolderMove) -> Result<()> {
     Ok(())
 }
 /// Removes what the job `id` left in the places of a change of its folder that it is not in, and
-/// then the record. `kept` is the output of a job that goes on.
+/// then the record. `kept` is the output of a job that goes on; the record stands until the other
+/// place can be reached.
 pub(crate) fn end_move(paths: &AppPaths, id: &str, kept: Option<&Path>) -> Result<()> {
     let Some(moved) = read_move(paths, id)? else {
         return Ok(());
@@ -1181,9 +1265,22 @@ pub(crate) fn end_move(paths: &AppPaths, id: &str, kept: Option<&Path>) -> Resul
         if kept == Some(output.as_path()) {
             continue;
         }
-        clean_work_dir(&work_dir(output, id), id)?;
+        let work = work_dir(output, id);
         let marker = claim_path(output);
-        if fs::read_to_string(&marker).is_ok_and(|owner| owner == id) {
+        let claimed = match kept {
+            Some(kept) => {
+                if output.ancestors().last().is_some_and(|root| !root.exists()) {
+                    bail!("{}", away_text());
+                }
+                clean_other_work_dir(&work, &work_dir(kept, id), id)?;
+                is_marked(&marker, id)? && !same_place(&marker, &claim_path(kept))?
+            }
+            None => {
+                clean_work_dir(&work, id)?;
+                is_marked(&marker, id).unwrap_or(false)
+            }
+        };
+        if claimed {
             fs::remove_file(marker)?;
         }
     }

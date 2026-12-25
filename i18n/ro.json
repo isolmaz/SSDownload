@@ -1862,5 +1862,6 @@
   "The title, cover and chapters could not be added to the file: {0}": "Titlul, coperta și capitolele nu au putut fi adăugate în fișier: {0}",
   "The cover image could not be added to the file": "Imaginea de copertă nu a putut fi adăugată în fișier",
   "this file type cannot hold them": "acest tip de fișier nu le acceptă",
-  "{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.": "Descărcările {kind} sunt dezactivate pentru modul dvs. de utilizare. Activați-le în Setări > Mod de utilizare."
+  "{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.": "Descărcările {kind} sunt dezactivate pentru modul dvs. de utilizare. Activați-le în Setări > Mod de utilizare.",
+  "The folder of the download cannot be reached now; its files stay where they are": "Dosarul descărcării nu poate fi accesat acum; fișierele ei rămân la locul lor"
 }

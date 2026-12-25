@@ -1862,5 +1862,6 @@
   "The title, cover and chapters could not be added to the file: {0}": "تعذّرت إضافة العنوان والغلاف والفصول إلى الملف: {0}",
   "The cover image could not be added to the file": "تعذّرت إضافة صورة الغلاف إلى الملف",
   "this file type cannot hold them": "لا يمكن لنوع الملف هذا الاحتفاظ بها",
-  "{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.": "تنزيلات {kind} معطّلة في وضع الاستخدام لديك. فعّلها من الإعدادات > وضع الاستخدام."
+  "{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.": "تنزيلات {kind} معطّلة في وضع الاستخدام لديك. فعّلها من الإعدادات > وضع الاستخدام.",
+  "The folder of the download cannot be reached now; its files stay where they are": "لا يمكن الوصول إلى مجلد التنزيل الآن؛ تبقى ملفاته في مكانها"
 }

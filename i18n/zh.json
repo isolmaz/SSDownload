@@ -1862,5 +1862,6 @@
   "The title, cover and chapters could not be added to the file: {0}": "无法将标题、封面和章节添加到文件：{0}",
   "The cover image could not be added to the file": "无法将封面图片添加到文件",
   "this file type cannot hold them": "此文件类型无法保存这些内容",
-  "{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.": "{kind} 下载已针对你的使用模式禁用。请在“设置 > 使用模式”中启用。"
+  "{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.": "{kind} 下载已针对你的使用模式禁用。请在“设置 > 使用模式”中启用。",
+  "The folder of the download cannot be reached now; its files stay where they are": "现在无法访问该下载的文件夹；其文件保留在原位置"
 }

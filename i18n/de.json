@@ -1862,5 +1862,6 @@
   "The title, cover and chapters could not be added to the file: {0}": "Titel, Cover und Kapitel konnten der Datei nicht hinzugefügt werden: {0}",
   "The cover image could not be added to the file": "Das Coverbild konnte der Datei nicht hinzugefügt werden",
   "this file type cannot hold them": "dieser Dateityp kann sie nicht aufnehmen",
-  "{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.": "{kind}-Downloads sind für Ihren Verwendungszweck deaktiviert. Aktivieren Sie sie unter Einstellungen > Verwendungszweck."
+  "{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.": "{kind}-Downloads sind für Ihren Verwendungszweck deaktiviert. Aktivieren Sie sie unter Einstellungen > Verwendungszweck.",
+  "The folder of the download cannot be reached now; its files stay where they are": "Der Ordner des Downloads ist jetzt nicht erreichbar; seine Dateien bleiben an ihrem Ort"
 }

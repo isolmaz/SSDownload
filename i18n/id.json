@@ -1862,5 +1862,6 @@
   "The title, cover and chapters could not be added to the file: {0}": "Judul, sampul, dan bab tidak dapat ditambahkan ke file: {0}",
   "The cover image could not be added to the file": "Gambar sampul tidak dapat ditambahkan ke file",
   "this file type cannot hold them": "jenis file ini tidak dapat menyimpannya",
-  "{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.": "Unduhan {kind} dinonaktifkan untuk mode penggunaan Anda. Aktifkan di Pengaturan > Mode penggunaan."
+  "{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.": "Unduhan {kind} dinonaktifkan untuk mode penggunaan Anda. Aktifkan di Pengaturan > Mode penggunaan.",
+  "The folder of the download cannot be reached now; its files stay where they are": "Folder unduhan tidak dapat dijangkau sekarang; file-filenya tetap di tempatnya"
 }

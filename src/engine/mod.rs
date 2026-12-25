@@ -546,13 +546,15 @@ impl Engine {
         let moves = crate::recovery::begun_moves(&paths);
         for job in &mut jobs {
             if job.remove_requested.is_none() && moves.contains(&job.id) {
-                let settled = if job.state == JobState::Completed {
-                    crate::recovery::end_move(&paths, &job.id, None).map(|()| None)
+                let warning = if job.state == JobState::Completed {
+                    crate::recovery::end_move(&paths, &job.id, None)
+                        .err()
+                        .map(|error| leftovers_text(&error))
                 } else {
                     settle_move(&paths, &mut store, job)
+                        .unwrap_or_else(|error| Some(format!("{}: {error:#}", job.name)))
                 };
-                let leftovers = settled.unwrap_or_else(|error| Some(leftovers_text(&error)));
-                store.warnings.extend(leftovers);
+                store.warnings.extend(warning);
             }
             if let Some(delete) = job.remove_requested {
                 match crate::recovery::remove(&paths, job, delete) {
