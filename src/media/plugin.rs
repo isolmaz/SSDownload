@@ -96,14 +96,6 @@ impl PluginLease {
         }
         Ok(&self.root.0)
     }
-
-    /// The same for a download, which does not start without the plugins.
-    pub(super) fn required_folder(&self) -> Result<&Path> {
-        self.folder().context(crate::i18n::ui(
-            "Medya bileşenleri klasörü kullanılamıyor; indirme başlatılmadı",
-            "The media components folder cannot be used, so the download was not started",
-        ))
-    }
 }
 
 /// A lease for one yt-dlp run, or none (logged) when its folder cannot be made.
@@ -124,6 +116,14 @@ pub(super) fn recheck_plugin_dirs(args: &mut Vec<String>, lease: Option<&PluginL
             args.drain(index..(index + 2).min(args.len()));
         }
     }
+}
+
+/// Stops a download with yt-dlp whose plugin folder is missing or fails the check.
+pub(super) fn require_plugins(lease: Option<&PluginLease>) -> Result<()> {
+    plugin_folder(lease).map(drop).context(crate::i18n::ui(
+        "Medya bileşenleri klasörü kullanılamıyor; indirme başlatılmadı",
+        "The media components folder cannot be used, so the download was not started",
+    ))
 }
 
 fn logged<T>(result: Result<T>) -> Option<T> {

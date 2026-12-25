@@ -41,10 +41,11 @@ npx --yes web-ext@10.8.0 lint --source-dir browser/firefox --output text
 
 The first fails when `browser\firefox` differs from the copy the script generates from `browser\chromium`, including a file that exists only in `browser\firefox`; the second runs the Mozilla linter over the add-on.
 
-The extractor plugin the app hands yt-dlp (`src/media/yt_dlp_plugin`) has Python tests that import yt-dlp from PyPI at the release they were written against. The script runs them through [uv](https://docs.astral.sh/uv/) and reports them as skipped without it; CI installs that yt-dlp with pip:
+The plugins the app hands yt-dlp (`src/media/yt_dlp_plugin`) have Python tests that import yt-dlp from PyPI at the release they were written against. The script runs them through [uv](https://docs.astral.sh/uv/) and reports them as skipped without it; CI installs that yt-dlp with pip:
 
 ```powershell
 uv run --no-project --with yt-dlp==2026.10.26 python src/media/yt_dlp_plugin/test_instagram_story_fallback.py
+uv run --no-project --with yt-dlp==2026.10.26 python src/media/yt_dlp_plugin/test_media_formats.py
 ```
 
 Two kinds of test run only on request.

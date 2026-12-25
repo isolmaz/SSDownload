@@ -41,6 +41,9 @@ class SSDownloadFormatsPP(PostProcessor):
 
     def __init__(self, downloader, formats, manifests):
         super().__init__(downloader)
+        # yt-dlp keeps every finished entry of a playlist in memory where a step comes after the
+        # playlist, unless it is one of its own. This one needs none of them.
+        downloader.params['extract_flat'] = downloader.params.get('extract_flat') or 'discard_in_playlist'
         start = subprocess.Popen.__init__
 
         def guarded_start(process, args, *remaining, **options):

@@ -99,7 +99,7 @@ fn spawn_owned(command: &mut Command, executable: &Path) -> Result<(Child, Proce
 /// DASH manifest, an HLS playlist or a concat list only names other files. FFmpeg would open those,
 /// a share of any computer included.
 pub(super) const MEDIA_FORMATS: &str =
-    "mov,matroska,mpegts,mp3,aac,ogg,flac,wav,w64,flv,avi,asf,mpeg,\
+    "mov,matroska,mpegts,mp3,aac,ogg,flac,wav,w64,flv,live_flv,avi,asf,mpeg,\
     mpegvideo,m4v,h261,h263,h264,hevc,vvc,av1,obu,ivf,vc1,mjpeg,dv,mxf,gxf,nut,rm,wtv,pva,dhav,\
     ac3,ac4,eac3,truehd,mlp,dts,dtshd,spdif,aiff,caf,au,amr,amrnb,amrwb,ape,tta,tak,wv,mpc,mpc8,\
     shn,dsf,iff,loas,oma,voc,qcp,xwma,sbc,webvtt,srt,ass,sami,microdvd,subviewer,lrc,scc,image2,\
