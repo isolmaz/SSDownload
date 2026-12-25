@@ -2949,11 +2949,11 @@ test("the page markup capture is bounded, leaves our own controls out, and answe
     h.runtimeMessages.listeners[0]({ channel: "ssdownload-background", command: "page-html" }, {}, value => answers.push(value));
     return JSON.stringify(answers.at(-1));
   };
-  // The double's document element cannot be copied, and a page the extension cannot read
-  // reports nothing rather than an empty page.
+  // A page the extension cannot read reports nothing rather than an empty page.
   assert.equal(ask(), "{}", "a document that cannot serialize itself answers with nothing");
   const removed = [];
-  h.document.documentElement.cloneNode = () => ({
+  const capture = copy => { h.document.implementation = { createHTMLDocument: () => ({ importNode: () => copy }) }; };
+  capture({
     querySelectorAll: selector => selector.includes("[data-ssdownload-tile]") ? [{ remove() { removed.push("tile"); } }] : [],
     outerHTML: "<html><body>sayfa</body></html>"
   });
@@ -2966,7 +2966,7 @@ test("the page markup capture is bounded, leaves our own controls out, and answe
   assert.equal(ask(), JSON.stringify({ html: "<html><body>sayfa</body></html>" }), "the document's own markup is the report");
   assert.deepEqual(removed, ["tile"], "the extension's own affordances are never part of the page's markup");
   // An oversized page is cut at the bound, between two characters, with the marker stating it.
-  h.document.documentElement.cloneNode = () => ({ querySelectorAll: () => [], outerHTML: "ş".repeat(200000) });
+  capture({ querySelectorAll: () => [], outerHTML: "ş".repeat(200000) });
   const truncated = JSON.parse(ask()).html;
   assert.equal(typeof truncated, "string");
   assert.equal(truncated.endsWith("<!-- ssdownload:page-html-truncated -->"), true, "a cut capture states the cut");

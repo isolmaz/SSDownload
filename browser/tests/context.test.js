@@ -454,7 +454,7 @@ test("content discovery offers the subtitle files a player loaded itself",async(
     setTimeout,clearTimeout,setInterval(){return 1;},JSON,String,Number,Map,Set,WeakMap,WeakSet,Array,Object,Date,Math});
   loadI18n(context);
   vm.runInContext(source("content.js"),context,{filename:"content.js"});
-  vm.runInContext("overlayEnabled=true",context);
+  vm.runInContext("hiddenHosts=[]",context);
   const offered=()=>JSON.parse(vm.runInContext("JSON.stringify(players()[0].tracks)",context)).map(track=>track.url);
   const observed=url=>{for(const listener of listeners.message) listener({source:window,data:{channel:"ssdownload-observed-subtitle",url,format:"vtt"}});};
   observed("https://cdn.example/vtt/awm4-tr-film-s01e07-webdl-trdual.vtt");

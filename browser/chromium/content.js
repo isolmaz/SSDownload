@@ -25,7 +25,7 @@ function observerControl() {
   try {
     document.documentElement?.setAttribute?.("data-ssdownload-observer-token", observerToken);
     if (typeof window === "undefined" || typeof window.postMessage !== "function") return;
-    window.postMessage({ channel: "ssdownload-observer-control", enabled: overlayEnabled, token: observerToken }, "*");
+    window.postMessage({ channel: "ssdownload-observer-control", enabled: observing(), token: observerToken }, "*");
   } catch (_) {}
 }
 let scanTimer = 0;
@@ -46,7 +46,9 @@ let detectionOn = true;
 let siteHost = location.hostname;
 // The hosts whose pages show no button; null until the stored list has been read.
 let hiddenHosts = null;
-function applySwitches() { overlayEnabled = detectionOn && hiddenHosts !== null && !hiddenHosts.includes(siteHost); }
+// The stored switches are read and detection is on. A site without the button is observed as well.
+function observing() { return detectionOn && hiddenHosts !== null; }
+function applySwitches() { overlayEnabled = observing() && !hiddenHosts.includes(siteHost); }
 let usageModes = null;
 // Page-level entries are the desktop's to grant, never this document's to assume: without
 // the negotiated capability the page tile is not drawn and no page handoff is submitted,
@@ -155,14 +157,11 @@ function pageHtml() {
     // about:blank, a browser page and a document that answered 4xx/5xx have no page to
     // report, and neither has a frame that cannot be read: nothing is sent for them.
     if (!/^https?:/.test(location.href) || documentBlocked()) return "";
-    const root = document.documentElement;
-    if (!root || typeof root.cloneNode !== "function") return "";
-    const clone = root.cloneNode(true);
-    if (!clone) return "";
-    if (typeof clone.querySelectorAll === "function") {
-      for (const node of clone.querySelectorAll("script, style, noscript, template, [data-ssdownload-tile], [data-ssdownload-status]")) node.remove?.();
-    }
-    return truncatePageHtml(typeof clone.outerHTML === "string" ? clone.outerHTML : "");
+    // A copy that belongs to the page is alive: its videos play, its images load again and its custom
+    // elements are constructed. In a document without a window it is markup and nothing else.
+    const copy = document.implementation.createHTMLDocument("").importNode(document.documentElement, true);
+    for (const node of copy.querySelectorAll("script, style, noscript, template, [data-ssdownload-tile], [data-ssdownload-status]")) node.remove();
+    return truncatePageHtml(copy.outerHTML);
   } catch (_) { return ""; }
 }
 // The content script relays its own events to the background; sendToExtension keeps an
@@ -567,8 +566,10 @@ let hiddenPage = "";
 function pageKey() { return String(location.href).split("#")[0]; }
 function pageHidden() { return hiddenPage !== "" && hiddenPage === pageKey(); }
 async function hideOnThisSite() {
-  hiddenPage = pageKey();
-  if (!siteHost || !extensionApi.storage?.local) return;
+  // The stored list alone decides, here a moment before it is written, so the popup's switch undoes the choice.
+  hiddenHosts = [...(hiddenHosts || []), siteHost];
+  applySwitches();
+  if (!siteHost) return;
   try {
     const saved = await extensionApi.storage.local.get({ hiddenHosts: [] });
     const hosts = new Set(Array.isArray(saved.hiddenHosts) ? saved.hiddenHosts : []);
@@ -1046,7 +1047,6 @@ function applyTabHost(host) {
   if (typeof host !== "string" || !host || host === siteHost) return;
   siteHost = host;
   applySwitches();
-  observerControl();
 }
 async function refreshUsageModes() {
   try {
@@ -1064,7 +1064,7 @@ refreshUsageModes();
 if (extensionApi.storage?.local) {
   // A site the user hid in the popup keeps discovery but shows no overlay button.
   const storedHosts=hosts=>Array.isArray(hosts)?hosts:[];
-  Promise.resolve(extensionApi.storage.local.get({detectionEnabled:true,hiddenHosts:[],tilePlacement:null,[SSDownloadI18n.STORAGE_KEY]:null})).then(saved=>{SSDownloadI18n.setLanguage(saved[SSDownloadI18n.STORAGE_KEY]);tilePlacement=validPlacement(saved.tilePlacement);detectionOn=saved.detectionEnabled!==false;hiddenHosts=storedHosts(saved.hiddenHosts);applySwitches();if(overlayEnabled){lastScan="";report("scan");}observerControl();updateOverlays();}).catch(()=>{});
+  Promise.resolve(extensionApi.storage.local.get({detectionEnabled:true,hiddenHosts:[],tilePlacement:null,[SSDownloadI18n.STORAGE_KEY]:null})).then(saved=>{SSDownloadI18n.setLanguage(saved[SSDownloadI18n.STORAGE_KEY]);tilePlacement=validPlacement(saved.tilePlacement);detectionOn=saved.detectionEnabled!==false;hiddenHosts=storedHosts(saved.hiddenHosts);applySwitches();if(detectionOn){lastScan="";report("scan");}observerControl();updateOverlays();}).catch(()=>{});
   extensionApi.storage.onChanged?.addListener((changes,area)=>{
     if(area!=="local") return;
     // The desktop's language, stored by the worker: tiles are repainted in it at once.
@@ -1078,14 +1078,14 @@ if (extensionApi.storage?.local) {
     // cleared its discoveries, and a paused player would otherwise never be reported
     // again until the page changed. The captured context rule (only observed request
     // context travels) is unchanged.
-    if(overlayEnabled) { lastScan=""; report("scan"); }
+    if(detectionOn) { lastScan=""; report("scan"); }
     observerControl();
     updateOverlays();
   });
 }
 if (typeof window !== "undefined") {
   window.addEventListener("message",event=>{
-    if(event.source!==window || !event.data || !overlayEnabled) return;
+    if(event.source!==window || !event.data || !observing()) return;
     if(event.data.channel==="ssdownload-observer-ready") {
       observerControl();
       const capabilities=event.data.capabilities;
