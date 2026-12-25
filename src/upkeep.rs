@@ -14,8 +14,8 @@ const ROUND_EVERY: i64 = 60 * 60;
 pub(crate) struct Upkeep {
     /// When the last round began (Unix seconds).
     last_round: Option<i64>,
-    /// The media components are to be looked at once no media work uses them; `true` while that
-    /// is for the start of the application.
+    /// The media components are to be looked at once `components_wait` ends; `true` while that is
+    /// for the start of the application.
     components: Option<bool>,
 }
 
@@ -25,17 +25,24 @@ struct Due {
     components: Option<bool>,
 }
 
+/// Whether the media components are left alone for now: something installs or uses them, or a guard
+/// holds the downloads. A profile that never had them gets them during a hold too.
+fn components_wait(snapshot: &AppSnapshot) -> bool {
+    snapshot.installing_tools
+        || snapshot.inspecting
+        || snapshot
+            .jobs
+            .iter()
+            .any(|job| job.state.is_active() && job.request.kind != DownloadKind::File)
+        || (snapshot.hold.is_active() && snapshot.tools.iter().any(|tool| !tool.version.is_empty()))
+}
+
 impl Upkeep {
     /// Starts what is due. The main window calls this on every refresh.
     pub(crate) fn tick(&mut self, app: &App, snapshot: &AppSnapshot) {
-        let busy = snapshot.installing_tools
-            || snapshot.inspecting
-            || snapshot
-                .jobs
-                .iter()
-                .any(|job| job.state.is_active() && job.request.kind != DownloadKind::File);
         let now = chrono::Local::now().timestamp();
-        let due = self.due(now, crate::tools::take_damage_report(), busy);
+        let damaged = crate::tools::take_damage_report();
+        let due = self.due(now, damaged, components_wait(snapshot));
         if due.update_check {
             crate::update::automatic_check(app.clone());
         }
@@ -109,5 +116,43 @@ mod tests {
         assert_eq!(components(62, true, true), None);
         assert_eq!(components(63, false, false), Some(false));
         assert_eq!(components(ROUND_EVERY, false, false), Some(false));
+    }
+
+    #[test]
+    fn the_components_are_renewed_once_after_a_hold_and_first_installed_during_one() {
+        let snapshot = |metered: bool, battery_saver: bool, version: &str| -> AppSnapshot {
+            serde_json::from_value(serde_json::json!({
+                "jobs": [],
+                "settings": crate::model::Settings::default(),
+                "hold": { "metered": metered, "battery_saver": battery_saver },
+                "media": null,
+                "inspecting": false,
+                "tools": [{ "name": "yt-dlp", "installed": false, "version": version, "path": "" }],
+                "installing_tools": false,
+                "tool_progress": null,
+                "messages": [],
+                "show_window_seq": 0,
+                "quit_requested": false,
+            }))
+            .unwrap()
+        };
+        let mut upkeep = Upkeep::default();
+        let mut components = |after, snapshot: &AppSnapshot| {
+            let due = upkeep.due(START + after, false, components_wait(snapshot));
+            due.components
+        };
+        assert_eq!(components(0, &snapshot(true, false, "2026.01.01")), None);
+        assert_eq!(components(60, &snapshot(false, true, "2026.01.01")), None);
+        let round = ROUND_EVERY;
+        assert_eq!(
+            components(round, &snapshot(true, false, "2026.01.01")),
+            None
+        );
+        let free = snapshot(false, false, "2026.01.01");
+        assert_eq!(components(round + 1, &free), Some(true));
+        assert_eq!(components(round + 2, &free), None);
+
+        let never_installed = snapshot(true, false, "");
+        assert_eq!(components(2 * round, &never_installed), Some(false));
     }
 }

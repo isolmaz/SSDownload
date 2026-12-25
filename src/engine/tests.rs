@@ -7746,7 +7746,7 @@ mod holds {
             POLL,
         )
         .unwrap();
-        wait_for_hold(&engine, true);
+        assert!(engine.snapshot().hold.is_active(), "known from the start");
         thread::sleep(SETTLE);
         assert!(server.hits.lock().unwrap().is_empty());
         assert_eq!(job_state(&engine, &id), JobState::Queued);

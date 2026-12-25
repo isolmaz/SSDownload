@@ -650,6 +650,8 @@ impl Engine {
             .collect::<BTreeSet<_>>();
         let mut initial = make_snapshot(&job_map, &settings, None, &[]);
         initial.warning = warning.clone();
+        let mut hold_monitor = HoldMonitor::new(sensors, hold_poll);
+        initial.hold = hold_monitor.current(&settings);
         let snapshot = Arc::new(RwLock::new(initial));
         let (sender, receiver) = mpsc::sync_channel(CHANNEL_CAPACITY);
         for job in &finished {
@@ -699,7 +701,7 @@ impl Engine {
                     last_recovery: Instant::now(),
                     keeping_awake: false,
                     hold: Hold::default(),
-                    hold_monitor: HoldMonitor::new(sensors, hold_poll),
+                    hold_monitor,
                     history_checked: Instant::now() - Duration::from_secs(7200),
                 }
                 .run();
@@ -996,6 +998,7 @@ impl Drop for EngineInner {
 
 impl Actor {
     fn run(mut self) {
+        self.refresh_hold();
         self.publish();
         while !self.stopping {
             let received = self.receiver.recv_timeout(Duration::from_millis(150));
