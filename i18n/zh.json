@@ -153,7 +153,6 @@
   "Browser transfer progress cannot go backwards or exceed the total.": "浏览器传输进度不能回退或超过总量。",
   "Browser transfer sender process is invalid": "浏览器传输的发送进程无效",
   "Browser transfer stopped at the queue quota, time, or concurrency limit": "浏览器传输因队列配额、时间或并发限制而停止",
-  "Byte range incomplete: {0}/{1}": "字节范围不完整：{0}/{1}",
   "Cancel": "取消",
   "Cancel countdown": "取消倒计时",
   "Cancel refresh and pause": "取消刷新并暂停",
@@ -752,7 +751,6 @@
   "Search": "搜索",
   "Search downloads": "搜索下载",
   "Search:": "搜索：",
-  "Segment {0} of the {1} stream failed after {attempts} attempts: {reason}": "{1} 流的第 {0} 段在 {attempts} 次尝试后失败：{reason}",
   "Select &all\tCtrl+A": "全选(&A)\tCtrl+A",
   "Select a completion action": "选择完成操作",
   "Select a download job. Press Ctrl+N to add a URL or drag a link onto the window.": "选择下载任务。按 Ctrl+N 添加 URL，或将链接拖到窗口。",
@@ -1812,5 +1810,15 @@
   "The settings JSON file could not be read": "无法读取设置 JSON 文件",
   "{option} is for one download; add the addresses one at a time.": "{option} 仅适用于单个下载；请逐个添加地址。",
   "Unknown setting: {key}": "未知设置：{key}",
-  "{option} has to be given with the command it belongs to, for example --add.": "{option} 必须与其所属的命令一起使用，例如 --add。"
+  "{option} has to be given with the command it belongs to, for example --add.": "{option} 必须与其所属的命令一起使用，例如 --add。",
+  "Verifying: {0}%": "正在校验：{0}%",
+  "The file was saved, but it does not match the SHA-256 digest its source publishes; the source refused a second download to check it": "文件已保存，但与其来源发布的 SHA-256 摘要不符；来源拒绝了用于核对的第二次下载",
+  "Segment {0} of the {1} stream failed (attempts: {2})": "{1} 流的第 {0} 段失败（尝试次数：{2}）",
+  "The source's playlist uses variables in its addresses (EXT-X-DEFINE), which is not supported": "源的播放列表在地址中使用了变量（EXT-X-DEFINE），不受支持",
+  "The source lists parts of this quality as missing; choose another quality": "源将此质量的部分分片列为缺失；请选择其他质量",
+  "Media verification: the video is {0} pixels high, the source announced {1}": "媒体校验：视频高度为 {0} 像素，而源声明为 {1}",
+  "Media verification: the video has {0:.2} frames per second, the source announced {1:.2}": "媒体校验：视频为每秒 {0:.2} 帧，而源声明为 {1:.2}",
+  "Media verification: the {0} stream has nothing from {1} to {2}, although the source lists segments for that time (missing fragment).": "媒体校验：{0} 流在 {1} 至 {2} 之间没有内容，但源列出了该时段的分片（分片缺失）。",
+  "Media verification: the {0} stream has nothing from {1} to {2}; the source may lack that part too": "媒体校验：{0} 流在 {1} 至 {2} 之间没有内容；源中可能也缺少该部分",
+  "Media verification: the source gives its segment lengths in whole seconds and the file is shorter than their sum; a missing part could not be ruled out": "媒体校验：源以整秒给出分片长度，而文件短于其总和；无法排除有部分缺失"
 }

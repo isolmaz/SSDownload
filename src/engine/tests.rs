@@ -2994,6 +2994,86 @@ fn a_finished_file_left_in_the_work_folder_is_published_instead_of_downloaded_ag
 }
 
 #[test]
+fn an_auto_job_whose_file_is_whole_on_disk_is_finished_when_its_link_has_died() {
+    let size = 3 * 1024 * 1024 + 5;
+    let server = crate::test_http::Server::start(crate::test_http::Config {
+        size,
+        ..crate::test_http::Config::default()
+    });
+    let root = crate::test_http::TempDir::new("engine-dead-link");
+    let paths = AppPaths::new(root.0.clone()).unwrap();
+    let (mut job, output) = job_with_a_work_folder(&root.0, server.url("/file.bin"));
+    job.request.kind = DownloadKind::Auto;
+    let attempt = |control: &TransferControl, progress: &mut dyn FnMut(TransferProgress)| {
+        let allocation = ConnectionAllocation {
+            direct: 1,
+            media_fragments: 1,
+            usage_modes: UsageModes::default(),
+        };
+        let network = NetworkGovernor::new(2);
+        run_job(
+            &paths, &job, &output, control, &network, allocation, progress,
+        )
+    };
+    // The last byte is in when the first attempt is paused, and the file is not published yet.
+    let control = TransferControl::default();
+    attempt(&control, &mut |progress| {
+        if progress.downloaded == size {
+            control.pause();
+        }
+    })
+    .unwrap_err();
+    assert!(!output.exists());
+    drop(server);
+
+    let done = attempt(&TransferControl::default(), &mut |_| {})
+        .unwrap_or_else(|error| panic!("{error:#}"));
+    assert_eq!(done.path, output);
+    assert_eq!(
+        crate::test_http::file_sha256(&output),
+        crate::test_http::pattern_sha256(1, size)
+    );
+}
+
+#[test]
+fn a_job_whose_unfinished_file_has_its_space_already_is_not_held_for_lack_of_it() {
+    // A volume without sparse files gives the unfinished file all of its size when it is
+    // created. Here 2 GiB are allocated, and the job fits only when those are counted.
+    const GIB: u64 = 1024 * 1024 * 1024;
+    // The job is asked for and refused, so that it does not fill the disk.
+    let server = crate::test_http::Server::start(crate::test_http::Config {
+        documents: vec![crate::test_http::Document {
+            path: "/file.bin".into(),
+            status: 404,
+            headers: Vec::new(),
+            body: Vec::new(),
+            unframed: false,
+        }],
+        ..crate::test_http::Config::default()
+    });
+    let root = crate::test_http::TempDir::new("engine-allocated-part");
+    let paths = AppPaths::new(root.0.clone()).unwrap();
+    let (mut job, _) = job_with_a_work_folder(&root.0, server.url("/file.bin"));
+    let unfinished = crate::recovery::prepare_work(&job).unwrap();
+    fs::File::create(append_path_suffix(&unfinished, ".ssdownload.part"))
+        .unwrap()
+        .set_len(2 * GIB)
+        .unwrap();
+    job.total = Some(free_space(&job.path).unwrap() + GIB);
+    let mut store = Store::open(&paths.database).unwrap();
+    store.save_job(&job).unwrap();
+    drop(store);
+
+    let engine = Engine::open(paths).unwrap();
+    wait_until("the job to start or to be held", || {
+        !server.log().is_empty() || job_state(&engine, &job.id) == JobState::Paused
+    });
+    let held = job_state(&engine, &job.id) == JobState::Paused;
+    engine.shutdown();
+    assert!(!held, "the job was held for the space its own file has");
+}
+
+#[test]
 fn the_archive_of_a_restarted_browser_transfer_is_not_published_as_the_file() {
     let root = std::env::temp_dir().join(format!("ssdownload-engine-archive-{}", Uuid::new_v4()));
     let paths = AppPaths::new(root.clone()).unwrap();
@@ -5608,8 +5688,10 @@ mod retry_budget {
             "{:?}",
             job.error
         );
-        // Each attempt sends the HEAD probe and gives up on its answer.
-        assert_eq!(server.log().len(), 3);
+        // Each attempt gives up on the answers to its HEAD probe and to the ranged GET that
+        // follows a refused HEAD.
+        assert_eq!(attempts_made(&server), 3);
+        assert_eq!(server.log().len(), 2 * 3);
         engine.shutdown();
     }
 
@@ -6147,13 +6229,17 @@ mod retry_budget {
         // The reports are those of the app's HLS downloader: a failed attempt has reported its
         // stored segments and the part of a segment still coming, and the next attempt starts
         // from the stored segments. The server holds every answer back for two seconds, so each
-        // attempt waits while its reports go in, and answers the first attempt's probe with 500.
+        // attempt waits while its reports go in, and answers the first attempt's probe, a HEAD and
+        // a GET, with 500.
         let server = Server::start(Config {
             size: 64 * 1024,
-            scripted: vec![Scripted {
-                status: 500,
-                retry_after: None,
-            }],
+            scripted: vec![
+                Scripted {
+                    status: 500,
+                    retry_after: None,
+                };
+                2
+            ],
             latency: Some(Duration::from_secs(2)),
             ..Config::default()
         });
@@ -6505,19 +6591,21 @@ mod retry_budget {
         engine.shutdown();
     }
 
-    /// A job whose first pass met a digest it did not match and whose second pass was refused:
-    /// the server answers the second `HEAD` with 404. `differ` makes the next pass serve other
-    /// bytes than the first; otherwise the bytes stay the same and only the digest is stale.
+    /// A job whose first pass met a digest it did not match and whose second pass met an outage:
+    /// the server answers its `HEAD` and the `GET` that follows with 500, and the job may not
+    /// retry by itself. `differ` makes the next pass serve other bytes than the first; otherwise
+    /// the bytes stay the same and only the digest is stale.
     fn failed_in_its_second_pass(root: &TempDir, differ: bool) -> (Engine, Server, Job) {
         let size = MIB;
         let server = Server::start(Config {
             size,
             extra_headers: vec![repr_digest_header(3, size)],
             switch_version_at_head: differ.then_some(2),
-            head_statuses: vec![None, Some(404)],
+            // The first pass sends a HEAD and a GET.
+            statuses: vec![(2, 500), (3, 500)],
             ..Config::default()
         });
-        let engine = engine_with_retry_limit(&root.0, 20);
+        let engine = engine_with_retry_limit(&root.0, 0);
         let id = add_download(&engine, &server, &root.0.join("out"), None);
         let job = finished_job(&engine, &id);
         assert_eq!(job.state, JobState::Failed, "{:?}", job.error);
@@ -6529,13 +6617,12 @@ mod retry_budget {
             "{:?}",
             job.error
         );
-        // The re-download was granted and recorded before the first bytes were discarded, and
-        // the failed pass left nothing else.
+        // The re-download is recorded as used, and the first copy stays until the bytes of the
+        // second one arrive.
         let kept = kept_in(&job);
-        assert!(
-            kept.iter().all(|name| name.ends_with(".digest-retry")) && kept.len() == 1,
-            "{kept:?}"
-        );
+        for suffix in [".digest-retry", ".ssdownload.part"] {
+            assert!(kept.iter().any(|name| name.ends_with(suffix)), "{kept:?}");
+        }
         assert_eq!(server.body_bytes_sent(), size);
         (engine, server, job)
     }
@@ -6611,17 +6698,20 @@ mod retry_budget {
 
     #[test]
     fn a_progressing_attempt_without_throttling_gives_the_connections_back_to_the_next_attempt() {
-        // Four connections are configured. The HEAD of the first attempt is answered 500, which
-        // halves the cap to two. The second attempt downloads the first half and loses the
-        // second one three times: it kept bytes and met no 429 or 503, so the cap is restored
+        // Four connections are configured. The first attempt's probe, a HEAD and a GET, is answered
+        // 500, which halves the cap to two. The second attempt downloads the first half and loses
+        // the second one three times: it kept bytes and met no 429 or 503, so the cap is restored
         // and the third attempt splits what is left over four connections instead of two.
         let size = 16 * MIB;
         let server = Server::start(Config {
             size,
-            scripted: vec![Scripted {
-                status: 500,
-                retry_after: None,
-            }],
+            scripted: vec![
+                Scripted {
+                    status: 500,
+                    retry_after: None,
+                };
+                2
+            ],
             cut_body: Some(CutBody {
                 after_bytes: 256 * 1024,
                 responses: 3,
