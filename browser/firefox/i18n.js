@@ -70,6 +70,7 @@
     tileHideSiteHint: "Turn it back on from the SSDownload icon in the browser toolbar.",
     extensionConnectionFailed: "Could not connect to the extension",
     pageUiUpdateFailed: "SSDownload could not update its page interface",
+    pageReloadNeeded: "The SSDownload extension was updated or turned off. Reload this page to use its button.",
     videoTitleFallback: "Video",
 
     // ---- context menus
@@ -338,6 +339,7 @@
     tileHideSiteHint: "Tarayıcı araç çubuğundaki SSDownload simgesinden yeniden açabilirsiniz.",
     extensionConnectionFailed: "Eklenti bağlantısı kurulamadı",
     pageUiUpdateFailed: "SSDownload sayfa arayüzü güncellenemedi",
+    pageReloadNeeded: "SSDownload eklentisi güncellendi veya kapatıldı. Düğmesini kullanmak için bu sayfayı yeniden yükleyin.",
     videoTitleFallback: "Video",
 
     // ---- context menus
@@ -606,6 +608,7 @@
     tileHideSiteHint: "يمكنك إعادة تشغيله من أيقونة SSDownload في شريط أدوات المتصفح.",
     extensionConnectionFailed: "تعذّر الاتصال بالإضافة",
     pageUiUpdateFailed: "تعذّر على SSDownload تحديث واجهة الصفحة",
+    pageReloadNeeded: "تم تحديث إضافة SSDownload أو إيقافها. أعد تحميل هذه الصفحة لاستخدام زرّها.",
     videoTitleFallback: "فيديو",
 
     // ---- context menus
@@ -874,6 +877,7 @@
     tileHideSiteHint: "Se puede volver a activar desde el icono de SSDownload en la barra de herramientas del navegador.",
     extensionConnectionFailed: "No se ha podido conectar con la extensión",
     pageUiUpdateFailed: "SSDownload no ha podido actualizar la interfaz de la página",
+    pageReloadNeeded: "La extensión SSDownload se ha actualizado o desactivado. Recargue esta página para usar su botón.",
     videoTitleFallback: "Vídeo",
 
     // ---- context menus
@@ -1142,6 +1146,7 @@
     tileHideSiteHint: "Você pode reativá-lo pelo ícone do SSDownload na barra de ferramentas do navegador.",
     extensionConnectionFailed: "Não foi possível conectar à extensão",
     pageUiUpdateFailed: "O SSDownload não conseguiu atualizar a interface da página",
+    pageReloadNeeded: "A extensão SSDownload foi atualizada ou desativada. Recarregue esta página para usar o botão dela.",
     videoTitleFallback: "Vídeo",
 
     // ---- context menus
@@ -1410,6 +1415,7 @@
     tileHideSiteHint: "Réactivez-le depuis l'icône SSDownload de la barre d'outils du navigateur.",
     extensionConnectionFailed: "Impossible de se connecter à l'extension",
     pageUiUpdateFailed: "SSDownload n'a pas pu mettre à jour l'interface de la page",
+    pageReloadNeeded: "L'extension SSDownload a été mise à jour ou désactivée. Rechargez cette page pour utiliser son bouton.",
     videoTitleFallback: "Vidéo",
 
     // ---- context menus
@@ -1678,6 +1684,7 @@
     tileHideSiteHint: "Schalten Sie sie über das SSDownload-Symbol in der Browser-Symbolleiste wieder ein.",
     extensionConnectionFailed: "Verbindung zur Erweiterung nicht möglich",
     pageUiUpdateFailed: "SSDownload konnte seine Seitenoberfläche nicht aktualisieren",
+    pageReloadNeeded: "Die SSDownload-Erweiterung wurde aktualisiert oder deaktiviert. Laden Sie diese Seite neu, um ihre Schaltfläche zu verwenden.",
     videoTitleFallback: "Video",
 
     // ---- context menus
@@ -1946,6 +1953,7 @@
     tileHideSiteHint: "Aktifkan kembali melalui ikon SSDownload di bilah alat browser.",
     extensionConnectionFailed: "Tidak dapat terhubung ke ekstensi",
     pageUiUpdateFailed: "SSDownload tidak dapat memperbarui antarmuka halamannya",
+    pageReloadNeeded: "Ekstensi SSDownload telah diperbarui atau dinonaktifkan. Muat ulang halaman ini untuk menggunakan tombolnya.",
     videoTitleFallback: "Video",
 
     // ---- context menus
@@ -2214,6 +2222,7 @@
     tileHideSiteHint: "Reactivați-l din pictograma SSDownload din bara de instrumente a browserului.",
     extensionConnectionFailed: "Conectarea la extensie nu a reușit",
     pageUiUpdateFailed: "SSDownload nu a putut actualiza interfața paginii",
+    pageReloadNeeded: "Extensia SSDownload a fost actualizată sau dezactivată. Reîncărcați această pagină pentru a-i folosi butonul.",
     videoTitleFallback: "Videoclip",
 
     // ---- context menus
@@ -2482,6 +2491,7 @@
     tileHideSiteHint: "可通过浏览器工具栏中的 SSDownload 图标重新开启。",
     extensionConnectionFailed: "无法连接到扩展程序",
     pageUiUpdateFailed: "SSDownload 无法更新其页面界面",
+    pageReloadNeeded: "SSDownload 扩展程序已更新或已停用。请重新加载此页面以使用其按钮。",
     videoTitleFallback: "视频",
 
     // ---- context menus

@@ -3048,7 +3048,7 @@ test("a page's own capture handler cannot take the tile's gesture", async () => 
   h.document.addEventListener("click", consume);
   for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) {
     const event = h.gesture(tile.button, type);
-    assert.equal(event.defaultPrevented, false, `${type} must leave the browser's own default action alone`);
+    assert.equal(event.defaultPrevented, type === "mousedown", `${type}: only the press's own default, taking the keyboard focus, is cancelled`);
   }
   assert.deepEqual(pageSaw, [], "the page's handlers must never see the tile's gesture");
   assert.deepEqual(popunders, [], "no pop-under can be opened out of the tile's click");
@@ -3162,8 +3162,16 @@ test("one tile gesture submits once and still paints the tile's own states", asy
   // The browser turns the gesture into one click; the tile submits from it, never beside it.
   h.gesture(tile.button, "click");
   assert.equal(submissions(), 1, "one gesture must submit exactly once");
+  h.gesture(tile.button, "pointerdown");
+  h.gesture(tile.options, "click");
+  assert.equal(submissions(), 1);
+  assert.equal(h.menu(), undefined, "a press that ends on another control activates neither");
+  h.document.documentElement.focus();
+  h.gesture(tile.button, "click", { detail: 0 });
+  assert.equal(submissions(), 2, "a screen reader's click, which moves no focus and has no place, submits once too");
   h.gesture(tile.button, "click", { isTrusted: false });
-  assert.equal(submissions(), 1, "a page-forged click is never the user's gesture");
+  h.gesture(tile.button, "click", { isTrusted: false, detail: 0 });
+  assert.equal(submissions(), 2, "a page-forged click is never the user's gesture");
 });
 
 test("a withdrawn or disabled tile submits nothing", async () => {
