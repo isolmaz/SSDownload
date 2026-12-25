@@ -856,7 +856,7 @@ pub fn sanitize(text: &str) -> String {
         .collect();
     collapsed
         .split_whitespace()
-        .map(redact_word)
+        .map(|word| without_logins(redact_word(word)))
         .collect::<Vec<_>>()
         .join(" ")
         .chars()
@@ -916,6 +916,25 @@ fn redact_word(word: &str) -> String {
         return "REDACTED".into();
     }
     word.to_owned()
+}
+
+/// `word` without the user information of the addresses that `redact_word` leaves in it: one that
+/// ends in JSON, for example, and each one after the first.
+fn without_logins(word: String) -> String {
+    if !word.contains("://") {
+        return word;
+    }
+    let mut kept = String::with_capacity(word.len());
+    let mut rest = word.as_str();
+    while let Some(at) = rest.find("://") {
+        let (scheme, address) = rest.split_at(at + 3);
+        kept.push_str(scheme);
+        let host_end = address.find(['/', '"', '\'']).unwrap_or(address.len());
+        let login_end = address[..host_end].rfind('@').map_or(0, |login| login + 1);
+        rest = &address[login_end..];
+    }
+    kept.push_str(rest);
+    kept
 }
 
 /// Host name of an address, for events that record which site was involved.
@@ -1473,6 +1492,35 @@ mod tests {
             "{sanitized}"
         );
         assert_eq!(sanitize("Çıktı yolu: dosya.mp4"), "Çıktı yolu: dosya.mp4");
+    }
+
+    #[test]
+    fn an_address_that_ends_in_other_text_loses_its_login() {
+        for (text, shown) in [
+            (
+                r#"{"url":"https://user:pass@site","x":1}"#,
+                r#"{"url":"https://site","x":1}"#,
+            ),
+            (
+                r#"[{"url":"https://user:pass@site"}]"#,
+                r#"[{"url":"https://site"}]"#,
+            ),
+            (
+                r#"{"url":"https://user:p@ss@site:80"}"#,
+                r#"{"url":"https://site:80"}"#,
+            ),
+            (
+                "https://a.example/x,https://user:pass@site/y",
+                "https://a.example/x,https://site/y",
+            ),
+            (
+                "socks5://user:pass@proxy.example:1080",
+                "socks5://proxy.example:1080",
+            ),
+            ("https://site.example/@user", "https://site.example/@user"),
+        ] {
+            assert_eq!(sanitize(text), shown);
+        }
     }
 
     #[test]
