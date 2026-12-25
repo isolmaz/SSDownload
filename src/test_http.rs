@@ -254,6 +254,17 @@ pub struct Config {
     /// The requests with these indexes (counting every request, from 0) are answered with the
     /// status beside them and no body.
     pub statuses: Vec<(usize, u16)>,
+    /// From the n-th `HEAD` (counting from 1) on, a `GET` for a range other than `bytes=0-0` is
+    /// answered with the status beside it and no body.
+    pub ranges_refused: Option<(usize, u16)>,
+    /// Like `ranges_refused`, for every `GET` but one for `bytes=0-0`.
+    pub bodies_refused: Option<(usize, u16)>,
+    /// The requests with this index (counting every request, from 0) and above get no answer: the
+    /// connection is closed.
+    pub gone_from: Option<usize>,
+    /// The connection stays open after a request that asks for it to be closed, and the answer
+    /// does not say so.
+    pub ignores_close: bool,
     /// Header lines are sent with one byte per character (ISO-8859-1) instead of as UTF-8.
     pub latin1_headers: bool,
     pub documents: Vec<Document>,
@@ -319,6 +330,10 @@ impl Default for Config {
             head_extra_headers: Vec::new(),
             head_statuses: Vec::new(),
             statuses: Vec::new(),
+            ranges_refused: None,
+            bodies_refused: None,
+            gone_from: None,
+            ignores_close: false,
             latin1_headers: false,
             documents: Vec::new(),
             lookup_delay: None,
@@ -1150,6 +1165,26 @@ fn plan(shared: &Shared, request: &Request, index: usize, over_limit: bool) -> R
     if let Some((_, status)) = config.statuses.iter().find(|(at, _)| *at == index) {
         return Reply::empty(*status);
     }
+    if config.gone_from.is_some_and(|from| index >= from) {
+        return Reply {
+            dropped: true,
+            ..Reply::empty(0)
+        };
+    }
+    let range = request.header("range");
+    if request.method == "GET" && range != Some("bytes=0-0") {
+        let refusals = [
+            config.ranges_refused.filter(|_| range.is_some()),
+            config.bodies_refused,
+        ];
+        let refused = refusals
+            .into_iter()
+            .flatten()
+            .find(|(from, _)| heads_seen >= *from);
+        if let Some((_, status)) = refused {
+            return Reply::empty(status);
+        }
+    }
     let version = if index >= shared.switch_from.load(Ordering::Acquire)
         || config
             .switch_version_at_head
@@ -1412,9 +1447,10 @@ fn answer(
         return false;
     }
     // A server ends the connection of a client that asks for it, which the media proxy relies on.
-    reply.close |= request
-        .header("connection")
-        .is_some_and(|options| options.eq_ignore_ascii_case("close"));
+    reply.close |= !config.ignores_close
+        && request
+            .header("connection")
+            .is_some_and(|options| options.eq_ignore_ascii_case("close"));
     // Noted before the answer goes out, so that a client that has its answer finds it logged.
     shared.log.lock().unwrap()[position].answered = Some(Instant::now());
     let mut head = format!("HTTP/1.1 {} {}\r\n", reply.status, reason(reply.status));

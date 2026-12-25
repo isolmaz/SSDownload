@@ -5409,6 +5409,341 @@ fn the_requests_that_follow_an_expiry_keep_the_headers_of_the_origin_they_go_to(
     }
 }
 
+/// The number of the signed address at which the browser hands a download over.
+const HANDED_OVER: u64 = 99;
+
+/// A download that the browser hands over after `/file` of `source` redirected it to a signed
+/// address of `server`, which answers its first `requests` requests and as expired from the next
+/// on.
+fn handed_over(source: &Server, server: &Server, requests: usize) -> AddRequest {
+    AddRequest {
+        original_url: Some(source.url("/file")),
+        ..file_request(server.url(&format!(
+            "/signed?exp=99999999999999&n={HANDED_OVER}&max={requests}"
+        )))
+    }
+}
+
+/// The signed addresses that `/file` leads to never expire.
+fn never_expiring() -> Vec<Validity> {
+    vec![valid_for(usize::MAX)]
+}
+
+#[test]
+fn a_handed_over_download_is_renewed_from_the_address_that_led_to_it() {
+    // The address serves the probe's two requests and the first two ranges, so the third range
+    // meets the expiry.
+    let server = signed_source(SIGNED_SIZE, SIGNED_RATE, 403, never_expiring());
+    let directory = TempDir::new("handed-over-segmented");
+    let output = directory.0.join("payload.bin");
+    forget_writes();
+    let result = fetch(
+        &handed_over(&server, &server, 4),
+        &output,
+        &TransferControl::default(),
+        2,
+        2,
+        &mut |_| {},
+    )
+    .unwrap_or_else(|error| panic!("{error:#}"));
+    assert_file_is(&result.path, &pattern(1, SIGNED_SIZE), "handed over");
+    assert_written_once(&writes(), &[], SIGNED_SIZE);
+    server.wait_idle();
+    let log = server.log();
+    assert!(
+        asked_of(&log, HANDED_OVER)
+            .iter()
+            .any(|(_, _, status)| *status == 403),
+        "nothing expired: {log:?}"
+    );
+    assert_eq!(requests_for_the_source(&log), 1, "{log:?}");
+    assert!(
+        data_gets(&log).any(|entry| entry.status == 206 && address_of(entry) == Some(0)),
+        "the fresh address served no data: {log:?}"
+    );
+    assert_served_tiles(&log, SIGNED_SIZE);
+}
+
+#[test]
+fn a_handed_over_download_over_one_connection_is_renewed_from_the_address_that_led_to_it() {
+    let size = 4 * MIB;
+    // The first body is cut before its first byte, so the download asks the same address again,
+    // which has served the probe and that body.
+    let server = Server::start(Config {
+        size,
+        signing: Some(Signing {
+            from: "/file".into(),
+            origin: String::new(),
+            validity: never_expiring(),
+        }),
+        expiry: Some(403),
+        cut_body: Some(CutBody {
+            after_bytes: 0,
+            responses: 1,
+        }),
+        ..Config::default()
+    });
+    let directory = TempDir::new("handed-over-single");
+    let output = directory.0.join("payload.bin");
+    let result = fetch(
+        &handed_over(&server, &server, 2),
+        &output,
+        &TransferControl::default(),
+        1,
+        1,
+        &mut |_| {},
+    )
+    .unwrap_or_else(|error| panic!("{error:#}"));
+    assert_file_is(&result.path, &pattern(1, size), "handed over");
+    server.wait_idle();
+    let log = server.log();
+    assert_eq!(requests_for_the_source(&log), 1, "{log:?}");
+    assert_eq!(
+        data_gets(&log)
+            .filter(|entry| entry.status == 200)
+            .map(address_of)
+            .collect::<Vec<_>>(),
+        [Some(HANDED_OVER), Some(0)],
+        "{log:?}"
+    );
+}
+
+const RESUMED_SIZE: u64 = 12 * MIB + 123;
+
+/// Starts a download that `server` hands over, over `connections` connections, and stops it once
+/// bytes are in. By then its address has served all the requests it answers.
+fn stopped_and_expired(server: &Server, connections: u8) -> (AddRequest, TempDir) {
+    // The probe's HEAD, the ranged probe of a segmented download, and one range per connection.
+    let requests = if connections == 1 { 2 } else { 4 };
+    let request = handed_over(server, server, requests);
+    let directory = TempDir::new("handed-over-stopped");
+    let output = directory.0.join("payload.bin");
+    let control = TransferControl::default();
+    fetch(
+        &request,
+        &output,
+        &control,
+        connections,
+        connections,
+        &mut |progress| {
+            if progress.downloaded > 0 {
+                control.cancel();
+            }
+        },
+    )
+    .unwrap_err();
+    assert!(
+        retained_bytes(&output).is_some_and(|kept| kept > 0),
+        "{connections}: nothing was kept"
+    );
+    server.wait_idle();
+    let log = server.log();
+    assert_eq!(
+        asked_of(&log, HANDED_OVER).len(),
+        requests,
+        "{connections}: the address was not used up: {log:?}"
+    );
+    (request, directory)
+}
+
+#[test]
+fn a_handed_over_download_resumes_after_its_address_expired() {
+    for connections in [1, 2] {
+        let server = signed_source(RESUMED_SIZE, SIGNED_RATE, 403, never_expiring());
+        let (request, directory) = stopped_and_expired(&server, connections);
+        let first_attempt = server.log().len();
+        let control = TransferControl::default();
+        let result = fetch(
+            &request,
+            &directory.0.join("payload.bin"),
+            &control,
+            connections,
+            connections,
+            &mut |_| {},
+        )
+        .unwrap_or_else(|error| panic!("{connections}: {error:#}"));
+        assert_file_is(&result.path, &pattern(1, RESUMED_SIZE), "resumed");
+        assert!(!control.restarted(), "{connections}: it started over");
+        server.wait_idle();
+        let log = server.log();
+        let resumed = &log[first_attempt..];
+        assert_eq!(requests_for_the_source(resumed), 1, "{resumed:?}");
+        for entry in data_gets(resumed) {
+            assert_eq!(entry.status, 206, "{connections}: {entry:?}");
+            assert_eq!(entry.if_range.as_deref(), Some("\"v1\""), "{entry:?}");
+            assert_eq!(address_of(entry), Some(0), "{connections}: {entry:?}");
+        }
+    }
+}
+
+#[test]
+fn a_handed_over_download_keeps_its_bytes_when_the_fresh_address_gives_another_file() {
+    for connections in [1, 2] {
+        // The tag changes with each HEAD that is answered with the file.
+        let server = Server::start(Config {
+            size: RESUMED_SIZE,
+            throttle: Some(SIGNED_RATE),
+            signing: Some(Signing {
+                from: "/file".into(),
+                origin: String::new(),
+                validity: never_expiring(),
+            }),
+            expiry: Some(403),
+            etag_rotation_heads: Some(1),
+            ..Config::default()
+        });
+        let (request, directory) = stopped_and_expired(&server, connections);
+        let output = directory.0.join("payload.bin");
+        let kept = retained_bytes(&output);
+        let control = TransferControl::default();
+        let error = fetch(
+            &request,
+            &output,
+            &control,
+            connections,
+            connections,
+            &mut |_| {},
+        )
+        .unwrap_err();
+        assert_eq!(http_status(&error), Some(403), "{connections}: {error:#}");
+        assert!(preserves_partial(&error), "{connections}: {error:#}");
+        assert_eq!(retained_bytes(&output), kept, "{connections}");
+        assert!(!control.restarted(), "{connections}: it started over");
+        let log = server.log();
+        assert_eq!(requests_for_the_source(&log), 1, "{connections}: {log:?}");
+    }
+}
+
+#[test]
+fn a_handed_over_download_starts_from_a_fresh_address_when_its_own_has_expired() {
+    let size = 3 * MIB + 5;
+    let server = signed_source(size, SIGNED_RATE, 403, never_expiring());
+    let request = handed_over(&server, &server, 0);
+    let (media, prepared) = prepare_auto(
+        &AddRequest {
+            kind: crate::model::DownloadKind::Auto,
+            ..request.clone()
+        },
+        &TransferControl::default(),
+        &NetworkGovernor::new(2),
+    )
+    .unwrap_or_else(|error| panic!("{error:#}"));
+    assert!(!media && prepared.is_some());
+
+    let directory = TempDir::new("handed-over-late");
+    let result = fetch(
+        &request,
+        &directory.0.join("payload.bin"),
+        &TransferControl::default(),
+        1,
+        1,
+        &mut |_| {},
+    );
+    assert_published(result, &directory, 1, size);
+}
+
+#[test]
+fn a_handed_over_download_does_not_take_a_page_at_the_fresh_address_for_its_file() {
+    let server = Server::start(Config {
+        size: MIB,
+        signing: Some(Signing {
+            from: "/file".into(),
+            origin: String::new(),
+            validity: never_expiring(),
+        }),
+        signed_pages_from: Some(0),
+        expiry: Some(403),
+        ..Config::default()
+    });
+    let directory = TempDir::new("handed-over-page");
+    let error = fetch(
+        &handed_over(&server, &server, 0),
+        &directory.0.join("payload.bin"),
+        &TransferControl::default(),
+        1,
+        1,
+        &mut |_| {},
+    )
+    .unwrap_err();
+    assert_eq!(http_status(&error), Some(403), "{error:#}");
+    let log = server.log();
+    assert_eq!(requests_for_the_source(&log), 1, "{log:?}");
+    assert_eq!(left_in(&directory), Vec::<String>::new());
+}
+
+#[test]
+fn a_renewal_from_another_origin_sends_it_nothing_of_the_session() {
+    let watched = [
+        "authorization",
+        "cookie",
+        "referer",
+        "x-site-token",
+        "accept",
+    ];
+    // The address expires in the middle of the download, or has expired before it starts.
+    for requests in [4, 0] {
+        let target = Server::start(Config {
+            size: SIGNED_SIZE,
+            throttle: Some(SIGNED_RATE),
+            expiry: Some(403),
+            logged_headers: watched.map(String::from).to_vec(),
+            ..Config::default()
+        });
+        let source = Server::start(Config {
+            signing: Some(Signing {
+                from: "/file".into(),
+                origin: target.url(""),
+                validity: never_expiring(),
+            }),
+            logged_headers: watched.map(String::from).to_vec(),
+            ..Config::default()
+        });
+        let mut request = handed_over(&source, &target, requests);
+        for (name, value) in [
+            ("Authorization", "Bearer secret"),
+            ("X-Site-Token", "do-not-forward"),
+            ("Accept", "*/*"),
+        ] {
+            request.headers.insert(name.into(), value.into());
+        }
+        request.referer = Some(target.url("/page"));
+        // Cookies do not tell ports apart, so this one would apply to both servers.
+        request.session_cookies = vec![crate::model::ScopedCookie {
+            name: "session".into(),
+            value: "private".into(),
+            domain: "127.0.0.1".into(),
+            path: "/".into(),
+            host_only: true,
+            ..Default::default()
+        }];
+        let directory = TempDir::new("handed-over-headers");
+        let result = fetch(
+            &request,
+            &directory.0.join("payload.bin"),
+            &TransferControl::default(),
+            2,
+            2,
+            &mut |_| {},
+        )
+        .unwrap_or_else(|error| panic!("{requests}: {error:#}"));
+        assert_file_is(&result.path, &pattern(1, SIGNED_SIZE), "headers");
+        target.wait_idle();
+        source.wait_idle();
+        let source_log = source.log();
+        assert_eq!(source_log.len(), 1, "{requests}: {source_log:?}");
+        for name in ["authorization", "cookie", "referer", "x-site-token"] {
+            assert_eq!(source_log[0].header(name), None, "{requests}: {name}");
+        }
+        assert_eq!(source_log[0].header("accept"), Some("*/*"), "{requests}");
+        // The fresh address is on the origin that the session belongs to.
+        for entry in &target.log() {
+            assert_eq!(entry.header("authorization"), Some("Bearer secret"));
+            assert_eq!(entry.header("cookie"), Some("session=private"));
+            assert_eq!(entry.header("x-site-token"), Some("do-not-forward"));
+        }
+    }
+}
+
 #[test]
 fn a_fresh_target_is_not_accepted_when_it_is_less_secure_than_the_one_that_expired() {
     let server = signed_source(SIGNED_SIZE, SIGNED_RATE, 403, vec![lasting(60_000)]);
@@ -7335,11 +7670,11 @@ fn a_long_retry_after_on_one_range_lets_the_others_end_and_then_ends_the_attempt
     assert_eq!(retained_bytes(&output), Some(16 * MIB));
 }
 
-/// A server that answers more than four requests at once with 403.
-fn at_most_four_at_once() -> Option<RequestLimit> {
+/// A server that answers more than four requests at once with `status`.
+fn at_most_four_at_once(status: u16) -> Option<RequestLimit> {
     Some(RequestLimit {
         kind: Limit::InFlight { requests: 4 },
-        status: 403,
+        status,
         retry_after: false,
     })
 }
@@ -7347,17 +7682,167 @@ fn at_most_four_at_once() -> Option<RequestLimit> {
 #[test]
 fn connections_that_a_server_refuses_beyond_its_limit_are_given_up() {
     let size = 64 * MIB;
+    for status in [403, 409] {
+        let server = Server::start(Config {
+            size,
+            throttle: Some(8 * MIB),
+            limit: at_most_four_at_once(status),
+            ..Config::default()
+        });
+        let (result, directory) = fetch_payload(&server, 8);
+        assert_published(result, &directory, 1, size);
+        let log = server.log();
+        assert_eq!(heads(&server), 1, "the attempt ended: {log:?}");
+        assert!(log.iter().any(|entry| entry.status == status), "{log:?}");
+    }
+}
+
+#[test]
+fn a_server_that_refuses_the_ranges_of_a_file_sends_it_over_one_connection() {
+    let size = 9 * MIB + 5;
+    for status in [302, 400, 403, 405, 409, 412, 420] {
+        let server = Server::start(Config {
+            size,
+            ranges_refused: Some((1, status)),
+            ..Config::default()
+        });
+        let (result, directory) = fetch_payload(&server, 4);
+        let result = result.unwrap_or_else(|error| panic!("{status}: {error:#}"));
+        assert_eq!(file_sha256(&result.path), pattern_sha256(1, size));
+        assert_eq!(left_in(&directory), ["payload.bin"], "{status}");
+        assert_eq!(heads(&server), 1, "{status}: the attempt ended");
+    }
+}
+
+#[test]
+fn ranges_that_are_refused_leave_what_an_earlier_attempt_kept() {
+    let size = 12 * MIB + 123;
+    for status in [400, 412] {
+        let server = Server::start(Config {
+            size,
+            throttle: Some(8 * MIB),
+            ranges_refused: Some((2, status)),
+            ..Config::default()
+        });
+        let directory = TempDir::new("refused-ranges");
+        let output = directory.0.join("payload.bin");
+        let first = TransferControl::default();
+        fetch(
+            &request_for(&server),
+            &output,
+            &first,
+            2,
+            2,
+            &mut |progress| {
+                if progress.downloaded > 0 {
+                    first.cancel();
+                }
+            },
+        )
+        .unwrap_err();
+        let kept = retained_bytes(&output);
+        assert!(kept.is_some_and(|kept| kept > 0), "{status}: {kept:?}");
+
+        let second = TransferControl::default();
+        let error = fetch(&request_for(&server), &output, &second, 2, 2, &mut |_| {}).unwrap_err();
+        assert_eq!(http_status(&error), Some(u32::from(status)), "{error:#}");
+        assert_eq!(retained_bytes(&output), kept, "{status}");
+        assert!(!second.restarted(), "{status}: the download started over");
+    }
+}
+
+#[test]
+fn a_second_download_over_several_connections_that_is_refused_leaves_the_first_file() {
+    let size = 9 * MIB + 5;
+    // The digest is stale, so the file is downloaded once more. The source still answers the HEAD
+    // and the one-byte range, and refuses everything that carries data.
     let server = Server::start(Config {
         size,
-        throttle: Some(8 * MIB),
-        limit: at_most_four_at_once(),
+        extra_headers: vec![repr_digest_header(2, size)],
+        bodies_refused: Some((2, 403)),
         ..Config::default()
     });
-    let (result, directory) = fetch_payload(&server, 8);
-    assert_published(result, &directory, 1, size);
+    let (result, directory) = fetch_payload(&server, 4);
+    let result = result.unwrap_or_else(|error| panic!("{error:#}"));
+    assert_eq!(file_sha256(&result.path), pattern_sha256(1, size));
+    assert_eq!(left_in(&directory), ["payload.bin"]);
+    let warning = result.warning.expect("the job gets a note");
+    assert!(warning.contains("SHA-256"), "{warning}");
+    assert_eq!(heads(&server), 2);
+}
+
+#[test]
+fn a_server_that_goes_away_ends_the_attempt_soon() {
+    // The HEAD, the range probe and two ranges are answered, and nothing after them. At the rate of
+    // this server what is left of the file is some 25 ranges, far more than an attempt may try
+    // before it gives up.
+    let server = Server::start(Config {
+        size: 512 * MIB,
+        throttle: Some(8 * MIB),
+        gone_from: Some(4),
+        ..Config::default()
+    });
+    let directory = TempDir::new("server-gone");
+    let output = directory.0.join("payload.bin");
+    let error = fetch(
+        &request_for(&server),
+        &output,
+        &TransferControl::default(),
+        2,
+        2,
+        &mut |_| {},
+    )
+    .unwrap_err();
+    assert_eq!(http_status(&error), None, "{error:#}");
+    assert!(crate::engine::retryable_error(&error), "{error:#}");
+    assert!(retained_bytes(&output).is_some_and(|kept| kept >= 16 * MIB));
+    // Two connections fail at first and one from then on. libcurl sends a request again by itself
+    // when a connection that has served one ends without an answer.
     let log = server.log();
-    assert_eq!(heads(&server), 1, "the attempt ended: {log:?}");
-    assert!(log.iter().any(|entry| entry.status == 403), "{log:?}");
+    let unanswered = log.iter().filter(|entry| entry.status == 0).count();
+    assert!((3..10).contains(&unanswered), "{unanswered}: {log:?}");
+}
+
+#[test]
+fn a_resumed_answer_that_breaks_off_is_not_taken_for_the_whole_file() {
+    // The first answer named no size, so the record has none. The answer to the resume says it only
+    // in its Content-Range, and the closing connection is the end of its body.
+    let size = 3 * MIB;
+    let server = Server::start(Config {
+        size,
+        partial_unframed: true,
+        cut_body: Some(CutBody {
+            after_bytes: MIB,
+            responses: 1,
+        }),
+        ..Config::default()
+    });
+    let request = request_for(&server);
+    let directory = TempDir::new("cut-resume");
+    let output = directory.0.join("payload.bin");
+    fs::write(part_path(&output), &pattern(1, size)[..MIB as usize]).unwrap();
+    let state = ResumeState {
+        version: STATE_VERSION,
+        url: source_url_digest(&Url::parse(&request.url).unwrap()),
+        etag: Some("\"v1\"".into()),
+        synced: Some(MIB),
+        ..ResumeState::default()
+    };
+    write_state(&state_path(&output), &state).unwrap();
+    let attempt = || {
+        let control = TransferControl::default();
+        fetch(&request, &output, &control, 1, 1, &mut |_| {})
+    };
+    let error = attempt().unwrap_err();
+    assert!(crate::engine::retryable_error(&error), "{error:#}");
+    assert!(!output.exists());
+    assert_eq!(retained_bytes(&output), Some(2 * MIB));
+
+    assert_published(attempt(), &directory, 1, size);
+    assert_eq!(
+        ranged_gets(&server.log(), size),
+        [(MIB, size), (2 * MIB, size)]
+    );
 }
 
 #[test]
@@ -7368,7 +7853,7 @@ fn a_signed_address_is_renewed_after_its_server_refused_connections_beyond_its_l
     let server = Server::start(Config {
         size,
         throttle: Some(16 * MIB),
-        limit: at_most_four_at_once(),
+        limit: at_most_four_at_once(403),
         signing: Some(Signing {
             from: "/file".into(),
             origin: String::new(),
