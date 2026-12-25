@@ -662,7 +662,11 @@ fn process_pipe_client(app: &App, pipe: windows_sys::Win32::Foundation::HANDLE) 
             snapshot: None,
         },
         Ok(request) => match request.action {
-            Some(action) => {
+            Some(mut action) => {
+                // Whoever read the settings over this pipe got them without the passwords.
+                if let Action::SetSettings { settings } = &mut action {
+                    settings.keep_passwords(&app.snapshot().settings);
+                }
                 let media_only = matches!(
                     action,
                     Action::Inspect { .. } | Action::InspectStatus { .. }
@@ -1014,6 +1018,7 @@ fn redact_snapshot(snapshot: AppSnapshot) -> AppSnapshot {
 
 fn public_snapshot(mut snapshot: AppSnapshot) -> AppSnapshot {
     snapshot.media_launch = None;
+    snapshot.settings.clear_passwords();
     if let Some(media) = &mut snapshot.media {
         if let Ok(url) = url::Url::parse(&media.webpage_url) {
             media.webpage_url = url.origin().ascii_serialization();
@@ -2581,6 +2586,68 @@ mod tests {
         );
         releasing.join().unwrap();
         drop(next);
+    }
+
+    /// Whoever asks over the pipe can print the answer, so it holds no password, not even sealed.
+    /// Settings that come back without one keep it, but never for another proxy or account.
+    #[test]
+    fn passwords_stay_in_the_app_and_settings_sent_without_them_keep_them() {
+        let paths = pipe_test_paths();
+        let app = App::open(paths.clone()).unwrap();
+        start(app.clone()).unwrap();
+        let sealed = |text: &str| crate::secure::seal(text.into()).unwrap();
+        let (proxy_password, login_password) = (sealed("proxy"), sealed("login"));
+        let login = |host: &str| crate::model::SiteLogin {
+            host: host.into(),
+            username: "me".into(),
+            password: login_password.clone(),
+            allow_http: false,
+        };
+        let mut settings = app.snapshot().settings;
+        settings.download_dir = paths.base_dir.join("files");
+        settings.proxy = crate::model::ProxySettings {
+            mode: "none".into(),
+            url: "http://proxy.example:8080".into(),
+            username: "me".into(),
+            password: proxy_password.clone(),
+        };
+        settings.site_logins = vec![login("kept.example"), login("renamed.example")];
+        app.dispatch(Action::SetSettings { settings }).unwrap();
+
+        let page = Action::StatusPage {
+            offset: 0,
+            limit: 1,
+            ids: Vec::new(),
+        };
+        for question in [Action::Status, page] {
+            let answer = send(&paths, &question).unwrap();
+            let wire = serde_json::to_string(&answer).unwrap();
+            for password in [&proxy_password, &login_password] {
+                assert!(!wire.contains(password.as_str()), "{question:?}: {wire}");
+            }
+        }
+
+        let mut sent = send(&paths, &Action::Status)
+            .unwrap()
+            .snapshot
+            .unwrap()
+            .settings;
+        sent.site_logins[1].username = "another".into();
+        let saved = |settings: &Settings| {
+            let settings = settings.clone();
+            let answer = send(&paths, &Action::SetSettings { settings }).unwrap();
+            assert!(answer.ok, "{}", answer.message);
+            app.snapshot().settings
+        };
+        let stored = saved(&sent);
+        assert_eq!(stored.proxy.password, proxy_password);
+        assert_eq!(stored.site_logins[0].password, login_password);
+        assert_eq!(stored.site_logins[1].password, "", "another account");
+        sent.proxy.url = "http://other.example:8080".into();
+        assert_eq!(saved(&sent).proxy.password, "", "another proxy");
+
+        app.shutdown();
+        std::fs::remove_dir_all(&paths.base_dir).ok();
     }
 
     /// Another process holding the profile's pipe name costs the browser integration, not
