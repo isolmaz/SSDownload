@@ -47,7 +47,7 @@ Supported version: the latest [release](https://github.com/isolmaz/SSDownload/re
 ## Updates
 
 - At most once a day the app reads `https://github.com/isolmaz/SSDownload/releases/latest/download/version.json` and its `version.json.sig`.
-- The signature is Ed25519 over the exact bytes of `version.json`, verified against the public key embedded in the app (`FEED_PUBLIC_KEY` in [`src/update.rs`](src/update.rs)). The private key never enters this repository.
+- The signature is Ed25519 over the exact bytes of `version.json`, verified against the two public keys embedded in the app (`FEED_PUBLIC_KEYS` in [`src/update.rs`](src/update.rs)): the one that signs the releases and a backup for its loss. No private key ever enters this repository.
 - The downloaded Setup must match the SHA-256 in the signed feed before it runs. Only newer `major.minor.patch` versions are offered, and nothing installs without your consent.
 - The update flow never deletes files: superseded or rejected downloads move to `<profile>\update-quarantine\`.
 - The browser extension is distributed through the Chrome Web Store; Chrome and Edge install and update it from there. Its ID is fixed by the `key` in `browser/chromium/manifest.json`, and the store item keeps that ID.
