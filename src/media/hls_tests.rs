@@ -3173,6 +3173,63 @@ fn the_first_moments_of_a_stream_that_stopped_early_stay_in_the_recording() {
     assert!((0.2..1.0).contains(&audio), "{audio} s");
 }
 
+/// What a source delivers as media can be a text that names a file elsewhere, on a share of any
+/// computer. Here it names the file beside it.
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn the_media_tools_open_no_file_that_a_download_only_names() {
+    let fixture = muxed_fixture();
+    let control = TransferControl::default();
+    let tools = tools::verified_toolchain(&fixture.paths, &control).unwrap();
+    let run = |tool: &Path, args: &[&str]| {
+        let args = args.iter().map(|arg| arg.to_string()).collect::<Vec<_>>();
+        run_capture(tool, &args, b"", Duration::from_secs(60), &control).unwrap()
+    };
+    let named = fixture.folder.join("named.ts");
+    fs::write(&named, recorded_segments(&fixture, 0..1)).unwrap();
+    let manifest = r#"<?xml version="1.0"?>
+        <MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT4S"
+            profiles="urn:mpeg:dash:profile:isoff-main:2011"><Period><AdaptationSet
+            mimeType="video/mp4"><Representation id="1" bandwidth="1000"><BaseURL>named.ts</BaseURL>
+            <SegmentList duration="4"><SegmentURL media="named.ts"/></SegmentList>
+        </Representation></AdaptationSet></Period></MPD>"#;
+    for (text, name) in [
+        (manifest, "media.mp4.part"),
+        ("ffconcat version 1.0\nfile named.ts\n", "media.ts.part"),
+    ] {
+        let file = fixture.folder.join(name);
+        fs::write(&file, text).unwrap();
+        let file = file.to_str().unwrap();
+        let copy = fixture.folder.join("copy.mkv");
+        let probed = run(&tools.ffprobe, &["-v", "error", "-show_streams", file]);
+        assert!(
+            probed.stdout.is_empty() && !probed.status.success(),
+            "{name}"
+        );
+        let args = [
+            "-y",
+            "-v",
+            "error",
+            "-i",
+            file,
+            "-c",
+            "copy",
+            copy.to_str().unwrap(),
+        ];
+        assert!(!run(&tools.ffmpeg, &args).status.success(), "{name}");
+    }
+
+    // Every format on the list has the name the tools give it.
+    let known = run(&tools.ffmpeg, &["-hide_banner", "-demuxers"]).stdout;
+    let known = String::from_utf8(known).unwrap();
+    let known = known.split_whitespace().flat_map(|name| name.split(','));
+    let known = known.collect::<HashSet<_>>();
+    let unknown = MEDIA_FORMATS
+        .split(',')
+        .filter(|name| !known.contains(name));
+    assert_eq!(unknown.collect::<Vec<_>>(), [""; 0]);
+}
+
 /// Version 1.12.1 was stopped in a recording, and the stream has ended since then.
 #[test]
 #[ignore = "needs the installed media tools; run explicitly"]
