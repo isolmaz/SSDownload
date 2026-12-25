@@ -176,6 +176,10 @@ pub struct ExternalSubtitle {
 #[serde(default)]
 pub struct AddRequest {
     pub url: String,
+    /// The address whose redirects led the browser to `url` before it handed the download over.
+    /// `url` can expire; this one leads to a fresh one. Left out of the record while absent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub original_url: Option<String>,
     pub kind: DownloadKind,
     pub filename: Option<String>,
     pub directory: Option<PathBuf>,
@@ -282,6 +286,7 @@ impl Default for AddRequest {
     fn default() -> Self {
         Self {
             url: String::new(),
+            original_url: None,
             kind: DownloadKind::Auto,
             filename: None,
             directory: None,
@@ -1906,6 +1911,9 @@ pub enum Action {
     StatusPage {
         offset: usize,
         limit: usize,
+        /// Only these jobs; empty for the whole list.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        ids: Vec<String>,
     },
     OpenFolder {
         id: Option<String>,

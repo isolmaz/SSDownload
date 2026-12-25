@@ -454,7 +454,7 @@ test("content discovery offers the subtitle files a player loaded itself",async(
     setTimeout,clearTimeout,setInterval(){return 1;},JSON,String,Number,Map,Set,WeakMap,WeakSet,Array,Object,Date,Math});
   loadI18n(context);
   vm.runInContext(source("content.js"),context,{filename:"content.js"});
-  vm.runInContext("overlayEnabled=true",context);
+  vm.runInContext("hiddenHosts=[]",context);
   const offered=()=>JSON.parse(vm.runInContext("JSON.stringify(players()[0].tracks)",context)).map(track=>track.url);
   const observed=url=>{for(const listener of listeners.message) listener({source:window,data:{channel:"ssdownload-observed-subtitle",url,format:"vtt"}});};
   observed("https://cdn.example/vtt/awm4-tr-film-s01e07-webdl-trdual.vtt");
@@ -513,7 +513,7 @@ test("page observer reports subtitle files but not thumbnail sprites or stream s
     getResponseHeader(){return "text/vtt";}
   }
   const context=vm.createContext({window,document:{baseURI:"https://site.example/watch",documentElement:{getAttribute(name){return name==="data-ssdownload-observer-token"?"fixture-token":null;}}},URL,Response:FixtureResponse,XMLHttpRequest:FixtureXhr,
-    TextDecoder,TextEncoder,Reflect,Set,Map,JSON,String,Array,Object});
+    TextDecoder,TextEncoder,Reflect,Set,Map,JSON,String,Array,Object,MutationObserver:class{observe(){}}});
   vm.runInContext(source("page-observer.js"),context,{filename:"page-observer.js"});
   control({source:window,data:{channel:"ssdownload-observer-control",enabled:true,token:"fixture-token"}});
   const cue=index=>`${index}\n00:00:0${index},000 --> 00:00:0${index},900\nLine ${index}\n\n`;
@@ -542,6 +542,42 @@ test("page observer reports subtitle files but not thumbnail sprites or stream s
   ]);
 });
 
+// The page world with functions of its own, and an observer that this document's token controls.
+function observedPage() {
+  let listeners=[];
+  const observers=[];
+  const window={postMessage(){},addEventListener(name,listener){if(name==="message" && !listeners.includes(listener))listeners.push(listener);}};
+  class FixtureResponse {text(){return Promise.resolve("");} arrayBuffer(){return Promise.resolve(new ArrayBuffer(0));}}
+  class FixtureXhr {addEventListener(){} send(body){this.body=body;}}
+  const context=vm.createContext({window,document:{baseURI:"https://site.example/watch",documentElement:{getAttribute(){return "fixture-token";}}},URL,Response:FixtureResponse,XMLHttpRequest:FixtureXhr,
+    MutationObserver:class{constructor(callback){this.callback=callback;}observe(target){observers.push([target,this.callback]);}},TextDecoder,TextEncoder,Reflect,Set,Map,JSON,String,Array,Object});
+  const functions=()=>[context.Response.prototype.text,context.Response.prototype.arrayBuffer,context.XMLHttpRequest.prototype.send];
+  const own=functions();
+  vm.runInContext(source("page-observer.js"),context,{filename:"page-observer.js"});
+  return {context,functions,own,
+    control(enabled){for(const listener of listeners) listener({source:window,data:{channel:"ssdownload-observer-control",enabled,token:"fixture-token"}});},
+    // document.open(): the window's listeners are gone and the document gets another root.
+    rewrite(){listeners=[];for(const [target,callback] of observers) if(target===context.document) callback([{type:"childList"}]);}};
+}
+
+test("the page gets its own functions back after it rewrote its document",()=>{
+  const page=observedPage();
+  page.control(true);
+  assert.notDeepEqual(page.functions(),page.own);
+  page.rewrite();
+  page.control(false);
+  assert.deepEqual(page.functions(),page.own);
+});
+
+test("the functions the observer wraps look to the page like the browser's",()=>{
+  const page=observedPage();
+  const looks=()=>page.functions().map(value=>[value.name,value.length,Object.getOwnPropertyNames(value).sort().join()]);
+  const before=looks();
+  page.control(true);
+  assert.deepEqual(looks(),before);
+  for(const value of page.functions()) assert.match(Function.prototype.toString.call(value),/^function \w*\(\) \{ \[native code\] \}$/);
+});
+
 test("page observer reports bounded HLS relations and its worker/MSE observation boundary",async()=>{
   const posted=[];
   let control;
@@ -562,7 +598,7 @@ test("page observer reports bounded HLS relations and its worker/MSE observation
     return {documentElement:root,querySelector(){return null;}};
   }}
   const context=vm.createContext({window,document:{baseURI:"https://site.example/watch",documentElement:{getAttribute(name){return name==="data-ssdownload-observer-token"?"fixture-token":null;}}},URL,Response:FixtureResponse,XMLHttpRequest:FixtureXhr,DOMParser:FixtureDomParser,
-    TextDecoder,TextEncoder,Reflect,Set,Map,JSON,String,Array,Object});
+    TextDecoder,TextEncoder,Reflect,Set,Map,JSON,String,Array,Object,MutationObserver:class{observe(){}}});
   vm.runInContext(source("page-observer.js"),context,{filename:"page-observer.js"});
   const ready=posted.find(message=>message.channel==="ssdownload-observer-ready");
   assert.deepEqual(JSON.parse(JSON.stringify(ready.capabilities)),{pageFetchConsumed:true,pageXhrConsumed:true,performanceResourceUrl:true,
