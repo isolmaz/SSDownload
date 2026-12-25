@@ -3737,6 +3737,9 @@ impl Actor {
                 job.downloaded = value.downloaded;
                 job.total = value.total;
                 job.speed = value.speed;
+                if value.speed > 0 {
+                    self.hold_monitor.try_again(&job.request.url);
+                }
                 job.eta = value.eta;
                 job.ranges = value.ranges.clone();
                 job.resumable = value.resumable;
@@ -4900,10 +4903,20 @@ impl Actor {
         use windows_sys::Win32::System::Power::{
             SetThreadExecutionState, ES_CONTINUOUS, ES_SYSTEM_REQUIRED,
         };
-        let running = !self.active.is_empty() || !self.browser_transfers.is_empty();
+        let now = Instant::now();
+        let running = !self.browser_transfers.is_empty()
+            || self.active.keys().any(|id| {
+                self.jobs.get(id).is_none_or(|job| {
+                    // A conversion needs no connection.
+                    job.state == JobState::Processing
+                        || self.hold_monitor.keeps_awake_for(&job.request.url, now)
+                })
+            });
         let wanted = self.settings.keep_awake
             && !self.stopping
-            && (running || self.hold.offline || retry_is_ahead(&self.retry_at, Instant::now()));
+            && (running
+                || self.hold_monitor.keeps_awake(now)
+                || retry_is_ahead(&self.retry_at, now));
         if wanted == self.keeping_awake {
             return;
         }
