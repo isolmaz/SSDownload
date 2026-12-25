@@ -1994,8 +1994,11 @@ mod tests {
             Some((100, true))
         );
         assert_eq!(selected_media_size(None, &[&hls_rendition]), None);
-        assert_eq!(size_text(2 * 1024 * 1024 * 1024, true), "≈ 2.0 GB");
-        assert_eq!(size_text(1536, false), "1.5 KB");
+        crate::i18n::with_language("en", || {
+            assert_eq!(size_text(2 * 1024 * 1024 * 1024, true), "≈ 2.0 GB");
+            assert_eq!(size_text(1536, false), "1.5 KB");
+        });
+        crate::i18n::with_language("de", || assert_eq!(size_text(1536, false), "1,5 KB"));
     }
 
     #[test]

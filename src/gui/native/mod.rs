@@ -1153,7 +1153,7 @@ fn format_bytes(value: u64) -> String {
     if i == 0 {
         format!("{} {}", value, UNITS[i])
     } else {
-        format!("{n:.1} {}", UNITS[i])
+        format!("{} {}", crate::i18n::decimal(n), UNITS[i])
     }
 }
 fn format_progress(job: &Job) -> String {
