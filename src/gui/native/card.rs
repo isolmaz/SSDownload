@@ -158,6 +158,24 @@ struct CardUi {
     title: String,
     controls: Vec<Shown>,
     next_id: i32,
+    callbacks: usize,
+    destroyed: bool,
+}
+
+/// Keeps the state of a card until the last message it handles returns. The file or the window a
+/// button opens runs messages of its own, and one of them can close the card.
+struct CardCallback(*mut CardUi);
+impl Drop for CardCallback {
+    fn drop(&mut self) {
+        unsafe {
+            let state = &mut *self.0;
+            state.callbacks -= 1;
+            if state.callbacks == 0 && state.destroyed {
+                delete_card_fonts(state);
+                drop(Box::from_raw(self.0));
+            }
+        }
+    }
 }
 
 thread_local! {
@@ -303,6 +321,8 @@ unsafe fn create_card(owner: HWND, app: App, kind: CardKind, dpi: u32) -> HWND {
         title: String::new(),
         controls: Vec::new(),
         next_id: FIRST_CONTROL_ID,
+        callbacks: 0,
+        destroyed: false,
     }));
     let height = card_height(&*raw);
     let hwnd = CreateWindowExW(
@@ -1784,6 +1804,8 @@ unsafe extern "system" fn card_proc(
     if raw.is_null() {
         return DefWindowProcW(hwnd, msg, wparam, lparam);
     }
+    (*raw).callbacks += 1;
+    let _callback = CardCallback(raw);
     let card = &mut *raw;
     match msg {
         WM_PAINT => {
@@ -1933,8 +1955,7 @@ unsafe extern "system" fn card_proc(
         WM_DESTROY => {
             CARDS.with(|cards| cards.borrow_mut().retain(|value| *value != hwnd));
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
-            delete_card_fonts(card);
-            drop(Box::from_raw(raw));
+            card.destroyed = true;
             stack_cards();
             0
         }
@@ -2160,6 +2181,67 @@ mod tests {
         msg.message = WM_KEYDOWN;
         msg.wParam = key as usize;
         dialog_message(main, &msg)
+    }
+
+    thread_local! {
+        /// How many card states this thread has freed.
+        static FREED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+        /// The card `close_meanwhile` closes, and how many states were freed right after that.
+        static CLOSING: std::cell::Cell<HWND> = const { std::cell::Cell::new(null_mut()) };
+        static FREED_MEANWHILE: std::cell::Cell<Option<usize>> =
+            const { std::cell::Cell::new(None) };
+    }
+
+    impl Drop for CardUi {
+        fn drop(&mut self) {
+            FREED.set(FREED.get() + 1);
+        }
+    }
+
+    /// Closes a card while the window its button opens is being created.
+    unsafe extern "system" fn close_meanwhile(
+        code: i32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        let card = CLOSING.get();
+        if code == HCBT_CREATEWND as i32 && !card.is_null() {
+            CLOSING.set(null_mut());
+            close_card(card);
+            FREED_MEANWHILE.set(Some(FREED.get()));
+        }
+        CallNextHookEx(null_mut(), code, wparam, lparam)
+    }
+
+    #[test]
+    fn a_card_closed_while_its_button_opens_a_window_keeps_its_state_until_the_button_is_done() {
+        in_each_theme(|_| {
+            with_card(jobs, |card| unsafe {
+                let buttons = card.buttons();
+                let (expand, ..) = buttons.iter().find(|button| button.1 == "Expand").unwrap();
+                CLOSING.set(card.hwnd);
+                let hook = SetWindowsHookExW(
+                    WH_CBT,
+                    Some(close_meanwhile),
+                    null_mut(),
+                    windows_sys::Win32::System::Threading::GetCurrentThreadId(),
+                );
+                assert!(!hook.is_null(), "the new window can be watched");
+                SendMessageW(*expand, BM_CLICK, 0, 0);
+                UnhookWindowsHookEx(hook);
+                assert_eq!(IsWindow(card.hwnd), 0, "the card is closed");
+                assert_eq!(
+                    FREED_MEANWHILE.get(),
+                    Some(0),
+                    "the button still works with the state"
+                );
+                assert_eq!(FREED.get(), 1, "the state is freed once");
+                let class = wide(CLASS_DIALOG);
+                let opened = FindWindowExW(null_mut(), null_mut(), class.as_ptr(), null());
+                assert!(!opened.is_null(), "the download window opens");
+                DestroyWindow(opened);
+            });
+        });
     }
 
     #[test]
