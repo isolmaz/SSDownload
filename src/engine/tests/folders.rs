@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::recovery::tests::{junction, AnotherDrive, OnFat, Share};
-use crate::test_http::{Config, Server, TempDir};
+use crate::test_http::{Config, Document, Server, TempDir};
 use std::os::windows::fs::OpenOptionsExt;
 
 const SIZE: u64 = 2 * 1024 * 1024 + 5;
@@ -370,12 +370,21 @@ fn paused_with_a_part(engine: &Engine, server: &Server) -> String {
     id
 }
 
-/// Serves the first MiB at once and the rest slowly.
+/// Serves the first MiB at once and the rest slowly. It has no digest files, so the body bytes it
+/// sent are those of `file.bin`.
 fn slow_server() -> Server {
+    let missing = |path: &str| Document {
+        path: path.into(),
+        status: 404,
+        headers: Vec::new(),
+        body: Vec::new(),
+        unframed: false,
+    };
     Server::start(Config {
         size: SIZE,
         burst: 1024 * 1024,
         throttle: Some(128 * 1024),
+        documents: vec![missing("/file.bin.sha256"), missing("/SHA256SUMS")],
         ..Config::default()
     })
 }
