@@ -813,8 +813,9 @@ pub(crate) fn expand_batch_pattern(value: &str) -> Result<Option<Vec<String>>> {
     let Some((prefix, range, suffix)) = find_batch_range(value) else {
         return Ok(None);
     };
-    let mut further =
-        std::iter::successors(find_batch_range(suffix), |&(_, _, rest)| find_batch_range(rest));
+    let mut further = std::iter::successors(find_batch_range(suffix), |&(_, _, rest)| {
+        find_batch_range(rest)
+    });
     if further.nth(MAX_BATCH_RANGES - 1).is_some() {
         bail!(
             "{}",
