@@ -45,6 +45,14 @@ async function handOver(h, url, { frame = 0, ...fields } = {}) {
   assert.equal(request?.url, url);
   return request;
 }
+// A file a navigation of the tab was answered with, chosen in the popup.
+async function pickAttachment(h, { url, ...request }) {
+  await h.network({ type: "main_frame", url, mime: "video/x-matroska", disposition: 'attachment; filename="film.mkv"', ...request });
+  await (await h.openPopup()).click(0);
+  const picked = h.handoffs().at(-1);
+  assert.equal(picked?.url, url);
+  return picked;
+}
 async function addLink(h, linkUrl, info = {}) {
   await h.click(h.entry("Download link with SSDownload"), { linkUrl, ...info });
   return h.adds().at(-1);
@@ -103,6 +111,18 @@ for (const firefox of [false, true]) {
     assert.deepEqual(request.session_cookies.filter(({ name }) => name === "lax").map(({ value, partition_key }) => [value, partition_key]), [["v", null]]);
   });
 
+  // Where the browser blocks third-party cookies it sends only the partitioned value to another site.
+  test(`${browser}: an embedded player's cookie with both values goes over with the partitioned one`, async () => {
+    const h = await openEmbedded(firefox, [{ frameId: 3, url: EMBED }], { cross_site_partitions: true });
+    h.cookies.push({ ...h.cookies.find(({ name, domain }) => name === "framed" && domain === "player.example"), name: "none", value: "partitioned" });
+    const url = "https://player.example/film.mp4", tracks = [{ url: "https://player.example/en.vtt", language: "en", label: "English", kind: "subtitles" }];
+    await h.scan({ frame: 3, players: [{ id: "1", title: "Film", urls: [url], active: true }] });
+    await h.advance(1000);
+    await h.click(h.entry("Allow session cookies for player.example"), { frameId: 3, frameUrl: EMBED });
+    const request = await handOver(h, url, { frame: 3, tracks });
+    assert.deepEqual(request.session_cookies.filter(({ name }) => name === "none").map(({ value, partition_key }) => [value, partition_key]), [["partitioned", "https://site.example"]]);
+  });
+
   test(`${browser}: a sandboxed frame gets no cookies of the page around it`, async () => {
     const video = "https://cdn.site.example/film.mp4";
     for (const url of ["about:srcdoc", "https://site.example/embed"]) {
@@ -111,6 +131,48 @@ for (const firefox of [false, true]) {
       const sandboxed = await openAllowed(firefox, { frames: [{ frameId: 3, url, sandboxed: true }] });
       assert.deepEqual(named(await handOver(sandboxed, video, { frame: 3 })), [], `sandboxed ${url}`);
     }
+  });
+
+  // The answer is a download, so the tab keeps the page it shows.
+  test(`${browser}: an attachment gets what the click on its link sends`, async () => {
+    const page = "https://site.example/files";
+    for (const [url, expected] of [["https://site.example/get/film.mkv", ["chips", ...ALL].sort()], ["https://media.example/get/film.mkv", ["lax", "none", "unset"]]]) {
+      const h = await openAllowed(firefox, { page });
+      const request = await pickAttachment(h, { url });
+      assert.deepEqual([request.page_url, named(request)], [firefox ? page : "https://site.example/", expected], url);
+    }
+  });
+
+  test(`${browser}: an attachment the user opened by its address gets its own site's cookies whatever the tab shows`, async () => {
+    const url = "https://cdn.site.example/get/film.mkv";
+    for (const shown of ["https://site.example/watch", "https://news.example/", "about:newtab"]) {
+      const h = await openAllowed(firefox, { page: "https://cdn.site.example/" });
+      await h.navigate(shown);
+      const request = await pickAttachment(h, { url, typed: true });
+      assert.deepEqual([request.page_url, named(request)], [url, ["chips", ...ALL].sort()], shown);
+    }
+  });
+
+  test(`${browser}: an attachment a player's link opened in the tab gets what that click sends`, async () => {
+    const h = await openEmbedded(firefox, [{ frameId: 3, url: EMBED }], { cross_site_partitions: true });
+    await h.scan({ frame: 3, players: [{ id: "1", title: "Film", urls: ["https://player.example/film.mp4"], active: true }] });
+    await h.advance(1000);
+    await h.click(h.entry("Allow session cookies for player.example"), { frameId: 3, frameUrl: EMBED });
+    const url = "https://player.example/get/film.mkv";
+    await h.network({ type: "main_frame", by: 3, url, mime: "video/x-matroska", disposition: 'attachment; filename="film.mkv"' });
+    await h.restart();
+    const popup = await h.openPopup();
+    await popup.click(popup.labels().findIndex(label => label.includes("film.mkv")));
+    const request = h.handoffs().at(-1);
+    assert.equal(request?.url, url, popup.status());
+    assert.deepEqual(named(request), ["lax", "none", "unset"]);
+  });
+
+  test(`${browser}: a film the page plays gets what the page's own request carries, also after the user opened its address`, async () => {
+    const h = await openAllowed(firefox), url = "https://media.example/film.mp4";
+    await h.network({ type: "main_frame", url, mime: "video/mp4", typed: true });
+    const request = await handOver(h, url);
+    assert.deepEqual([request.page_url, named(request)], [PAGE, firefox ? ["chips"] : ["chips", "none"]]);
   });
 
   test(`${browser}: a cookie the video and its subtitles share travels once`, async () => {
@@ -148,13 +210,27 @@ for (const firefox of [false, true]) for (const [label, frame, claims] of [
   assert.notEqual(request.page_url && new URL(request.page_url).origin, "https://bank.example");
 });
 
-test("a film the user opened by its own address keeps its site's cookies", async () => {
-  const url = "https://site.example/film.mp4";
-  const h = await openAllowed(false, { page: url });
-  await h.network({ type: "main_frame", url, mime: "video/mp4", typed: true });
-  await (await h.openPopup()).click(0);
-  const [request] = h.handoffs();
-  assert.deepEqual([request.page_url, named(request)], [null, ["chips", ...ALL].sort()]);
+for (const [label, firefox, request] of [
+  ["a sandboxed frame (Chrome)", false, { by: 3 }],
+  ["a sandboxed frame (Firefox)", true, { by: 3 }],
+  ["a page the extension may not read (Chrome)", false, { unreadable: true }]
+]) test(`${label} that opens another site's attachment does not get that site's cookies`, async () => {
+  const h = await openBorrower(firefox, { url: "about:srcdoc", sandboxed: true });
+  const picked = await pickAttachment(h, { url: "https://bank.example/film.mkv", ...request });
+  assert.deepEqual([picked.page_url, picked.session_cookies], [null, undefined]);
+});
+
+test("an address the user opens while a sandboxed frame's request waits does not vouch for that request", async () => {
+  const h = await openBorrower(true, { url: "about:srcdoc", sandboxed: true });
+  const picked = await pickAttachment(h, { url: "https://bank.example/film.mkv", by: 3,
+    meanwhile: () => h.network({ type: "main_frame", url: "https://news.example/", mime: "text/html", typed: true }) });
+  assert.deepEqual([picked.page_url, picked.session_cookies], [null, undefined]);
+});
+
+test("in Firefox an attachment at an address without encryption gets no cookies when nothing tells who opened it", async () => {
+  const h = await openAllowed(true, { page: "http://site.example/" });
+  const request = await pickAttachment(h, { url: "http://site.example/film.mkv", typed: true });
+  assert.deepEqual([request.page_url, request.session_cookies], [null, undefined]);
 });
 
 test("in Firefox a frame below one of no known site gets no partitioned cookie", async () => {

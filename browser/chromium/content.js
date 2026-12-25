@@ -254,7 +254,8 @@ function mediaSource(media) {
 }
 // The page can post an address itself, so one counts only when the browser requested it for this
 // document. The timeline has the address a request started from, also one a service worker
-// answered; the worker's network record has the one a redirect ended at.
+// answered; the worker's network record has the one a redirect ended at. Neither has the address a
+// service worker took the answer from: the browser names no tab for its requests, and its cache makes none.
 async function observeSubtitle(url) {
   if (notSubtitleFile(url)) return;
   const videos = [...queryMediaRoots("video")];

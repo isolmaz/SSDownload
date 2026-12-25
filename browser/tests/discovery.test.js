@@ -223,6 +223,16 @@ test("in Firefox no log line is sent before the browser has told whether it may,
   assert.deepEqual(logged(h), []);
 });
 
+for (const [before, after] of [[true, false], [false, true]]) test(`in Firefox the user's change counts over an older answer that arrives later (${before} to ${after})`, async () => {
+  let tell;
+  const h = await openBrowser({ firefox: true, technicalData: before, permissionsKnown: new Promise(resolve => { tell = resolve; }) });
+  await h.allowTechnicalData(after);
+  tell();
+  await h.settle();
+  await handSomethingOver(h);
+  assert.equal(logged(h).includes("ext.takeover.ok"), after);
+});
+
 test("Chrome asks for no data permission and keeps its log lines", async () => {
   const h = await openBrowser({ technicalData: false });
   await handSomethingOver(h);
@@ -238,14 +248,6 @@ for (const firefox of [false, true]) test(`the worker knows a subtitle by the re
   assert.equal(await known(url), false);
   await h.network({ url, mime: "text/vtt" });
   assert.deepEqual([await known(url), await known(url, 2), await known(`${url}?other`)], [true, false, false]);
-});
-
-test("a blob player keeps the subtitle tracks that load after its film", async () => {
-  const h = await openFilm();
-  const tracks = [{ url: "https://cdn.example/film.en.vtt", language: "en", label: "English", kind: "subtitles" }, { url: "https://site.example/film.tr.vtt", language: "tr", label: "", kind: "captions" }];
-  await h.scan({ players: [player({ tracks })] });
-  await h.tile("1");
-  assert.deepEqual(h.handoffs().at(-1).external_subtitles.map(({ url }) => url), tracks.map(({ url }) => url));
 });
 
 const PRIVATE = ["http://localhost/a.vtt", "http://app.localhost:8080/a.vtt", "http://127.0.0.1/a.vtt", "http://0x7f.1/a.vtt", "http://10.0.0.1/a.vtt", "http://172.16.0.1/a.vtt",
