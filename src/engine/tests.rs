@@ -4835,8 +4835,8 @@ fn a_media_run_that_starts_again_counts_only_the_bytes_beyond_where_the_last_run
 
 #[test]
 fn every_run_of_a_live_recording_counts_in_full() {
-    // A stopped live recording cannot continue its file, so the run that resumes it records new
-    // content. The reports stand in for yt-dlp's, which start every run of a recording at zero.
+    // Every run of a live recording records new content. The reports stand in for those of a live
+    // entry of a playlist, which begin at zero in every run.
     let root = std::env::temp_dir().join(format!("ssdownload-engine-quota-{}", Uuid::new_v4()));
     let server = FileServer::start(vec![("/live.bin".into(), vec![4; 4096], true)]);
     let engine = Engine::open(AppPaths::new(root.clone()).unwrap()).unwrap();

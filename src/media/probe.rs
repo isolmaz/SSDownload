@@ -734,6 +734,7 @@ pub(super) fn codec_equivalent(expected: &str, actual: &str) -> bool {
             "mp4a" | "aac" => "aac",
             "ac3" | "ac-3" => "ac3",
             "eac3" | "ec-3" => "eac3",
+            "dts" | "dtsc" | "dtse" | "dtsh" | "dtsl" => "dts",
             name => name,
         };
         family.to_owned()
@@ -1505,6 +1506,8 @@ mod tests {
             ("mp4a.40.2", "aac"),
             ("mp4a.a5", "ac3"),
             ("mp4a.a6", "eac3"),
+            ("dtsc", "dts"),
+            ("dtse", "dts"),
         ] {
             assert!(codec_equivalent(listed, found), "{listed} is {found}");
         }

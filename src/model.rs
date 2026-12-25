@@ -952,7 +952,7 @@ impl Settings {
 
 /// What holds the queue right now: a guard counts only while its setting is on and Windows reports
 /// its condition. While a guard holds, no download starts and running ones wait, except a live
-/// recording, which cannot continue once it is stopped.
+/// recording, which would miss what the stream shows meanwhile.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hold {
     pub metered: bool,

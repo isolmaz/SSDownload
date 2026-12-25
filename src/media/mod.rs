@@ -481,8 +481,6 @@ pub(crate) fn download(
     )
 }
 
-/// `download` with the media tools taken from `toolchain_of`, which is asked once the request is
-/// accepted.
 /// A media download with what every step of it needs.
 struct MediaJob<'a> {
     request: &'a AddRequest,
@@ -512,6 +510,8 @@ struct Finished<'a> {
     tags: Tags,
 }
 
+/// `download` with the media tools taken from `toolchain_of`, which is asked once the request is
+/// accepted.
 fn download_with(
     toolchain_of: impl FnOnce(&TransferControl) -> Result<Arc<tools::VerifiedTools>>,
     request: &AddRequest,
