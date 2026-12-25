@@ -105,7 +105,7 @@ impl Receipt {
 
     /// Whether the file or folder at `path`, for which `is_at` holds, may be deleted: a file that
     /// only its size names can be another. So can one in a folder where an index does not last,
-    /// unless its files have the size of all of them together.
+    /// unless all its files are there and have their size together.
     fn is_proven_at(&self, path: &Path) -> Result<bool> {
         if self.stamp.is_some() {
             return Ok(true);
@@ -114,9 +114,8 @@ impl Receipt {
         if !self.directory {
             return Ok(found.identity == self.identity);
         }
-        let size =
-            |entry: &Entry| fs::metadata(path.join(&entry.relative)).map_or(0, |of| of.len());
-        Ok(found.lasting || self.files.iter().map(size).sum::<u64>() == self.bytes)
+        let size = |entry: &Entry| Some(fs::metadata(path.join(&entry.relative)).ok()?.len());
+        Ok(found.lasting || self.files.iter().map(size).sum::<Option<u64>>() == Some(self.bytes))
     }
 }
 fn wide(path: &Path) -> Vec<u16> {
@@ -2415,7 +2414,14 @@ pub(crate) mod tests {
         assert_eq!(refusal, unproven_text());
         assert_eq!(fs::read(&item).unwrap(), b"the user's own");
         assert!(job.path.join("2.mp4").exists());
+        // Nor does one go that has the size of a missing file as well.
+        fs::write(&item, b"eleven byte").unwrap();
+        fs::rename(job.path.join("2.mp4"), root.join("2.mp4")).unwrap();
+        let refusal = remove(&paths, &job, true).unwrap_err().to_string();
+        assert_eq!(refusal, unproven_text());
+        assert!(item.exists());
 
+        fs::rename(root.join("2.mp4"), job.path.join("2.mp4")).unwrap();
         fs::write(&item, b"first").unwrap();
         remove(&paths, &job, true).unwrap();
         assert!(!job.path.exists());
