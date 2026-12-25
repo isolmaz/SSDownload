@@ -1285,138 +1285,7 @@ pub fn run(app: App, start_hidden: bool) -> Result<()> {
         else {
             return Ok(());
         };
-        let state = Box::new(MainUi {
-            app,
-            hwnd: null_mut(),
-            font: null_mut(),
-            details_font: null_mut(),
-            caption_font: null_mut(),
-            menu_font: null_mut(),
-            icon_font: null_mut(),
-            icon: null_mut(),
-            list: null_mut(),
-            details: null_mut(),
-            search: null_mut(),
-            search_frame: std::cell::Cell::new(RECT {
-                left: 0,
-                top: 0,
-                right: 0,
-                bottom: 0,
-            }),
-            page_card: std::cell::Cell::new(RECT {
-                left: 0,
-                top: 0,
-                right: 0,
-                bottom: 0,
-            }),
-            split_hot: false,
-            filter: null_mut(),
-            status: null_mut(),
-            toolbar: Vec::new(),
-            tabs: null_mut(),
-            tooltip: null_mut(),
-            labels_hidden: std::cell::Cell::new(false),
-            shown: std::cell::Cell::new(false),
-            first_show: std::cell::Cell::new(None),
-            visible_ids: Vec::new(),
-            row_cache: HashMap::new(),
-            job_log: std::cell::RefCell::new(None),
-            taskbar_created: RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()),
-            snapshot: snapshot.clone(),
-            filter_value: Filter::All,
-            last_show_seq: snapshot.show_window_seq,
-            // The handoff sequence is process-wide monotonic, so the first tick
-            // opens whatever handoff is live instead of skipping one that
-            // arrived before this window existed.
-            last_launch_seq: 0,
-            seen_messages: snapshot.messages.last().map_or(0, |m| m.id),
-            known_completed: snapshot
-                .jobs
-                .iter()
-                .filter(|j| j.state == JobState::Completed)
-                .map(|j| j.id.clone())
-                .collect(),
-            clipboard_sequence_text: String::new(),
-            wizard_pending: snapshot.settings.onboarding_version < ONBOARDING_VERSION
-                && !snapshot.settings.debug_mode,
-            ui_mode: UiMode::parse(&snapshot.settings.ui_mode),
-            debug_mode: snapshot.settings.debug_mode,
-            dependency_notice: ProgressNotice::default(),
-            update_notice: ProgressNotice::default(),
-            menu_hot: -1,
-            menu_open: false,
-            update_version: crate::update::available_version(),
-            menu_hint: false,
-            management_capable,
-            exiting: false,
-            tray_added: false,
-            tray_retry: None,
-            drop_target: null_mut(),
-            dpi: 96,
-            taskbar: None,
-            title_text: String::new(),
-            tray_key: String::new(),
-            tray_icon: null_mut(),
-            quiet_until: None,
-            last_completed: None,
-            balloon_is_completion: std::cell::Cell::new(false),
-            hotkey_registered: false,
-            hotkey_failed: false,
-            dragging: None,
-            filter_counts: Vec::new(),
-            // Classic shows every column in the queue order.
-            columns: if modern() {
-                visible_columns(&snapshot.settings.hidden_columns)
-            } else {
-                visible_columns(&[])
-            },
-            column_widths: [0; 6],
-            sort: snapshot
-                .settings
-                .list_sort
-                .as_ref()
-                .filter(|_| modern())
-                .and_then(|(key, ascending)| {
-                    COLUMN_KEYS
-                        .iter()
-                        .position(|candidate| candidate == key)
-                        .map(|column| (column, *ascending))
-                }),
-            page_height: snapshot
-                .settings
-                .details_height
-                .unwrap_or(DEFAULT_PAGE_HEIGHT),
-            splitting: None,
-        });
-        let raw = Box::into_raw(state);
-        let hwnd = CreateWindowExW(
-            0,
-            wide(CLASS_MAIN).as_ptr(),
-            wide(crate::i18n::ui(APP_TITLE, "SSDownload - Download Manager")).as_ptr(),
-            WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
-            CW_USEDEFAULT,
-            CW_USEDEFAULT,
-            scale(1180, GetDpiForSystem().max(96)),
-            scale(760, GetDpiForSystem().max(96)),
-            null_mut(),
-            null_mut(),
-            GetModuleHandleW(null()),
-            raw.cast(),
-        );
-        if hwnd.is_null() {
-            drop(Box::from_raw(raw));
-            bail!(
-                "{} (Win32 {})",
-                crate::i18n::ui(
-                    "Ana pencere oluşturulamadı",
-                    "The main window could not be created",
-                ),
-                GetLastError()
-            );
-        }
-        (*raw)
-            .first_show
-            .set(saved_placement(&(*raw).snapshot.settings));
+        let (raw, hwnd) = create_main_window(app, &snapshot, management_capable)?;
         if !start_hidden {
             show_window(hwnd, &(*raw).first_show);
             SetForegroundWindow(hwnd);
@@ -1576,6 +1445,148 @@ pub fn run(app: App, start_hidden: bool) -> Result<()> {
         drop(ole);
         Ok(())
     }
+}
+
+/// Creates the main window, hidden, over `app` as `snapshot` shows it. The caller owns the state
+/// box, which has to outlive the window.
+unsafe fn create_main_window(
+    app: App,
+    snapshot: &AppSnapshot,
+    management_capable: bool,
+) -> Result<(*mut MainUi, HWND)> {
+    let state = Box::new(MainUi {
+        app,
+        hwnd: null_mut(),
+        font: null_mut(),
+        details_font: null_mut(),
+        caption_font: null_mut(),
+        menu_font: null_mut(),
+        icon_font: null_mut(),
+        icon: null_mut(),
+        list: null_mut(),
+        details: null_mut(),
+        search: null_mut(),
+        search_frame: std::cell::Cell::new(RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        }),
+        page_card: std::cell::Cell::new(RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        }),
+        split_hot: false,
+        filter: null_mut(),
+        status: null_mut(),
+        toolbar: Vec::new(),
+        tabs: null_mut(),
+        tooltip: null_mut(),
+        labels_hidden: std::cell::Cell::new(false),
+        shown: std::cell::Cell::new(false),
+        first_show: std::cell::Cell::new(None),
+        visible_ids: Vec::new(),
+        row_cache: HashMap::new(),
+        job_log: std::cell::RefCell::new(None),
+        taskbar_created: RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()),
+        snapshot: snapshot.clone(),
+        filter_value: Filter::All,
+        last_show_seq: snapshot.show_window_seq,
+        // The handoff sequence is process-wide monotonic, so the first tick
+        // opens whatever handoff is live instead of skipping one that
+        // arrived before this window existed.
+        last_launch_seq: 0,
+        seen_messages: snapshot.messages.last().map_or(0, |m| m.id),
+        known_completed: snapshot
+            .jobs
+            .iter()
+            .filter(|j| j.state == JobState::Completed)
+            .map(|j| j.id.clone())
+            .collect(),
+        clipboard_sequence_text: String::new(),
+        wizard_pending: snapshot.settings.onboarding_version < ONBOARDING_VERSION
+            && !snapshot.settings.debug_mode,
+        ui_mode: UiMode::parse(&snapshot.settings.ui_mode),
+        debug_mode: snapshot.settings.debug_mode,
+        dependency_notice: ProgressNotice::default(),
+        update_notice: ProgressNotice::default(),
+        menu_hot: -1,
+        menu_open: false,
+        update_version: crate::update::available_version(),
+        menu_hint: false,
+        management_capable,
+        exiting: false,
+        tray_added: false,
+        tray_retry: None,
+        drop_target: null_mut(),
+        dpi: 96,
+        taskbar: None,
+        title_text: String::new(),
+        tray_key: String::new(),
+        tray_icon: null_mut(),
+        quiet_until: None,
+        last_completed: None,
+        balloon_is_completion: std::cell::Cell::new(false),
+        hotkey_registered: false,
+        hotkey_failed: false,
+        dragging: None,
+        filter_counts: Vec::new(),
+        // Classic shows every column in the queue order.
+        columns: if modern() {
+            visible_columns(&snapshot.settings.hidden_columns)
+        } else {
+            visible_columns(&[])
+        },
+        column_widths: [0; 6],
+        sort: snapshot
+            .settings
+            .list_sort
+            .as_ref()
+            .filter(|_| modern())
+            .and_then(|(key, ascending)| {
+                COLUMN_KEYS
+                    .iter()
+                    .position(|candidate| candidate == key)
+                    .map(|column| (column, *ascending))
+            }),
+        page_height: snapshot
+            .settings
+            .details_height
+            .unwrap_or(DEFAULT_PAGE_HEIGHT),
+        splitting: None,
+    });
+    let raw = Box::into_raw(state);
+    let hwnd = CreateWindowExW(
+        0,
+        wide(CLASS_MAIN).as_ptr(),
+        wide(crate::i18n::ui(APP_TITLE, "SSDownload - Download Manager")).as_ptr(),
+        WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
+        CW_USEDEFAULT,
+        CW_USEDEFAULT,
+        scale(1180, GetDpiForSystem().max(96)),
+        scale(760, GetDpiForSystem().max(96)),
+        null_mut(),
+        null_mut(),
+        GetModuleHandleW(null()),
+        raw.cast(),
+    );
+    if hwnd.is_null() {
+        drop(Box::from_raw(raw));
+        bail!(
+            "{} (Win32 {})",
+            crate::i18n::ui(
+                "Ana pencere oluşturulamadı",
+                "The main window could not be created",
+            ),
+            GetLastError()
+        );
+    }
+    (*raw)
+        .first_show
+        .set(saved_placement(&(*raw).snapshot.settings));
+    Ok((raw, hwnd))
 }
 
 unsafe fn register_classes() -> Result<()> {
