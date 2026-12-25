@@ -26,15 +26,17 @@ use windows_sys::Win32::{
 struct Stamp {
     size: u64,
     written: u64,
+    /// `written` as local time by the time zone and daylight saving of the moment it was read.
+    local: u64,
 }
 impl Stamp {
-    /// FAT keeps the time as local time in steps of two seconds: read later it is rounded, and
-    /// off by quarters of an hour after a change of the time zone or of daylight saving.
+    /// FAT keeps local time in steps of two seconds: with another time zone or daylight saving
+    /// it reports another `written`, but the same `local`. Other volumes keep `written`.
     fn matches(self, other: Self) -> bool {
         const STEP: u64 = 2 * 10_000_000;
-        const QUARTER: u64 = 15 * 60 * 10_000_000;
-        let apart = self.written.abs_diff(other.written) % QUARTER;
-        self.size == other.size && (apart <= STEP || QUARTER - apart <= STEP)
+        let near = |left: u64, right: u64| left.abs_diff(right) <= STEP;
+        self.size == other.size
+            && (near(self.written, other.written) || near(self.local, other.local))
     }
 }
 /// A file or folder as its volume reports it now.
@@ -98,6 +100,14 @@ impl Receipt {
         };
         Ok(alike && found.identity[0] == self.identity[0])
     }
+
+    /// `is_at` for a file that is to be deleted: one that only its size would name can be another.
+    fn may_delete(&self, path: &Path) -> Result<bool> {
+        if self.stamp.is_none() && !self.directory {
+            return Ok(look(path)?.identity == self.identity);
+        }
+        self.is_at(path)
+    }
 }
 fn wide(path: &Path) -> Vec<u16> {
     crate::winpath::wide_long(path)
@@ -147,6 +157,9 @@ fn look(path: &Path) -> Result<Found> {
         }
         let joined = |high: u32, low: u32| (u64::from(high) << 32) | u64::from(low);
         let written = info.ftLastWriteTime;
+        // A time that has no local one stays as it is.
+        let mut local = written;
+        FileTimeToLocalFileTime(&written, &mut local);
         let found = Found {
             identity: [
                 info.dwVolumeSerialNumber,
@@ -156,6 +169,7 @@ fn look(path: &Path) -> Result<Found> {
             stamp: Stamp {
                 size: joined(info.nFileSizeHigh, info.nFileSizeLow),
                 written: joined(written.dwHighDateTime, written.dwLowDateTime),
+                local: joined(local.dwHighDateTime, local.dwLowDateTime),
             },
             lasting: described != 0 && flags & FILE_SUPPORTS_OPEN_BY_FILE_ID != 0,
         };
@@ -876,7 +890,7 @@ pub(crate) fn remove(paths: &AppPaths, job: &Job, delete_final: bool) -> Result<
     if delete_final {
         if let Some(receipt) = read_receipt(paths, &job.id)? {
             if receipt.target.exists() {
-                if !receipt.is_at(&receipt.target)? {
+                if !receipt.may_delete(&receipt.target)? {
                     bail!(
                         "{}",
                         crate::i18n::ui(
@@ -1386,20 +1400,24 @@ pub(crate) mod tests {
     };
 
     thread_local! {
-        static ON_FAT: Cell<bool> = const { Cell::new(false) };
+        /// How far daylight saving has moved the times that the volume reports.
+        static ON_FAT: Cell<Option<Duration>> = const { Cell::new(None) };
     }
 
     /// Makes this thread see every volume as FAT is while it lives.
     pub(crate) struct OnFat;
     impl OnFat {
         pub(crate) fn new() -> Self {
-            ON_FAT.set(true);
+            ON_FAT.set(Some(Duration::ZERO));
             Self
+        }
+        fn begin_daylight_saving(&self) {
+            ON_FAT.set(Some(Duration::from_secs(60 * 60)));
         }
     }
     impl Drop for OnFat {
         fn drop(&mut self) {
-            ON_FAT.set(false);
+            ON_FAT.set(None);
         }
     }
 
@@ -1460,9 +1478,10 @@ pub(crate) mod tests {
     /// On FAT the index comes from the folder of a file and its entry there, and a time has steps
     /// of two seconds.
     pub(super) fn as_on_fat(path: &Path, found: Found) -> Found {
-        if !ON_FAT.get() {
+        let Some(moved) = ON_FAT.get() else {
             return found;
-        }
+        };
+        let in_steps = |time: u64| time.next_multiple_of(20_000_000);
         let mut place = DefaultHasher::new();
         path.parent().and_then(Path::file_name).hash(&mut place);
         path.file_name().hash(&mut place);
@@ -1471,7 +1490,8 @@ pub(crate) mod tests {
             identity: [found.identity[0], (place >> 32) as u32, place as u32],
             stamp: Stamp {
                 size: found.stamp.size,
-                written: found.stamp.written.next_multiple_of(20_000_000),
+                written: in_steps(found.stamp.written) + moved.as_nanos() as u64 / 100,
+                local: in_steps(found.stamp.local),
             },
             lasting: false,
         }
@@ -2222,7 +2242,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_file_a_move_gave_a_new_index_is_still_the_published_one() {
-        let _fat = OnFat::new();
+        let fat = OnFat::new();
         let (paths, root) = fixture();
         let (job, _) = stopped_before_the_journal(&root, "movie.mp4", b"movie bytes");
         adopt_finished(&paths, &job).unwrap().unwrap();
@@ -2234,11 +2254,13 @@ pub(crate) mod tests {
             let file = OpenOptions::new().write(true).open(&job.path).unwrap();
             file.set_modified(time).unwrap();
         };
-        write_time(written - Duration::from_secs(5 * 60));
-        assert!(remove(&paths, &job, true).is_err());
-        assert!(job.path.exists());
-        // The volume keeps local time, which daylight saving shifts by an hour.
-        write_time(written - Duration::from_secs(60 * 60));
+        for minutes in [5, 60, 90 * 24 * 60] {
+            write_time(written + Duration::from_secs(minutes * 60));
+            assert!(remove(&paths, &job, true).is_err(), "{minutes} minutes");
+            assert!(job.path.exists());
+        }
+        write_time(written);
+        fat.begin_daylight_saving();
         remove(&paths, &job, true).unwrap();
         assert!(!job.path.exists());
         fs::remove_dir_all(root).unwrap();
@@ -2256,12 +2278,11 @@ pub(crate) mod tests {
         journal.as_object_mut().unwrap().remove("stamp").unwrap();
         fs::write(&path, secure::seal(journal.to_string()).unwrap()).unwrap();
 
-        fs::write(&job.path, b"another movie").unwrap();
+        assert_eq!(recovered(&paths, &job.id).unwrap().unwrap().path, job.path);
+        // Another file can have the size as well, so the size deletes none.
+        fs::write(&job.path, b"other bytes").unwrap();
         assert!(remove(&paths, &job, true).is_err());
-        assert_eq!(fs::read(&job.path).unwrap(), b"another movie");
-        fs::write(&job.path, b"movie bytes").unwrap();
-        remove(&paths, &job, true).unwrap();
-        assert!(!job.path.exists());
+        assert_eq!(fs::read(&job.path).unwrap(), b"other bytes");
         fs::remove_dir_all(root).unwrap();
     }
 

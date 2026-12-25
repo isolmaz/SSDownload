@@ -39,9 +39,9 @@ fn with_file(argument: &str, file: &Path) -> OsString {
         .join(file.as_os_str())
 }
 
-/// Starts `program` for `file` and does not wait for it. Each argument stays one argument,
-/// whatever characters the name of the file has.
-fn start(program: &Path, arguments: &str, file: &Path) -> std::io::Result<()> {
+/// Starts `program` for `file`. Each argument stays one argument, whatever characters the name of
+/// the file has.
+fn start(program: &Path, arguments: &str, file: &Path) -> std::io::Result<std::process::Child> {
     let mut command = std::process::Command::new(program);
     command.args(
         split_arguments(arguments)?
@@ -52,7 +52,7 @@ fn start(program: &Path, arguments: &str, file: &Path) -> std::io::Result<()> {
     if let Some(folder) = program.parent() {
         command.current_dir(folder);
     }
-    command.spawn().map(drop)
+    command.spawn()
 }
 
 /// Starts the program of the settings for each file that `job` has just completed.
@@ -69,7 +69,8 @@ pub(super) fn run_for_finished_files(
 }
 
 /// Starts the program of the settings, if there is one, for each of `files`, which belong to the
-/// job `id` or to none. A program on a drive that answers slowly holds up its own thread only.
+/// job `id` or to none. A playlist can have hundreds, so each waits until the program of the one
+/// before has ended, on a thread that nothing waits for.
 pub(super) fn run_for(
     settings: &Settings,
     files: Vec<PathBuf>,
@@ -90,11 +91,14 @@ pub(super) fn run_for(
         for file in files {
             let name = crate::logging::file_name(&file);
             match start(&program, &arguments, &file) {
-                Ok(()) => record(
-                    crate::logging::Event::info("job.program")
-                        .outcome(crate::logging::Outcome::Ok)
-                        .detail(format!("started for file={name}")),
-                ),
+                Ok(mut running) => {
+                    record(
+                        crate::logging::Event::info("job.program")
+                            .outcome(crate::logging::Outcome::Ok)
+                            .detail(format!("started for file={name}")),
+                    );
+                    let _ = running.wait();
+                }
                 Err(error) => {
                     record(
                         crate::logging::Event::warn("job.program")

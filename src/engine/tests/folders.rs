@@ -127,6 +127,46 @@ fn the_name_the_server_gives_a_file_decides_its_folder_unless_the_user_chose_one
     assert_eq!(names(&out), ["report.pdf"]);
 }
 
+#[test]
+fn a_failed_clean_up_is_added_to_the_note_a_finished_file_already_has() {
+    let root = TempDir::new("rule-note-kept");
+    let server = report_server();
+    let documents = root.0.join("documents");
+    fs::write(&documents, b"no folder").unwrap();
+    let engine = open(&root, vec![rule("", &["pdf"], &documents)]);
+    let daily_window = |closed: bool| {
+        let start = Local::now() + chrono::Duration::hours(2);
+        let end = start + chrono::Duration::hours(1);
+        let mut settings = engine.snapshot().settings;
+        settings.schedule_enabled = closed;
+        settings.schedule_start = start.format("%H:%M").to_string();
+        settings.schedule_end = end.format("%H:%M").to_string();
+        engine.update_settings(settings).unwrap();
+    };
+    daily_window(true);
+    let id = engine.add(request(server.url("/get"))).unwrap().remove(0);
+    // Another program keeps a file in the work folder open.
+    let work = shown_job(&engine, &id).work_dir.unwrap();
+    fs::create_dir_all(&work).unwrap();
+    fs::write(work.join(".job"), &id).unwrap();
+    let held = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .share_mode(0)
+        .open(work.join(".held.tmp"))
+        .unwrap();
+    daily_window(false);
+    wait_for_state(&engine, &id, JobState::Completed);
+    let (note, warning) = (
+        shown_job(&engine, &id).error.unwrap(),
+        engine.snapshot().warning.unwrap(),
+    );
+    engine.shutdown();
+    drop(held);
+    assert!(note.contains(documents.to_str().unwrap()), "{note}");
+    assert!(note.ends_with(&format!("; {warning}")), "{note}\n{warning}");
+}
+
 /// Downloads `file.bin` of `server` in `out` with a rule that sends `report.pdf` to `documents`.
 fn try_with_a_rule(
     root: &TempDir,
