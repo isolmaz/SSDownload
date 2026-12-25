@@ -10,7 +10,7 @@
 # the private key: upload it to the store and never publish or commit it.
 #
 # The private key never enters the repository: -PrivateKeyPath (default
-# %LOCALAPPDATA%\SSDownload\keys\extension.key) or SSDOWNLOAD_CRX_KEY. Its public
+# %LOCALAPPDATA%\SSDownload-release-keys\extension.key) or SSDOWNLOAD_CRX_KEY. Its public
 # half must match the manifest "key"; the script refuses to package otherwise.
 #
 # Usage:
@@ -20,12 +20,14 @@
 [CmdletBinding()]
 param(
     [string]$OutputDirectory = '',   # artifacts/<version>/extension by default
-    [string]$PrivateKeyPath = $(if ($env:SSDOWNLOAD_CRX_KEY) { $env:SSDOWNLOAD_CRX_KEY } else { Join-Path $env:LOCALAPPDATA 'SSDownload\keys\extension.key' }),
+    [string]$PrivateKeyPath = $env:SSDOWNLOAD_CRX_KEY,   # else extension.key of the release keys folder
     [switch]$FirstUpload
 )
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+. (Join-Path $PSScriptRoot 'release-common.ps1')
+if (-not $PrivateKeyPath) { $PrivateKeyPath = Resolve-ReleaseKey 'extension.key' }
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
