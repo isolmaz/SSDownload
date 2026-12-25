@@ -1037,6 +1037,7 @@ impl App {
                 let tools_control = TransferControl::default();
                 // An automatic refresh of a working set shows no progress and no result.
                 let quiet = automatic && tools::status(self.paths()).iter().all(|t| t.installed);
+                let last_error;
                 {
                     let mut ui = self.inner.ui.lock().unwrap_or_else(|e| e.into_inner());
                     if ui.installing_tools {
@@ -1058,7 +1059,7 @@ impl App {
                         );
                     }
                     ui.tools_id = Some(request_id);
-                    ui.tools_error = None;
+                    last_error = ui.tools_error.take();
                     ui.installing_tools = true;
                     ui.tools_control = Some(tools_control.clone());
                     ui.tool_progress = (!quiet).then(|| ToolProgress {
@@ -1140,6 +1141,11 @@ impl App {
                                 Err(error) => {
                                     let text = media_support_failure_text(&error);
                                     ui.tools_error = Some(text.clone());
+                                    // The hourly attempts of a PC without a connection report
+                                    // the same failure once.
+                                    if automatic && last_error.as_ref() == Some(&text) {
+                                        return;
+                                    }
                                     (text, true)
                                 }
                             }

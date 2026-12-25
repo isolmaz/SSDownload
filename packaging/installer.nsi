@@ -304,10 +304,13 @@ Section "$(SEC_CORE_NAME)" SEC_CORE
     Abort
   ${EndIf}
 
-  ; Ask an existing copy to stop through its normal IPC path. Never terminate it forcibly.
-  IfFileExists "$INSTDIR\ssdownload.exe" 0 +3
+  ; Ask an existing copy to stop through its normal IPC path, on the default profile and on the
+  ; one it is registered for. Never terminate it forcibly.
+  ${If} ${FileExists} "$INSTDIR\ssdownload.exe"
     ExecWait '$\"$INSTDIR\ssdownload.exe$\" --quit' $0
+    ExecWait '$\"$INSTDIR\ssdownload.exe$\" --quit-registered' $0
     Sleep 1200
+  ${EndIf}
 
   Push "$INSTDIR\ssdownload.exe"
   Call WaitUntilWritable
@@ -411,10 +414,12 @@ Section "un.$(SEC_CORE_NAME)" SEC_UN_CORE
   SectionIn RO
   SetShellVarContext current
 
-  ; Ask the app to stop, then wait for every program that still runs one of the files. Nothing is
-  ; removed before that, so an uninstall that stops here can simply be started again.
+  ; Ask the app to stop, on the default profile and on the one it is registered for, then wait for
+  ; every program that still runs one of the files. Nothing is removed before that, so an uninstall
+  ; that stops here can simply be started again.
   ${If} ${FileExists} "$INSTDIR\ssdownload.exe"
     ExecWait '$\"$INSTDIR\ssdownload.exe$\" --quit' $0
+    ExecWait '$\"$INSTDIR\ssdownload.exe$\" --quit-registered' $0
     Sleep 1200
   ${EndIf}
   Push "$INSTDIR\ssdownload.exe"

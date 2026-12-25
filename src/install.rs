@@ -58,11 +58,22 @@ pub fn register_current(paths: &AppPaths) -> Result<()> {
 /// name none, as Setup and its uninstaller call them: the one this executable is registered for,
 /// so an upgrade keeps it. `None` is the default profile.
 pub fn setup_profile() -> Option<PathBuf> {
-    let registered = bridge::registered_profile(&std::env::current_exe().ok()?);
     kept_profile(
-        registered.ok().flatten(),
+        recorded_profile(),
         std::env::var_os("SSDOWNLOAD_HOME").is_some(),
     )
+}
+
+/// The profile `--quit-registered` acts on: the one this executable is registered for, also when
+/// `SSDOWNLOAD_HOME` names another. `None` is the default profile.
+pub fn registered_profile() -> Option<PathBuf> {
+    kept_profile(recorded_profile(), false)
+}
+
+fn recorded_profile() -> Option<PathBuf> {
+    bridge::registered_profile(&std::env::current_exe().ok()?)
+        .ok()
+        .flatten()
 }
 
 /// A profile whose folder is gone gives way to the default one, and `SSDOWNLOAD_HOME` names the

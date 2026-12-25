@@ -392,13 +392,15 @@ pub(crate) fn take_damage_report() -> bool {
 
 /// The install the application starts by itself at `now` (Unix seconds): `Some(false)` fetches a
 /// missing set, `Some(true)` refreshes one older than `REFRESH_AFTER`, `None` is nothing. After a
-/// failure both wait `AUTOMATIC_RETRY_AFTER`, except that every start of the application
-/// (`at_start`) tries to fetch a missing set.
+/// remembered failure both wait `AUTOMATIC_RETRY_AFTER`, except that every start of the
+/// application (`at_start`) tries to fetch a missing set.
 pub(crate) fn due_install(paths: &AppPaths, now: i64, at_start: bool) -> Option<bool> {
     let installed = status(paths).iter().all(|tool| tool.installed);
     if installed {
         let manifest = read_manifest(&paths.tools_dir.join(MANIFEST_FILE)).ok()?;
-        if now.saturating_sub(manifest.installed_at) < REFRESH_AFTER.as_secs() as i64 {
+        // A set from the future was installed while the clock was ahead; its age is unknown.
+        let age = now.saturating_sub(manifest.installed_at);
+        if (0..REFRESH_AFTER.as_secs() as i64).contains(&age) {
             return None;
         }
     } else if at_start {
@@ -623,12 +625,11 @@ fn ensure_from(
         Err(error) if !source.control.stop_requested() => error,
         finished => return finished,
     };
-    let previous = previous_set(&existing, automatic);
-    // A refresh that found no release is tried again soon: that costs one request.
-    if automatic && (downloading || previous == Previous::Missing) {
+    // An attempt that never reached a download is repeated soon: that costs one request.
+    if automatic && downloading {
         remember_failure(paths, unix_seconds());
     }
-    if previous != Previous::Kept {
+    if previous_set(&existing, automatic) != Previous::Kept {
         return Err(error);
     }
     crate::logging::record(
@@ -3861,6 +3862,11 @@ mod tests {
         assert!(ensure_from(&offline, &paths, true, false, &mut |_| {}).is_err());
         let empty = test_paths();
         assert!(ensure_from(&offline, &empty, false, true, &mut |_| {}).is_err());
+        assert_eq!(
+            due_install(&empty, unix_seconds(), false),
+            Some(false),
+            "a missing set is not given up for a day because the network was not up yet"
+        );
     }
 
     #[test]
@@ -4030,6 +4036,14 @@ mod tests {
         remember_failure(&paths, now - 60 * 60);
         assert_eq!(due_install(&paths, now, true), None);
         assert_eq!(due_install(&paths, now + day, true), Some(true));
+
+        let ahead = test_paths();
+        install_active(&ahead, "set", now + 30 * day);
+        assert_eq!(
+            due_install(&ahead, now, false),
+            Some(true),
+            "installed while the clock was wrong"
+        );
     }
 
     #[test]
