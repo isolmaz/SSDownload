@@ -451,20 +451,25 @@ test("content discovery offers the subtitle files a player loaded itself",async(
   const window={addEventListener(name,listener){(listeners[name]||=[]).push(listener);},postMessage(){}};
   const location={href:"https://site.example/watch",origin:"https://site.example"};
   class Observer{constructor(callback){this.callback=callback;}observe(){}}
-  const context=vm.createContext({browser:{i18n:i18nApi(),runtime:{sendMessage(){return Promise.resolve({});},onMessage:event()}},
+  // What the browser requested for this document, as its timeline and the worker's network record tell.
+  const timeline=new Set(), network=new Set();
+  const context=vm.createContext({browser:{i18n:i18nApi(),runtime:{sendMessage(message){return Promise.resolve(message.event==="subtitle"?{observed:network.has(message.url)}:{});},onMessage:event()}},
+    performance:{getEntriesByName(name,type){return type==="resource"&&timeline.has(name)?[{name}]:[];}},
     window,URL,document,location,MutationObserver:Observer,PerformanceObserver:Observer,
     setTimeout,clearTimeout,setInterval(){return 1;},JSON,String,Number,Map,Set,WeakMap,WeakSet,Array,Object,Date,Math});
   loadI18n(context);
   vm.runInContext(source("content.js"),context,{filename:"content.js"});
   vm.runInContext("hiddenHosts=[]",context);
   const offered=()=>JSON.parse(vm.runInContext("JSON.stringify(players()[0].tracks)",context)).map(track=>track.url);
-  const observed=url=>{for(const listener of listeners.message) listener({source:window,data:{channel:"ssdownload-observed-subtitle",url,format:"vtt"}});};
-  observed("https://cdn.example/vtt/awm4-tr-film-s01e07-webdl-trdual.vtt");
-  observed("https://cdn.example/vtt/awm4-tr-film-subtitles01.eng.vtt");
-  observed("https://cdn.example/vtt/9f8e7d.vtt");
-  observed("https://cdn.example/vtt/Film%20T%C3%BCrk%C3%A7e.srt");
-  observed("javascript:alert(1)");
-  observed("https://cdn.example/vtt/film-chapters.vtt");
+  const posted=url=>{for(const listener of listeners.message) listener({source:window,data:{channel:"ssdownload-observed-subtitle",url,format:"vtt"}});return new Promise(resolve=>setImmediate(resolve));};
+  const observed=(url,record=network)=>{record.add(url);return posted(url);};
+  await observed("https://cdn.example/vtt/awm4-tr-film-s01e07-webdl-trdual.vtt");
+  await observed("https://cdn.example/vtt/awm4-tr-film-subtitles01.eng.vtt",timeline);
+  await observed("https://cdn.example/vtt/9f8e7d.vtt");
+  await observed("https://cdn.example/vtt/Film%20T%C3%BCrk%C3%A7e.srt");
+  await observed("javascript:alert(1)");
+  await observed("https://cdn.example/vtt/film-chapters.vtt");
+  await posted("https://cdn.example/vtt/never-requested.en.vtt");
   const tracks=JSON.parse(vm.runInContext("JSON.stringify(players()[0].tracks)",context));
   const id=tracks[0].playerId;
   assert.deepEqual(tracks,[
@@ -488,7 +493,7 @@ test("content discovery offers the subtitle files a player loaded itself",async(
   // The next episode on the same page: the earlier subtitles belong to the earlier source.
   media.currentSrc="/episode-2.mp4";
   assert.deepEqual(offered(),["https://site.example/subs/film.tr.vtt"]);
-  observed("https://cdn.example/vtt/episode-2.tr.vtt");
+  await observed("https://cdn.example/vtt/episode-2.tr.vtt");
   assert.deepEqual(offered(),["https://site.example/subs/film.tr.vtt","https://cdn.example/vtt/episode-2.tr.vtt"]);
   // A fragment change stays on the same page.
   location.href="https://site.example/watch#comments";

@@ -1888,6 +1888,18 @@ api.contextMenus.onClicked.addListener((info, tab) => {
   if (!safeUrl(target)) return;
 });
 
+// Whether a host is this computer or in its own network: by its address, or by a name that no
+// public server has.
+function privateHost(name) {
+  const host = name.replace(/^\[|\]$|\.$/g, "").toLowerCase();
+  // An IPv4 address, also inside the IPv6 forms that carry one.
+  const carried = /^(?:::(?:ffff:)?|64:ff9b::)([0-9a-f]{1,4}):[0-9a-f]{1,4}$/.exec(host);
+  const [, first, second] = carried ? [0, parseInt(carried[1], 16) >> 8, parseInt(carried[1], 16) & 255] : (/^(\d+)\.(\d+)\.\d+\.\d+$/.exec(host) || []).map(Number);
+  if (first !== undefined) return [0, 10, 127].includes(first) || (first === 100 && second >= 64 && second < 128) || (first === 169 && second === 254)
+    || (first === 172 && second >= 16 && second < 32) || (first === 192 && second === 168);
+  if (host.includes(":")) return /^(?:::1?|f[cd][0-9a-f]{2}:.*|fe[89ab][0-9a-f]:.*)$/.test(host);
+  return !host.includes(".") || /\.(?:localhost|local|internal|lan|home\.arpa)$/.test(host);
+}
 async function handleContentMessage(message, sender) {
   await sessionReady;
   if(!isExtensionContent(sender) || !message || message.channel!=="ssdownload-content")return;
@@ -1910,6 +1922,9 @@ async function handleContentMessage(message, sender) {
     if (message.event === "download-video" || message.event === "download-page") throw new Error(t("extensionOff"));
     return;
   }
+  if (message.event === "subtitle") {
+    return { observed: Boolean(observedSourceContext(tabId, sender, String(message.url || ""), safeUrl(sender.url)?.href).requestContext) };
+  }
   if (Array.isArray(message.players)) {
     const frameId = sender.frameId || 0;
     const key = `${tabId}\n${frameId}`;
@@ -1928,13 +1943,15 @@ async function handleContentMessage(message, sender) {
     if (!frameUrl) return;
     const previous = frames.get(key);
     const documentId = String(sender.documentId || message.documentId || "").slice(0,100);
+    // The app would fetch a subtitle from inside the user's network, where a public page cannot reach.
+    const inNetwork=privateHost(new URL(frameUrl).hostname);
     const allowedAdSignals=new Set(["player-identity","ad-container","request-host","promotional-link","playback-pattern","skip-control"]);
     const players = message.players.slice(0,100).map(p => {
       const id=String(p.id).slice(0,100);
       const tracks=(Array.isArray(p.tracks)?p.tracks:[]).slice(0,32).flatMap(track=>{
-        const url=safeUrl(track?.url)?.href;
-        if(!url || String(track.playerId||id)!==id) return [];
-        return [{url,language:String(track.language||"").slice(0,35),label:String(track.label||"").slice(0,180),
+        const url=safeUrl(track?.url);
+        if(!url || String(track.playerId||id)!==id || (!inNetwork && privateHost(url.hostname))) return [];
+        return [{url:url.href,language:String(track.language||"").slice(0,35),label:String(track.label||"").slice(0,180),
           kind:String(track.kind||"subtitles").slice(0,32),isDefault:track.isDefault===true,playerId:id}];
       });
       const signals=Array.isArray(p.adSignals)?[...new Set(p.adSignals.filter(value=>allowedAdSignals.has(value)))]:Array.from({length:Math.min(3,Number(p.adSignals)||0)},(_,index)=>`legacy-${index}`);

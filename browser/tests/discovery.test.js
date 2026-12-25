@@ -169,6 +169,39 @@ test("the popup says that the page plays protected media", async () => {
   assert.match((await h.openPopup()).status(), /does not support DRM-protected streams/);
 });
 
+// ---- subtitles
+
+for (const firefox of [false, true]) test(`the worker knows a subtitle by the request the document made (${firefox ? "Firefox" : "Chrome"})`, async () => {
+  const h = await openFilm({ firefox, tabs: [{ id: 7, url: PAGE, title: "Film", frames: [{ frameId: 2, url: "https://ads.example/" }] }] });
+  const known = async (url, frame = 0) => (await h.send({ channel: "ssdownload-content", event: "subtitle", url }, 7, frame))?.observed === true;
+  const url = "https://cdn.example/film.en.vtt";
+  assert.equal(await known(url), false);
+  await h.network({ url, mime: "text/vtt" });
+  assert.deepEqual([await known(url), await known(url, 2), await known(`${url}?other`)], [true, false, false]);
+});
+
+test("a blob player keeps the subtitle tracks that load after its film", async () => {
+  const h = await openFilm();
+  const tracks = [{ url: "https://cdn.example/film.en.vtt", language: "en", label: "English", kind: "subtitles" }, { url: "https://site.example/film.tr.vtt", language: "tr", label: "", kind: "captions" }];
+  await h.scan({ players: [player({ tracks })] });
+  await h.tile("1");
+  assert.deepEqual(h.handoffs().at(-1).external_subtitles.map(({ url }) => url), tracks.map(({ url }) => url));
+});
+
+const PRIVATE = ["http://localhost/a.vtt", "http://app.localhost:8080/a.vtt", "http://127.0.0.1/a.vtt", "http://0x7f.1/a.vtt", "http://10.0.0.1/a.vtt", "http://172.16.0.1/a.vtt",
+  "http://192.168.1.1/a.vtt", "http://169.254.169.254/a.vtt", "http://100.64.0.1/a.vtt", "http://0.0.0.0/a.vtt", "http://[::1]/a.vtt", "http://[::]/a.vtt", "http://[fd12::1]/a.vtt",
+  "http://[fe80::1]/a.vtt", "http://[::ffff:127.0.0.1]/a.vtt", "http://[64:ff9b::192.168.1.1]/a.vtt", "http://router/a.vtt", "http://nas.local./a.vtt"];
+const PUBLIC = ["https://cdn.example/a.vtt", "http://172.32.0.1/a.vtt", "http://192.0.3.1/a.vtt", "http://[2606:4700::1]/a.vtt", "http://[::ffff:8.8.8.8]/a.vtt", "https://local.example/a.vtt"];
+for (const [page, offered] of [[PAGE, PUBLIC], ["http://192.168.1.5/watch", [...PRIVATE, ...PUBLIC]], ["http://localhost:8080/watch", [...PRIVATE, ...PUBLIC]]]) {
+  test(`a page at ${new URL(page).host} names the subtitles it could load itself`, async () => {
+    const h = await openBrowser({ tabs: [{ id: 7, url: page, title: "Film" }] });
+    const film = "https://cdn.example/film.mp4", tracks = [...PRIVATE, ...PUBLIC].map(url => ({ url, language: "en", label: "", kind: "subtitles" }));
+    await h.scan({ players: [player({ urls: [film], tracks })], sources: [{ url: film, contentType: "video/mp4", playerId: "1" }] });
+    await h.tile("1");
+    assert.deepEqual(h.handoffs().at(-1).external_subtitles.map(({ url }) => url), offered.map(url => new URL(url).href));
+  });
+}
+
 // ---- session cookies
 
 test("the cookies of an embedded player's site are allowed by that site's name", async () => {
