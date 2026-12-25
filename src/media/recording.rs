@@ -144,11 +144,13 @@ pub(super) fn recorded_files(workspace: &Path, playlist: bool) -> Result<Vec<Str
         } else {
             name.starts_with("media.")
         };
-        let mut ends = name.strip_suffix(".part").unwrap_or(name).rsplit('.');
+        let media = name.strip_suffix(".part").unwrap_or(name);
+        let piece = media.contains(if playlist { ".part-Frag" } else { ".part" });
+        let mut ends = media.rsplit('.');
         of_the_tool
+            && !piece
             && ends.next().is_some_and(|end| !UNRECORDED_ENDS.contains(&end))
             && ends.next() != Some("temp")
-            && !name.contains(".part-Frag")
             && fs::metadata(workspace.join(name))
                 .is_ok_and(|metadata| metadata.is_file() && metadata.len() > 0)
     };
@@ -425,7 +427,11 @@ fn keep_longest_from_start(runs: &mut Vec<Run>) {
 }
 
 /// Whether the files that are not set aside hold more of the stream than any earlier run.
-pub(super) fn outgrew_earlier_runs(workspace: &Path, request: &AddRequest, last: &LiveRun) -> bool {
+pub(super) fn outgrew_earlier_runs(
+    workspace: &Path,
+    request: &AddRequest,
+    last: &LiveRun,
+) -> bool {
     let current = next_number(workspace).unwrap_or(1);
     recorded_runs(workspace, request, last).is_ok_and(|entries| {
         entries.into_values().any(|mut runs| {

@@ -584,6 +584,11 @@ pub(super) fn capture_media_source(
     control: &TransferControl,
     network: &NetworkGovernor,
 ) -> Result<MediaSourceCapture> {
+    // The tool drops the entries of a list it is given and asks the page for them again, so a
+    // record of them would never be what is downloaded.
+    if request.playlist {
+        return Ok(MediaSourceCapture::unavailable(None));
+    }
     let unavailable = || {
         MediaSourceCapture::unavailable(normalized_separate_stream_inspection(
             request, inspection, selector,
@@ -1712,6 +1717,9 @@ pub(super) fn load_pinned_source_for_request(
     output: &Path,
     request: &AddRequest,
 ) -> Result<Option<(PinnedMediaSource, MediaSourceEvidence)>> {
+    if request.playlist {
+        return Ok(None);
+    }
     let owner = crate::output::identity(output)?;
     let workspace = workspace_path(output, &owner);
     if !workspace.exists() || !workspace.join(MEDIA_SOURCE_FILE).exists() {

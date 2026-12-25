@@ -206,6 +206,10 @@ impl FragmentRecord {
             let Some(name) = name.to_str().filter(|name| !name.starts_with('.')) else {
                 continue;
             };
+            // What earlier runs of a live recording left is no work of the next run.
+            if is_set_aside(&entry.path()) {
+                continue;
+            }
             if let Some((stream, _)) = name.rsplit_once(FRAGMENT_MARK) {
                 unfinished.insert(stream.to_owned());
                 fragments.push(entry.path());

@@ -2853,3 +2853,158 @@ fn a_live_audio_recording_that_is_finished_early_is_converted_and_kept() {
     assert_eq!(codec.trim(), "mp3");
     assert!(seconds.trim().parse::<f64>().unwrap() >= 12.0, "{probe}");
 }
+
+/// A stop while yt-dlp rewrites the joined segments as MP4 leaves them under the name of the
+/// finished file.
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn segments_joined_under_the_final_name_are_repaired_without_a_new_download() {
+    let fixture = Fixture::new(Source {
+        video_seconds: 30,
+        muxed: true,
+        segment_delay: Duration::from_millis(250),
+        ..Source::default()
+    });
+    let control = TransferControl::default();
+    pause_after(&fixture, &control, 4);
+    fixture.download(&control, 2).unwrap_err();
+    let workspace = work_folder(&fixture);
+    for entry in fs::read_dir(&workspace).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if name.starts_with("media.") || name == ".fragments" {
+            fs::remove_file(path).unwrap();
+        }
+    }
+    let joined = (0..15).flat_map(|index| {
+        fs::read(fixture.server.site.join(format!("m{index}.ts"))).unwrap()
+    });
+    fs::write(workspace.join("media.mp4"), joined.collect::<Vec<_>>()).unwrap();
+    fixture.server.requests.lock().unwrap().clear();
+
+    let output = fixture
+        .download(&TransferControl::default(), 2)
+        .unwrap_or_else(|error| panic!("{error:#}"));
+
+    assert_eq!(fixture.video_packets(&output), 30 * 25);
+    assert!(fixture.requests("m").iter().all(|count| *count == 0));
+}
+
+/// Once the source is whole again, a retry gets the file that failed the check anew.
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn a_download_that_failed_the_check_is_downloaded_again() {
+    let fixture = Fixture::new(Source {
+        video_seconds: 30,
+        muxed: true,
+        ..Source::default()
+    });
+    let segment = fixture.server.site.join("m7.ts");
+    let whole = fs::read(&segment).unwrap();
+    // A segment of nothing but stuffing leaves a hole of two seconds.
+    let mut stuffing = [0xffu8; 188];
+    stuffing[..4].copy_from_slice(&[0x47, 0x1f, 0xff, 0x10]);
+    fs::write(&segment, stuffing.repeat(20)).unwrap();
+    let rejected = fixture
+        .download(&TransferControl::default(), 4)
+        .unwrap_err();
+    assert!(format!("{rejected:#}").contains("SSD-TRF-012"), "{rejected:#}");
+
+    fs::write(&segment, whole).unwrap();
+    let output = fixture
+        .download(&TransferControl::default(), 4)
+        .unwrap_or_else(|error| panic!("{error:#}"));
+
+    assert_eq!(fixture.video_packets(&output), 30 * 25);
+}
+
+/// MP4 has no label for a language it does not know, and the sound is right all the same.
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn a_file_that_lacks_only_the_label_of_its_sound_is_published_with_a_warning() {
+    let fixture = Fixture::new(Source {
+        video_seconds: 10,
+        audio_seconds: 10,
+        ..Source::default()
+    });
+    let master = fixture.server.site.join("master.m3u8");
+    let listed = fs::read_to_string(&master).unwrap();
+    fs::write(&master, listed.replace("LANGUAGE=\"tr\"", "LANGUAGE=\"qq\"")).unwrap();
+    let request = AddRequest {
+        url: fixture.master.clone(),
+        kind: DownloadKind::Video,
+        container: Some("mp4".into()),
+        audio_language: Some("qq".into()),
+        ..AddRequest::default()
+    };
+
+    let result = download(
+        &fixture.paths,
+        &request,
+        &fixture.folder.join("film.mp4"),
+        &TransferControl::default(),
+        &NetworkGovernor::new(16),
+        &mut |_| {},
+        "unlabelled",
+    )
+    .unwrap_or_else(|error| panic!("{error:#}"));
+
+    assert!(result.path.is_file());
+    let warning = result.warning.expect("a warning");
+    assert!(warning.contains("SSD-MED-016"), "{warning}");
+}
+
+/// The source refuses the second item for good: the others are published, and the warning names
+/// the one that is missing.
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn a_playlist_is_published_without_the_item_its_source_refuses() {
+    let fixture = Fixture::new(Source {
+        video_seconds: 6,
+        muxed: true,
+        ..Source::default()
+    });
+    let site = &fixture.server.site;
+    let mut items = String::new();
+    for index in 1..=3 {
+        let address = fixture.master.replace("master", &format!("item{index}"));
+        items.push_str(&format!(
+            "<item><title>Item {index}</title><link>{address}</link></item>"
+        ));
+        if index != 2 {
+            fs::copy(site.join("muxed.m3u8"), site.join(format!("item{index}.m3u8"))).unwrap();
+        }
+    }
+    let feed = format!(
+        "<?xml version=\"1.0\"?><rss version=\"2.0\"><channel><title>Feed</title>{items}</channel></rss>"
+    );
+    fs::write(site.join("feed.rss"), feed).unwrap();
+    let request = AddRequest {
+        url: fixture.master.replace("master.m3u8", "feed.rss"),
+        kind: DownloadKind::Video,
+        container: Some("mp4".into()),
+        playlist: true,
+        ..AddRequest::default()
+    };
+
+    let result = download(
+        &fixture.paths,
+        &request,
+        &fixture.folder.join("feed"),
+        &TransferControl::default(),
+        &NetworkGovernor::new(16),
+        &mut |_| {},
+        "partial-playlist",
+    )
+    .unwrap_or_else(|error| panic!("{error:#}"));
+
+    let mut names = fs::read_dir(&result.path)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect::<Vec<_>>();
+    names.sort();
+    assert_eq!(names, ["001 - Item 1.mp4", "003 - Item 3.mp4"]);
+    let warning = result.warning.expect("a warning that names the item");
+    assert!(warning.contains(": 2 ("), "{warning}");
+    assert!(warning.contains("404"), "{warning}");
+}

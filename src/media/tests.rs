@@ -1921,21 +1921,117 @@ fn a_retry_that_finds_only_the_files_of_an_early_failure_starts_fresh() {
 }
 
 #[test]
-fn files_of_a_stream_without_an_identity_record_are_still_refused() {
+fn a_source_that_can_be_recorded_only_now_starts_the_unfinished_files_over() {
+    // The first attempt could not read the list of segments and downloaded without a record.
     let request = hls_request();
     let (root, output, workspace) = folder_of_an_early_failure(&request);
-    fs::write(workspace.join("media.native-video.part"), b"segments").unwrap();
+    for (name, content) in [
+        ("media.native-video.part", "segments"),
+        ("media.native-video.part.next", "3 8"),
+        ("media.f2.m4a.part", "fragments"),
+        ("media.f1.mp4", "a finished stream"),
+    ] {
+        fs::write(workspace.join(name), content).unwrap();
+    }
 
-    let error = OutputPlan::new(&output, &request, Some(&source_evidence()))
-        .err()
-        .expect("the folder holds segments that no record vouches for");
+    OutputPlan::new(&output, &request, Some(&source_evidence())).unwrap();
 
-    let text = format!("{error:#}");
-    assert!(text.contains("uyumluluk kanıtı"), "{text}");
-    assert!(!workspace.join(MEDIA_SOURCE_FILE).exists());
-    // The system's own wording of why belongs in the log, not in the message.
-    assert!(!text.contains("os error"), "{text}");
+    let mut files = fs::read_dir(&workspace)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| !name.starts_with('.'))
+        .collect::<Vec<_>>();
+    files.sort();
+    assert_eq!(files, ["media.f1.mp4"]);
+    let state = read_media_source_state(&workspace).unwrap();
+    assert_eq!(state.evidence, source_evidence());
     fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_playlist_goes_on_whatever_an_earlier_version_recorded_of_its_source() {
+    let folder = crate::test_http::TempDir::new("playlist-source");
+    let output = folder.0.join("list");
+    let request = AddRequest {
+        playlist: true,
+        ..hls_request()
+    };
+    let plan = OutputPlan::new(&output, &request, Some(&source_evidence())).unwrap();
+    fs::write(plan.workspace.join("001 - Clip.mp4"), b"finished").unwrap();
+    fs::write(plan.workspace.join(MEDIA_PINNED_FILE), b"sealed").unwrap();
+
+    assert!(load_pinned_source_for_request(&output, &request)
+        .unwrap()
+        .is_none());
+    let plan = OutputPlan::new(&output, &request, None).unwrap_or_else(|error| panic!("{error:#}"));
+
+    assert!(plan.workspace.join("001 - Clip.mp4").exists());
+    assert!(!plan.workspace.join(MEDIA_PINNED_FILE).exists());
+}
+
+/// A list handed to the tool is dropped, and the tool asks the page for its entries again. With
+/// the recorded source it may open local files, which the page could name by then.
+#[test]
+fn only_an_item_by_itself_is_given_to_the_tool_as_a_recorded_source() {
+    let entry = |marker: &str| {
+        json!({"id": "film", "webpage_url": FRAME, "duration": 4.0, "formats": [{
+            "format_id": "hls", "url": marker, "protocol": "m3u8_native", "ext": "mp4",
+            "vcodec": "avc1.64001f", "acodec": "mp4a.40.2",
+        }]})
+    };
+    let list = json!({"_type": "playlist", "webpage_url": FRAME, "entries": [
+        null, entry("ssdownload-pinned-manifest:0")
+    ]});
+    let folder = crate::test_http::TempDir::new("pinned-list");
+    let plan = OutputPlan::new(&folder.0.join("film"), &hls_request(), None).unwrap();
+    plan.install_pinned_source(&PinnedMediaSource {
+        inspection: list,
+        manifests: vec![PinnedManifest {
+            marker: "ssdownload-pinned-manifest:0".into(),
+            body: "#EXTM3U\n#EXTINF:2,\nhttps://cdn.example/0.ts\n#EXT-X-ENDLIST\n".into(),
+        }],
+        dash_formats: Vec::new(),
+    })
+    .unwrap();
+
+    let lease = SourceInfoLease::from_pinned_workspace(&plan.workspace).unwrap();
+
+    let document: Value = serde_json::from_slice(&fs::read(&lease.info_path).unwrap()).unwrap();
+    assert_eq!(document["id"], "film");
+    assert_eq!(document["entries"], Value::Null);
+    assert_eq!(document["webpage_url"], Value::Null);
+
+    // The entries of a playlist job are never recorded, however few there are.
+    let server = crate::test_http::Server::start(crate::test_http::Config {
+        documents: vec![crate::test_http::Document {
+            path: "/film.m3u8".into(),
+            status: 200,
+            headers: vec!["Content-Type: application/vnd.apple.mpegurl".into()],
+            body: b"#EXTM3U\n#EXTINF:2,\n0.ts\n#EXT-X-ENDLIST\n".to_vec(),
+            unframed: false,
+        }],
+        ..crate::test_http::Config::default()
+    });
+    let list = json!({"_type": "playlist", "entries": [entry(&server.url("/film.m3u8"))]});
+    let info = media_info_from_json(&list).unwrap();
+    for (playlist, recorded) in [(false, true), (true, false)] {
+        let request = AddRequest {
+            url: server.url("/film.m3u8"),
+            playlist,
+            ..hls_request()
+        };
+        let capture = capture_media_source(
+            &request,
+            &list,
+            &info,
+            "hls",
+            &TransferControl::default(),
+            &NetworkGovernor::new(2),
+        )
+        .unwrap();
+        assert_eq!(capture.pinned.is_some(), recorded, "playlist: {playlist}");
+        assert_eq!(capture.evidence.is_some(), recorded, "playlist: {playlist}");
+    }
 }
 
 #[test]
@@ -5419,6 +5515,7 @@ fn the_analysis_says_which_page_it_was_made_for_when_that_is_not_the_requested_a
         let scripted = ScriptedTools::new(answers);
         let outcome = inspect_document_with_tools(
             request,
+            None,
             &scripted.tools,
             &TransferControl::default(),
             &NetworkGovernor::new(2),
@@ -5694,6 +5791,54 @@ fn no_run_of_a_live_recording_writes_over_what_earlier_runs_recorded() {
     assert_eq!(recorded, ["run 2", "run 4", "run 7"]);
 }
 
+/// The tool ends with an error when an entry of a list is not available and prints the others all
+/// the same.
+#[test]
+fn a_playlist_with_an_unavailable_entry_is_analysed_without_it() {
+    let answer = ">\"%~dp0arguments.txt\" echo %*\r\ntype \"%~dp0analysis.json\"\r\n\
+                  >&2 echo ERROR: [site] b: Private video\r\nexit /b 1\r\n";
+    let analyse = |playlist, items| {
+        let scripted = ScriptedTools::new(&[answer.to_owned()]);
+        let clip = |index: u32| {
+            json!({"id": index, "title": format!("Clip {index}"), "playlist_index": index,
+                "formats": [{"format_id": "18", "ext": "mp4", "url": "https://media.example/a.mp4",
+                    "vcodec": "avc1", "acodec": "mp4a.40.2"}]})
+        };
+        fs::write(
+            scripted.root.join("analysis.json"),
+            json!({"_type": "playlist", "title": "List", "requested_entries": [2, 3],
+                "entries": [null, clip(3)]})
+            .to_string(),
+        )
+        .unwrap();
+        let request = InspectRequest {
+            url: EMBEDDING_PAGE.into(),
+            playlist,
+            ..InspectRequest::default()
+        };
+        let outcome = inspect_document_with_tools(
+            &request,
+            items,
+            &scripted.tools,
+            &TransferControl::default(),
+            &NetworkGovernor::new(2),
+        );
+        let arguments = fs::read_to_string(scripted.root.join("arguments.txt")).unwrap();
+        (outcome, arguments)
+    };
+
+    let (outcome, arguments) = analyse(true, Some("2-3"));
+    let (document, info) = outcome.unwrap_or_else(|error| panic!("{error:#}"));
+    assert_eq!(info.title, "List");
+    let entries = entry_infos(&document);
+    assert!(entries["002"].is_none());
+    assert_eq!(entries["003"].as_ref().unwrap().title, "Clip 3");
+    assert!(arguments.contains("--playlist-items 2-3"), "{arguments}");
+
+    // An error of a single video stays one.
+    assert!(analyse(false, None).0.is_err());
+}
+
 #[test]
 fn an_analysis_is_kept_no_longer_than_it_can_be_used() {
     let analysis = || Some(("key".to_owned(), Instant::now(), json!({}), None));
@@ -5826,4 +5971,61 @@ fn a_cookie_without_a_name_does_not_stop_the_download_that_carries_it() {
     assert!(scoped_cookie_applies(&cookies[1], &target));
     // Any other name that a cookie file cannot hold is still refused.
     assert!(validate_scoped_cookies(&[cookie("a b")], None).is_err());
+}
+
+#[test]
+fn a_conversion_that_was_cut_off_gives_way_to_the_download_it_reads() {
+    let scripted = ScriptedTools::new(&[]);
+    let job = |request: &AddRequest, files: &[&str]| {
+        let output = scripted.root.join(uuid::Uuid::new_v4().to_string());
+        let plan = OutputPlan::new(&output, request, None).unwrap();
+        for name in files {
+            fs::write(plan.workspace.join(name), b"media").unwrap();
+        }
+        let job = MediaJob {
+            request,
+            output: &output,
+            toolchain: &scripted.tools,
+            control: &TransferControl::default(),
+            network: &NetworkGovernor::new(2),
+            id: "job-1",
+        };
+        // Reading the download that is left needs a real tool.
+        let _ = complete_finished_files(&job, &plan);
+        recorded_files(&plan.workspace, request.playlist).unwrap()
+    };
+    let video = AddRequest {
+        container: Some("mkv".into()),
+        ..hls_request()
+    };
+    assert_eq!(job(&video, &["media.mkv", "media.mp4"]), ["media.mp4"]);
+    assert_eq!(job(&video, &["media.mkv"]), ["media.mkv"]);
+    let list = AddRequest {
+        playlist: true,
+        ..video
+    };
+    assert_eq!(
+        job(&list, &["001 - A.mkv", "002 - B.mkv", "002 - B.webm"]),
+        ["001 - A.mkv", "002 - B.webm"]
+    );
+    let audio = |format: Option<&str>| AddRequest {
+        url: EMBEDDING_PAGE.into(),
+        kind: DownloadKind::Audio,
+        audio_format: format.map(Into::into),
+        ..AddRequest::default()
+    };
+    assert_eq!(job(&audio(Some("mp3")), &["media.m4a", "media.mp3"]), ["media.m4a"]);
+    assert_eq!(job(&audio(None), &["media.opus", "media.webm"]), ["media.webm"]);
+}
+
+#[test]
+fn only_a_verdict_on_the_file_counts_against_it() {
+    use crate::error_codes::{coded_default, MED_011, TRF_012};
+    assert!(judges_the_content(&coded_default(TRF_012)));
+    assert!(judges_the_content(&anyhow!("the video stream is missing")));
+    assert!(!judges_the_content(&coded_default(MED_011)));
+    let missing_tool = std::io::Error::from(std::io::ErrorKind::NotFound);
+    assert!(!judges_the_content(
+        &anyhow::Error::new(missing_tool).context("ffprobe could not be started")
+    ));
 }

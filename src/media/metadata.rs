@@ -141,23 +141,6 @@ pub(super) fn media_info_from_json(root: &Value) -> Result<MediaInfo> {
     })
 }
 
-/// The entries of a playlist, each with the number the names of its files start with. A source that
-/// is no playlist is the only entry of its job, and the tool writes `NA` for its number.
-pub(super) fn playlist_entries(root: &Value) -> impl Iterator<Item = (String, &Value)> {
-    let entries = root["entries"].as_array();
-    let single = entries.is_none().then(|| ("NA".to_owned(), root));
-    let numbered = entries.into_iter().flatten().enumerate();
-    numbered
-        .map(|(position, entry)| {
-            let number = root["requested_entries"][position]
-                .as_u64()
-                .or_else(|| entry["playlist_index"].as_u64())
-                .unwrap_or(position as u64 + 1);
-            (format!("{number:03}"), entry)
-        })
-        .chain(single)
-}
-
 pub(super) fn parse_formats(value: &Value) -> Vec<MediaFormat> {
     let duration = value
         .get("duration")

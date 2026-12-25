@@ -32,6 +32,7 @@ mod fragments;
 mod metadata;
 mod naming;
 mod native_hls;
+mod playlist;
 mod plugin;
 mod postprocess;
 mod probe;
@@ -46,6 +47,7 @@ use fragments::*;
 use metadata::*;
 pub(crate) use naming::picker_file_name;
 use naming::published_output;
+use playlist::*;
 use plugin::*;
 pub(crate) use postprocess::validate_options;
 use postprocess::*;
@@ -109,21 +111,23 @@ fn inspect_with_tools(
     control: &TransferControl,
     network: &NetworkGovernor,
 ) -> Result<MediaInfo> {
-    let (value, info) = inspect_document_with_tools(request, toolchain, control, network)?;
+    let (value, info) = inspect_document_with_tools(request, None, toolchain, control, network)?;
     remember_inspection(request, &value, info.analysed_url.as_deref());
     Ok(info)
 }
 
 /// The tool's document and what it holds for the source. The information names the address the
-/// tool analysed when that is the page that embeds the request's address.
+/// tool analysed when that is the page that embeds the request's address. `items` are the chosen
+/// entries of a playlist; without them all are analysed.
 fn inspect_document_with_tools(
     request: &InspectRequest,
+    items: Option<&str>,
     toolchain: &tools::VerifiedTools,
     control: &TransferControl,
     network: &NetworkGovernor,
 ) -> Result<(Value, MediaInfo)> {
     let ((value, mut info), url) = analyse_with_page_fallback(request, |attempt| {
-        run_inspection(attempt, toolchain, control, network)
+        run_inspection(attempt, items, toolchain, control, network)
     })?;
     info.analysed_url = (url != request.url).then_some(url);
     Ok((value, info))
@@ -196,6 +200,7 @@ fn unsupported_url(stderr: &str, url: &str) -> bool {
 
 fn run_inspection(
     request: &InspectRequest,
+    items: Option<&str>,
     toolchain: &tools::VerifiedTools,
     control: &TransferControl,
     network: &NetworkGovernor,
@@ -224,6 +229,9 @@ fn run_inspection(
         "--skip-download".into(),
         "--no-allow-unplayable-formats".into(),
     ]);
+    if let Some(items) = items {
+        command_args.extend(["--playlist-items".into(), items.into()]);
+    }
     if request.live_from_start {
         command_args.push("--live-from-start".into());
     }
@@ -276,13 +284,27 @@ fn run_inspection(
             network,
         )?;
     }
+    let document = (captured.stdout.len() <= MAX_INSPECT_OUTPUT)
+        .then(|| serde_json::from_slice::<Value>(&captured.stdout));
+    // The tool ends with an error when an entry of a playlist is not available, and still gives
+    // the others.
+    let holds_entries = |document: &Option<serde_json::Result<Value>>| {
+        matches!(document, Some(Ok(value))
+            if playlist_entries(value).any(|(_, entry)| entry.is_object()))
+    };
     if !captured.status.success() {
-        return Ok(Run::Failed {
-            stderr: captured.stderr,
-            redactions: std::mem::take(&mut secrets.redactions),
-        });
+        if !request.playlist || !holds_entries(&document) {
+            return Ok(Run::Failed {
+                stderr: captured.stderr,
+                redactions: std::mem::take(&mut secrets.redactions),
+            });
+        }
+        let errors = tool_errors(&captured.stderr, &secrets.redactions);
+        crate::logging::record(
+            crate::logging::Event::warn("inspect.playlist_items").detail(errors.join("\n")),
+        );
     }
-    if captured.stdout.len() > MAX_INSPECT_OUTPUT {
+    let Some(document) = document else {
         crate::bail_code!(
             crate::error_codes::MED_006,
             "{}",
@@ -292,8 +314,8 @@ fn run_inspection(
                 MAX_INSPECT_OUTPUT / (1024 * 1024)
             )
         );
-    }
-    let value: Value = serde_json::from_slice(&captured.stdout).context(crate::i18n::ui(
+    };
+    let value = document.context(crate::i18n::ui(
         "Medya bileşeni geçerli medya bilgisi döndürmedi",
         "The media component did not return valid media information",
     ))?;
@@ -467,6 +489,7 @@ struct MediaJob<'a> {
 }
 
 /// The files a job finished, with what is known of them.
+#[derive(Default)]
 struct Finished<'a> {
     files: HashSet<PathBuf>,
     last: Option<PathBuf>,
@@ -474,6 +497,10 @@ struct Finished<'a> {
     /// Set for files the tool put together from fragments, whose holes only their packets show:
     /// the recorded source, where there is one.
     fragments: Option<Option<&'a PinnedMediaSource>>,
+    /// What a playlist was to give.
+    entries: Entries,
+    /// Why the tool left entries out.
+    errors: Vec<String>,
 }
 
 fn download_with(
@@ -551,6 +578,11 @@ fn attempt(
     let earlier_bytes = earlier.as_ref().map_or(0, |(_, bytes)| *bytes);
 
     let effective_referer = request.referer.as_deref();
+    let items = request
+        .playlist_items
+        .as_deref()
+        .filter(|_| request.playlist);
+    let mut entries = Entries::new();
     let (mut info, source_capture, selector, failure_stages, from_start, live_run) =
         if let Some((pinned, evidence)) = load_pinned_source_for_request(output, request)? {
             let info = media_info_from_json(&pinned.inspection)?;
@@ -582,16 +614,31 @@ fn attempt(
                 live_from_start: request.live_from_start,
                 ..InspectRequest::default()
             };
-            let mut inspected = reuse_inspection(&inspect_request).map_or_else(
-                || inspect_document_with_tools(&inspect_request, toolchain, control, network),
-                Ok,
-            );
+            let reused = match items {
+                Some(_) => None,
+                None => reuse_inspection(&inspect_request),
+            };
+            let mut inspected = match reused {
+                Some(reused) => Ok(reused),
+                None => inspect_document_with_tools(
+                    &inspect_request,
+                    items,
+                    toolchain,
+                    control,
+                    network,
+                ),
+            };
             // Which sites keep a running stream from its beginning is yt-dlp's knowledge; where
             // it finds none, the stream is recorded from now on instead of failing.
             if inspected.is_err() && inspect_request.live_from_start && !control.stop_requested() {
                 inspect_request.live_from_start = false;
-                inspected =
-                    inspect_document_with_tools(&inspect_request, toolchain, control, network);
+                inspected = inspect_document_with_tools(
+                    &inspect_request,
+                    items,
+                    toolchain,
+                    control,
+                    network,
+                );
             }
             if let Some((run, bytes)) = &earlier {
                 let over = match &inspected {
@@ -620,6 +667,9 @@ fn attempt(
                 DownloadFailureStages::from_inspection(&inspection, request, &selector);
             let capture =
                 capture_media_source(request, &inspection, &info, &selector, control, network)?;
+            if request.playlist {
+                entries = entry_infos(&inspection);
+            }
             let live_run = info
                 .is_live
                 .then(|| LiveRun::new(&info, from_start, &inspection, request.playlist));
@@ -722,11 +772,7 @@ fn attempt(
         plugin_folder(plugins.as_ref()),
         request.playlist,
     );
-    if let Some(items) = request
-        .playlist_items
-        .as_deref()
-        .filter(|_| request.playlist)
-    {
+    if let Some(items) = items {
         base_args.extend(["--playlist-items".into(), items.to_owned()]);
     }
     // Retain the tool's request trace only in bounded, redacted failure output so
@@ -903,6 +949,9 @@ fn attempt(
         }
         None => {
             ensure_helpers_startable(deno, ffmpeg, &toolchain.ffprobe)?;
+            if !live {
+                complete_finished_files(job, &output_plan)?;
+            }
             None
         }
     };
@@ -911,6 +960,7 @@ fn attempt(
     let mut compatibility_retry = reconnects.as_browser;
     let mut fragment_restarts = 0u32;
     let mut stall_restarts = 0u32;
+    let mut errors = Vec::new();
     loop {
         if let Some(path) = native_output.take() {
             completed_files.insert(path.clone());
@@ -1093,18 +1143,31 @@ fn attempt(
                                 discarded.0, discarded.1, fragment_restarts
                             )),
                         );
-                        if fragment_restarts > FRAGMENT_RESTARTS {
+                        if fragment_restarts <= FRAGMENT_RESTARTS {
+                            continue;
+                        }
+                        if !request.playlist || completed_files.is_empty() {
                             crate::bail_code!(
                                 crate::error_codes::TRF_011,
                                 "{}",
                                 crate::i18n::ui_format!("Kaynak parçaları tekrar tekrar düşürdü; akış {0} kez baştan indirildi ve bütünlük sağlanamadı. Kaynağı daha sonra yeniden deneyin.", "The source kept dropping fragments; the stream was restarted {0} times and integrity could not be ensured. Try the source again later.", fragment_restarts)
                             );
                         }
-                        continue;
                     }
                 }
                 if !status.success() {
                     let stderr = running.stderr_text();
+                    // The tool goes on behind an entry of a playlist that fails. What a failed
+                    // connection cost is left to the next attempt, and what the source refuses
+                    // stays out.
+                    let recorded =
+                        live && recorded_bytes(&output_plan.workspace, request.playlist) > 0;
+                    if request.playlist && (recorded || !completed_files.is_empty()) {
+                        errors = tool_errors(&stderr, &secrets.redactions);
+                        if !errors.iter().any(|error| connection_failed(error)) {
+                            break;
+                        }
+                    }
                     let error = if network_media_failure(&stderr) {
                         failure_stages.annotate(&stderr)
                     } else {
@@ -1167,6 +1230,8 @@ fn attempt(
         last: last_path,
         warnings,
         fragments,
+        entries,
+        errors,
     };
     publish_files(job, &output_plan, &info, finished).map(Some)
 }
@@ -1203,49 +1268,90 @@ fn publish_recording(
         files,
         last,
         warnings,
-        fragments: None,
+        ..Finished::default()
     };
     publish_files(job, &plan, &run.info, finished)
 }
 
-/// Checks the finished files and moves them to the job's destination.
+/// Checks the finished files and moves the ones that pass to the job's destination. An entry of a
+/// playlist that does not pass is left out as long as another one does.
 fn publish_files(
     job: &MediaJob,
     plan: &OutputPlan,
     info: &MediaInfo,
     finished: Finished,
 ) -> Result<TransferResult> {
-    let MediaJob {
-        request,
-        toolchain,
-        control,
-        network,
-        ..
-    } = *job;
+    let request = job.request;
     let mut warnings = finished.warnings;
-    for path in &finished.files {
-        let checked = plan.checked_output(path)?;
-        let processed =
-            postprocess_selected_streams(&checked, request, info, toolchain, control, network)?;
-        let mut found = match processed {
-            Some(found) => found,
-            None => verify_media_output(&checked, request, info, toolchain, control)?,
+    let mut passed = HashSet::new();
+    let mut missing = finished.entries;
+    let mut rejected = Vec::new();
+    let mut unsubtitled = Vec::new();
+    let mut files = finished.files.into_iter().collect::<Vec<_>>();
+    files.sort();
+    for path in files {
+        let file = plan.checked_output(&path)?;
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        let number = entry_of(&name).to_owned();
+        let entry = missing.remove(&number).flatten();
+        let checked = match &entry {
+            Some(entry) => {
+                let (asked, complete) = entry_request(request, entry);
+                if !complete {
+                    unsubtitled.push(number.clone());
+                }
+                check_file(job, &asked, entry, &file, finished.fragments)?
+            }
+            None => check_file(job, request, info, &file, finished.fragments)?,
         };
-        if let Some(pinned) = finished.fragments {
-            found.extend(verify_segments_present(
-                &checked, pinned, toolchain, control,
-            )?);
-        }
-        for warning in found {
-            if !warnings.contains(&warning) {
-                warnings.push(warning);
+        match checked {
+            Check::Passed(found) => {
+                for warning in found {
+                    if !warnings.contains(&warning) {
+                        warnings.push(warning);
+                    }
+                }
+                passed.insert(path);
+            }
+            // What was recorded of a live stream cannot be downloaded again.
+            Check::Rejected(error) if info.is_live => return Err(error),
+            Check::Rejected(error) if request.playlist => {
+                fs::remove_file(&file)?;
+                rejected.push((number, error));
+            }
+            Check::Rejected(error) => {
+                discard_rejected(plan)?;
+                return Err(error);
             }
         }
+    }
+    let mut left_out = name_entries(missing.keys(), &finished.errors);
+    if passed.is_empty() && !rejected.is_empty() {
+        return Err(rejected.swap_remove(0).1);
+    }
+    left_out.extend(
+        rejected
+            .iter()
+            .map(|(number, error)| format!("{} ({error})", number.trim_start_matches('0'))),
+    );
+    if !left_out.is_empty() {
+        warnings.push(crate::i18n::ui_format!(
+            "Listenin şu öğeleri eksik: {0}",
+            "These playlist items are missing: {0}",
+            left_out.join(", ")
+        ));
+    }
+    if !unsubtitled.is_empty() {
+        warnings.push(crate::i18n::ui_format!(
+            "Listenin şu öğelerinde seçilen altyazıların tümü yok: {0}",
+            "These playlist items do not have all chosen subtitles: {0}",
+            name_entries(unsubtitled.iter(), &[]).join(", ")
+        ));
     }
     let result_path = plan.publish(
         &published_output(job.output, request, info),
         request.playlist,
-        &finished.files,
+        &passed,
         finished.last.as_deref(),
     )?;
     let bytes = path_bytes(&result_path)?;
@@ -1254,6 +1360,86 @@ fn publish_files(
         bytes,
         warning: (!warnings.is_empty()).then(|| warnings.join("; ")),
     })
+}
+
+/// What the check of a finished file found.
+enum Check {
+    /// The file is what was asked for; the texts say what the user has to know of it.
+    Passed(Vec<String>),
+    /// The file holds something else, or not all of it.
+    Rejected(anyhow::Error),
+}
+
+/// Adds what the request asks for beside the download to `file` and checks it. An error means that
+/// the check could not be made and says nothing of the file.
+fn check_file(
+    job: &MediaJob,
+    request: &AddRequest,
+    info: &MediaInfo,
+    file: &Path,
+    fragments: Option<Option<&PinnedMediaSource>>,
+) -> Result<Check> {
+    let MediaJob {
+        toolchain,
+        control,
+        network,
+        ..
+    } = *job;
+    let is = |error: &anyhow::Error, code| crate::error_codes::code_of(error) == Some(code);
+    let verify =
+        |request: &AddRequest| verify_media_output(file, request, info, toolchain, control);
+    let postprocessed =
+        postprocess_selected_streams(file, request, info, toolchain, control, network);
+    let found = match postprocessed {
+        Ok(Some(found)) => Ok(found),
+        Ok(None) => verify(request),
+        Err(error)
+            if is(&error, crate::error_codes::TRF_012)
+                || is(&error, crate::error_codes::MED_016) =>
+        {
+            Err(error)
+        }
+        Err(error) => return Err(error),
+    };
+    let found = match found {
+        // Only the label of the chosen audio is missing: the file is of use without it.
+        Err(error) if is(&error, crate::error_codes::MED_016) => {
+            let mut unlabelled = request.clone();
+            unlabelled.audio_language = None;
+            for track in &mut unlabelled.audio_tracks {
+                track.language = None;
+            }
+            verify(&unlabelled).map(|mut found| {
+                found.push(error.to_string());
+                found
+            })
+        }
+        found => found,
+    };
+    let found = found.and_then(|mut found| {
+        if let Some(pinned) = fragments {
+            let more = verify_segments_present(file, pinned, toolchain, control)?;
+            found.extend(more);
+        }
+        Ok(found)
+    });
+    match found {
+        Ok(found) => Ok(Check::Passed(found)),
+        Err(error) if judges_the_content(&error) && !control.stop_requested() => {
+            Ok(Check::Rejected(error))
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// Whether the error of a check says something of the file, and not that a tool could not be
+/// started, ran out of time or gave no readable answer.
+fn judges_the_content(error: &anyhow::Error) -> bool {
+    let answered = error
+        .chain()
+        .all(|cause| !cause.is::<std::io::Error>() && !cause.is::<serde_json::Error>());
+    let code = crate::error_codes::code_of(error);
+    answered && code.is_none_or(|code| code == crate::error_codes::TRF_012)
 }
 
 pub(crate) fn verify_external_result(
@@ -1491,9 +1677,55 @@ pub(crate) fn place_browser_file(
     remux_into_container(&tools, source, output, extension, control)
 }
 
-/// Puts `source` at `output` in the container `extension` names: a file already in it is renamed,
-/// any other is copied into it by FFmpeg. Whatever stops the copy, the file FFmpeg was writing
-/// does not stay behind.
+/// Completes the files the tool finished downloading and was stopped converting. It takes a file
+/// that has the name of its result for done, whatever the file holds: the segments of an HLS
+/// stream as they were joined, or a conversion that was cut off beside the download it reads.
+fn complete_finished_files(job: &MediaJob, plan: &OutputPlan) -> Result<()> {
+    const AUDIO: [&str; 6] = ["mp3", "m4a", "opus", "ogg", "flac", "aac"];
+    let request = job.request;
+    let mut files = recorded_files(&plan.workspace, request.playlist)?;
+    files.retain(|name| !name.ends_with(".part"));
+    let conversion = audio_conversion(request)?;
+    let is_result = |extension: &str| match (request.kind == DownloadKind::Audio, conversion) {
+        (true, Some(target)) => extension == target,
+        (true, None) => AUDIO.contains(&extension),
+        (false, _) => request.container.as_deref() == Some(extension),
+    };
+    // The tool deletes what it converts once the result is complete.
+    let cut_off = |name: &String| {
+        name.rsplit_once('.').is_some_and(|(stem, extension)| {
+            is_result(extension)
+                && files
+                    .iter()
+                    .filter_map(|other| other.rsplit_once('.'))
+                    .any(|(other, source)| other == stem && !is_result(source))
+        })
+    };
+    let (unfinished, finished): (Vec<_>, Vec<_>) = files.iter().partition(|name| cut_off(name));
+    for name in unfinished {
+        fs::remove_file(plan.workspace.join(name))?;
+    }
+    for name in finished {
+        let path = plan.workspace.join(name);
+        let extension = name.rsplit_once('.').map_or("", |(_, extension)| extension);
+        if let Err(error) =
+            remux_into_container(job.toolchain, &path, &path, extension, job.control)
+        {
+            if job.control.stop_requested()
+                || crate::error_codes::code_of(&error) != Some(crate::error_codes::TRF_002)
+            {
+                return Err(error);
+            }
+            // What cannot be repaired is downloaded again.
+            fs::remove_file(&path)?;
+        }
+    }
+    Ok(())
+}
+
+/// Puts `source` at `output`, which can be the same path, in the container `extension` names: a
+/// file already in it is renamed, any other is copied into it by FFmpeg. Whatever stops the copy,
+/// the file FFmpeg was writing does not stay behind.
 fn remux_into_container(
     tools: &tools::VerifiedTools,
     source: &Path,
@@ -1521,16 +1753,20 @@ fn remux_into_container(
     let format_name = String::from_utf8_lossy(&probed.stdout);
     // A file ffprobe cannot read is left for the verification to report.
     if !probed.status.success() || container_matches_extension(format_name.trim(), extension) {
-        fs::rename(source, output)?;
+        if source != output {
+            fs::rename(source, output)?;
+        }
         return Ok(());
     }
+    let bytes = fs::metadata(source)?.len();
+    crate::output::require_space(output, bytes)?;
     let parent = output.parent().context(crate::i18n::ui(
         "Tarayıcı medya hedef klasörü eksik",
         "The browser media target folder is missing",
     ))?;
     // The extension picks the muxer.
     let staged = parent.join(format!(".browser-mux-{}.{extension}", uuid::Uuid::new_v4()));
-    let timeout = copy_timeout(fs::metadata(source)?.len());
+    let timeout = copy_timeout(bytes);
     // No `-xerror`: segments muxed one by one restart the transport stream's continuity counters,
     // FFmpeg flags the packets at each join as corrupt, and `-xerror` stops at the first.
     let result = match run_capture(
@@ -1580,7 +1816,9 @@ fn remux_into_container(
             "Could not move the browser media output to its target",
         ));
     }
-    let _ = fs::remove_file(source);
+    if source != output {
+        let _ = fs::remove_file(source);
+    }
     Ok(())
 }
 
