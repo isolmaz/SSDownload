@@ -7894,7 +7894,11 @@ struct CrawlerFields {
     candidates: HWND,
     list: HWND,
     result: Option<SiteCrawlResult>,
-    pending: Option<std::sync::mpsc::Receiver<std::result::Result<SiteCrawlResult, String>>>,
+    /// The request id of the scan that runs and where its result arrives.
+    pending: Option<(
+        String,
+        std::sync::mpsc::Receiver<std::result::Result<SiteCrawlResult, String>>,
+    )>,
 }
 struct SyncFields {
     list: HWND,
@@ -9569,6 +9573,13 @@ unsafe extern "system" fn dialog_proc(
             0
         }
         WM_DESTROY => {
+            if let DialogKind::Crawler(CrawlerFields {
+                pending: Some((scan, _)),
+                ..
+            }) = &dlg.kind
+            {
+                dlg.app.stop_scan(scan);
+            }
             if let DialogKind::Media(f) = &dlg.kind {
                 // The picker opens where it was last left; its bitmap is released.
                 release_thumbnail(f.thumbnail);

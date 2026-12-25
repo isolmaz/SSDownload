@@ -51,6 +51,8 @@ struct UiState {
     /// from.
     launch_seq: u64,
     crawl_session: Option<SiteCrawlResult>,
+    /// The newest site scan while it runs: its request id and what stops it.
+    crawl_running: Option<(String, TransferControl)>,
     /// Session preference shared with the native media dialog: the user chose to
     /// embed no subtitle track, so later analyses must not preselect one.
     subtitle_none: bool,
@@ -168,6 +170,7 @@ impl App {
                     media_launch: None,
                     launch_seq: 0,
                     crawl_session: None,
+                    crawl_running: None,
                     subtitle_none: false,
                     error_counts: std::collections::HashMap::new(),
                 }),
@@ -615,18 +618,8 @@ impl App {
                     return Ok(result);
                 }
                 Action::CrawlSite { request } => {
-                    let governor = self.inner.engine.network_governor();
-                    let crawl = crawl_site(
-                        request.clone(),
-                        &self.inner.engine.snapshot().settings,
-                        &governor,
-                    )?;
+                    let crawl = self.scan_site(request.clone())?;
                     result.request_id = Some(crawl.request_id.clone());
-                    self.inner
-                        .ui
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .crawl_session = Some(crawl.clone());
                     result.crawl = Some(crawl);
                     return Ok(result);
                 }
@@ -658,7 +651,7 @@ impl App {
             Ok(result)
         })();
         if let Err(error) = &result {
-            self.message(format!("{error:#}"), true);
+            self.message(format!("{error:#}"), !error.is::<ScanStopped>());
         }
         result
     }
@@ -1207,6 +1200,44 @@ impl App {
         }
         Ok(())
     }
+    /// Scans a site and keeps the result for `add_crawl_candidates`. A new scan stops the one
+    /// that runs, and a stopped scan stores nothing.
+    fn scan_site(&self, mut request: SiteCrawlRequest) -> Result<SiteCrawlResult> {
+        let id = request
+            .request_id
+            .get_or_insert_with(|| uuid::Uuid::new_v4().to_string())
+            .clone();
+        let control = TransferControl::default();
+        {
+            let mut ui = self.inner.ui.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some((_, running)) = ui.crawl_running.replace((id, control.clone())) {
+                running.cancel();
+            }
+        }
+        let outcome = crawl_site(
+            request,
+            &self.inner.engine.snapshot().settings,
+            &self.inner.engine.network_governor(),
+            &control,
+        );
+        let mut ui = self.inner.ui.lock().unwrap_or_else(|e| e.into_inner());
+        if control.stop_requested() {
+            return Err(ScanStopped.into());
+        }
+        ui.crawl_running = None;
+        let crawl = outcome?;
+        ui.crawl_session = Some(crawl.clone());
+        Ok(crawl)
+    }
+    /// Stops the site scan that was started under `request_id` if it still runs.
+    pub(crate) fn stop_scan(&self, request_id: &str) {
+        let ui = self.inner.ui.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((id, control)) = &ui.crawl_running {
+            if id == request_id {
+                control.cancel();
+            }
+        }
+    }
     fn add_crawl_candidates(
         &self,
         request_id: &str,
@@ -1292,6 +1323,9 @@ impl App {
                 control.cancel();
             }
             if let Some(control) = ui.tools_control.take() {
+                control.cancel();
+            }
+            if let Some((_, control)) = ui.crawl_running.take() {
                 control.cancel();
             }
         }
@@ -1534,10 +1568,26 @@ fn public_page_url(value: &str) -> Option<String> {
     Some(url.to_string())
 }
 
+/// A site scan ended because its window was closed, a newer scan began or the app is closing.
+#[derive(Debug)]
+struct ScanStopped;
+
+impl std::fmt::Display for ScanStopped {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(crate::i18n::ui(
+            "Site taraması durduruldu.",
+            "The site scan was stopped.",
+        ))
+    }
+}
+
+impl std::error::Error for ScanStopped {}
+
 fn crawl_site(
     request: SiteCrawlRequest,
     settings: &Settings,
     governor: &crate::network::NetworkGovernor,
+    control: &TransferControl,
 ) -> Result<SiteCrawlResult> {
     validate_url(&request.url, true)?;
     let policy = request
@@ -1591,8 +1641,10 @@ fn crawl_site(
     let mut failed_pages = 0u32;
     let mut last_failure: Option<String> = None;
     let mut truncated = false;
-    let control = TransferControl::default();
     while let Some((mut page, depth, hops)) = pending.pop_front() {
+        if control.stop_requested() {
+            return Err(ScanStopped.into());
+        }
         page.set_fragment(None);
         if !visited.insert(page.to_string()) {
             continue;
@@ -1605,13 +1657,14 @@ fn crawl_site(
         let cap = policy
             .max_response_bytes
             .min(policy.max_total_bytes.saturating_sub(total_bytes)) as usize;
-        let mut easy = governor.easy_for_url(&page, &control)?;
+        let mut easy = governor.easy_for_url(&page, control)?;
         // The governor only reserves capacity; the transfer still needs its URL.
         easy.url(page.as_str())?;
         easy.follow_location(false)?;
         easy.fail_on_error(true)?;
         easy.useragent("SSDownload-SiteCrawler/1")?;
         easy.timeout(std::time::Duration::from_secs(20))?;
+        easy.progress(true)?;
         let mut location: Option<String> = None;
         let failure = {
             let mut transfer = easy.transfer();
@@ -1621,6 +1674,7 @@ fn crawl_site(
                 body.extend_from_slice(&chunk[..count]);
                 Ok(count)
             })?;
+            transfer.progress_function(|_, _, _, _| !control.stop_requested())?;
             transfer.header_function(|line| {
                 if let Some((name, value)) = std::str::from_utf8(line)
                     .ok()
@@ -1793,50 +1847,97 @@ fn redirect_target(
     Ok(target)
 }
 
+/// The addresses that the `href` attributes of a page name.
 fn html_links(text: &str) -> Vec<String> {
     let lower = text.to_ascii_lowercase();
+    let bytes = lower.as_bytes();
     let mut links = Vec::new();
     let mut offset = 0usize;
+    // Whether `offset` lies inside a tag. A value without quotes counts only there: a script
+    // assigns to an `href` as well.
+    let mut in_tag = false;
     while let Some(found) = lower[offset..].find("href") {
-        let mut index = offset + found + 4;
-        while lower
-            .as_bytes()
-            .get(index)
-            .is_some_and(u8::is_ascii_whitespace)
-        {
+        let name = offset + found;
+        if let Some(edge) = lower[offset..name].rfind(['<', '>']) {
+            in_tag = bytes[offset + edge] == b'<';
+        }
+        let mut index = name + 4;
+        while bytes.get(index).is_some_and(u8::is_ascii_whitespace) {
             index += 1;
         }
-        if lower.as_bytes().get(index) != Some(&b'=') {
+        if bytes.get(index) != Some(&b'=') {
             offset = index;
             continue;
         }
         index += 1;
-        while lower
-            .as_bytes()
-            .get(index)
-            .is_some_and(u8::is_ascii_whitespace)
-        {
+        while bytes.get(index).is_some_and(u8::is_ascii_whitespace) {
             index += 1;
         }
-        let quote = *text.as_bytes().get(index).unwrap_or(&0);
-        if quote != b'\'' && quote != b'"' {
-            offset = index;
-            continue;
-        }
-        let start = index + 1;
-        let Some(end) = text.as_bytes()[start..]
-            .iter()
-            .position(|byte| *byte == quote)
-        else {
-            break;
+        let value = match bytes.get(index).copied() {
+            Some(quote @ (b'\'' | b'"')) => {
+                let start = index + 1;
+                let Some(length) = bytes[start..].iter().position(|byte| *byte == quote) else {
+                    break;
+                };
+                offset = start + length + 1;
+                &text[start..start + length]
+            }
+            Some(_) if in_tag && name > 0 && bytes[name - 1].is_ascii_whitespace() => {
+                let length = bytes[index..]
+                    .iter()
+                    .position(|byte| byte.is_ascii_whitespace() || *byte == b'>')
+                    .unwrap_or(bytes.len() - index);
+                offset = index + length;
+                &text[index..offset]
+            }
+            _ => {
+                offset = index;
+                continue;
+            }
         };
-        let value = &text[start..start + end];
         if value.len() <= 32 * 1024 {
-            links.push(value.to_owned());
+            links.push(attribute_text(value));
         }
-        offset = start + end + 1;
     }
     links
+}
+
+/// The text an attribute value stands for: its character references decoded. An `&` that begins
+/// none, or one of another name, stands for itself.
+fn attribute_text(value: &str) -> String {
+    /// `&#x10FFFF;`, the longest reference that is decoded.
+    const LONGEST: usize = 10;
+    let mut text = String::with_capacity(value.len());
+    let mut rest = value;
+    while let Some(at) = rest.find('&') {
+        text.push_str(&rest[..at]);
+        rest = &rest[at..];
+        let end = rest.bytes().take(LONGEST).position(|byte| byte == b';');
+        let decoded = end.and_then(|end| Some((referenced_character(&rest[1..end])?, end + 1)));
+        let (character, length) = decoded.unwrap_or(('&', 1));
+        text.push(character);
+        rest = &rest[length..];
+    }
+    text.push_str(rest);
+    text
+}
+
+fn referenced_character(name: &str) -> Option<char> {
+    if let Some(number) = name.strip_prefix('#') {
+        let code = match number.strip_prefix(['x', 'X']) {
+            Some(digits) => u32::from_str_radix(digits, 16),
+            None => number.parse(),
+        };
+        return char::from_u32(code.ok()?);
+    }
+    match name {
+        "amp" => Some('&'),
+        "lt" => Some('<'),
+        "gt" => Some('>'),
+        "quot" => Some('"'),
+        "apos" => Some('\''),
+        _ => None,
+    }
 }
 
 fn candidate_kind(url: &url::Url, allowed: &[DownloadKind]) -> Option<DownloadKind> {
@@ -2114,6 +2215,7 @@ mod tests {
             },
             &settings,
             &governor,
+            &TransferControl::default(),
         )
         .expect("crawl should reach the local server");
 
@@ -2248,6 +2350,7 @@ mod tests {
             },
             &Settings::default(),
             &crate::network::NetworkGovernor::new(2),
+            &TransferControl::default(),
         );
         stop.store(true, AtomicOrdering::Relaxed);
         server.join().unwrap();
@@ -2283,6 +2386,7 @@ mod tests {
             },
             &Settings::default(),
             &crate::network::NetworkGovernor::new(2),
+            &TransferControl::default(),
         );
         server.join().unwrap();
         let text = format!("{:#}", result.expect_err("the only page cannot be fetched"));
@@ -2382,6 +2486,7 @@ mod tests {
             },
             &Settings::default(),
             &crate::network::NetworkGovernor::new(2),
+            &TransferControl::default(),
         );
         stop.store(true, AtomicOrdering::Relaxed);
         server.join().unwrap();
@@ -3016,6 +3121,41 @@ mod tests {
             .expect("the newer scan can still be added from");
         assert_eq!(added.job_ids.len(), 1);
         app.shutdown();
+        cleanup(root);
+    }
+
+    #[test]
+    fn a_scan_ends_when_its_window_or_the_app_closes() {
+        let (app, root) = isolated_app();
+        // The page is never answered.
+        let site = PageServer::start(false);
+        let scan = |id: &str| {
+            let app = app.clone();
+            let request = site.request(id);
+            std::thread::spawn(move || app.dispatch_result(Action::CrawlSite { request }))
+        };
+        let stopped = |scan: std::thread::JoinHandle<Result<CommandResult>>| {
+            let error = scan.join().unwrap().expect_err("the scan has no result");
+            assert!(error.is::<ScanStopped>(), "{error:#}");
+        };
+
+        let closed = scan("closed");
+        site.wait_until_asked();
+        app.stop_scan("another");
+        assert!(
+            !closed.is_finished(),
+            "closing another scan's window ends no scan"
+        );
+        app.stop_scan("closed");
+        stopped(closed);
+        let told = app.snapshot().messages.pop().unwrap();
+        assert!(!told.error, "the user ended it: {}", told.text);
+
+        site.asked.store(0, Ordering::Release);
+        let running = scan("running");
+        site.wait_until_asked();
+        app.shutdown();
+        stopped(running);
         cleanup(root);
     }
 

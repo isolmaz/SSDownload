@@ -41,7 +41,7 @@ pub(super) unsafe fn dialog_timer(dlg: &mut DialogUi) {
         }
         DialogKind::Queues(f) => refresh_completion_countdown(dlg.hwnd, f, &snapshot),
         DialogKind::Crawler(f) => {
-            if let Some(receiver) = &f.pending {
+            if let Some((_, receiver)) = &f.pending {
                 let received = receiver.try_recv();
                 match received {
                     Ok(result) => {
