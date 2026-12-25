@@ -6870,3 +6870,74 @@ fn what_cannot_be_checked_is_saved_for_a_user_who_finishes() {
     let names = file_names(&result.path).unwrap();
     assert_eq!(names, ["001 - Entry.mp4", "002 - Entry.mp4"]);
 }
+
+/// The source of a job gets a new address. What the job recorded or finished may not be there to be
+/// downloaded again, so not even a restart takes it out of the work folder.
+#[test]
+fn a_refreshed_source_goes_on_beside_a_recording_and_finished_items() {
+    let paths_root = crate::test_http::TempDir::new("refresh-recording");
+    let paths = AppPaths::new(paths_root.0.clone()).unwrap();
+    let list = json!({"entries": [{}, {"is_live": true}]});
+    for (file, playlist, was_live, recorded, keeps) in [
+        ("media.mp4.part", false, true, true, true),
+        // As version 1.12.1 left it.
+        ("media.mp4.part", false, true, false, true),
+        ("media.mp4.part", false, false, false, false),
+        ("002 - Entry.mp4.part", true, false, true, true),
+        ("001 - Entry.mp4", true, false, false, true),
+        ("001 - Entry.mp4.part", true, false, false, false),
+    ] {
+        for restart in [false, true] {
+            let case = format!("{file}, {was_live}, {recorded}, {restart}");
+            let scripted = ScriptedTools::new(&[]);
+            let request = AddRequest {
+                playlist,
+                ..hls_request()
+            };
+            let output = scripted.root.join("channel");
+            let workspace = OutputPlan::new(&output, &request, None).unwrap().workspace;
+            if recorded {
+                LiveRun::new(&MediaInfo::default(), false, &list, playlist)
+                    .start(&workspace, playlist)
+                    .unwrap();
+            }
+            fs::write(workspace.join(file), unreadable_recording()).unwrap();
+            let renewed = AddRequest {
+                url: "https://example.test/renewed.m3u8".into(),
+                ..request.clone()
+            };
+            let control = TransferControl::default();
+            if was_live {
+                control.mark_live();
+            }
+
+            let prepared = prepare_source_refresh(
+                &paths,
+                &request,
+                &renewed,
+                &output,
+                restart,
+                &control,
+                &NetworkGovernor::new(2),
+            );
+
+            let kept = prepared.as_ref().is_ok_and(|work| work.keeps_the_work());
+            assert_eq!(kept, keeps, "{case}");
+            if !keeps {
+                assert_eq!(prepared.is_ok(), restart, "{case}");
+                continue;
+            }
+            assert!(stage_source_refresh(&prepared.unwrap()).unwrap(), "{case}");
+            assert!(workspace.join(file).exists(), "{case}");
+            // The app can end before the job is saved with the new address, and after it.
+            for request in [&request, &renewed, &renewed] {
+                let plan = OutputPlan::new(&output, request, None);
+                assert!(plan.is_ok(), "{case}");
+            }
+            assert!(OutputPlan::new(&output, &request, None).is_err(), "{case}");
+            let job = (scripted, renewed, output);
+            let result = finish_scripted(&job).unwrap_or_else(|error| panic!("{case}: {error:#}"));
+            assert!(path_bytes(&result.path).unwrap() >= 80_000, "{case}");
+        }
+    }
+}

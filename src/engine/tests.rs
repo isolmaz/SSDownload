@@ -4989,6 +4989,53 @@ fn the_error_of_a_job_that_holds_a_recording_names_the_way_to_it() {
     assert!(!message(false, 5).contains(way));
 }
 
+#[test]
+fn a_restart_with_a_refreshed_source_leaves_a_recording_in_the_work_folder() {
+    let root = std::env::temp_dir().join(format!("ssdownload-engine-kept-{}", Uuid::new_v4()));
+    let engine = Engine::open(AppPaths::new(root.clone()).unwrap()).unwrap();
+    let page = "https://example.test/watch/live";
+    let id = engine
+        .add(AddRequest {
+            kind: DownloadKind::Video,
+            page_url: Some(page.into()),
+            start_at: Some(Utc::now().timestamp() + 3600),
+            ..file_request("https://example.test/live.m3u8".into(), &root.join("out"))
+        })
+        .unwrap()
+        .remove(0);
+    let job = job_of(&engine, &id);
+    let folder = job.work_dir.clone().unwrap();
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join(".job"), &id).unwrap();
+    let output = folder.join(job.path.file_name().unwrap());
+    let owner = crate::output::identity(&output).unwrap();
+    let work = folder.join(".ssdownload-work").join(&owner);
+    fs::create_dir_all(&work).unwrap();
+    for (name, content) in [
+        (".owner", owner.as_str()),
+        (".request", "the request before"),
+        (".live", "{\"entries\":[\"\"]}"),
+        ("media.mp4.part", "recorded"),
+    ] {
+        fs::write(work.join(name), content).unwrap();
+    }
+
+    let ticket = engine.begin_source_refresh(&id).unwrap();
+    let mut request = (*ticket.request).clone();
+    request.url = "https://example.test/renewed.m3u8".into();
+    engine
+        .complete_source_refresh(&id, &ticket.token, request, true)
+        .unwrap();
+
+    let job = job_of(&engine, &id);
+    assert_eq!(job.state, JobState::Scheduled, "{:?}", job.error);
+    assert_eq!(job.request.url, "https://example.test/renewed.m3u8");
+    let recording = fs::read_to_string(work.join("media.mp4.part")).unwrap();
+    assert_eq!(recording, "recorded");
+    engine.shutdown();
+    fs::remove_dir_all(root).unwrap();
+}
+
 fn shutdown_when_done(queue: &QueuePolicy) -> QueuePolicy {
     QueuePolicy {
         // The countdown is far longer than any test, and the tests cancel it, so

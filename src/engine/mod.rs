@@ -2224,8 +2224,11 @@ impl Actor {
         preserve_refresh_contract(&grant.request, &mut request);
 
         let output = refresh_output_path(&job)?;
-        let use_media = uses_media_refresh(&request);
+        let use_media = job.live || uses_media_refresh(&request);
         let control = TransferControl::default();
+        if job.live {
+            control.mark_live();
+        }
         let thread_control = control.clone();
         let paths = self.paths.clone();
         let network = self.network.clone();
@@ -2346,7 +2349,10 @@ impl Actor {
         }
         let output = refresh_output_path(&job)?;
         let state_path = append_path_suffix(&output, ".ssdownload.state");
-        let state_backup = (!active.restart && state_path.exists())
+        // What no download brings back stays, and so the job starts nothing over.
+        let restart = active.restart
+            && !matches!(&prepared, PreparedSourceRefresh::Media(prepared) if prepared.keeps_the_work());
+        let state_backup = (!restart && state_path.exists())
             .then(|| {
                 fs::read(&state_path).context(crate::i18n::ui(
                     "Kaynak kimliği kaydı yedeklenemedi",
@@ -2359,12 +2365,12 @@ impl Actor {
             PreparedSourceRefresh::Media(prepared) => {
                 (media::stage_source_refresh(prepared)?, false)
             }
-            PreparedSourceRefresh::Direct(prepared) if !active.restart => {
+            PreparedSourceRefresh::Direct(prepared) if !restart => {
                 (false, transfer::stage_source_refresh(prepared)?)
             }
             PreparedSourceRefresh::Direct(_) => (false, false),
         };
-        let archive = if active.restart {
+        let archive = if restart {
             archive_refresh_artifacts(&job, &output)?
         } else {
             None
@@ -2388,20 +2394,16 @@ impl Actor {
         updated.state = job_scheduling_state_at(&self.settings, &updated.request, &local);
         updated.error = None;
         updated.attempts = 0;
-        updated.downloaded = if active.restart {
-            0
-        } else {
-            updated.downloaded
-        };
-        updated.total = if active.restart { None } else { updated.total };
-        if active.restart {
+        updated.downloaded = if restart { 0 } else { updated.downloaded };
+        updated.total = if restart { None } else { updated.total };
+        if restart {
             updated.ranges = None;
         }
         // The new source's range support and identity are unknown until it is fetched.
         updated.resumable = None;
         updated.phase = if updated.state == JobState::Scheduled {
             updated.state.label().into()
-        } else if active.restart {
+        } else if restart {
             crate::i18n::ui(
                 "Kaynak yenilendi; önceki parçalar arşivlendi, baştan başlayacak",
                 "The source was refreshed; the previous parts were archived and the download will start over",
@@ -2476,7 +2478,7 @@ impl Actor {
 
         // A refresh that starts the download over starts its count again; any other goes on from
         // the most the job has counted, which its last report can be below.
-        let counted = if active.restart {
+        let counted = if restart {
             0
         } else {
             self.quota_accounted
