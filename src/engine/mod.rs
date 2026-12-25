@@ -45,7 +45,7 @@ use completion::*;
 use finalize::*;
 use folders::*;
 use hold::*;
-use program::run_for_finished_files;
+use program::{run_for, run_for_finished_files};
 use refresh::*;
 use scheduling::*;
 pub(crate) use sync::verify_file_result;
@@ -157,6 +157,8 @@ struct SyncOutcome {
     last_modified: Option<String>,
     content_sha256: Option<String>,
     changed: bool,
+    /// The file this run put in its place, if it did.
+    file: Option<PathBuf>,
     /// A note on a file that was published although something about it failed.
     warning: Option<String>,
 }
@@ -3888,6 +3890,12 @@ impl Actor {
             } => {
                 if let Some(running) = self.synchronization_running.remove(&started.id) {
                     let _ = running.handle.join();
+                }
+                if let Ok(SyncOutcome {
+                    file: Some(file), ..
+                }) = &result
+                {
+                    run_for(&self.settings, vec![file.clone()], None, &self.sender);
                 }
                 // A run that the exit of the app cut short says nothing about its source.
                 if self.stopping && result.is_err() {
