@@ -610,7 +610,7 @@ fn download_setup(
     }
     easy.fail_on_error(false)?;
     easy.connect_timeout(Duration::from_secs(30))?;
-    easy.timeout(Duration::from_secs(60 * 60))?;
+    crate::tools::give_up_when_stalled(&mut easy)?;
     easy.ssl_verify_peer(true)?;
     easy.ssl_verify_host(true)?;
     easy.progress(true)?;
@@ -736,14 +736,20 @@ fn digest_mismatch_message(expected: &str, actual: &str, quarantine: Option<&Pat
 /// complete; the next start reports it.
 const INSTALL_FAILURE_MARKER: &str = "update-failure.json";
 
-/// The PowerShell the detached helper runs. It waits for this exact PID, verifies and runs the
-/// staged Setup with `/S`, and in every outcome reopens the existing application: a failed or
-/// timed-out installation leaves a marker file instead of an application that closed and never
-/// came back.
+/// The copy of the program the helper makes next to the staged Setup before it runs it. The next
+/// update replaces it.
+const PREVIOUS_PROGRAM: &str = "ssdownload-previous.exe";
+
+/// The PowerShell the detached helper runs. It waits for this exact PID, keeps a copy of the
+/// program, verifies and runs the staged Setup with `/S`, and in every outcome opens the
+/// application again with `arguments`: a failed or timed-out installation leaves a marker file
+/// instead of an application that closed and never came back. A new program that cannot be started
+/// (an antivirus can remove it) leaves the marker too, and the copy takes its place.
 fn install_helper_script(
     pid: u32,
     setup: &Path,
     target: &Path,
+    arguments: &str,
     expected_sha256: &str,
     marker: &Path,
     version: &str,
@@ -769,9 +775,15 @@ fn install_helper_script(
     format!(
         "$ErrorActionPreference='Stop'; \
          $failure=$null; \
+         $kept=$false; \
+         $report={{ \
+           try {{ [IO.File]::WriteAllText({marker},(ConvertTo-Json -Compress @{{version={version}; reason=$failure}}),(New-Object Text.UTF8Encoding $false)) }} catch {{ }} \
+         }}; \
+         $open={{ Start-Process -FilePath {target} -ArgumentList {arguments} }}; \
          try {{ \
            $running=Get-Process -Id {pid} -ErrorAction SilentlyContinue; \
            if ($running) {{ $running | Wait-Process -Timeout 300 -ErrorAction Stop }}; \
+           try {{ [IO.File]::Copy({target},{previous},$true); $kept=$true }} catch {{ }}; \
            $file=[IO.File]::Open({setup},[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read); \
            try {{ \
              $hasher=[Security.Cryptography.SHA256]::Create(); \
@@ -782,12 +794,15 @@ fn install_helper_script(
              if ($installer.ExitCode -ne 0) {{ throw \"Setup exited with code $($installer.ExitCode)\" }} \
            }} finally {{ if ($file) {{ $file.Dispose() }} }} \
          }} catch {{ $failure=$_.Exception.Message }}; \
-         if ($failure) {{ \
-           try {{ [IO.File]::WriteAllText({marker},(ConvertTo-Json -Compress @{{version={version}; reason=$failure}}),(New-Object Text.UTF8Encoding $false)) }} catch {{ }} \
-         }}; \
-         Start-Process -FilePath {target}",
+         if ($failure) {{ & $report }}; \
+         try {{ & $open }} catch {{ \
+           if (-not $failure) {{ $failure=$_.Exception.Message; & $report }}; \
+           if ($kept) {{ [IO.File]::Copy({previous},{target},$true); & $open }} \
+         }}",
         setup = quoted(&setup.display().to_string()),
         target = quoted(&target.display().to_string()),
+        previous = quoted(&setup.with_file_name(PREVIOUS_PROGRAM).display().to_string()),
+        arguments = quoted(arguments),
         sha = quoted(expected_sha256),
         marker = quoted(&marker.display().to_string()),
         version = quoted(version),
@@ -821,7 +836,8 @@ fn helper_command(script: &str) -> std::process::Command {
 
 /// Launches the detached install+restart helper and exits through the
 /// graceful quit path. The helper waits for this process to exit, runs the
-/// staged Setup with `/S`, then reopens the application. The installer cannot
+/// staged Setup with `/S`, then reopens the application with the same profile, in
+/// the tray when its window is hidden now. The installer cannot
 /// replace a running `ssdownload.exe`, and its own `--quit` call plus a fixed
 /// sleep is not a reliable barrier, so the helper waits for this exact PID.
 fn launch_install_helper(
@@ -835,6 +851,7 @@ fn launch_install_helper(
         std::process::id(),
         setup,
         &app_dir.join("ssdownload.exe"),
+        &crate::install::launch_arguments(paths, crate::gui::main_window_hidden()),
         &manifest.sha256,
         &paths.base_dir.join(INSTALL_FAILURE_MARKER),
         &manifest.version,
@@ -889,11 +906,11 @@ fn take_install_failure(paths: &AppPaths) -> Option<String> {
     } else {
         failure.reason
     };
-    Some(crate::i18n::ui_format!("SSDownload{version} güncellemesi kurulamadı; mevcut sürüm yeniden başlatıldı.\n\nNeden: {reason}\n\nGüncellemeyi Yardım menüsünden yeniden deneyebilirsiniz.", "The SSDownload{version} update could not be installed; the current version was restarted.\n\nReason: {reason}\n\nYou can retry the update from the Help menu.", reason = reason, version = version))
+    Some(crate::i18n::ui_format!("SSDownload{version} güncellemesi kurulamadı; mevcut sürüm kullanımda kalıyor.\n\nNeden: {reason}\n\nGüncellemeyi Yardım menüsünden yeniden deneyebilirsiniz.", "The SSDownload{version} update could not be installed; the current version stays in use.\n\nReason: {reason}\n\nYou can retry the update from the Help menu.", reason = reason, version = version))
 }
 
 /// Reports a failed silent installation from the previous run, if the helper left a marker.
-fn report_install_failure(paths: &AppPaths) {
+pub(crate) fn report_install_failure(paths: &AppPaths) {
     let Some(message) = take_install_failure(paths) else {
         return;
     };
@@ -1219,13 +1236,11 @@ pub(crate) fn run_update(ctx: &UpdateContext, manifest: &UpdateManifest) -> Upda
                     dry_run: false,
                 };
             }
+            // The helper still reads the Setup; the next start moves it into the quarantine
+            // folder through `reconcile_update_staging`.
             UpdateOutcome {
                 success: true,
-                message: crate::i18n::ui_format!("SSDownload {0} kuruluyor. Uygulama kısa süre içinde yeniden başlayacak. Kurulum dosyası, uygulama yeniden açıldığında karantina klasörüne taşınacak.", "SSDownload {0} is installing. The application will restart shortly. The installer file will move to the quarantine folder when the application reopens.", manifest.version),
-                // The helper still reads this file; the next start moves it into
-                // the quarantine folder through `reconcile_update_staging`.
-                quarantine: None,
-                dry_run: false,
+                ..UpdateOutcome::default()
             }
         }
         Err(error) => {
@@ -1280,8 +1295,6 @@ impl Drop for CheckInFlight {
     }
 }
 
-/// Startup entry point: runs the daily-gated check on a background thread and
-/// shows the native MB_YESNO dialog when a newer version is available.
 /// The newest release a check has seen that is newer than this build, until it is
 /// installed. The desktop shows it as a badge in the title and the Yardım menu.
 static AVAILABLE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
@@ -1296,7 +1309,7 @@ fn note_available(version: &str) {
 
 /// True when the release host answered: a verified feed, or one whose signature failed (a
 /// definitive verdict that retrying at once cannot change). Network and HTTP failures leave the
-/// daily gate open so the next start tries again.
+/// daily gate open so the next automatic check tries again.
 fn feed_answered(feed: &Result<UpdateManifest, anyhow::Error>) -> bool {
     match feed {
         Ok(_) => true,
@@ -1304,7 +1317,7 @@ fn feed_answered(feed: &Result<UpdateManifest, anyhow::Error>) -> bool {
     }
 }
 
-/// Records the time of the last answered update check, which gates the next startup check.
+/// Records the time of the last answered update check, which gates the next automatic one.
 fn stamp_update_check(app: &crate::app::App) {
     let mut stamped = app.snapshot().settings;
     stamped.last_update_check = chrono::Local::now().timestamp();
@@ -1321,8 +1334,27 @@ fn checked_recently(last_check: i64, now: i64) -> bool {
     last_check > 0 && (0..24 * 3600).contains(&(now - last_check))
 }
 
-pub fn startup_check(app: crate::app::App) {
-    report_install_failure(app.paths());
+/// Ends an update attempt. The helper that installs the update waits for this process to exit, so
+/// after a started installation the application quits at once and no dialog may come first. Any
+/// other outcome goes to `report`.
+fn finish_update(
+    app: &crate::app::App,
+    outcome: &UpdateOutcome,
+    report: impl FnOnce(&UpdateOutcome),
+) {
+    if outcome.success && !outcome.dry_run {
+        // The GUI loop observes the request on its refresh timer and exits through the normal
+        // graceful path. Until then the status line keeps telling that the app will reopen.
+        let _ = app.dispatch(crate::model::Action::Quit);
+        return;
+    }
+    publish_progress(None);
+    report(outcome);
+}
+
+/// The check the application makes by itself: on a background thread, once a day, with a native
+/// dialog when a newer version is available.
+pub(crate) fn automatic_check(app: crate::app::App) {
     let settings = app.snapshot().settings;
     if !settings.update_check_enabled {
         return;
@@ -1330,7 +1362,7 @@ pub fn startup_check(app: crate::app::App) {
     if checked_recently(settings.last_update_check, chrono::Local::now().timestamp()) {
         return;
     }
-    // A manual check already in flight covers this launch; it reports its own outcome.
+    // A check already in flight covers this one; it reports its own outcome.
     let Some(guard) = CheckInFlight::acquire() else {
         return;
     };
@@ -1360,15 +1392,7 @@ pub fn startup_check(app: crate::app::App) {
                                 .is_some_and(|v| v == "1"),
                         };
                         let outcome = run_update(&ctx, &manifest);
-                        publish_progress(None);
-                        crate::gui::report_update_outcome(&outcome);
-                        if outcome.success && !outcome.dry_run {
-                            // The GUI loop observes quit_requested on its refresh
-                            // timer and exits through the normal graceful path; the
-                            // detached helper restarts the freshly installed build.
-                            std::thread::sleep(Duration::from_millis(300));
-                            let _ = app.dispatch(crate::model::Action::Quit);
-                        }
+                        finish_update(&app, &outcome, crate::gui::report_update_outcome);
                     }
                     UpdateDecision::Skip => {
                         let mut next = app.snapshot().settings;
@@ -1435,15 +1459,11 @@ pub fn check_now(app: crate::app::App) {
                                             .is_some_and(|v| v == "1"),
                                     };
                                     let outcome = run_update(&ctx, &manifest);
-                                    publish_progress(None);
-                                    crate::gui::report_update_outcome(&outcome);
-                                    if outcome.success && !outcome.dry_run {
-                                        std::thread::sleep(Duration::from_millis(300));
-                                        // The GUI loop observes quit_requested on its
-                                        // refresh timer and destroys the window, which
-                                        // ends the process through the normal path.
-                                        let _ = app.dispatch(crate::model::Action::Quit);
-                                    }
+                                    finish_update(
+                                        &app,
+                                        &outcome,
+                                        crate::gui::report_update_outcome,
+                                    );
                                 }
                                 UpdateDecision::Skip => {
                                     let mut next = app.snapshot().settings;
@@ -1664,8 +1684,11 @@ mod tests {
         root
     }
 
-    /// Runs the helper script to completion and waits for the application stand-in it
-    /// relaunches (a `.cmd` that writes `reopened.txt`).
+    const REOPEN_ARGUMENTS: &str = r#"--background --data-dir "D:\My profile""#;
+
+    /// Runs the helper script to completion and waits for the application stand-in it opens
+    /// (`ssdownload.cmd`, which writes its arguments to `reopened.txt`). True once the stand-in
+    /// got the arguments the application needs.
     fn run_helper_and_wait_for_reopen(
         root: &Path,
         setup: &Path,
@@ -1676,22 +1699,91 @@ mod tests {
         let reopened = root.join("reopened.txt");
         fs::write(
             &target,
-            format!("@echo off\r\necho reopened> \"{}\"\r\n", reopened.display()),
+            format!("@echo off\r\necho %*> \"{}\"\r\n", reopened.display()),
         )
         .unwrap();
-        let script = install_helper_script(2_000_000_000, setup, &target, sha256, marker, "9.9.9");
+        let script = install_helper_script(
+            2_000_000_000,
+            setup,
+            &target,
+            REOPEN_ARGUMENTS,
+            sha256,
+            marker,
+            "9.9.9",
+        );
         let status = helper_command(&script).status().expect("powershell starts");
         assert!(status.success(), "the helper itself must finish cleanly");
         // The helper has started the stand-in and gone; when the stand-in runs is up to the
         // machine, and only a hang reaches the end of the wait.
         let deadline = std::time::Instant::now() + Duration::from_secs(180);
         while std::time::Instant::now() < deadline {
-            if reopened.is_file() {
+            let written = fs::read_to_string(&reopened).unwrap_or_default();
+            if written.ends_with('\n') {
+                assert_eq!(written.trim_end(), REOPEN_ARGUMENTS);
                 return true;
             }
             std::thread::sleep(Duration::from_millis(50));
         }
         false
+    }
+
+    #[test]
+    fn a_new_program_that_cannot_be_started_gives_way_to_the_previous_one() {
+        let root = temp_root("helper-previous");
+        let marker = root.join(INSTALL_FAILURE_MARKER);
+        // A Setup that succeeds while an antivirus takes the program it installed away.
+        let setup = root.join("Setup.cmd");
+        fs::write(
+            &setup,
+            format!(
+                "@echo off\r\ndel \"{}\"\r\nexit 0\r\n",
+                root.join("ssdownload.cmd").display()
+            ),
+        )
+        .unwrap();
+        let sha256 = hex::encode(Sha256::digest(fs::read(&setup).unwrap()));
+        assert!(run_helper_and_wait_for_reopen(
+            &root, &setup, &sha256, &marker
+        ));
+        assert!(marker.is_file(), "the reopened application reports it");
+        fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn a_started_installation_quits_the_app_and_anything_else_is_reported() {
+        let root = temp_root("finish");
+        let app = crate::app::App::open(AppPaths::new(root.clone()).unwrap()).unwrap();
+        let mut reported = Vec::new();
+        for outcome in [
+            UpdateOutcome {
+                message: "failed".into(),
+                ..UpdateOutcome::default()
+            },
+            UpdateOutcome {
+                success: true,
+                dry_run: true,
+                message: "portable".into(),
+                ..UpdateOutcome::default()
+            },
+        ] {
+            finish_update(&app, &outcome, |outcome| {
+                reported.push(outcome.message.clone())
+            });
+        }
+        assert_eq!(reported, ["failed", "portable"]);
+        assert!(!app.quit_requested());
+
+        let started = UpdateOutcome {
+            success: true,
+            ..UpdateOutcome::default()
+        };
+        finish_update(&app, &started, |_| {
+            panic!("the helper waits for this process: no dialog may hold it")
+        });
+        assert!(app.quit_requested());
+        app.shutdown();
+        drop(app);
+        fs::remove_dir_all(root).ok();
     }
 
     #[test]
@@ -1725,6 +1817,7 @@ mod tests {
             1,
             &setup,
             &root.join("ssdownload.exe"),
+            REOPEN_ARGUMENTS,
             &"0".repeat(64),
             &root.join(INSTALL_FAILURE_MARKER),
             "9.9.9",

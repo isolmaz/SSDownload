@@ -8692,6 +8692,20 @@ fn the_licenses_button_opens_the_notices_file_of_this_version_that_the_repositor
 }
 
 #[test]
+fn the_licenses_button_opens_the_notices_next_to_the_program_when_they_are_there() {
+    use super::{licenses_link, licenses_url};
+    let folder = crate::test_http::TempDir::new("about-notices");
+    assert_eq!(licenses_link(Some(&folder.0)), licenses_url());
+    assert_eq!(licenses_link(None), licenses_url());
+    let notices = folder.0.join("THIRD-PARTY-NOTICES.txt");
+    std::fs::write(&notices, "notices").unwrap();
+    assert_eq!(
+        licenses_link(Some(&folder.0)),
+        notices.display().to_string()
+    );
+}
+
+#[test]
 fn the_about_buttons_open_the_release_notes_and_the_licenses_of_this_version() {
     use super::{about_link, licenses_url, ABOUT_COPY, ABOUT_LICENSES, ABOUT_NOTES};
     use windows_sys::Win32::UI::WindowsAndMessaging::IDOK;
