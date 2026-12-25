@@ -149,7 +149,9 @@ pub(super) fn recorded_files(workspace: &Path, playlist: bool) -> Result<Vec<Str
         let mut ends = media.rsplit('.');
         of_the_tool
             && !piece
-            && ends.next().is_some_and(|end| !UNRECORDED_ENDS.contains(&end))
+            && ends
+                .next()
+                .is_some_and(|end| !UNRECORDED_ENDS.contains(&end))
             && ends.next() != Some("temp")
             && fs::metadata(workspace.join(name))
                 .is_ok_and(|metadata| metadata.is_file() && metadata.len() > 0)
@@ -362,7 +364,10 @@ impl Run {
 
     /// The name the files share: `media.f137.mp4.part` and `media.f140.m4a.part` are of `media`.
     fn stem(&self) -> &str {
-        let name = self.files.first().map_or("media", |(name, _)| name.as_str());
+        let name = self
+            .files
+            .first()
+            .map_or("media", |(name, _)| name.as_str());
         if let Some(stem) = name
             .strip_suffix(CUT_SHORT)
             .or_else(|| name.strip_suffix(WHOLE))
@@ -388,7 +393,12 @@ fn recorded_runs(
     let mut files = Vec::new();
     for name in file_names(workspace)? {
         if let Some((number, from_start, original)) = set_aside_name(&name) {
-            files.push((number, from_start, original.to_owned(), workspace.join(&name)));
+            files.push((
+                number,
+                from_start,
+                original.to_owned(),
+                workspace.join(&name),
+            ));
         }
     }
     let number = next_number(workspace)?;
@@ -433,11 +443,7 @@ fn keep_longest_from_start(runs: &mut Vec<Run>) {
 }
 
 /// Whether the files that are not set aside hold more of the stream than any earlier run.
-pub(super) fn outgrew_earlier_runs(
-    workspace: &Path,
-    request: &AddRequest,
-    last: &LiveRun,
-) -> bool {
+pub(super) fn outgrew_earlier_runs(workspace: &Path, request: &AddRequest, last: &LiveRun) -> bool {
     let current = next_number(workspace).unwrap_or(1);
     recorded_runs(workspace, request, last).is_ok_and(|entries| {
         entries.into_values().any(|mut runs| {
@@ -581,12 +587,7 @@ fn join_runs(
 /// The files of a run end at different moments (video and audio are recorded apart), and their own
 /// durations are unreliable (fragmented files carry the stream's absolute timestamps), so the copy
 /// is what tells how long the run is.
-fn copy_run(
-    job: &MediaJob,
-    workspace: &Path,
-    joined: &Path,
-    run: &Run,
-) -> Result<Option<Piece>> {
+fn copy_run(job: &MediaJob, workspace: &Path, joined: &Path, run: &Run) -> Result<Option<Piece>> {
     let mut files = run.files.clone();
     for (name, path) in &mut files {
         // Beside a copy that outlives a crash, a file without the number of its run would count as
@@ -776,7 +777,10 @@ fn write_recording(
 ) -> Result<()> {
     let written = match run_capture(&job.toolchain.ffmpeg, args, b"", timeout, job.control) {
         Ok(result) if result.status.success() && path_bytes(output).unwrap_or(0) > 0 => Ok(()),
-        Ok(result) => Err(unwritten_recording(&bounded_tail(result.stderr.trim(), 4096))),
+        Ok(result) => Err(unwritten_recording(&bounded_tail(
+            result.stderr.trim(),
+            4096,
+        ))),
         Err(error) => Err(unfinished_merge(error, timeout)),
     };
     if written.is_err() {
@@ -825,7 +829,10 @@ mod tests {
         single(false).start(&folder.0, false).unwrap();
         write(
             &folder,
-            &[("media.f1.mp4.part", "picture"), ("media.f2.m4a.part", "sound")],
+            &[
+                ("media.f1.mp4.part", "picture"),
+                ("media.f2.m4a.part", "sound"),
+            ],
         );
         single(false).start(&folder.0, false).unwrap();
         // The source broke off, and the tool took that for the end of the stream.
@@ -919,7 +926,10 @@ mod tests {
         let last = single(true);
         write(&folder, &[("media.mp4.part", "not as long")]);
         assert!(!outgrew_earlier_runs(&folder.0, &request, &last));
-        write(&folder, &[("media.mp4.part", "longer than the longest run")]);
+        write(
+            &folder,
+            &[("media.mp4.part", "longer than the longest run")],
+        );
         assert!(outgrew_earlier_runs(&folder.0, &request, &last));
         assert_eq!(numbers(&last), [3, 4]);
     }
@@ -980,7 +990,9 @@ mod tests {
     #[test]
     fn a_stream_the_site_calls_over_is_told_from_a_source_out_of_reach() {
         let over = |line: &str| stream_is_over(&inspection_failure(&format!("ERROR: {line}"), &[]));
-        assert!(over("[site:stream] name: The channel is not currently live"));
+        assert!(over(
+            "[site:stream] name: The channel is not currently live"
+        ));
         for line in [
             "[generic] Unable to download webpage: HTTP Error 404: Not Found",
             "[site] name: Unable to download JSON metadata: ('Connection aborted.', timeout)",
@@ -1024,7 +1036,10 @@ mod tests {
             };
             run.stem().to_owned()
         };
-        assert_eq!(stem(&["media.f137.mp4.part", "media.f140.m4a.part"]), "media");
+        assert_eq!(
+            stem(&["media.f137.mp4.part", "media.f140.m4a.part"]),
+            "media"
+        );
         assert_eq!(stem(&["004 - Ch. 5.first.mp4.part"]), "004 - Ch. 5.first");
         assert_eq!(stem(&["004 - Channel.cut.mkv"]), "004 - Channel");
     }

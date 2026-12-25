@@ -417,7 +417,10 @@ fn remember_inspection(request: &InspectRequest, value: &Value, analysed_url: Op
 }
 
 fn release_inspection(recent: &mut Option<RecentInspection>, age: Duration) {
-    if recent.as_ref().is_some_and(|(_, at, _, _)| at.elapsed() >= age) {
+    if recent
+        .as_ref()
+        .is_some_and(|(_, at, _, _)| at.elapsed() >= age)
+    {
         *recent = None;
     }
 }
@@ -1052,10 +1055,7 @@ fn attempt(
             MonitorOutcome::Exited(status) => !from_start || !status.success(),
             _ => false,
         };
-        if let Some(run) = live_run
-            .as_ref()
-            .filter(|_| may_go_on && !request.playlist)
-        {
+        if let Some(run) = live_run.as_ref().filter(|_| may_go_on && !request.playlist) {
             let bytes = recorded_bytes(&output_plan.workspace, false);
             let stderr = running.stderr_text();
             let refused = bytes == earlier_bytes && !compatibility_retry && is_forbidden(&stderr);

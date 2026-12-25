@@ -123,7 +123,10 @@ mod tests {
             })),
             ["005", "006", "007"]
         );
-        assert_eq!(numbers(json!({"entries": [{"id": "a"}, null]})), ["001", "002"]);
+        assert_eq!(
+            numbers(json!({"entries": [{"id": "a"}, null]})),
+            ["001", "002"]
+        );
         assert_eq!(numbers(json!({"id": "a film"})), ["NA"]);
     }
 

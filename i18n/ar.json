@@ -177,7 +177,6 @@
   "Connections per file (1–16):": "الاتصالات لكل ملف (1–16):",
   "Continue": "متابعة",
   "Continues from the previous session": "سيتابع من الجلسة السابقة",
-  "Continuing with the new speed limit": "جارٍ المتابعة بحد السرعة الجديد",
   "Cookie permission was not granted": "لم يُمنح إذن ملفات تعريف الارتباط",
   "Cookies from different browser cookie stores cannot be combined in one media request": "لا يمكن دمج ملفات تعريف الارتباط من مخازن متصفح مختلفة في طلب وسائط واحد",
   "Cookies from different partitions cannot be combined in one media request": "لا يمكن دمج ملفات تعريف الارتباط من أقسام تخزين مختلفة في طلب وسائط واحد",
@@ -1814,5 +1813,11 @@
   "Media verification: the video has {0:.2} frames per second, the source announced {1:.2}": "التحقق من الوسائط: معدل الفيديو {0:.2} إطار في الثانية، بينما أعلن المصدر {1:.2}",
   "Media verification: the {0} stream has nothing from {1} to {2}, although the source lists segments for that time (missing fragment).": "التحقق من الوسائط: لا يوجد شيء في بث {0} من {1} إلى {2}، مع أن المصدر يدرج مقاطع لهذه الفترة (مقطع مفقود).",
   "Media verification: the {0} stream has nothing from {1} to {2}; the source may lack that part too": "التحقق من الوسائط: لا يوجد شيء في بث {0} من {1} إلى {2}؛ قد يكون هذا الجزء مفقودًا في المصدر أيضًا",
-  "Media verification: the source gives its segment lengths in whole seconds and the file is shorter than their sum; a missing part could not be ruled out": "التحقق من الوسائط: يعطي المصدر أطوال مقاطعه بالثواني الكاملة والملف أقصر من مجموعها؛ لا يمكن استبعاد وجود جزء مفقود"
+  "Media verification: the source gives its segment lengths in whole seconds and the file is shorter than their sum; a missing part could not be ruled out": "التحقق من الوسائط: يعطي المصدر أطوال مقاطعه بالثواني الكاملة والملف أقصر من مجموعها؛ لا يمكن استبعاد وجود جزء مفقود",
+  "Segments the source no longer had are missing in the recording: {0}": "التسجيل تنقصه مقاطع لم تعد متوفرة لدى المصدر: {0}",
+  "The live source did not come back; the file holds what was recorded until then": "لم يعد مصدر البث المباشر؛ يحتوي الملف على ما سُجّل حتى ذلك الحين",
+  "The recording was interrupted; at these points a part of the stream can be missing or repeated: {0}": "انقطع التسجيل؛ قد يكون جزء من البث مفقودًا أو مكررًا عند هذه النقاط: {0}",
+  "These playlist items are missing: {0}": "عناصر القائمة هذه مفقودة: {0}",
+  "These playlist items do not have all chosen subtitles: {0}": "عناصر القائمة هذه لا تحتوي على كل الترجمات المختارة: {0}",
+  "The source also has manual subtitles in {0}, so the automatic ones cannot be downloaded together with another manual subtitle. Choose the manual subtitles for {0}.": "يحتوي المصدر أيضًا على ترجمة يدوية بلغة {0}، لذلك لا يمكن تنزيل الترجمة التلقائية مع ترجمة يدوية أخرى. اختر الترجمة اليدوية للغة {0}."
 }

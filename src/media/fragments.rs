@@ -224,9 +224,10 @@ impl FragmentRecord {
             let part = self.workspace.join(format!("{stream}.part"));
             let state = self.workspace.join(format!("{stream}.ytdl"));
             let length = fs::metadata(&part).map(|part| part.len()).ok();
-            let point = self.streams.get(&stream).filter(|point| {
-                continues && length.is_some_and(|length| length >= point.bytes)
-            });
+            let point = self
+                .streams
+                .get(&stream)
+                .filter(|point| continues && length.is_some_and(|length| length >= point.bytes));
             if let Some(point) = point {
                 OpenOptions::new()
                     .write(true)
@@ -365,11 +366,7 @@ mod tests {
         record.check().unwrap();
         let named = |number: u64| folder.0.join(format!("media.mp4{FRAGMENT_MARK}{number}"));
         fs::write(named(6), SECOND).unwrap();
-        fs::rename(
-            folder.0.join("media.mp4.part"),
-            folder.0.join("media.mp4"),
-        )
-        .unwrap();
+        fs::rename(folder.0.join("media.mp4.part"), folder.0.join("media.mp4")).unwrap();
 
         record.check().unwrap();
 
@@ -434,7 +431,10 @@ mod tests {
     fn a_stream_nothing_is_recorded_of_starts_over_and_a_finished_one_stays() {
         // What a version that kept no fragment files left, at a stop and in the moment between
         // the end of the stream and the new name of its file.
-        for state in [Some(r#"{"downloader": {"current_fragment": {"index": 2}}}"#), None] {
+        for state in [
+            Some(r#"{"downloader": {"current_fragment": {"index": 2}}}"#),
+            None,
+        ] {
             let folder = folder(&[FIRST, SECOND], &[]);
             fs::write(folder.0.join("media.f140.m4a"), b"the finished audio").unwrap();
             if let Some(state) = state {
@@ -518,7 +518,10 @@ mod tests {
         };
         assert!(explicit.contains(&vector(9)), "{explicit}");
         assert!(explicit.contains(&vector(10)), "{explicit}");
-        assert!(explicit.contains("IV=0x7\n#EXTINF:2,\n2.ts\n"), "{explicit}");
+        assert!(
+            explicit.contains("IV=0x7\n#EXTINF:2,\n2.ts\n"),
+            "{explicit}"
+        );
         assert!(explicit.contains("#EXT-X-BYTERANGE:100@40\n"), "{explicit}");
         assert!(explicit.contains("#EXT-X-BYTERANGE:60@140\n"), "{explicit}");
 

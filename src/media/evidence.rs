@@ -1489,18 +1489,18 @@ pub(super) fn selected_format_ids(selector: &str, info: &MediaInfo) -> Result<Ve
                     height == *wanted
                 }) && filter_admits(&height_max, format.height, |maximum, height| {
                     height <= *maximum
-                }) && filter_admits(&width_max, format.width, |maximum, width| {
-                    width <= *maximum
-                }) && (!upright
-                    || format
-                        .width
-                        .zip(format.height)
-                        .is_some_and(|(width, height)| width < height))
+                }) && filter_admits(&width_max, format.width, |maximum, width| width <= *maximum)
+                    && (!upright
+                        || format
+                            .width
+                            .zip(format.height)
+                            .is_some_and(|(width, height)| width < height))
                     && filter_admits(
-                    &extension,
-                    Some(format.extension.as_str()),
-                    |wanted, extension| extension == wanted,
-                ) && !excluded_extensions.contains(&format.extension.as_str())
+                        &extension,
+                        Some(format.extension.as_str()),
+                        |wanted, extension| extension == wanted,
+                    )
+                    && !excluded_extensions.contains(&format.extension.as_str())
                     && filter_admits(&language, format.language.as_deref(), |wanted, language| {
                         language_key(language) == language_key(wanted)
                     })

@@ -2592,10 +2592,7 @@ fn a_stopped_recording_keeps_only_its_part_outputs() {
 
     let names = recorded_files(&root, false).unwrap();
     assert_eq!(names, ["media.f140.m4a.part", "media.f299.mp4.part"]);
-    let parts = names
-        .iter()
-        .map(|name| root.join(name))
-        .collect::<Vec<_>>();
+    let parts = names.iter().map(|name| root.join(name)).collect::<Vec<_>>();
     let args = live_recording_remux_args(&parts, &root.join("media.mp4"), "mp4", Some(61.0333));
     let maps: Vec<&str> = args
         .windows(2)
@@ -5771,7 +5768,10 @@ fn no_run_of_a_live_recording_writes_over_what_earlier_runs_recorded() {
             &mut |_| {},
             "job-1",
         );
-        assert!(outcome.is_err(), "nothing here can put the recording together");
+        assert!(
+            outcome.is_err(),
+            "nothing here can put the recording together"
+        );
     }
 
     // The runs are the second, the fourth and the seventh call of the tool.
@@ -6014,8 +6014,14 @@ fn a_conversion_that_was_cut_off_gives_way_to_the_download_it_reads() {
         audio_format: format.map(Into::into),
         ..AddRequest::default()
     };
-    assert_eq!(job(&audio(Some("mp3")), &["media.m4a", "media.mp3"]), ["media.m4a"]);
-    assert_eq!(job(&audio(None), &["media.opus", "media.webm"]), ["media.webm"]);
+    assert_eq!(
+        job(&audio(Some("mp3")), &["media.m4a", "media.mp3"]),
+        ["media.m4a"]
+    );
+    assert_eq!(
+        job(&audio(None), &["media.opus", "media.webm"]),
+        ["media.webm"]
+    );
 }
 
 #[test]

@@ -2804,7 +2804,11 @@ fn a_live_recording_holds_every_run_after_a_pause_and_a_break_of_its_source() {
     let result = record(&fixture, DownloadKind::Video, &TransferControl::default()).unwrap();
 
     let warning = result.warning.expect("a warning that names the gaps");
-    assert_eq!(warning.matches(":").count() - 1, 2 * 2, "two gaps: {warning}");
+    assert_eq!(
+        warning.matches(":").count() - 1,
+        2 * 2,
+        "two gaps: {warning}"
+    );
     // Each forced end costs the last second, and what the recorder had not yet written.
     let segments = requested_segments(&fixture) as f64;
     let seconds = fixture.stream_seconds(&result.path, "video");
@@ -2843,7 +2847,12 @@ fn a_live_audio_recording_that_is_finished_early_is_converted_and_kept() {
     assert_eq!(result.warning, None);
     let tools = tools::verified_toolchain(&fixture.paths, &TransferControl::default()).unwrap();
     let probe = std::process::Command::new(&tools.ffprobe)
-        .args(["-v", "error", "-show_entries", "stream=codec_name:format=duration"])
+        .args([
+            "-v",
+            "error",
+            "-show_entries",
+            "stream=codec_name:format=duration",
+        ])
         .args(["-of", "csv=p=0"])
         .arg(&result.path)
         .output()
@@ -2876,9 +2885,8 @@ fn segments_joined_under_the_final_name_are_repaired_without_a_new_download() {
             fs::remove_file(path).unwrap();
         }
     }
-    let joined = (0..15).flat_map(|index| {
-        fs::read(fixture.server.site.join(format!("m{index}.ts"))).unwrap()
-    });
+    let joined = (0..15)
+        .flat_map(|index| fs::read(fixture.server.site.join(format!("m{index}.ts"))).unwrap());
     fs::write(workspace.join("media.mp4"), joined.collect::<Vec<_>>()).unwrap();
     fixture.server.requests.lock().unwrap().clear();
 
@@ -2908,7 +2916,10 @@ fn a_download_that_failed_the_check_is_downloaded_again() {
     let rejected = fixture
         .download(&TransferControl::default(), 4)
         .unwrap_err();
-    assert!(format!("{rejected:#}").contains("SSD-TRF-012"), "{rejected:#}");
+    assert!(
+        format!("{rejected:#}").contains("SSD-TRF-012"),
+        "{rejected:#}"
+    );
 
     fs::write(&segment, whole).unwrap();
     let output = fixture
@@ -2929,7 +2940,11 @@ fn a_file_that_lacks_only_the_label_of_its_sound_is_published_with_a_warning() {
     });
     let master = fixture.server.site.join("master.m3u8");
     let listed = fs::read_to_string(&master).unwrap();
-    fs::write(&master, listed.replace("LANGUAGE=\"tr\"", "LANGUAGE=\"qq\"")).unwrap();
+    fs::write(
+        &master,
+        listed.replace("LANGUAGE=\"tr\"", "LANGUAGE=\"qq\""),
+    )
+    .unwrap();
     let request = AddRequest {
         url: fixture.master.clone(),
         kind: DownloadKind::Video,
@@ -2972,7 +2987,11 @@ fn a_playlist_is_published_without_the_item_its_source_refuses() {
             "<item><title>Item {index}</title><link>{address}</link></item>"
         ));
         if index != 2 {
-            fs::copy(site.join("muxed.m3u8"), site.join(format!("item{index}.m3u8"))).unwrap();
+            fs::copy(
+                site.join("muxed.m3u8"),
+                site.join(format!("item{index}.m3u8")),
+            )
+            .unwrap();
         }
     }
     let feed = format!(
