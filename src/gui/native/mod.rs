@@ -10123,6 +10123,31 @@ unsafe fn show_dialog_page(dlg: &DialogUi) {
     paint_again(dlg.hwnd);
 }
 
+/// Opens the settings page that holds `field`. The layout alone knows which one that is, so the
+/// pages are laid out in turn until the field is placed.
+unsafe fn open_page_of(dlg: &DialogUi, field: HWND) {
+    let placed = || GetWindowLongPtrW(field, GWL_STYLE) as u32 & WS_VISIBLE != 0;
+    if placed() || !matches!(dlg.kind, DialogKind::Settings(_)) {
+        return;
+    }
+    let shown = IsWindowVisible(dlg.hwnd) != 0;
+    if shown {
+        SendMessageW(dlg.hwnd, WM_SETREDRAW, 0, 0);
+    }
+    let tabs = GetDlgItem(dlg.hwnd, S_TABS);
+    for page in 0..SendMessageW(tabs, TCM_GETITEMCOUNT, 0, 0) as usize {
+        dlg.tab.set(page);
+        layout_dialog(dlg);
+        if placed() {
+            break;
+        }
+    }
+    SendMessageW(tabs, TCM_SETCURSEL, dlg.tab.get(), 0);
+    if shown {
+        paint_again(dlg.hwnd);
+    }
+}
+
 /// Ends a `WM_SETREDRAW` pause of a shown window with its new picture, painted at once.
 unsafe fn paint_again(hwnd: HWND) {
     SendMessageW(hwnd, WM_SETREDRAW, 1, 0);
@@ -10410,6 +10435,7 @@ unsafe fn rebuild_dialog_controls(dlg: &mut DialogUi) {
     dlg.error = null_mut();
     dlg.scroll_y.set(0);
     dlg.scroll_range.set(0);
+    clear_scheme_stamp(dlg.hwnd);
     create_dialog_controls(dlg);
 }
 
@@ -10969,6 +10995,9 @@ unsafe fn set_dialog_error(hwnd: HWND, error: HWND, value: &str, focus: HWND) {
         NotifyWinEvent(EVENT_SYSTEM_ALERT, error, OBJID_CLIENT, CHILDID_SELF as i32);
     }
     if !focus.is_null() {
+        if !state.is_null() {
+            open_page_of(&*state, focus);
+        }
         SetFocus(focus);
         if !state.is_null() {
             reveal_focus(&*state);
