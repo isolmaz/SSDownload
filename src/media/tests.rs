@@ -1302,7 +1302,8 @@ fn the_strict_height_filters_come_before_the_loose_ones_in_the_selector() {
     .unwrap();
     assert_eq!(
         format_selector(&request, &with_audio).unwrap(),
-        "bestvideo[height<=480]+bestaudio/best[height<=480]/\
+        "bestvideo[aspect_ratio<1][width<=480]+bestaudio/best[aspect_ratio<1][width<=480]/\
+         bestvideo[height<=480]+bestaudio/best[height<=480]/\
          bestvideo[height<=?480]+bestaudio/best[height<=?480]"
     );
     let silent = media_info_from_json(&json!({"formats":[
@@ -1311,7 +1312,8 @@ fn the_strict_height_filters_come_before_the_loose_ones_in_the_selector() {
     .unwrap();
     assert_eq!(
         format_selector(&request, &silent).unwrap(),
-        "bestvideo[height<=480]/best[height<=480]/bestvideo[height<=?480]/best[height<=?480]"
+        "bestvideo[aspect_ratio<1][width<=480]/best[aspect_ratio<1][width<=480]/\
+         bestvideo[height<=480]/best[height<=480]/bestvideo[height<=?480]/best[height<=?480]"
     );
 }
 
@@ -3549,7 +3551,12 @@ fn a_playlist_mp4_selector_resolves_for_every_entry_not_only_the_sampled_one() {
     };
     assert_eq!(
         selector,
-        format!("{}/{}", stage("[height<=720]"), stage("[height<=?720]"))
+        format!(
+            "{}/{}/{}",
+            stage("[aspect_ratio<1][width<=720]"),
+            stage("[height<=720]"),
+            stage("[height<=?720]")
+        )
     );
     assert_eq!(
         selected_format_ids(&selector, &sampled).unwrap(),
@@ -5685,4 +5692,138 @@ fn no_run_of_a_live_recording_writes_over_what_earlier_runs_recorded() {
         .collect::<Vec<_>>();
     recorded.sort();
     assert_eq!(recorded, ["run 2", "run 4", "run 7"]);
+}
+
+#[test]
+fn an_analysis_is_kept_no_longer_than_it_can_be_used() {
+    let analysis = || Some(("key".to_owned(), Instant::now(), json!({}), None));
+    let mut recent = analysis();
+    release_inspection(&mut recent, INSPECTION_REUSE);
+    assert!(recent.is_some(), "a newer analysis stays its own time");
+    release_inspection(&mut recent, Duration::ZERO);
+    assert!(recent.is_none());
+}
+
+#[test]
+fn a_height_limit_holds_for_the_shorter_side_of_the_picture() {
+    let video = |id: &str, width: u32, height: u32| {
+        json!({"format_id": id, "ext": "mp4", "width": width, "height": height,
+            "vcodec": "avc1.640028", "acodec": "none"})
+    };
+    let sound = json!({"format_id": "a", "ext": "m4a", "vcodec": "none", "acodec": "mp4a.40.2"});
+    let upright = [
+        sound.clone(),
+        video("720", 720, 1280),
+        video("1080", 1080, 1920),
+        video("1440", 1440, 2560),
+    ];
+    let wide = [
+        sound,
+        video("720", 1280, 720),
+        video("1080", 1920, 1080),
+        video("1440", 2560, 1440),
+    ];
+    for formats in [upright, wide] {
+        let info = media_info_from_json(&json!({"formats": formats})).unwrap();
+        for (container, playlist) in [(None, false), (Some("mp4"), false), (Some("mp4"), true)] {
+            let request = AddRequest {
+                url: EMBEDDING_PAGE.into(),
+                kind: DownloadKind::Video,
+                container: container.map(Into::into),
+                max_height: Some(1080),
+                playlist,
+                ..AddRequest::default()
+            };
+            let ids = selected_formats(&request, &info)
+                .into_iter()
+                .map(|format| format.id.as_str())
+                .collect::<Vec<_>>();
+            assert_eq!(ids, ["1080", "a"], "{container:?} {playlist} {formats:?}");
+        }
+    }
+
+    let request = AddRequest {
+        kind: DownloadKind::Video,
+        max_height: Some(1080),
+        ..AddRequest::default()
+    };
+    let check = |width: u32, height: u32| {
+        let probe = json!({"streams": [
+            {"codec_type": "video", "codec_name": "h264", "width": width, "height": height},
+            {"codec_type": "audio", "codec_name": "aac"}
+        ]});
+        validate_probe(&probe, &request, &MediaInfo::default())
+    };
+    assert!(check(1080, 1920).is_ok());
+    assert!(check(1440, 2560).is_err());
+    assert!(check(2560, 1440).is_err());
+}
+
+#[test]
+fn variants_of_a_language_are_subtitles_of_their_own() {
+    let track = |language: &str, automatic| SubtitleSelection {
+        language: language.into(),
+        automatic,
+    };
+    let info = media_info_from_json(&json!({
+        "formats": [{"format_id": "v", "vcodec": "avc1", "acodec": "aac"}],
+        "subtitles": {"zh-Hans": [{"ext": "vtt"}], "zh-Hant": [{"ext": "vtt"}],
+            "en": [{"ext": "vtt"}]},
+        "automatic_captions": {"en": [{"ext": "vtt"}], "tr": [{"ext": "vtt"}]},
+    }))
+    .unwrap();
+    let check = |subtitle_tracks: Vec<SubtitleSelection>| {
+        let request = AddRequest {
+            kind: DownloadKind::Video,
+            subtitle_tracks,
+            ..AddRequest::default()
+        };
+        validate_track_selection(&request, &info).map(|()| request)
+    };
+
+    let request = check(vec![track("zh-Hans", false), track("zh-Hant", false)]).unwrap();
+    // MP4 writes one tag for both.
+    let probe = |languages: [&str; 2]| {
+        let subtitle = |language: &str| {
+            json!({"codec_type": "subtitle", "codec_name": "mov_text",
+                "tags": {"language": language}})
+        };
+        json!({"streams": [
+            {"codec_type": "video", "codec_name": "h264"},
+            {"codec_type": "audio", "codec_name": "aac"},
+            subtitle(languages[0]), subtitle(languages[1])
+        ]})
+    };
+    assert!(validate_probe(&probe(["zho", "zho"]), &request, &info).is_ok());
+    assert!(validate_probe(&probe(["zho", "eng"]), &request, &info).is_err());
+
+    assert!(check(vec![track("zh-Hans", false), track("zh-hans", false)]).is_err());
+    // The tool would take the manual subtitles of the language in place of the automatic ones.
+    assert!(check(vec![track("zh-Hans", false), track("en", true)]).is_err());
+    assert!(check(vec![track("zh-Hans", false), track("tr", true)]).is_ok());
+    assert!(check(vec![track("en", true), track("tr", true)]).is_ok());
+}
+
+#[test]
+fn a_cookie_without_a_name_does_not_stop_the_download_that_carries_it() {
+    let cookie = |name: &str| ScopedCookie {
+        name: name.into(),
+        value: "value".into(),
+        domain: "media.example".into(),
+        path: "/".into(),
+        ..ScopedCookie::default()
+    };
+    let cookies = [cookie(""), cookie("session")];
+
+    validate_scoped_cookies(&cookies, None).unwrap();
+    let jar = TemporaryCookieJar(write_cookie_jar(&cookies).unwrap());
+
+    let lines = fs::read_to_string(&jar.0).unwrap();
+    let cookies_written = lines.lines().filter(|line| line.contains("media.example"));
+    assert_eq!(cookies_written.count(), 1, "{lines}");
+    let target = Url::parse("https://media.example/film").unwrap();
+    assert!(!scoped_cookie_applies(&cookies[0], &target));
+    assert!(scoped_cookie_applies(&cookies[1], &target));
+    // Any other name that a cookie file cannot hold is still refused.
+    assert!(validate_scoped_cookies(&[cookie("a b")], None).is_err());
 }

@@ -1453,6 +1453,8 @@ pub(super) fn selected_format_ids(selector: &str, info: &MediaInfo) -> Result<Ve
             let base = term.split('[').next().unwrap_or(term);
             let height_exact = selector_filter_u32(term, "height=");
             let height_max = selector_filter_u32(term, "height<=");
+            let width_max = selector_filter_u32(term, "width<=");
+            let upright = term.contains("[aspect_ratio<1]");
             let extension = selector_filter_text(term, "ext=");
             let excluded_extensions: Vec<&str> = term
                 .split("[ext!=")
@@ -1482,7 +1484,14 @@ pub(super) fn selected_format_ids(selector: &str, info: &MediaInfo) -> Result<Ve
                     height == *wanted
                 }) && filter_admits(&height_max, format.height, |maximum, height| {
                     height <= *maximum
-                }) && filter_admits(
+                }) && filter_admits(&width_max, format.width, |maximum, width| {
+                    width <= *maximum
+                }) && (!upright
+                    || format
+                        .width
+                        .zip(format.height)
+                        .is_some_and(|(width, height)| width < height))
+                    && filter_admits(
                     &extension,
                     Some(format.extension.as_str()),
                     |wanted, extension| extension == wanted,

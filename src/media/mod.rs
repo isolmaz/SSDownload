@@ -372,6 +372,8 @@ fn inspection_key(request: &InspectRequest) -> String {
     hex::encode(Sha256::digest(identity))
 }
 
+/// Keeps the analysis for as long as it can answer a download. It can hold many megabytes, so it
+/// does not stay until the next one takes its place.
 fn remember_inspection(request: &InspectRequest, value: &Value, analysed_url: Option<&str>) {
     *RECENT_INSPECTION
         .lock()
@@ -381,6 +383,21 @@ fn remember_inspection(request: &InspectRequest, value: &Value, analysed_url: Op
         value.clone(),
         analysed_url.map(str::to_owned),
     ));
+    let _ = thread::Builder::new()
+        .name("inspection-release".into())
+        .spawn(|| {
+            thread::sleep(INSPECTION_REUSE);
+            let mut recent = RECENT_INSPECTION
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            release_inspection(&mut recent, INSPECTION_REUSE);
+        });
+}
+
+fn release_inspection(recent: &mut Option<RecentInspection>, age: Duration) {
+    if recent.as_ref().is_some_and(|(_, at, _, _)| at.elapsed() >= age) {
+        *recent = None;
+    }
 }
 
 /// The analysis the picker just made for this exact source, taken once: a download started
@@ -3125,7 +3142,9 @@ fn validate_track_selection(request: &AddRequest, info: &MediaInfo) -> Result<()
     let mut subtitle_languages = BTreeSet::new();
     for selection in &request.subtitle_tracks {
         validate_subtitle_selection(selection)?;
-        if !subtitle_languages.insert(language_key(&selection.language)) {
+        // Variants of a language (`zh-Hans` and `zh-Hant`) are subtitles of their own.
+        let variant = selection.language.to_ascii_lowercase().replace('_', "-");
+        if !subtitle_languages.insert(variant) {
             bail!(
                 "{}",
                 crate::i18n::ui_format!("Aynı dil için manuel ve otomatik altyazı birlikte veya yinelenerek seçilemez: {0}", "Manual and automatic subtitles for the same language cannot be selected together or twice: {0}", selection.language)
@@ -3140,6 +3159,24 @@ fn validate_track_selection(request: &AddRequest, info: &MediaInfo) -> Result<()
                 crate::i18n::ui_format!(
                     "Seçilen altyazı artık bulunmuyor: {0}",
                     "The selected subtitle is no longer available: {0}",
+                    selection.language
+                )
+            );
+        }
+        // Asked for both kinds, yt-dlp takes the manual subtitle wherever there is one.
+        let replaced = selection.automatic
+            && request.subtitle_tracks.iter().any(|track| !track.automatic)
+            && info
+                .subtitle_tracks
+                .iter()
+                .any(|track| track.language == selection.language && !track.automatic);
+        if replaced {
+            crate::bail_code!(
+                crate::error_codes::MED_012,
+                "{}",
+                crate::i18n::ui_format!(
+                    "Kaynakta {0} dili için manuel altyazı da var; bu dilin otomatik altyazısı başka bir manuel altyazıyla birlikte indirilemez. {0} için manuel altyazıyı seçin.",
+                    "The source also has manual subtitles in {0}, so the automatic ones cannot be downloaded together with another manual subtitle. Choose the manual subtitles for {0}.",
                     selection.language
                 )
             );
@@ -3213,17 +3250,27 @@ fn validate_subtitle_selection(selection: &SubtitleSelection) -> Result<()> {
 
 fn selected_tracks_format(request: &AddRequest, info: &MediaInfo) -> Result<String> {
     validate_track_selection(request, info)?;
-    let height = request
-        .exact_height
-        .map(|h| format!("[height={h}]"))
-        .or_else(|| request.max_height.map(|h| format!("[height<={h}]")))
-        .unwrap_or_default();
-    let video = if let Some(id) = &request.video_format_id {
-        id.clone()
+    let sizes = match (request.exact_height, request.max_height) {
+        (Some(exact), _) => vec![format!("[height={exact}]")],
+        (None, Some(maximum)) => height_limit_filters(maximum).to_vec(),
+        (None, None) => vec![String::new()],
+    };
+    let picked = if let Some(id) = &request.video_format_id {
+        Some(id.clone())
     } else if request.kind == DownloadKind::Video && request.container.as_deref() == Some("mp4") {
-        best_mp4_video(request, info)?.id.clone()
+        Some(best_mp4_video(request, info)?.id.clone())
     } else {
-        format!("bestvideo{height}")
+        None
+    };
+    // The picked format, or the best one of the sizes in the order they are tried, each followed
+    // by `rest`.
+    let video_with = |rest: &str| match &picked {
+        Some(id) => format!("{id}{rest}"),
+        None => sizes
+            .iter()
+            .map(|size| format!("bestvideo{size}{rest}"))
+            .collect::<Vec<_>>()
+            .join("/"),
     };
     let language = request
         .audio_language
@@ -3246,16 +3293,19 @@ fn selected_tracks_format(request: &AddRequest, info: &MediaInfo) -> Result<Stri
                 bail!(crate::i18n::ui("Ayrı ses parçaları yalnız ses içermeyen bir görüntü biçimiyle birleştirilebilir", "Separate audio tracks can only be merged with a video format that has no audio"));
             }
         }
-        return Ok(std::iter::once(video)
-            .chain(request.audio_tracks.iter().map(|track| track.id.clone()))
+        let audio = request
+            .audio_tracks
+            .iter()
+            .map(|track| track.id.as_str())
             .collect::<Vec<_>>()
-            .join("+"));
+            .join("+");
+        return Ok(video_with(&format!("+{audio}")));
     }
     if let Some(id) = &request.audio_format_id {
         if request.kind == DownloadKind::Audio {
             return Ok(id.clone());
         }
-        return Ok(format!("{video}+{id}"));
+        return Ok(video_with(&format!("+{id}")));
     }
     if request.kind == DownloadKind::Audio {
         return Ok(format!("bestaudio{language}/best{language}"));
@@ -3266,22 +3316,19 @@ fn selected_tracks_format(request: &AddRequest, info: &MediaInfo) -> Result<Stri
             return Ok(if request.playlist {
                 playlist_mp4_selector(request, true)
             } else {
-                format!("{video}+{}", audio.id)
+                video_with(&format!("+{}", audio.id))
             });
         }
-        let selector = format!("{video}+bestaudio{language}/best{height}{language}");
-        return Ok(match request.max_height {
-            // A format that reports no height is the last resort under a limit, as in
-            // `format_selector`.
-            Some(maximum)
-                if request.exact_height.is_none() && request.video_format_id.is_none() =>
-            {
-                format!(
-                    "{selector}/bestvideo[height<=?{maximum}]+bestaudio{language}/\
-                     best[height<=?{maximum}]{language}"
-                )
-            }
-            _ => selector,
+        return Ok(match &picked {
+            Some(id) => std::iter::once(format!("{id}+bestaudio{language}"))
+                .chain(sizes.iter().map(|size| format!("best{size}{language}")))
+                .collect::<Vec<_>>()
+                .join("/"),
+            None => sizes
+                .iter()
+                .map(|size| format!("bestvideo{size}+bestaudio{language}/best{size}{language}"))
+                .collect::<Vec<_>>()
+                .join("/"),
         });
     }
     if let Some(id) = &request.video_format_id {
@@ -3302,12 +3349,17 @@ fn selected_tracks_format(request: &AddRequest, info: &MediaInfo) -> Result<Stri
         return Ok(format!("{id}+bestaudio"));
     }
     if !audio_offered(info) {
-        return Ok(video);
+        return Ok(video_with(""));
     }
     if request.container.as_deref() == Some("mp4") {
-        return Ok(format!("{video}+{}", best_mp4_audio(request, info)?.id));
+        let audio = best_mp4_audio(request, info)?;
+        return Ok(video_with(&format!("+{}", audio.id)));
     }
-    Ok(format!("bestvideo{height}+bestaudio/best{height}"))
+    Ok(sizes
+        .iter()
+        .map(|size| format!("bestvideo{size}+bestaudio/best{size}"))
+        .collect::<Vec<_>>()
+        .join("/"))
 }
 
 fn reject_unsafe_media_headers(headers: &std::collections::BTreeMap<String, String>) -> Result<()> {
