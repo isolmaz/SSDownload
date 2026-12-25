@@ -108,6 +108,8 @@ const CF_HDROP_: u32 = 15;
 /// File paths from an OLE drop (lparam = `Box<Vec<PathBuf>>`), delivered the way
 /// `WM_DROPFILES` would be: a registered OLE drop target replaces that message.
 const WM_DROP_FILES: u32 = WM_APP + 41;
+/// The links of dropped files or of an imported list (lparam = `Box<ListRead>`).
+const WM_LIST_READ: u32 = WM_APP + 45;
 const WM_SHOW_WIZARD: u32 = WM_APP + 33;
 /// A second launch whose handoff ran out (the pipe stayed silent) asks for the raise the
 /// desktop performs for `Action::ShowWindow`; the value is shared through `bridge`.
@@ -587,6 +589,8 @@ struct MainUi {
     /// Whether a `WM_SELECTION` is on its way.
     selection_posted: std::cell::Cell<bool>,
     commands: Commands,
+    /// Lists whose links wait for the modal dialog over the window to close.
+    lists_read: Vec<ListRead>,
     snapshot: AppSnapshot,
     filter_value: Filter,
     last_show_seq: u64,
@@ -1494,6 +1498,7 @@ unsafe fn create_main_window(
         taskbar_created: RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()),
         taskbar_button_created: RegisterWindowMessageW(wide("TaskbarButtonCreated").as_ptr()),
         selection_posted: std::cell::Cell::new(false),
+        lists_read: Vec::new(),
         snapshot: snapshot.clone(),
         filter_value: Filter::All,
         last_show_seq: snapshot.show_window_seq,
@@ -2238,6 +2243,29 @@ unsafe extern "system" fn main_proc(
             let paths = Box::from_raw(lparam as *mut Vec<PathBuf>);
             handle_dropped_paths(ui, *paths);
             0
+        }
+        WM_LIST_READ => {
+            let list = *Box::from_raw(lparam as *mut ListRead);
+            if IsWindowEnabled(hwnd) == 0 {
+                // It waits for the modal dialog that has opened meanwhile.
+                ui.lists_read.push(list);
+                return 0;
+            }
+            match list.links {
+                Ok(links) => show_add_dialog(hwnd, ui.app.clone(), links, false),
+                Err((text, icon)) => {
+                    message(hwnd, &text, list.title, MB_OK | icon);
+                }
+            }
+            0
+        }
+        WM_ENABLE => {
+            if wparam != 0 {
+                for list in ui.lists_read.drain(..) {
+                    post_list(hwnd, list);
+                }
+            }
+            DefWindowProcW(hwnd, msg, wparam, lparam)
         }
         WM_DROP_TEXT => {
             let value = Box::from_raw(lparam as *mut String);
@@ -5052,9 +5080,18 @@ unsafe fn change_folder(ui: &MainUi) {
     let app = ui.app.clone();
     if let Some(folder) = browse_folder(ui.hwnd, &current) {
         // A copy to another drive takes long. The app posts a message when a download stays.
-        std::thread::spawn(move || {
-            let _ = app.dispatch(Action::ChangeFolder { ids, folder });
-        });
+        let spawned = std::thread::Builder::new()
+            .name("change-folder".into())
+            .spawn(move || {
+                let _ = app.dispatch(Action::ChangeFolder { ids, folder });
+            });
+        if let Err(error) = spawned {
+            let failed = crate::i18n::ui(
+                "Çalışma dosyaları yeni klasöre taşınamadı",
+                "The work files could not be moved to the new folder",
+            );
+            ui.app.message(format!("{failed}: {error}"), true);
+        }
     }
 }
 
@@ -5128,41 +5165,63 @@ unsafe fn import_url_list(ui: &MainUi) {
     let Some(path) = text_file_dialog(ui.hwnd, false, "") else {
         return;
     };
-    let text = match read_list_file(&path) {
-        Ok(text) => text,
-        Err(error) => {
-            message(
-                ui.hwnd,
-                &format!("{error:#}"),
-                crate::i18n::ui("Listeyi içe aktar", "Import list"),
-                MB_OK | MB_ICONERROR,
-            );
-            return;
-        }
-    };
-    let lines = text
-        .lines()
-        .map(str::trim)
-        .filter(|line| {
-            let lower = line.to_ascii_lowercase();
-            lower.starts_with("http://")
-                || lower.starts_with("https://")
-                || lower.starts_with("ftp://")
-        })
-        .collect::<Vec<_>>();
-    if lines.is_empty() {
-        message(
-            ui.hwnd,
-            crate::i18n::ui(
+    let title = crate::i18n::ui("Listeyi içe aktar", "Import list");
+    offer_links(ui.hwnd, title, move || {
+        let text = read_list_file(&path).map_err(|error| (format!("{error:#}"), MB_ICONERROR))?;
+        let lines = text
+            .lines()
+            .map(str::trim)
+            .filter(|line| {
+                let lower = line.to_ascii_lowercase();
+                lower.starts_with("http://")
+                    || lower.starts_with("https://")
+                    || lower.starts_with("ftp://")
+            })
+            .collect::<Vec<_>>();
+        if lines.is_empty() {
+            let none = crate::i18n::ui(
                 "Dosyada HTTP, HTTPS veya FTP adresi bulunamadı.",
                 "The file contains no HTTP, HTTPS or FTP address.",
-            ),
-            crate::i18n::ui("Listeyi içe aktar", "Import list"),
-            MB_OK | MB_ICONINFORMATION,
-        );
-        return;
+            );
+            return Err((none.to_owned(), MB_ICONINFORMATION));
+        }
+        Ok(lines.join("\r\n"))
+    });
+}
+
+/// Links for New download, one per line, or what to say instead and the icon beside it.
+type OfferedLinks = std::result::Result<String, (String, MESSAGEBOX_STYLE)>;
+
+struct ListRead {
+    /// The title of the message, if one is shown.
+    title: &'static str,
+    links: OfferedLinks,
+}
+
+/// Opens New download with the links `read` finds. It runs on a worker: a sleeping disk or a slow
+/// share holds up the reading of a file for a long time.
+unsafe fn offer_links(
+    hwnd: HWND,
+    title: &'static str,
+    read: impl FnOnce() -> OfferedLinks + Send + 'static,
+) {
+    let window = hwnd as isize;
+    let spawned = std::thread::Builder::new()
+        .name("read-list".into())
+        .spawn(move || {
+            let links = read();
+            unsafe { post_list(window as HWND, ListRead { title, links }) };
+        });
+    if let Err(error) = spawned {
+        message(hwnd, &error.to_string(), title, MB_OK | MB_ICONERROR);
     }
-    show_add_dialog(ui.hwnd, ui.app.clone(), lines.join("\r\n"), false);
+}
+
+unsafe fn post_list(hwnd: HWND, list: ListRead) {
+    let list = Box::into_raw(Box::new(list));
+    if PostMessageW(hwnd, WM_LIST_READ, 0, list as LPARAM) == 0 {
+        drop(Box::from_raw(list));
+    }
 }
 
 /// Writes the addresses of the selected downloads (all of them when nothing is
@@ -7908,43 +7967,34 @@ unsafe fn handle_dropped_paths(ui: &MainUi, paths: Vec<PathBuf>) {
         // A modal dialog opened between the drop and this message.
         return;
     }
-    let mut collected = Vec::new();
-    for path in paths {
-        if path.extension().and_then(|v| v.to_str()).is_some_and(|e| {
-            matches!(
-                e.to_ascii_lowercase().as_str(),
-                "url" | "txt" | "m3u" | "m3u8"
-            )
-        }) {
-            match read_list_file(&path) {
-                Ok(text) => collected.extend(extract_urls(&text)),
-                Err(error) => {
-                    message(
-                        ui.hwnd,
-                        &format!("{}\n{error:#}", path.display()),
-                        crate::i18n::ui("Sürükle ve bırak", "Drag and drop"),
-                        MB_OK | MB_ICONERROR,
-                    );
-                    return;
-                }
+    let title = crate::i18n::ui("Sürükle ve bırak", "Drag and drop");
+    offer_links(ui.hwnd, title, move || {
+        let mut collected = Vec::new();
+        for path in paths {
+            if path.extension().and_then(|v| v.to_str()).is_some_and(|e| {
+                matches!(
+                    e.to_ascii_lowercase().as_str(),
+                    "url" | "txt" | "m3u" | "m3u8"
+                )
+            }) {
+                let text = read_list_file(&path).map_err(|error| {
+                    let text = format!("{}\n{error:#}", path.display());
+                    (text, MB_ICONERROR)
+                })?;
+                collected.extend(extract_urls(&text));
+            } else if let Some(s) = path.to_str() {
+                collected.extend(extract_urls(s));
             }
-        } else if let Some(s) = path.to_str() {
-            collected.extend(extract_urls(s));
         }
-    }
-    if !collected.is_empty() {
-        show_add_dialog(ui.hwnd, ui.app.clone(), collected.join("\r\n"), false);
-    } else {
-        message(
-            ui.hwnd,
-            crate::i18n::ui(
+        if collected.is_empty() {
+            let none = crate::i18n::ui(
                 "Bırakılan öğelerde HTTP/HTTPS bağlantısı bulunamadı.",
                 "No HTTP/HTTPS link was found in the dropped items.",
-            ),
-            crate::i18n::ui("Sürükle ve bırak", "Drag and drop"),
-            MB_OK | MB_ICONINFORMATION,
-        );
-    }
+            );
+            return Err((none.to_owned(), MB_ICONINFORMATION));
+        }
+        Ok(collected.join("\r\n"))
+    });
 }
 /// Chrome colours of the dark scheme. Every dark surface, frame and separator
 /// in the application comes from this list so the scheme stays one palette.

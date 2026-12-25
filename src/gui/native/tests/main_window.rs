@@ -319,17 +319,18 @@ pub(super) unsafe fn when_shown(
     ran
 }
 
-/// The links New download holds when `open` opens it; `None` when it does not.
+/// The links New download holds when `open` opens it, at once or once a list is read.
 unsafe fn links_offered_by(open: impl FnOnce()) -> Option<String> {
     let links = Rc::new(RefCell::new(None));
     let read = links.clone();
-    when_shown(CLASS_DIALOG, move |dialog| {
+    let opened = when_shown(CLASS_DIALOG, move |dialog| {
         if let DialogKind::Add(f) = &(*dialog_state(dialog)).kind {
             *read.borrow_mut() = Some(text(f.urls));
         }
         DestroyWindow(dialog);
     });
     open();
+    run_until("New download opens", || opened.get());
     links.take()
 }
 
@@ -541,6 +542,65 @@ fn dropped_lists_and_shortcuts_are_read_in_the_encodings_windows_writes() {
             }
         },
     );
+}
+
+#[test]
+fn a_dropped_list_on_a_slow_disk_does_not_hold_the_window_up() {
+    use std::io::Write;
+    use std::os::windows::io::{FromRawHandle, RawHandle};
+    use windows_sys::Win32::Storage::FileSystem::PIPE_ACCESS_OUTBOUND;
+    use windows_sys::Win32::System::Pipes::{ConnectNamedPipe, CreateNamedPipeW};
+
+    in_each_theme(|window| unsafe {
+        let link = "https://files.example/a.zip";
+        // A pipe stands for the disk: whoever reads it waits until something is written.
+        let path = format!(r"\\.\pipe\ssdownload-list-{}.txt", uuid::Uuid::new_v4());
+        let pipe = CreateNamedPipeW(
+            wide(&path).as_ptr(),
+            PIPE_ACCESS_OUTBOUND,
+            0,
+            1,
+            4096,
+            4096,
+            0,
+            null(),
+        );
+        let mut disk = std::fs::File::from_raw_handle(pipe as RawHandle);
+        let (went_on, window_goes_on) = std::sync::mpsc::channel();
+        let pipe = pipe as isize;
+        let disk = std::thread::spawn(move || {
+            ConnectNamedPipe(pipe as HANDLE, null_mut());
+            let free = window_goes_on.recv_timeout(Duration::from_secs(5)).is_ok();
+            disk.write_all(link.as_bytes()).unwrap();
+            disk.sync_all().unwrap();
+            free
+        });
+        let links = links_offered_by(|| {
+            handle_dropped_paths(&*window.raw, vec![PathBuf::from(path)]);
+            let _ = went_on.send(());
+        });
+        assert!(disk.join().unwrap(), "the window waited for the disk");
+        assert_eq!(links.as_deref(), Some(link));
+    });
+}
+
+#[test]
+fn a_list_that_is_read_while_a_dialog_is_open_is_offered_after_it() {
+    in_each_theme(|window| unsafe {
+        let link = "https://files.example/a.zip";
+        let path = window.root.join("list.txt");
+        std::fs::write(&path, link).unwrap();
+        handle_dropped_paths(&*window.raw, vec![path]);
+        // As a modal dialog does it.
+        EnableWindow(window.hwnd, 0);
+        run_until("the list is read", || !(*window.raw).lists_read.is_empty());
+        assert!(thread_windows(CLASS_DIALOG).is_empty());
+        let links = links_offered_by(|| {
+            EnableWindow(window.hwnd, 1);
+        });
+        assert_eq!(links.as_deref(), Some(link));
+        assert!((*window.raw).lists_read.is_empty());
+    });
 }
 
 thread_local! {
