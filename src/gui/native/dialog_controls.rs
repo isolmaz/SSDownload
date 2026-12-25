@@ -1008,7 +1008,10 @@ pub(super) unsafe fn create_kind_controls(dlg: &mut DialogUi) {
             f.takeover_sites_label = dialog_label(
                 dlg.hwnd,
                 dlg.font,
-                crate::i18n::ui("Tarayıcıya bırakılacak siteler:", "Sites left to the browser:"),
+                crate::i18n::ui(
+                    "Tarayıcıya bırakılacak siteler:",
+                    "Sites left to the browser:",
+                ),
                 0,
             );
             f.takeover_sites = dialog_edit(dlg.hwnd, dlg.font, S_TAKEOVER_SITES, false, false);

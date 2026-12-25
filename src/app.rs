@@ -2747,8 +2747,9 @@ mod tests {
 
         let mut settings = app.snapshot().settings;
         settings.takeover_extensions = vec!["ZIP".into(), "ts".into()];
-        settings.takeover_excluded_hosts =
-            ["Bank.Example.", "b\u{fc}cher.example", "[::1]"].map(str::to_owned).into();
+        settings.takeover_excluded_hosts = ["Bank.Example.", "b\u{fc}cher.example", "[::1]"]
+            .map(str::to_owned)
+            .into();
         app.dispatch(Action::SetSettings { settings }).unwrap();
         let changed = capabilities();
         assert_eq!(
@@ -2788,7 +2789,9 @@ mod tests {
             })
             .unwrap();
         }
-        let (page, _) = app.take_page_links().expect("the window has a page to show");
+        let (page, _) = app
+            .take_page_links()
+            .expect("the window has a page to show");
         assert_eq!(page.links[0].url, "https://a.example/2.zip", "the newest");
         assert!(app.take_page_links().is_none(), "one window for a page");
         assert!(app.snapshot().jobs.is_empty());
@@ -2814,7 +2817,12 @@ mod tests {
             .unwrap();
         assert_eq!(added.len(), 1);
         let again = app
-            .add_page_links(page, vec![first, second.clone()], None, Some(folder.clone()))
+            .add_page_links(
+                page,
+                vec![first, second.clone()],
+                None,
+                Some(folder.clone()),
+            )
             .unwrap();
         assert_eq!(again.len(), 1, "the first address has a download already");
         let snapshot = app.snapshot();

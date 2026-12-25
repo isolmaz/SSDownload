@@ -167,7 +167,10 @@ fn only_the_chosen_links_are_downloaded_to_the_chosen_folder_and_queue() {
         mark(dialog, 2, true);
         enter(dialog, D_DIR, &folder.to_string_lossy());
         pick(dialog, K_QUEUE, 1);
-        assert!(window.app.snapshot().jobs.is_empty(), "nothing starts early");
+        assert!(
+            window.app.snapshot().jobs.is_empty(),
+            "nothing starts early"
+        );
 
         press(dialog, K_ADD);
         run_until("the window closes", || IsWindow(dialog) == 0);

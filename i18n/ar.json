@@ -1825,5 +1825,19 @@
   "Adding {0} of {1}...": "جارٍ إضافة {0} من {1}...",
   "These lines hold no link and are skipped:\n\n{lines}\n\nContinue with the rest?": "لا تحتوي هذه الأسطر على رابط وسيتم تخطيها:\n\n{lines}\n\nهل تريد المتابعة بالباقي؟",
   "External subtitles": "الترجمات الخارجية",
-  "Playlist items": "عناصر قائمة التشغيل"
+  "Playlist items": "عناصر قائمة التشغيل",
+  "The page's list of links is empty or too large.": "قائمة روابط الصفحة فارغة أو كبيرة جدًا.",
+  "A list can hold at most 256 entries.": "يمكن أن تحتوي القائمة على 256 إدخالًا على الأكثر.",
+  "Enter at least one file type; each is 1–8 letters or digits without a dot (e.g. zip).": "أدخل نوع ملف واحدًا على الأقل؛ يتكوّن كل نوع من 1–8 أحرف لاتينية أو أرقام دون نقطة (مثل zip).",
+  "\"{0}\" is not a site name. Enter only the host name (e.g. example.com).": "\"{0}\" ليس اسم موقع. أدخل اسم المضيف فقط (مثل example.com).",
+  "Links on the page": "الروابط في الصفحة",
+  "File type:": "نوع الملف:",
+  "Queue:": "قائمة الانتظار:",
+  "Download selected": "تنزيل المحدد",
+  "Select all listed links": "تحديد كل الروابط المعروضة",
+  "Links selected: {0} of {1}": "الروابط المحددة: {0} من {1}",
+  "The page has more links than the list holds.": "تحتوي الصفحة على روابط أكثر مما تتسع له القائمة.",
+  "The links could not be added because of an unexpected error.": "تعذّرت إضافة الروابط بسبب خطأ غير متوقع.",
+  "File types to take over:": "أنواع الملفات المراد اعتراضها:",
+  "Sites left to the browser:": "المواقع المتروكة للمتصفح:"
 }

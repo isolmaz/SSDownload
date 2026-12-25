@@ -1203,7 +1203,13 @@ mod tests {
         for wrong in ["", ".zip", "tar.gz", "zip zip", "ninechars", "\u{fc}"] {
             assert!(!accepted(&["zip", wrong], &[]), "{wrong:?}");
         }
-        for wrong in ["", "https://bank.example", "bank.example/a", "*.bank.example", "a b"] {
+        for wrong in [
+            "",
+            "https://bank.example",
+            "bank.example/a",
+            "*.bank.example",
+            "a b",
+        ] {
             assert!(!accepted(&["zip"], &[wrong]), "{wrong:?}");
         }
         assert!(!accepted(&["zip"], &["bank.example"; 257]));

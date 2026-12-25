@@ -1825,5 +1825,19 @@
   "Adding {0} of {1}...": "正在添加第 {0} 个，共 {1} 个...",
   "These lines hold no link and are skipped:\n\n{lines}\n\nContinue with the rest?": "以下各行不含链接，将被跳过：\n\n{lines}\n\n是否继续处理其余链接？",
   "External subtitles": "外部字幕",
-  "Playlist items": "播放列表项目"
+  "Playlist items": "播放列表项目",
+  "The page's list of links is empty or too large.": "该页面的链接列表为空或过大。",
+  "A list can hold at most 256 entries.": "一个列表最多可包含 256 个条目。",
+  "Enter at least one file type; each is 1–8 letters or digits without a dot (e.g. zip).": "请至少输入一种文件类型；每种为 1–8 个字母或数字，不带点（例如 zip）。",
+  "\"{0}\" is not a site name. Enter only the host name (e.g. example.com).": "\"{0}\" 不是网站名称。请仅输入主机名（例如 example.com）。",
+  "Links on the page": "页面上的链接",
+  "File type:": "文件类型：",
+  "Queue:": "队列：",
+  "Download selected": "下载所选",
+  "Select all listed links": "选择列出的所有链接",
+  "Links selected: {0} of {1}": "已选链接：{0} / {1}",
+  "The page has more links than the list holds.": "该页面的链接多于列表可容纳的数量。",
+  "The links could not be added because of an unexpected error.": "由于意外错误，无法添加链接。",
+  "File types to take over:": "要接管的文件类型：",
+  "Sites left to the browser:": "留给浏览器的网站："
 }

@@ -1825,5 +1825,19 @@
   "Adding {0} of {1}...": "Adicionando {0} de {1}...",
   "These lines hold no link and are skipped:\n\n{lines}\n\nContinue with the rest?": "Estas linhas não contêm nenhum link e serão ignoradas:\n\n{lines}\n\nContinuar com o restante?",
   "External subtitles": "Legendas externas",
-  "Playlist items": "Itens da playlist"
+  "Playlist items": "Itens da playlist",
+  "The page's list of links is empty or too large.": "A lista de links da página está vazia ou é grande demais.",
+  "A list can hold at most 256 entries.": "Uma lista pode ter no máximo 256 itens.",
+  "Enter at least one file type; each is 1–8 letters or digits without a dot (e.g. zip).": "Informe pelo menos um tipo de arquivo; cada um tem de 1 a 8 letras ou dígitos, sem ponto (ex.: zip).",
+  "\"{0}\" is not a site name. Enter only the host name (e.g. example.com).": "\"{0}\" não é um nome de site. Informe apenas o nome do host (ex.: example.com).",
+  "Links on the page": "Links da página",
+  "File type:": "Tipo de arquivo:",
+  "Queue:": "Fila:",
+  "Download selected": "Baixar selecionados",
+  "Select all listed links": "Selecionar todos os links listados",
+  "Links selected: {0} of {1}": "Links selecionados: {0} de {1}",
+  "The page has more links than the list holds.": "A página tem mais links do que cabem na lista.",
+  "The links could not be added because of an unexpected error.": "Não foi possível adicionar os links devido a um erro inesperado.",
+  "File types to take over:": "Tipos de arquivo a assumir:",
+  "Sites left to the browser:": "Sites deixados para o navegador:"
 }

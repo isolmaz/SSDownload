@@ -83,6 +83,7 @@ static AR: &[(&str, &str)] = &[
     ("A folder rule must contain only a complete host name.", "يجب أن تحتوي قاعدة المجلد على اسم مضيف كامل فقط."),
     ("A format id and a separate quality/audio selection cannot be used together", "لا يمكن استخدام معرّف التنسيق مع اختيار الجودة أو الصوت المنفصل معًا"),
     ("A fragment was skipped; the stream will be downloaded from the start", "تم تخطي مقطع؛ سيُنزَّل البث من البداية"),
+    ("A list can hold at most 256 entries.", "يمكن أن تحتوي القائمة على 256 إدخالًا على الأكثر."),
     ("A live HLS/DASH timeline can change over time, so the existing segments cannot be combined with the refreshed source; work files were kept. An explicit restart is required", "قد يتغيّر الجدول الزمني لبث HLS/DASH المباشر مع الوقت، لذا لا يمكن دمج المقاطع الموجودة مع المصدر المحدَّث؛ تم الاحتفاظ بملفات العمل. يلزم إعادة تشغيل صريحة"),
     ("A local speed limit is in effect", "حد السرعة المحلي مفعّل"),
     ("A media segment could not be downloaded", "تعذّر تنزيل مقطع وسائط"),
@@ -259,6 +260,7 @@ static AR: &[(&str, &str)] = &[
     ("Download directory not found", "لم يُعثر على مجلد التنزيل"),
     ("Download from the stream's beginning", "التنزيل من بداية البث"),
     ("Download not found", "لم يُعثر على التنزيل"),
+    ("Download selected", "تنزيل المحدد"),
     ("Download speed limit", "حد سرعة التنزيل"),
     ("Download stopped", "توقف التنزيل"),
     ("Download the playlist", "تنزيل قائمة التشغيل"),
@@ -286,6 +288,7 @@ static AR: &[(&str, &str)] = &[
     ("Enter a valid URL", "أدخل عنوان URL صالحًا"),
     ("Enter a valid host name for the site login (e.g. files.example.com).", "أدخل اسم مضيف صالحًا لتسجيل الدخول إلى الموقع (مثل files.example.com)."),
     ("Enter a valid media URL", "أدخل عنوان URL صالحًا للوسائط"),
+    ("Enter at least one file type; each is 1–8 letters or digits without a dot (e.g. zip).", "أدخل نوع ملف واحدًا على الأقل؛ يتكوّن كل نوع من 1–8 أحرف لاتينية أو أرقام دون نقطة (مثل zip)."),
     ("Enter at least one valid HTTP/HTTPS/FTP URL.", "أدخل عنوان URL صالحًا واحدًا على الأقل بصيغة HTTP أو HTTPS أو FTP."),
     ("Error", "خطأ"),
     ("Error details", "تفاصيل الخطأ"),
@@ -321,6 +324,8 @@ static AR: &[(&str, &str)] = &[
     ("File name (optional, for a single URL):", "اسم الملف (اختياري، لعنوان URL واحد):"),
     ("File name:", "اسم الملف:"),
     ("File size:", "حجم الملف:"),
+    ("File type:", "نوع الملف:"),
+    ("File types to take over:", "أنواع الملفات المراد اعتراضها:"),
     ("Filter", "عامل التصفية"),
     ("Finish live recordin&g and keep it", "إن&هاء التسجيل المباشر والاحتفاظ به"),
     ("Finish live recording and keep it", "إنهاء التسجيل المباشر والاحتفاظ به"),
@@ -397,6 +402,7 @@ static AR: &[(&str, &str)] = &[
     ("Light", "فاتح"),
     ("Limit daily working hours", "تحديد ساعات العمل اليومية"),
     ("Link found", "تم العثور على رابط"),
+    ("Links on the page", "الروابط في الصفحة"),
     ("Live recording finished; processing the recorded part", "انتهى التسجيل المباشر؛ جارٍ معالجة الجزء المسجَّل"),
     ("Live stream support is limited", "دعم البث المباشر محدود"),
     ("Loading without the store", "التحميل بدون المتجر"),
@@ -594,6 +600,7 @@ static AR: &[(&str, &str)] = &[
     ("Queue not found.", "لم يُعثر على قائمة الانتظار."),
     ("Queue time windows must not overlap.", "يجب ألا تتداخل النوافذ الزمنية لقائمة الانتظار."),
     ("Queue weekdays must be unique.", "يجب أن تكون أيام الأسبوع في قائمة الانتظار فريدة."),
+    ("Queue:", "قائمة الانتظار:"),
     ("Queued", "في قائمة الانتظار"),
     ("Queued because of a limit", "في قائمة الانتظار بسبب حد"),
     ("Queues:", "قوائم الانتظار:"),
@@ -688,6 +695,7 @@ static AR: &[(&str, &str)] = &[
     ("Select a job.", "اختر مهمة."),
     ("Select a queue", "اختر قائمة انتظار"),
     ("Select a single download.", "اختر تنزيلاً واحداً."),
+    ("Select all listed links", "تحديد كل الروابط المعروضة"),
     ("Select at least one usage mode.", "اختر وضع استخدام واحدًا على الأقل."),
     ("Select at least one usage purpose.", "اختر غرض استخدام واحدًا على الأقل."),
     ("Select one or more downloads in the list first.", "اختر تنزيلًا أو أكثر من القائمة أولًا."),
@@ -719,6 +727,7 @@ static AR: &[(&str, &str)] = &[
     ("Site session: included", "جلسة الموقع: مضمّنة"),
     ("Site session: none", "جلسة الموقع: لا توجد"),
     ("Site-crawl session not found", "لم يُعثر على جلسة زحف الموقع"),
+    ("Sites left to the browser:", "المواقع المتروكة للمتصفح:"),
     ("Size or SHA-256 verification failed", "فشل التحقق من الحجم أو SHA-256"),
     ("Skip", "تخطٍّ"),
     ("Skip this version", "تخطّي هذا الإصدار"),
@@ -1011,6 +1020,7 @@ static AR: &[(&str, &str)] = &[
     ("The libcurl redirect protocols could not be restricted", "تعذّر تقييد بروتوكولات إعادة توجيه libcurl"),
     ("The libcurl socket lifecycle data could not be set", "تعذّر تعيين بيانات دورة حياة مقبس libcurl"),
     ("The libcurl socket lifecycle hook could not be enabled", "تعذّر تفعيل خطاف دورة حياة مقبس libcurl"),
+    ("The links could not be added because of an unexpected error.", "تعذّرت إضافة الروابط بسبب خطأ غير متوقع."),
     ("The list file exceeds the 8 MiB limit.", "يتجاوز ملف القائمة الحد البالغ 8 MiB."),
     ("The live recording was finished, but nothing had been recorded yet", "انتهى التسجيل المباشر، لكن لم يُسجَّل أي جزء بعد"),
     ("The local communication thread could not be started", "تعذّر بدء خيط الاتصال المحلي"),
@@ -1113,8 +1123,10 @@ static AR: &[(&str, &str)] = &[
     ("The page contains more than one independent video; to avoid picking a trailer or ad, play the video in the browser and use the button on the video", "تحتوي الصفحة على أكثر من فيديو مستقل؛ لتجنب اختيار مقطع دعائي أو إعلان، شغّل الفيديو في المتصفح واستخدم الزر الموجود على الفيديو"),
     ("The page could not be scanned", "تعذّر فحص الصفحة"),
     ("The page document has changed", "تغيّر مستند الصفحة"),
+    ("The page has more links than the list holds.", "تحتوي الصفحة على روابط أكثر مما تتسع له القائمة."),
     ("The page markup is too large", "ترميز الصفحة كبير جدًا"),
     ("The page markup may contain session-bound data; the report stays only in this folder.", "قد يحتوي ترميز الصفحة على بيانات مرتبطة بالجلسة؛ يبقى التقرير في هذا المجلد فقط."),
+    ("The page's list of links is empty or too large.", "قائمة روابط الصفحة فارغة أو كبيرة جدًا."),
     ("The part name is missing", "اسم الجزء مفقود"),
     ("The partial file could not be written to disk", "تعذّرت كتابة الملف الجزئي على القرص"),
     ("The partial file's source identity could not be proven; it cannot be reused and the next attempt restarts the download from the beginning", "تعذّر إثبات هوية مصدر الملف الجزئي؛ لا يمكن إعادة استخدامه، وستبدأ المحاولة التالية التنزيل من البداية"),
@@ -1611,6 +1623,7 @@ static ES: &[(&str, &str)] = &[
     ("A folder rule must contain only a complete host name.", "Una regla de carpeta debe contener solo un nombre de host completo."),
     ("A format id and a separate quality/audio selection cannot be used together", "No se pueden usar juntos un ID de formato y una selección de calidad o audio por separado"),
     ("A fragment was skipped; the stream will be downloaded from the start", "Se omitió un fragmento; el flujo se descargará desde el principio"),
+    ("A list can hold at most 256 entries.", "Una lista puede contener como máximo 256 entradas."),
     ("A live HLS/DASH timeline can change over time, so the existing segments cannot be combined with the refreshed source; work files were kept. An explicit restart is required", "La cronología de un flujo HLS/DASH en directo puede cambiar con el tiempo, por lo que los segmentos existentes no se pueden combinar con el origen actualizado; los archivos de trabajo se han conservado. Se requiere un reinicio explícito"),
     ("A local speed limit is in effect", "Hay un límite de velocidad local activo"),
     ("A media segment could not be downloaded", "No se pudo descargar un segmento multimedia"),
@@ -1787,6 +1800,7 @@ static ES: &[(&str, &str)] = &[
     ("Download directory not found", "No se encontró la carpeta de descarga"),
     ("Download from the stream's beginning", "Descargar desde el principio del flujo"),
     ("Download not found", "No se encontró la descarga"),
+    ("Download selected", "Descargar selección"),
     ("Download speed limit", "Límite de velocidad de descarga"),
     ("Download stopped", "Descarga detenida"),
     ("Download the playlist", "Descargar la lista de reproducción"),
@@ -1814,6 +1828,7 @@ static ES: &[(&str, &str)] = &[
     ("Enter a valid URL", "Introducir una URL válida"),
     ("Enter a valid host name for the site login (e.g. files.example.com).", "Introducir un nombre de host válido para el inicio de sesión del sitio (por ejemplo, files.example.com)."),
     ("Enter a valid media URL", "Introducir una URL multimedia válida"),
+    ("Enter at least one file type; each is 1–8 letters or digits without a dot (e.g. zip).", "Introduzca al menos un tipo de archivo; cada uno tiene de 1 a 8 letras o cifras sin punto (p. ej., zip)."),
     ("Enter at least one valid HTTP/HTTPS/FTP URL.", "Introducir al menos una URL HTTP/HTTPS/FTP válida."),
     ("Error", "Error"),
     ("Error details", "Detalles del error"),
@@ -1849,6 +1864,8 @@ static ES: &[(&str, &str)] = &[
     ("File name (optional, for a single URL):", "Nombre de archivo (opcional, para una sola URL):"),
     ("File name:", "Nombre de archivo:"),
     ("File size:", "Tamaño del archivo:"),
+    ("File type:", "Tipo de archivo:"),
+    ("File types to take over:", "Tipos de archivo que capturar:"),
     ("Filter", "Filtro"),
     ("Finish live recordin&g and keep it", "Terminar la grabación en directo y &conservarla"),
     ("Finish live recording and keep it", "Terminar la grabación en directo y conservarla"),
@@ -1925,6 +1942,7 @@ static ES: &[(&str, &str)] = &[
     ("Light", "Claro"),
     ("Limit daily working hours", "Limitar horas de trabajo diarias"),
     ("Link found", "Enlace encontrado"),
+    ("Links on the page", "Enlaces de la página"),
     ("Live recording finished; processing the recorded part", "Grabación en directo finalizada; procesando la parte grabada"),
     ("Live stream support is limited", "La compatibilidad con flujos en directo es limitada"),
     ("Loading without the store", "Carga sin Chrome Web Store"),
@@ -2122,6 +2140,7 @@ static ES: &[(&str, &str)] = &[
     ("Queue not found.", "No se encontró la cola."),
     ("Queue time windows must not overlap.", "Las franjas horarias de la cola no pueden solaparse."),
     ("Queue weekdays must be unique.", "Los días de la semana de la cola deben ser únicos."),
+    ("Queue:", "Cola:"),
     ("Queued", "En cola"),
     ("Queued because of a limit", "En cola por un límite"),
     ("Queues:", "Colas:"),
@@ -2216,6 +2235,7 @@ static ES: &[(&str, &str)] = &[
     ("Select a job.", "Seleccionar una tarea."),
     ("Select a queue", "Seleccionar una cola"),
     ("Select a single download.", "Seleccione una sola descarga."),
+    ("Select all listed links", "Seleccionar todos los enlaces mostrados"),
     ("Select at least one usage mode.", "Seleccionar al menos una finalidad de uso."),
     ("Select at least one usage purpose.", "Seleccionar al menos una finalidad de uso."),
     ("Select one or more downloads in the list first.", "Primero, seleccionar una o más descargas de la lista."),
@@ -2247,6 +2267,7 @@ static ES: &[(&str, &str)] = &[
     ("Site session: included", "Sesión del sitio: incluida"),
     ("Site session: none", "Sesión del sitio: ninguna"),
     ("Site-crawl session not found", "No se encontró la sesión de rastreo del sitio"),
+    ("Sites left to the browser:", "Sitios que se dejan al navegador:"),
     ("Size or SHA-256 verification failed", "Error en la verificación del tamaño o de SHA-256"),
     ("Skip", "Omitir"),
     ("Skip this version", "Omitir esta versión"),
@@ -2539,6 +2560,7 @@ static ES: &[(&str, &str)] = &[
     ("The libcurl redirect protocols could not be restricted", "No se pudieron restringir los protocolos de redirección de libcurl"),
     ("The libcurl socket lifecycle data could not be set", "No se pudieron establecer los datos del ciclo de vida del socket de libcurl"),
     ("The libcurl socket lifecycle hook could not be enabled", "No se pudo activar el gancho del ciclo de vida del socket de libcurl"),
+    ("The links could not be added because of an unexpected error.", "No se pudieron añadir los enlaces por un error inesperado."),
     ("The list file exceeds the 8 MiB limit.", "El archivo de lista supera el límite de 8 MiB."),
     ("The live recording was finished, but nothing had been recorded yet", "La grabación en directo ha terminado, pero todavía no se había grabado nada"),
     ("The local communication thread could not be started", "No se pudo iniciar el hilo de comunicación local"),
@@ -2641,8 +2663,10 @@ static ES: &[(&str, &str)] = &[
     ("The page contains more than one independent video; to avoid picking a trailer or ad, play the video in the browser and use the button on the video", "La página contiene más de un vídeo independiente; para no elegir un tráiler o un anuncio, reproducir el vídeo en el navegador y usar el botón del propio vídeo"),
     ("The page could not be scanned", "No se pudo analizar la página"),
     ("The page document has changed", "El documento de la página ha cambiado"),
+    ("The page has more links than the list holds.", "La página tiene más enlaces de los que caben en la lista."),
     ("The page markup is too large", "El marcado de la página es demasiado grande"),
     ("The page markup may contain session-bound data; the report stays only in this folder.", "El marcado de la página puede contener datos vinculados a la sesión; el informe solo se guarda en esta carpeta."),
+    ("The page's list of links is empty or too large.", "La lista de enlaces de la página está vacía o es demasiado grande."),
     ("The part name is missing", "Falta el nombre de la parte"),
     ("The partial file could not be written to disk", "No se pudo escribir el archivo parcial en el disco"),
     ("The partial file's source identity could not be proven; it cannot be reused and the next attempt restarts the download from the beginning", "No se pudo comprobar la identidad del origen del archivo parcial; no se puede reutilizar y el siguiente intento reinicia la descarga desde el principio"),
@@ -3139,6 +3163,7 @@ static PT: &[(&str, &str)] = &[
     ("A folder rule must contain only a complete host name.", "Uma regra de pasta deve conter apenas um nome de host completo."),
     ("A format id and a separate quality/audio selection cannot be used together", "Um ID de formato e uma seleção separada de qualidade/áudio não podem ser usados juntos"),
     ("A fragment was skipped; the stream will be downloaded from the start", "Um segmento foi ignorado; o fluxo será baixado desde o início"),
+    ("A list can hold at most 256 entries.", "Uma lista pode ter no máximo 256 itens."),
     ("A live HLS/DASH timeline can change over time, so the existing segments cannot be combined with the refreshed source; work files were kept. An explicit restart is required", "A linha do tempo de HLS/DASH ao vivo pode mudar com o tempo, então os segmentos existentes não podem ser combinados com a fonte atualizada; os arquivos de trabalho foram mantidos. É necessário um reinício explícito"),
     ("A local speed limit is in effect", "Um limite de velocidade local está em vigor"),
     ("A media segment could not be downloaded", "Um segmento de mídia não pôde ser baixado"),
@@ -3315,6 +3340,7 @@ static PT: &[(&str, &str)] = &[
     ("Download directory not found", "Pasta de download não encontrada"),
     ("Download from the stream's beginning", "Baixar desde o início do fluxo"),
     ("Download not found", "Download não encontrado"),
+    ("Download selected", "Baixar selecionados"),
     ("Download speed limit", "Limite de velocidade de download"),
     ("Download stopped", "Download interrompido"),
     ("Download the playlist", "Baixar a playlist"),
@@ -3342,6 +3368,7 @@ static PT: &[(&str, &str)] = &[
     ("Enter a valid URL", "Digite uma URL válida"),
     ("Enter a valid host name for the site login (e.g. files.example.com).", "Digite um nome de host válido para o login do site (ex.: files.example.com)."),
     ("Enter a valid media URL", "Digite uma URL de mídia válida"),
+    ("Enter at least one file type; each is 1–8 letters or digits without a dot (e.g. zip).", "Informe pelo menos um tipo de arquivo; cada um tem de 1 a 8 letras ou dígitos, sem ponto (ex.: zip)."),
     ("Enter at least one valid HTTP/HTTPS/FTP URL.", "Digite pelo menos uma URL HTTP/HTTPS/FTP válida."),
     ("Error", "Erro"),
     ("Error details", "Detalhes do erro"),
@@ -3377,6 +3404,8 @@ static PT: &[(&str, &str)] = &[
     ("File name (optional, for a single URL):", "Nome do arquivo (opcional, para uma única URL):"),
     ("File name:", "Nome do arquivo:"),
     ("File size:", "Tamanho do arquivo:"),
+    ("File type:", "Tipo de arquivo:"),
+    ("File types to take over:", "Tipos de arquivo a assumir:"),
     ("Filter", "Filtro"),
     ("Finish live recordin&g and keep it", "&Concluir a gravação ao vivo e mantê-la"),
     ("Finish live recording and keep it", "Concluir a gravação ao vivo e mantê-la"),
@@ -3453,6 +3482,7 @@ static PT: &[(&str, &str)] = &[
     ("Light", "Claro"),
     ("Limit daily working hours", "Limitar horas de trabalho diárias"),
     ("Link found", "Link encontrado"),
+    ("Links on the page", "Links da página"),
     ("Live recording finished; processing the recorded part", "Gravação ao vivo concluída; processando a parte gravada"),
     ("Live stream support is limited", "O suporte a transmissões ao vivo é limitado"),
     ("Loading without the store", "Carregando sem a loja"),
@@ -3650,6 +3680,7 @@ static PT: &[(&str, &str)] = &[
     ("Queue not found.", "Fila não encontrada."),
     ("Queue time windows must not overlap.", "As janelas de horário da fila não podem se sobrepor."),
     ("Queue weekdays must be unique.", "Os dias da semana da fila não podem se repetir."),
+    ("Queue:", "Fila:"),
     ("Queued", "Na fila"),
     ("Queued because of a limit", "Na fila por causa de um limite"),
     ("Queues:", "Filas:"),
@@ -3744,6 +3775,7 @@ static PT: &[(&str, &str)] = &[
     ("Select a job.", "Selecione uma tarefa."),
     ("Select a queue", "Selecione uma fila"),
     ("Select a single download.", "Selecione um único download."),
+    ("Select all listed links", "Selecionar todos os links listados"),
     ("Select at least one usage mode.", "Selecione pelo menos um modo de uso."),
     ("Select at least one usage purpose.", "Selecione pelo menos uma finalidade de uso."),
     ("Select one or more downloads in the list first.", "Primeiro, selecione um ou mais downloads na lista."),
@@ -3775,6 +3807,7 @@ static PT: &[(&str, &str)] = &[
     ("Site session: included", "Sessão do site: incluída"),
     ("Site session: none", "Sessão do site: nenhuma"),
     ("Site-crawl session not found", "Sessão de rastreamento de site não encontrada"),
+    ("Sites left to the browser:", "Sites deixados para o navegador:"),
     ("Size or SHA-256 verification failed", "Falha na verificação de tamanho ou SHA-256"),
     ("Skip", "Pular"),
     ("Skip this version", "Pular esta versão"),
@@ -4067,6 +4100,7 @@ static PT: &[(&str, &str)] = &[
     ("The libcurl redirect protocols could not be restricted", "Não foi possível restringir os protocolos de redirecionamento do libcurl"),
     ("The libcurl socket lifecycle data could not be set", "Não foi possível definir os dados do ciclo de vida do soquete do libcurl"),
     ("The libcurl socket lifecycle hook could not be enabled", "Não foi possível ativar o gancho do ciclo de vida do soquete do libcurl"),
+    ("The links could not be added because of an unexpected error.", "Não foi possível adicionar os links devido a um erro inesperado."),
     ("The list file exceeds the 8 MiB limit.", "O arquivo de lista excede o limite de 8 MiB."),
     ("The live recording was finished, but nothing had been recorded yet", "A gravação ao vivo foi concluída, mas ainda não havia nada gravado"),
     ("The local communication thread could not be started", "Não foi possível iniciar a thread de comunicação local"),
@@ -4169,8 +4203,10 @@ static PT: &[(&str, &str)] = &[
     ("The page contains more than one independent video; to avoid picking a trailer or ad, play the video in the browser and use the button on the video", "A página contém mais de um vídeo independente; para evitar escolher um trailer ou anúncio, reproduza o vídeo no navegador e use o botão sobre o vídeo"),
     ("The page could not be scanned", "Não foi possível varrer a página"),
     ("The page document has changed", "O documento da página foi alterado"),
+    ("The page has more links than the list holds.", "A página tem mais links do que cabem na lista."),
     ("The page markup is too large", "A marcação da página é grande demais"),
     ("The page markup may contain session-bound data; the report stays only in this folder.", "A marcação da página pode conter dados vinculados à sessão; o relatório fica somente nesta pasta."),
+    ("The page's list of links is empty or too large.", "A lista de links da página está vazia ou é grande demais."),
     ("The part name is missing", "O nome da parte está ausente"),
     ("The partial file could not be written to disk", "Não foi possível gravar o arquivo parcial no disco"),
     ("The partial file's source identity could not be proven; it cannot be reused and the next attempt restarts the download from the beginning", "Não foi possível comprovar a identidade da fonte do arquivo parcial; ele não pode ser reutilizado e a próxima tentativa reinicia o download desde o início"),
@@ -4667,6 +4703,7 @@ static FR: &[(&str, &str)] = &[
     ("A folder rule must contain only a complete host name.", "Une règle de dossier ne doit contenir qu'un nom d'hôte complet."),
     ("A format id and a separate quality/audio selection cannot be used together", "Un identifiant de format et une sélection de qualité ou d'audio distincte ne peuvent pas être utilisés ensemble"),
     ("A fragment was skipped; the stream will be downloaded from the start", "Un fragment a été ignoré ; le flux sera téléchargé depuis le début"),
+    ("A list can hold at most 256 entries.", "Une liste peut contenir au maximum 256 éléments."),
     ("A live HLS/DASH timeline can change over time, so the existing segments cannot be combined with the refreshed source; work files were kept. An explicit restart is required", "La chronologie HLS/DASH d'un direct peut évoluer dans le temps ; les segments existants ne peuvent donc pas être combinés à la source actualisée. Les fichiers de travail ont été conservés. Un redémarrage explicite est nécessaire"),
     ("A local speed limit is in effect", "Une limite de vitesse locale est active"),
     ("A media segment could not be downloaded", "Un segment média n'a pas pu être téléchargé"),
@@ -4843,6 +4880,7 @@ static FR: &[(&str, &str)] = &[
     ("Download directory not found", "Dossier de téléchargement introuvable"),
     ("Download from the stream's beginning", "Télécharger depuis le début du flux"),
     ("Download not found", "Téléchargement introuvable"),
+    ("Download selected", "Télécharger la sélection"),
     ("Download speed limit", "Limite de vitesse de téléchargement"),
     ("Download stopped", "Téléchargement arrêté"),
     ("Download the playlist", "Télécharger la liste de lecture"),
@@ -4870,6 +4908,7 @@ static FR: &[(&str, &str)] = &[
     ("Enter a valid URL", "Saisissez une URL valide"),
     ("Enter a valid host name for the site login (e.g. files.example.com).", "Saisissez un nom d'hôte valide pour la connexion au site (par ex. files.example.com)."),
     ("Enter a valid media URL", "Saisissez une URL média valide"),
+    ("Enter at least one file type; each is 1–8 letters or digits without a dot (e.g. zip).", "Saisissez au moins un type de fichier ; chacun comporte 1 à 8 lettres ou chiffres, sans point (p. ex. zip)."),
     ("Enter at least one valid HTTP/HTTPS/FTP URL.", "Saisissez au moins une URL HTTP/HTTPS/FTP valide."),
     ("Error", "Erreur"),
     ("Error details", "Détails de l'erreur"),
@@ -4905,6 +4944,8 @@ static FR: &[(&str, &str)] = &[
     ("File name (optional, for a single URL):", "Nom de fichier (facultatif, pour une seule URL) :"),
     ("File name:", "Nom du fichier :"),
     ("File size:", "Taille du fichier :"),
+    ("File type:", "Type de fichier :"),
+    ("File types to take over:", "Types de fichiers à intercepter :"),
     ("Filter", "Filtre"),
     ("Finish live recordin&g and keep it", "Terminer l'enre&gistrement en direct et le conserver"),
     ("Finish live recording and keep it", "Terminer l'enregistrement en direct et le conserver"),
@@ -4981,6 +5022,7 @@ static FR: &[(&str, &str)] = &[
     ("Light", "Clair"),
     ("Limit daily working hours", "Limiter les heures quotidiennes"),
     ("Link found", "Lien trouvé"),
+    ("Links on the page", "Liens de la page"),
     ("Live recording finished; processing the recorded part", "Enregistrement en direct terminé ; traitement de la partie enregistrée"),
     ("Live stream support is limited", "La prise en charge des flux en direct est limitée"),
     ("Loading without the store", "Chargement sans le magasin de données"),
@@ -5178,6 +5220,7 @@ static FR: &[(&str, &str)] = &[
     ("Queue not found.", "File d'attente introuvable."),
     ("Queue time windows must not overlap.", "Les plages horaires d'une file d'attente ne doivent pas se chevaucher."),
     ("Queue weekdays must be unique.", "Les jours de la semaine d'une file d'attente doivent être uniques."),
+    ("Queue:", "File d'attente :"),
     ("Queued", "En file d'attente"),
     ("Queued because of a limit", "Mis en file d'attente à cause d'une limite"),
     ("Queues:", "Files d'attente :"),
@@ -5272,6 +5315,7 @@ static FR: &[(&str, &str)] = &[
     ("Select a job.", "Sélectionnez une tâche."),
     ("Select a queue", "Sélectionnez une file d'attente"),
     ("Select a single download.", "Sélectionnez un seul téléchargement."),
+    ("Select all listed links", "Sélectionner tous les liens affichés"),
     ("Select at least one usage mode.", "Sélectionnez au moins un mode d'utilisation."),
     ("Select at least one usage purpose.", "Sélectionnez au moins un usage."),
     ("Select one or more downloads in the list first.", "Sélectionnez d'abord un ou plusieurs téléchargements dans la liste."),
@@ -5303,6 +5347,7 @@ static FR: &[(&str, &str)] = &[
     ("Site session: included", "Session du site : incluse"),
     ("Site session: none", "Session du site : aucune"),
     ("Site-crawl session not found", "Session d'exploration de site introuvable"),
+    ("Sites left to the browser:", "Sites laissés au navigateur :"),
     ("Size or SHA-256 verification failed", "La vérification de la taille ou du SHA-256 a échoué"),
     ("Skip", "Ignorer"),
     ("Skip this version", "Ignorer cette version"),
@@ -5595,6 +5640,7 @@ static FR: &[(&str, &str)] = &[
     ("The libcurl redirect protocols could not be restricted", "Les protocoles de redirection libcurl n'ont pas pu être restreints"),
     ("The libcurl socket lifecycle data could not be set", "Les données du cycle de vie des sockets libcurl n'ont pas pu être définies"),
     ("The libcurl socket lifecycle hook could not be enabled", "Le crochet du cycle de vie des sockets libcurl n'a pas pu être activé"),
+    ("The links could not be added because of an unexpected error.", "Les liens n'ont pas pu être ajoutés à cause d'une erreur inattendue."),
     ("The list file exceeds the 8 MiB limit.", "Le fichier de liste dépasse la limite de 8 MiB."),
     ("The live recording was finished, but nothing had been recorded yet", "L'enregistrement en direct a été terminé, mais rien n'avait encore été enregistré"),
     ("The local communication thread could not be started", "Le thread de communication locale n'a pas pu être démarré"),
@@ -5697,8 +5743,10 @@ static FR: &[(&str, &str)] = &[
     ("The page contains more than one independent video; to avoid picking a trailer or ad, play the video in the browser and use the button on the video", "La page contient plusieurs vidéos indépendantes ; pour éviter de choisir une bande-annonce ou une publicité, lisez la vidéo dans le navigateur et utilisez le bouton situé sur la vidéo"),
     ("The page could not be scanned", "La page n'a pas pu être analysée"),
     ("The page document has changed", "Le document de la page a changé"),
+    ("The page has more links than the list holds.", "La page contient plus de liens que la liste ne peut en afficher."),
     ("The page markup is too large", "Le balisage de la page est trop volumineux"),
     ("The page markup may contain session-bound data; the report stays only in this folder.", "Le balisage de la page peut contenir des données liées à la session ; le rapport reste uniquement dans ce dossier."),
+    ("The page's list of links is empty or too large.", "La liste des liens de la page est vide ou trop longue."),
     ("The part name is missing", "Le nom du fragment est manquant"),
     ("The partial file could not be written to disk", "Le fichier partiel n'a pas pu être écrit sur le disque"),
     ("The partial file's source identity could not be proven; it cannot be reused and the next attempt restarts the download from the beginning", "L'identité de la source du fichier partiel n'a pas pu être prouvée ; il ne peut pas être réutilisé et la prochaine tentative recommence le téléchargement depuis le début"),
@@ -6195,6 +6243,7 @@ static DE: &[(&str, &str)] = &[
     ("A folder rule must contain only a complete host name.", "Eine Ordnerregel darf nur einen vollständigen Hostnamen enthalten."),
     ("A format id and a separate quality/audio selection cannot be used together", "Eine Format-ID und eine separate Qualitäts- oder Audioauswahl können nicht zusammen verwendet werden"),
     ("A fragment was skipped; the stream will be downloaded from the start", "Ein Fragment wurde übersprungen; der Stream wird von Anfang an heruntergeladen"),
+    ("A list can hold at most 256 entries.", "Eine Liste kann höchstens 256 Einträge enthalten."),
     ("A live HLS/DASH timeline can change over time, so the existing segments cannot be combined with the refreshed source; work files were kept. An explicit restart is required", "Eine Live-HLS/DASH-Zeitleiste kann sich im Laufe der Zeit ändern, daher lassen sich die vorhandenen Segmente nicht mit der aktualisierten Quelle kombinieren; Arbeitsdateien wurden behalten. Ein ausdrücklicher Neustart ist erforderlich"),
     ("A local speed limit is in effect", "Ein lokales Geschwindigkeitslimit ist aktiv"),
     ("A media segment could not be downloaded", "Ein Medien-Segment konnte nicht heruntergeladen werden"),
@@ -6371,6 +6420,7 @@ static DE: &[(&str, &str)] = &[
     ("Download directory not found", "Download-Ordner nicht gefunden"),
     ("Download from the stream's beginning", "Vom Anfang des Streams herunterladen"),
     ("Download not found", "Download nicht gefunden"),
+    ("Download selected", "Ausgewählte herunterladen"),
     ("Download speed limit", "Download-Geschwindigkeitslimit"),
     ("Download stopped", "Download gestoppt"),
     ("Download the playlist", "Playlist herunterladen"),
@@ -6398,6 +6448,7 @@ static DE: &[(&str, &str)] = &[
     ("Enter a valid URL", "Geben Sie eine gültige URL ein"),
     ("Enter a valid host name for the site login (e.g. files.example.com).", "Geben Sie einen gültigen Hostnamen für die Website-Anmeldung ein (z. B. files.example.com)."),
     ("Enter a valid media URL", "Geben Sie eine gültige Medien-URL ein"),
+    ("Enter at least one file type; each is 1–8 letters or digits without a dot (e.g. zip).", "Geben Sie mindestens einen Dateityp ein; jeder besteht aus 1–8 Buchstaben oder Ziffern ohne Punkt (z. B. zip)."),
     ("Enter at least one valid HTTP/HTTPS/FTP URL.", "Geben Sie mindestens eine gültige HTTP/HTTPS/FTP-URL ein."),
     ("Error", "Fehler"),
     ("Error details", "Fehlerdetails"),
@@ -6433,6 +6484,8 @@ static DE: &[(&str, &str)] = &[
     ("File name (optional, for a single URL):", "Dateiname (optional, für eine einzelne URL):"),
     ("File name:", "Dateiname:"),
     ("File size:", "Dateigröße:"),
+    ("File type:", "Dateityp:"),
+    ("File types to take over:", "Zu übernehmende Dateitypen:"),
     ("Filter", "Filter"),
     ("Finish live recordin&g and keep it", "Live-Aufnahme beenden und be&halten"),
     ("Finish live recording and keep it", "Live-Aufnahme beenden und behalten"),
@@ -6509,6 +6562,7 @@ static DE: &[(&str, &str)] = &[
     ("Light", "Hell"),
     ("Limit daily working hours", "Tägliche Arbeitszeiten begrenzen"),
     ("Link found", "Link gefunden"),
+    ("Links on the page", "Links auf der Seite"),
     ("Live recording finished; processing the recorded part", "Live-Aufnahme beendet; aufgenommener Teil wird verarbeitet"),
     ("Live stream support is limited", "Die Unterstützung für Live-Streams ist eingeschränkt"),
     ("Loading without the store", "Ohne Store laden"),
@@ -6706,6 +6760,7 @@ static DE: &[(&str, &str)] = &[
     ("Queue not found.", "Warteschlange nicht gefunden."),
     ("Queue time windows must not overlap.", "Zeitfenster der Warteschlange dürfen sich nicht überlappen."),
     ("Queue weekdays must be unique.", "Wochentage der Warteschlange müssen eindeutig sein."),
+    ("Queue:", "Warteschlange:"),
     ("Queued", "In der Warteschlange"),
     ("Queued because of a limit", "Wegen eines Limits in der Warteschlange"),
     ("Queues:", "Warteschlangen:"),
@@ -6800,6 +6855,7 @@ static DE: &[(&str, &str)] = &[
     ("Select a job.", "Wählen Sie einen Auftrag aus."),
     ("Select a queue", "Wählen Sie eine Warteschlange aus"),
     ("Select a single download.", "Wählen Sie einen einzelnen Download aus."),
+    ("Select all listed links", "Alle aufgelisteten Links auswählen"),
     ("Select at least one usage mode.", "Wählen Sie mindestens einen Verwendungsmodus aus."),
     ("Select at least one usage purpose.", "Wählen Sie mindestens einen Verwendungszweck aus."),
     ("Select one or more downloads in the list first.", "Wählen Sie zuerst einen oder mehrere Downloads in der Liste aus."),
@@ -6831,6 +6887,7 @@ static DE: &[(&str, &str)] = &[
     ("Site session: included", "Website-Sitzung: einbezogen"),
     ("Site session: none", "Website-Sitzung: keine"),
     ("Site-crawl session not found", "Website-Crawl-Sitzung nicht gefunden"),
+    ("Sites left to the browser:", "Dem Browser überlassene Websites:"),
     ("Size or SHA-256 verification failed", "Größen- oder SHA-256-Prüfung fehlgeschlagen"),
     ("Skip", "Überspringen"),
     ("Skip this version", "Diese Version überspringen"),
@@ -7123,6 +7180,7 @@ static DE: &[(&str, &str)] = &[
     ("The libcurl redirect protocols could not be restricted", "Die Umleitungsprotokolle von libcurl konnten nicht eingeschränkt werden"),
     ("The libcurl socket lifecycle data could not be set", "Die Lebenszyklusdaten des libcurl-Sockets konnten nicht gesetzt werden"),
     ("The libcurl socket lifecycle hook could not be enabled", "Der Lebenszyklus-Hook des libcurl-Sockets konnte nicht aktiviert werden"),
+    ("The links could not be added because of an unexpected error.", "Die Links konnten wegen eines unerwarteten Fehlers nicht hinzugefügt werden."),
     ("The list file exceeds the 8 MiB limit.", "Die Listendatei überschreitet das Limit von 8 MiB."),
     ("The live recording was finished, but nothing had been recorded yet", "Die Live-Aufnahme wurde beendet, aber es war noch nichts aufgenommen"),
     ("The local communication thread could not be started", "Der Thread für die lokale Kommunikation konnte nicht gestartet werden"),
@@ -7225,8 +7283,10 @@ static DE: &[(&str, &str)] = &[
     ("The page contains more than one independent video; to avoid picking a trailer or ad, play the video in the browser and use the button on the video", "Die Seite enthält mehrere eigenständige Videos; um nicht versehentlich einen Trailer oder eine Werbung auszuwählen, spielen Sie das Video im Browser ab und verwenden Sie die Schaltfläche am Video"),
     ("The page could not be scanned", "Die Seite konnte nicht gescannt werden"),
     ("The page document has changed", "Das Seitendokument hat sich geändert"),
+    ("The page has more links than the list holds.", "Die Seite hat mehr Links, als in die Liste passen."),
     ("The page markup is too large", "Das Seiten-Markup ist zu groß"),
     ("The page markup may contain session-bound data; the report stays only in this folder.", "Das Seiten-Markup kann sitzungsgebundene Daten enthalten; der Bericht bleibt nur in diesem Ordner."),
+    ("The page's list of links is empty or too large.", "Die Linkliste der Seite ist leer oder zu groß."),
     ("The part name is missing", "Der Teilname fehlt"),
     ("The partial file could not be written to disk", "Die unvollständige Datei konnte nicht auf den Datenträger geschrieben werden"),
     ("The partial file's source identity could not be proven; it cannot be reused and the next attempt restarts the download from the beginning", "Die Quellidentität der unvollständigen Datei konnte nicht nachgewiesen werden; sie kann nicht wiederverwendet werden, und der nächste Versuch startet den Download von vorn"),
@@ -7723,6 +7783,7 @@ static ID: &[(&str, &str)] = &[
     ("A folder rule must contain only a complete host name.", "Aturan folder hanya boleh berisi nama host lengkap."),
     ("A format id and a separate quality/audio selection cannot be used together", "ID format dan pilihan kualitas/audio terpisah tidak dapat digunakan bersamaan"),
     ("A fragment was skipped; the stream will be downloaded from the start", "Sebuah fragmen dilewati; aliran akan diunduh dari awal"),
+    ("A list can hold at most 256 entries.", "Sebuah daftar dapat memuat paling banyak 256 entri."),
     ("A live HLS/DASH timeline can change over time, so the existing segments cannot be combined with the refreshed source; work files were kept. An explicit restart is required", "Garis waktu HLS/DASH langsung dapat berubah seiring waktu, sehingga segmen yang ada tidak dapat digabungkan dengan sumber yang disegarkan; file kerja dipertahankan. Perlu mulai ulang secara eksplisit"),
     ("A local speed limit is in effect", "Batas kecepatan lokal sedang berlaku"),
     ("A media segment could not be downloaded", "Segmen media tidak dapat diunduh"),
@@ -7899,6 +7960,7 @@ static ID: &[(&str, &str)] = &[
     ("Download directory not found", "Direktori unduhan tidak ditemukan"),
     ("Download from the stream's beginning", "Unduh dari awal aliran"),
     ("Download not found", "Unduhan tidak ditemukan"),
+    ("Download selected", "Unduh yang dipilih"),
     ("Download speed limit", "Batas kecepatan unduhan"),
     ("Download stopped", "Unduhan dihentikan"),
     ("Download the playlist", "Unduh daftar putar"),
@@ -7926,6 +7988,7 @@ static ID: &[(&str, &str)] = &[
     ("Enter a valid URL", "Masukkan URL yang valid"),
     ("Enter a valid host name for the site login (e.g. files.example.com).", "Masukkan nama host yang valid untuk login situs (mis. files.example.com)."),
     ("Enter a valid media URL", "Masukkan URL media yang valid"),
+    ("Enter at least one file type; each is 1–8 letters or digits without a dot (e.g. zip).", "Masukkan minimal satu jenis file; masing-masing terdiri atas 1–8 huruf atau angka tanpa titik (mis. zip)."),
     ("Enter at least one valid HTTP/HTTPS/FTP URL.", "Masukkan setidaknya satu URL HTTP/HTTPS/FTP yang valid."),
     ("Error", "Kesalahan"),
     ("Error details", "Detail kesalahan"),
@@ -7961,6 +8024,8 @@ static ID: &[(&str, &str)] = &[
     ("File name (optional, for a single URL):", "Nama file (opsional, untuk satu URL):"),
     ("File name:", "Nama file:"),
     ("File size:", "Ukuran file:"),
+    ("File type:", "Jenis file:"),
+    ("File types to take over:", "Jenis file yang diambil alih:"),
     ("Filter", "Filter"),
     ("Finish live recordin&g and keep it", "Selesaikan rekaman langsung dan simpan (&G)"),
     ("Finish live recording and keep it", "Selesaikan rekaman langsung dan simpan"),
@@ -8037,6 +8102,7 @@ static ID: &[(&str, &str)] = &[
     ("Light", "Terang"),
     ("Limit daily working hours", "Batasi jam kerja harian"),
     ("Link found", "Tautan ditemukan"),
+    ("Links on the page", "Tautan di halaman"),
     ("Live recording finished; processing the recorded part", "Rekaman langsung selesai; memproses bagian yang direkam"),
     ("Live stream support is limited", "Dukungan aliran langsung terbatas"),
     ("Loading without the store", "Memuat tanpa toko"),
@@ -8234,6 +8300,7 @@ static ID: &[(&str, &str)] = &[
     ("Queue not found.", "Antrean tidak ditemukan."),
     ("Queue time windows must not overlap.", "Jendela waktu antrean tidak boleh tumpang tindih."),
     ("Queue weekdays must be unique.", "Hari kerja antrean harus unik."),
+    ("Queue:", "Antrean:"),
     ("Queued", "Dalam antrean"),
     ("Queued because of a limit", "Dalam antrean karena batas"),
     ("Queues:", "Antrean:"),
@@ -8328,6 +8395,7 @@ static ID: &[(&str, &str)] = &[
     ("Select a job.", "Pilih tugas."),
     ("Select a queue", "Pilih antrean"),
     ("Select a single download.", "Pilih satu unduhan."),
+    ("Select all listed links", "Pilih semua tautan yang ditampilkan"),
     ("Select at least one usage mode.", "Pilih setidaknya satu mode penggunaan."),
     ("Select at least one usage purpose.", "Pilih setidaknya satu tujuan penggunaan."),
     ("Select one or more downloads in the list first.", "Pilih satu atau lebih unduhan di daftar terlebih dahulu."),
@@ -8359,6 +8427,7 @@ static ID: &[(&str, &str)] = &[
     ("Site session: included", "Sesi situs: disertakan"),
     ("Site session: none", "Sesi situs: tidak ada"),
     ("Site-crawl session not found", "Sesi crawl situs tidak ditemukan"),
+    ("Sites left to the browser:", "Situs yang diserahkan ke browser:"),
     ("Size or SHA-256 verification failed", "Verifikasi ukuran atau SHA-256 gagal"),
     ("Skip", "Lewati"),
     ("Skip this version", "Lewati versi ini"),
@@ -8651,6 +8720,7 @@ static ID: &[(&str, &str)] = &[
     ("The libcurl redirect protocols could not be restricted", "Protokol pengalihan libcurl tidak dapat dibatasi"),
     ("The libcurl socket lifecycle data could not be set", "Data siklus hidup soket libcurl tidak dapat ditetapkan"),
     ("The libcurl socket lifecycle hook could not be enabled", "Hook siklus hidup soket libcurl tidak dapat diaktifkan"),
+    ("The links could not be added because of an unexpected error.", "Tautan tidak dapat ditambahkan karena kesalahan tak terduga."),
     ("The list file exceeds the 8 MiB limit.", "File daftar melebihi batas 8 MiB."),
     ("The live recording was finished, but nothing had been recorded yet", "Rekaman langsung diselesaikan, tetapi belum ada yang direkam"),
     ("The local communication thread could not be started", "Thread komunikasi lokal tidak dapat dimulai"),
@@ -8753,8 +8823,10 @@ static ID: &[(&str, &str)] = &[
     ("The page contains more than one independent video; to avoid picking a trailer or ad, play the video in the browser and use the button on the video", "Halaman berisi lebih dari satu video independen; untuk menghindari memilih trailer atau iklan, putar video di browser dan gunakan tombol pada video"),
     ("The page could not be scanned", "Halaman tidak dapat dipindai"),
     ("The page document has changed", "Dokumen halaman telah berubah"),
+    ("The page has more links than the list holds.", "Halaman ini memiliki lebih banyak tautan daripada yang dapat dimuat daftar."),
     ("The page markup is too large", "Markup halaman terlalu besar"),
     ("The page markup may contain session-bound data; the report stays only in this folder.", "Markup halaman mungkin berisi data terikat sesi; laporan hanya disimpan di folder ini."),
+    ("The page's list of links is empty or too large.", "Daftar tautan halaman kosong atau terlalu besar."),
     ("The part name is missing", "Nama bagian tidak ada"),
     ("The partial file could not be written to disk", "File sebagian tidak dapat ditulis ke disk"),
     ("The partial file's source identity could not be proven; it cannot be reused and the next attempt restarts the download from the beginning", "Identitas sumber file sebagian tidak dapat dibuktikan; file tidak dapat digunakan kembali dan percobaan berikutnya memulai ulang unduhan dari awal"),
@@ -9251,6 +9323,7 @@ static RO: &[(&str, &str)] = &[
     ("A folder rule must contain only a complete host name.", "O regulă de dosar trebuie să conțină doar un nume de gazdă complet."),
     ("A format id and a separate quality/audio selection cannot be used together", "Un ID de format și o selecție separată de calitate/audio nu pot fi folosite împreună"),
     ("A fragment was skipped; the stream will be downloaded from the start", "Un fragment a fost omis; fluxul va fi descărcat de la început"),
+    ("A list can hold at most 256 entries.", "O listă poate conține cel mult 256 de intrări."),
     ("A live HLS/DASH timeline can change over time, so the existing segments cannot be combined with the refreshed source; work files were kept. An explicit restart is required", "O cronologie HLS/DASH live se poate schimba în timp, astfel segmentele existente nu pot fi combinate cu sursa reîmprospătată; fișierele de lucru au fost păstrate. Este necesară o repornire explicită"),
     ("A local speed limit is in effect", "Este activă o limită de viteză locală"),
     ("A media segment could not be downloaded", "Un segment media nu a putut fi descărcat"),
@@ -9427,6 +9500,7 @@ static RO: &[(&str, &str)] = &[
     ("Download directory not found", "Dosarul de descărcare nu a fost găsit"),
     ("Download from the stream's beginning", "Descărcați de la începutul fluxului"),
     ("Download not found", "Descărcarea nu a fost găsită"),
+    ("Download selected", "Descărcați selecția"),
     ("Download speed limit", "Limită de viteză la descărcare"),
     ("Download stopped", "Descărcare oprită"),
     ("Download the playlist", "Descărcați lista de redare"),
@@ -9454,6 +9528,7 @@ static RO: &[(&str, &str)] = &[
     ("Enter a valid URL", "Introduceți un URL valid"),
     ("Enter a valid host name for the site login (e.g. files.example.com).", "Introduceți un nume de gazdă valid pentru autentificarea pe site (de ex. files.example.com)."),
     ("Enter a valid media URL", "Introduceți un URL media valid"),
+    ("Enter at least one file type; each is 1–8 letters or digits without a dot (e.g. zip).", "Introduceți cel puțin un tip de fișier; fiecare are 1–8 litere sau cifre, fără punct (de ex. zip)."),
     ("Enter at least one valid HTTP/HTTPS/FTP URL.", "Introduceți cel puțin un URL HTTP/HTTPS/FTP valid."),
     ("Error", "Eroare"),
     ("Error details", "Detalii eroare"),
@@ -9489,6 +9564,8 @@ static RO: &[(&str, &str)] = &[
     ("File name (optional, for a single URL):", "Nume fișier (opțional, pentru un singur URL):"),
     ("File name:", "Nume fișier:"),
     ("File size:", "Dimensiune fișier:"),
+    ("File type:", "Tip de fișier:"),
+    ("File types to take over:", "Tipuri de fișiere de preluat:"),
     ("Filter", "Filtru"),
     ("Finish live recordin&g and keep it", "Încheiați înre&gistrarea live și păstrați-o"),
     ("Finish live recording and keep it", "Încheiați înregistrarea live și păstrați-o"),
@@ -9565,6 +9642,7 @@ static RO: &[(&str, &str)] = &[
     ("Light", "Luminos"),
     ("Limit daily working hours", "Limitați orele de lucru zilnice"),
     ("Link found", "Link găsit"),
+    ("Links on the page", "Linkurile din pagină"),
     ("Live recording finished; processing the recorded part", "Înregistrarea live s-a încheiat; se procesează partea înregistrată"),
     ("Live stream support is limited", "Suportul pentru fluxuri live este limitat"),
     ("Loading without the store", "Se încarcă fără magazin"),
@@ -9762,6 +9840,7 @@ static RO: &[(&str, &str)] = &[
     ("Queue not found.", "Coada nu a fost găsită."),
     ("Queue time windows must not overlap.", "Intervalele orare ale cozii nu trebuie să se suprapună."),
     ("Queue weekdays must be unique.", "Zilele săptămânii ale cozii trebuie să fie unice."),
+    ("Queue:", "Coadă:"),
     ("Queued", "În coadă"),
     ("Queued because of a limit", "În coadă din cauza unei limite"),
     ("Queues:", "Cozi:"),
@@ -9856,6 +9935,7 @@ static RO: &[(&str, &str)] = &[
     ("Select a job.", "Selectați o activitate."),
     ("Select a queue", "Selectați o coadă"),
     ("Select a single download.", "Selectați o singură descărcare."),
+    ("Select all listed links", "Selectați toate linkurile afișate"),
     ("Select at least one usage mode.", "Selectați cel puțin un mod de utilizare."),
     ("Select at least one usage purpose.", "Selectați cel puțin un scop de utilizare."),
     ("Select one or more downloads in the list first.", "Selectați mai întâi una sau mai multe descărcări din listă."),
@@ -9887,6 +9967,7 @@ static RO: &[(&str, &str)] = &[
     ("Site session: included", "Sesiune de site: inclusă"),
     ("Site session: none", "Sesiune de site: niciuna"),
     ("Site-crawl session not found", "Sesiunea de scanare a site-ului nu a fost găsită"),
+    ("Sites left to the browser:", "Site-uri lăsate browserului:"),
     ("Size or SHA-256 verification failed", "Verificarea dimensiunii sau a SHA-256 a eșuat"),
     ("Skip", "Omiteți"),
     ("Skip this version", "Omiteți această versiune"),
@@ -10179,6 +10260,7 @@ static RO: &[(&str, &str)] = &[
     ("The libcurl redirect protocols could not be restricted", "Protocoalele de redirecționare libcurl nu au putut fi restricționate"),
     ("The libcurl socket lifecycle data could not be set", "Datele ciclului de viață al socketului libcurl nu au putut fi setate"),
     ("The libcurl socket lifecycle hook could not be enabled", "Cârligul ciclului de viață al socketului libcurl nu a putut fi activat"),
+    ("The links could not be added because of an unexpected error.", "Linkurile nu au putut fi adăugate din cauza unei erori neașteptate."),
     ("The list file exceeds the 8 MiB limit.", "Fișierul listă depășește limita de 8 MiB."),
     ("The live recording was finished, but nothing had been recorded yet", "Înregistrarea live s-a încheiat, dar nu fusese înregistrat nimic"),
     ("The local communication thread could not be started", "Firul de comunicație locală nu a putut fi pornit"),
@@ -10281,8 +10363,10 @@ static RO: &[(&str, &str)] = &[
     ("The page contains more than one independent video; to avoid picking a trailer or ad, play the video in the browser and use the button on the video", "Pagina conține mai multe videoclipuri independente; pentru a evita alegerea unui trailer sau a unei reclame, redați videoclipul în browser și folosiți butonul de pe videoclip"),
     ("The page could not be scanned", "Pagina nu a putut fi scanată"),
     ("The page document has changed", "Documentul paginii s-a schimbat"),
+    ("The page has more links than the list holds.", "Pagina are mai multe linkuri decât încap în listă."),
     ("The page markup is too large", "Marcajul paginii este prea mare"),
     ("The page markup may contain session-bound data; the report stays only in this folder.", "Marcajul paginii poate conține date legate de sesiune; raportul rămâne doar în acest dosar."),
+    ("The page's list of links is empty or too large.", "Lista de linkuri a paginii este goală sau prea mare."),
     ("The part name is missing", "Numele părții lipsește"),
     ("The partial file could not be written to disk", "Fișierul parțial nu a putut fi scris pe disc"),
     ("The partial file's source identity could not be proven; it cannot be reused and the next attempt restarts the download from the beginning", "Identitatea sursei fișierului parțial nu a putut fi dovedită; nu poate fi reutilizat, iar următoarea încercare repornește descărcarea de la început"),
@@ -10779,6 +10863,7 @@ static ZH: &[(&str, &str)] = &[
     ("A folder rule must contain only a complete host name.", "文件夹规则只能包含完整的主机名。"),
     ("A format id and a separate quality/audio selection cannot be used together", "格式 ID 与单独的质量/音频选择不能同时使用"),
     ("A fragment was skipped; the stream will be downloaded from the start", "已跳过某个分片；流将从头开始下载"),
+    ("A list can hold at most 256 entries.", "一个列表最多可包含 256 个条目。"),
     ("A live HLS/DASH timeline can change over time, so the existing segments cannot be combined with the refreshed source; work files were kept. An explicit restart is required", "直播 HLS/DASH 时间线会随时间变化，因此现有分片无法与刷新后的源合并；工作文件已保留。需要显式重新开始"),
     ("A local speed limit is in effect", "本地速度限制已生效"),
     ("A media segment could not be downloaded", "无法下载媒体分片"),
@@ -10955,6 +11040,7 @@ static ZH: &[(&str, &str)] = &[
     ("Download directory not found", "找不到下载目录"),
     ("Download from the stream's beginning", "从流的开头下载"),
     ("Download not found", "找不到下载"),
+    ("Download selected", "下载所选"),
     ("Download speed limit", "下载速度限制"),
     ("Download stopped", "下载已停止"),
     ("Download the playlist", "下载播放列表"),
@@ -10982,6 +11068,7 @@ static ZH: &[(&str, &str)] = &[
     ("Enter a valid URL", "输入有效 URL"),
     ("Enter a valid host name for the site login (e.g. files.example.com).", "输入网站登录的有效主机名（例如 files.example.com）。"),
     ("Enter a valid media URL", "输入有效的媒体 URL"),
+    ("Enter at least one file type; each is 1–8 letters or digits without a dot (e.g. zip).", "请至少输入一种文件类型；每种为 1–8 个字母或数字，不带点（例如 zip）。"),
     ("Enter at least one valid HTTP/HTTPS/FTP URL.", "输入至少一个有效的 HTTP/HTTPS/FTP URL。"),
     ("Error", "错误"),
     ("Error details", "错误详情"),
@@ -11017,6 +11104,8 @@ static ZH: &[(&str, &str)] = &[
     ("File name (optional, for a single URL):", "文件名（可选，仅用于单个 URL）："),
     ("File name:", "文件名："),
     ("File size:", "文件大小："),
+    ("File type:", "文件类型："),
+    ("File types to take over:", "要接管的文件类型："),
     ("Filter", "筛选"),
     ("Finish live recordin&g and keep it", "结束直播录制并保留(&G)"),
     ("Finish live recording and keep it", "结束直播录制并保留"),
@@ -11093,6 +11182,7 @@ static ZH: &[(&str, &str)] = &[
     ("Light", "浅色"),
     ("Limit daily working hours", "限制每日工作时间"),
     ("Link found", "已找到链接"),
+    ("Links on the page", "页面上的链接"),
     ("Live recording finished; processing the recorded part", "直播录制完成；正在处理已录制的部分"),
     ("Live stream support is limited", "直播支持有限"),
     ("Loading without the store", "在不使用商店的情况下加载"),
@@ -11290,6 +11380,7 @@ static ZH: &[(&str, &str)] = &[
     ("Queue not found.", "找不到队列。"),
     ("Queue time windows must not overlap.", "队列时间窗口不能重叠。"),
     ("Queue weekdays must be unique.", "队列星期必须唯一。"),
+    ("Queue:", "队列："),
     ("Queued", "已排队"),
     ("Queued because of a limit", "因限制而排队"),
     ("Queues:", "队列："),
@@ -11384,6 +11475,7 @@ static ZH: &[(&str, &str)] = &[
     ("Select a job.", "选择任务。"),
     ("Select a queue", "选择队列"),
     ("Select a single download.", "选择单个下载。"),
+    ("Select all listed links", "选择列出的所有链接"),
     ("Select at least one usage mode.", "至少选择一种使用模式。"),
     ("Select at least one usage purpose.", "至少选择一种使用目的。"),
     ("Select one or more downloads in the list first.", "先在列表中选择一个或多个下载。"),
@@ -11415,6 +11507,7 @@ static ZH: &[(&str, &str)] = &[
     ("Site session: included", "网站会话：已包含"),
     ("Site session: none", "网站会话：无"),
     ("Site-crawl session not found", "未找到网站抓取会话"),
+    ("Sites left to the browser:", "留给浏览器的网站："),
     ("Size or SHA-256 verification failed", "大小或 SHA-256 校验失败"),
     ("Skip", "跳过"),
     ("Skip this version", "跳过此版本"),
@@ -11707,6 +11800,7 @@ static ZH: &[(&str, &str)] = &[
     ("The libcurl redirect protocols could not be restricted", "无法限制 libcurl 重定向协议"),
     ("The libcurl socket lifecycle data could not be set", "无法设置 libcurl 套接字生命周期数据"),
     ("The libcurl socket lifecycle hook could not be enabled", "无法启用 libcurl 套接字生命周期钩子"),
+    ("The links could not be added because of an unexpected error.", "由于意外错误，无法添加链接。"),
     ("The list file exceeds the 8 MiB limit.", "列表文件超出 8 MiB 限制。"),
     ("The live recording was finished, but nothing had been recorded yet", "直播录制已结束，但尚未录制到任何内容"),
     ("The local communication thread could not be started", "无法启动本地通信线程"),
@@ -11809,8 +11903,10 @@ static ZH: &[(&str, &str)] = &[
     ("The page contains more than one independent video; to avoid picking a trailer or ad, play the video in the browser and use the button on the video", "页面包含不止一个独立视频；为避免选中预告片或广告，请在浏览器中播放视频并使用视频上的按钮"),
     ("The page could not be scanned", "无法扫描页面"),
     ("The page document has changed", "页面文档已更改"),
+    ("The page has more links than the list holds.", "该页面的链接多于列表可容纳的数量。"),
     ("The page markup is too large", "页面标记过大"),
     ("The page markup may contain session-bound data; the report stays only in this folder.", "页面标记可能包含会话绑定数据；报告仅保留在此文件夹中。"),
+    ("The page's list of links is empty or too large.", "该页面的链接列表为空或过大。"),
     ("The part name is missing", "缺少分片名称"),
     ("The partial file could not be written to disk", "无法将部分文件写入磁盘"),
     ("The partial file's source identity could not be proven; it cannot be reused and the next attempt restarts the download from the beginning", "无法证明部分文件的来源身份；无法复用它，下次尝试将从头重新开始下载"),
@@ -12283,6 +12379,9 @@ macro_rules! __ui_template_ar {
     (" · {channels} ch") => {
         " · القنوات: {channels}"
     };
+    ("\"{0}\" is not a site name. Enter only the host name (e.g. example.com).") => {
+        "\"{0}\" ليس اسم موقع. أدخل اسم المضيف فقط (مثل example.com)."
+    };
     ("&Install update ({version})...") => {
         "ت&ثبيت التحديث ({version})..."
     };
@@ -12417,6 +12516,9 @@ macro_rules! __ui_template_ar {
     };
     ("Job log - {name}") => {
         "سجل المهمة - {name}"
+    };
+    ("Links selected: {0} of {1}") => {
+        "الروابط المحددة: {0} من {1}"
     };
     ("Manual and automatic subtitles for the same language cannot be selected together or twice: {0}") => {
         "لا يمكن اختيار الترجمة اليدوية والتلقائية للغة نفسها معًا أو مرتين: {0}"
@@ -13197,6 +13299,9 @@ macro_rules! __ui_template_es {
     (" · {channels} ch") => {
         " · {channels} canales"
     };
+    ("\"{0}\" is not a site name. Enter only the host name (e.g. example.com).") => {
+        "\"{0}\" no es un nombre de sitio. Introduzca solo el nombre de host (p. ej., example.com)."
+    };
     ("&Install update ({version})...") => {
         "&Instalar actualización ({version})..."
     };
@@ -13331,6 +13436,9 @@ macro_rules! __ui_template_es {
     };
     ("Job log - {name}") => {
         "Registro de tarea - {name}"
+    };
+    ("Links selected: {0} of {1}") => {
+        "Enlaces seleccionados: {0} de {1}"
     };
     ("Manual and automatic subtitles for the same language cannot be selected together or twice: {0}") => {
         "Los subtítulos manuales y automáticos del mismo idioma no se pueden seleccionar juntos ni dos veces: {0}"
@@ -14111,6 +14219,9 @@ macro_rules! __ui_template_pt {
     (" · {channels} ch") => {
         " · {channels} canais"
     };
+    ("\"{0}\" is not a site name. Enter only the host name (e.g. example.com).") => {
+        "\"{0}\" não é um nome de site. Informe apenas o nome do host (ex.: example.com)."
+    };
     ("&Install update ({version})...") => {
         "&Instalar atualização ({version})..."
     };
@@ -14245,6 +14356,9 @@ macro_rules! __ui_template_pt {
     };
     ("Job log - {name}") => {
         "Log da tarefa - {name}"
+    };
+    ("Links selected: {0} of {1}") => {
+        "Links selecionados: {0} de {1}"
     };
     ("Manual and automatic subtitles for the same language cannot be selected together or twice: {0}") => {
         "Legendas manuais e automáticas do mesmo idioma não podem ser selecionadas juntas nem duas vezes: {0}"
@@ -15025,6 +15139,9 @@ macro_rules! __ui_template_fr {
     (" · {channels} ch") => {
         " · {channels} canaux"
     };
+    ("\"{0}\" is not a site name. Enter only the host name (e.g. example.com).") => {
+        "\"{0}\" n'est pas un nom de site. Saisissez uniquement le nom d'hôte (p. ex. example.com)."
+    };
     ("&Install update ({version})...") => {
         "&Installer la mise à jour ({version})..."
     };
@@ -15159,6 +15276,9 @@ macro_rules! __ui_template_fr {
     };
     ("Job log - {name}") => {
         "Journal de la tâche - {name}"
+    };
+    ("Links selected: {0} of {1}") => {
+        "Liens sélectionnés : {0} sur {1}"
     };
     ("Manual and automatic subtitles for the same language cannot be selected together or twice: {0}") => {
         "Les sous-titres manuels et automatiques pour une même langue ne peuvent pas être sélectionnés ensemble ni en double : {0}"
@@ -15939,6 +16059,9 @@ macro_rules! __ui_template_de {
     (" · {channels} ch") => {
         " · {channels} Kanäle"
     };
+    ("\"{0}\" is not a site name. Enter only the host name (e.g. example.com).") => {
+        "\"{0}\" ist kein Website-Name. Geben Sie nur den Hostnamen ein (z. B. example.com)."
+    };
     ("&Install update ({version})...") => {
         "Update i&nstallieren ({version})..."
     };
@@ -16073,6 +16196,9 @@ macro_rules! __ui_template_de {
     };
     ("Job log - {name}") => {
         "Auftragsprotokoll - {name}"
+    };
+    ("Links selected: {0} of {1}") => {
+        "Ausgewählte Links: {0} von {1}"
     };
     ("Manual and automatic subtitles for the same language cannot be selected together or twice: {0}") => {
         "Manuelle und automatische Untertitel für dieselbe Sprache können nicht zusammen oder doppelt ausgewählt werden: {0}"
@@ -16853,6 +16979,9 @@ macro_rules! __ui_template_id {
     (" · {channels} ch") => {
         " · {channels} saluran"
     };
+    ("\"{0}\" is not a site name. Enter only the host name (e.g. example.com).") => {
+        "\"{0}\" bukan nama situs. Masukkan hanya nama host (mis. example.com)."
+    };
     ("&Install update ({version})...") => {
         "Pasang pembaruan ({version}) (&I)..."
     };
@@ -16987,6 +17116,9 @@ macro_rules! __ui_template_id {
     };
     ("Job log - {name}") => {
         "Log tugas - {name}"
+    };
+    ("Links selected: {0} of {1}") => {
+        "Tautan dipilih: {0} dari {1}"
     };
     ("Manual and automatic subtitles for the same language cannot be selected together or twice: {0}") => {
         "Subjudul manual dan otomatis untuk bahasa yang sama tidak dapat dipilih bersamaan atau dua kali: {0}"
@@ -17767,6 +17899,9 @@ macro_rules! __ui_template_ro {
     (" · {channels} ch") => {
         " · {channels} canale"
     };
+    ("\"{0}\" is not a site name. Enter only the host name (e.g. example.com).") => {
+        "\"{0}\" nu este un nume de site. Introduceți doar numele gazdei (de ex. example.com)."
+    };
     ("&Install update ({version})...") => {
         "&Instalați actualizarea ({version})..."
     };
@@ -17901,6 +18036,9 @@ macro_rules! __ui_template_ro {
     };
     ("Job log - {name}") => {
         "Jurnalul activității - {name}"
+    };
+    ("Links selected: {0} of {1}") => {
+        "Linkuri selectate: {0} din {1}"
     };
     ("Manual and automatic subtitles for the same language cannot be selected together or twice: {0}") => {
         "Subtitrările manuale și automate pentru aceeași limbă nu pot fi selectate împreună sau de două ori: {0}"
@@ -18681,6 +18819,9 @@ macro_rules! __ui_template_zh {
     (" · {channels} ch") => {
         " · {channels} 声道"
     };
+    ("\"{0}\" is not a site name. Enter only the host name (e.g. example.com).") => {
+        "\"{0}\" 不是网站名称。请仅输入主机名（例如 example.com）。"
+    };
     ("&Install update ({version})...") => {
         "安装更新(&I)（{version}）..."
     };
@@ -18815,6 +18956,9 @@ macro_rules! __ui_template_zh {
     };
     ("Job log - {name}") => {
         "任务日志 - {name}"
+    };
+    ("Links selected: {0} of {1}") => {
+        "已选链接：{0} / {1}"
     };
     ("Manual and automatic subtitles for the same language cannot be selected together or twice: {0}") => {
         "同一语言的手动字幕和自动字幕不能同时选择，也不能重复选择：{0}"
