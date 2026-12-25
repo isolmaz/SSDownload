@@ -837,10 +837,12 @@ fn attempt(
         // FFmpeg ends on its own, and finishing a recording stops it by force: fragments keep
         // what was recorded readable. Keyframes cut fragments only in a video track, so a
         // recording without video is cut every 5 s instead. Live HLS is recorded as MPEG-TS,
-        // which ignores these options.
+        // which ignores these options. A forced stop also loses what FFmpeg has not written yet,
+        // up to 256 KiB, which is 16 s of a radio stream: it writes each packet at once.
         base_args.extend([
             "--downloader-args".into(),
-            "ffmpeg_o:-movflags +frag_keyframe+empty_moov -frag_duration 5000000".into(),
+            "ffmpeg_o:-movflags +frag_keyframe+empty_moov -frag_duration 5000000 -flush_packets 1"
+                .into(),
         ]);
     }
     if let Some(source_info) = &source_info {
