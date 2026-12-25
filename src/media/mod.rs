@@ -1397,7 +1397,8 @@ fn publish_recording(
 
 /// Checks the finished files and moves the ones that pass to the job's destination. An entry of a
 /// playlist that does not pass is left out as long as another one does. A recording is published in
-/// any case, because it cannot be downloaded again.
+/// any case, because it cannot be downloaded again, and so is an entry of which the source says
+/// nothing any more.
 fn publish_files(
     job: &MediaJob,
     plan: &OutputPlan,
@@ -1411,6 +1412,7 @@ fn publish_files(
     let mut rejected = Vec::new();
     let mut unsubtitled = Vec::new();
     let mut unchecked = Vec::new();
+    let mut doubtful = Vec::new();
     let published = published_output(job.output, request, info);
     let mut names = finished.names;
     if !request.playlist {
@@ -1446,6 +1448,7 @@ fn publish_files(
             ..info
         };
         let mut entry = missing.remove(&number).flatten();
+        let unknown = request.playlist && entry.is_none();
         let mut own = None;
         if recorded {
             entry = entry.map(as_recorded);
@@ -1484,6 +1487,10 @@ fn publish_files(
                 ));
                 passed.insert(path);
             }
+            Check::Rejected(error) if unknown => {
+                doubtful.push(format!("{} ({error})", number.trim_start_matches('0')));
+                passed.insert(path);
+            }
             Check::Rejected(error) if request.playlist => {
                 fs::remove_file(&file)?;
                 rejected.push((number, error));
@@ -1508,6 +1515,13 @@ fn publish_files(
             "Listenin şu öğeleri eksik: {0}",
             "These playlist items are missing: {0}",
             left_out.join(", ")
+        ));
+    }
+    if !doubtful.is_empty() {
+        warnings.push(crate::i18n::ui_format!(
+            "Listenin şu öğeleri denetimi geçemedi, oldukları gibi kaydedildi: {0}",
+            "These playlist items did not pass the check and were saved as they are: {0}",
+            doubtful.join(", ")
         ));
     }
     if !unchecked.is_empty() {

@@ -6427,6 +6427,27 @@ fn a_playlist_whose_page_is_gone_is_published_with_its_recordings() {
     assert!(start_scripted(&job).is_err());
 }
 
+/// The page is gone, so nothing says which of the chosen subtitles an item was to have.
+#[test]
+fn a_finished_item_of_a_playlist_that_is_gone_is_kept_when_it_does_not_pass_the_check() {
+    let gone = ">&2 echo ERROR: [site] list: HTTP Error 410: Gone\r\nexit /b 1\r\n".to_owned();
+    let job = recorded_playlist(&vec![gone; 12]);
+    let workspace = OutputPlan::new(&job.2, &job.1, None).unwrap().workspace;
+    fs::write(workspace.join("001 - Entry.mp4"), "finished").unwrap();
+
+    let result = start_scripted(&job).unwrap_or_else(|error| panic!("{error:#}"));
+
+    let names = file_names(&result.path).unwrap();
+    assert_eq!(names, ["001 - Entry.mp4", "002 - Entry.mp4"]);
+    let finished = fs::read_to_string(result.path.join(&names[0])).unwrap();
+    assert_eq!(finished, "finished");
+    let warning = result.warning.unwrap();
+    assert!(
+        warning.contains("denetimi geçemedi, oldukları gibi"),
+        "{warning}"
+    );
+}
+
 /// An item was added in front of the others after the analysis: the tool numbers the entries by its
 /// own look at the list.
 #[test]
