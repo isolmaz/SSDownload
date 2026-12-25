@@ -236,6 +236,7 @@ pub(super) unsafe fn refresh_job_view(
             },
         }
     }
+    let waiting = completed + failed + cancelled + missing < f.ids.len();
     // One line for the whole handoff, so several queued items are never
     // summarised as whichever one happened to be first.
     let mut summary = String::new();
@@ -467,7 +468,6 @@ pub(super) unsafe fn refresh_job_view(
     // One notice, when the last item this window still waited for is done. The user may be
     // typing in another program or another window of the app, so the window asks for attention
     // and leaves the foreground alone.
-    let waiting = completed + failed + cancelled + missing < f.ids.len();
     if f.waiting && !waiting && completed > 0 {
         ask_for_attention(hwnd);
     }
