@@ -264,6 +264,9 @@ fn refresh_keeps_player_profile_and_exact_track_selection() {
     refreshed.source_identity.as_mut().unwrap().frame_id = 12;
     refreshed.session_cookies[0].store_id = Some("profile-2".into());
     assert!(!refresh_identity_matches(&previous, &refreshed));
+    refreshed.session_cookies = previous.session_cookies.clone();
+    refreshed.session_cookies[0].partition_cross_site = true;
+    assert!(!refresh_identity_matches(&previous, &refreshed));
 
     let mut without_cookies = previous.clone();
     without_cookies.session_cookies.clear();

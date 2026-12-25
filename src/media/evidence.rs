@@ -847,6 +847,8 @@ pub(super) fn request_context_fingerprint(request: &AddRequest) -> Result<String
         host_only: bool,
         store_id: &'a Option<String>,
         partition_key: &'a Option<String>,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        partition_cross_site: bool,
     }
     #[derive(Serialize)]
     struct Context<'a> {
@@ -868,6 +870,7 @@ pub(super) fn request_context_fingerprint(request: &AddRequest) -> Result<String
                 host_only: cookie.host_only,
                 store_id: &cookie.store_id,
                 partition_key: &cookie.partition_key,
+                partition_cross_site: cookie.partition_cross_site,
             })
             .collect(),
     };

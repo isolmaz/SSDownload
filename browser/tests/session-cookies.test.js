@@ -23,6 +23,21 @@ async function openAllowed(firefox, { page = PAGE, frames = [] } = {}) {
   await h.click(h.entry("Allow session cookies for this site"));
   return h;
 }
+const EMBED = "https://player.example/embed";
+const partitions = request => (request.session_cookies || []).map(cookie => [cookie.name, cookie.partition_cross_site]).sort();
+// A page with frames. Every host has a cookie of each SameSite kind and one in either partition of the page.
+async function openEmbedded(firefox, frames, capabilities) {
+  const h = await openBrowser({ firefox, tabs: [{ id: 7, url: PAGE, title: "Film", frames }] });
+  h.desktop.capabilities = capabilities;
+  await h.advance(61000);
+  for (const domain of ["player.example", "site.example", "media.example"]) {
+    const cookie = { value: "v", domain, path: "/", secure: true, httpOnly: true, hostOnly: true, storeId: firefox ? "firefox-default" : "0" };
+    for (const [name, sameSite] of Object.entries(KINDS)) h.cookies.push({ ...cookie, name, sameSite });
+    for (const hasCrossSiteAncestor of [true, false]) h.cookies.push({ ...cookie, name: hasCrossSiteAncestor ? "framed" : "first-party", sameSite: "no_restriction",
+      partitionKey: { topLevelSite: "https://site.example", hasCrossSiteAncestor } });
+  }
+  return h;
+}
 async function handOver(h, url, { frame = 0, ...fields } = {}) {
   await h.scan({ frame, players: [{ id: "1", title: "Film", urls: [url], active: true, ...fields }], sources: [{ url, contentType: "video/mp4", playerId: "1" }] });
   await h.tile("1", { frame });
@@ -55,24 +70,37 @@ for (const firefox of [false, true]) {
     assert.equal(named(framed).includes("strict"), false, "the frame of another site opens the link");
   });
 
-  test(`${browser}: an allowed player of another site gets what its frame's requests carry`, async () => {
-    const embed = "https://player.example/embed";
-    const h = await openBrowser({ firefox, tabs: [{ id: 7, url: PAGE, title: "Film", frames: [{ frameId: 3, url: embed }] }] });
-    for (const domain of ["player.example", "site.example", "media.example"]) {
-      const cookie = { value: "v", domain, path: "/", secure: true, httpOnly: true, hostOnly: true, storeId: firefox ? "firefox-default" : "0" };
-      for (const [name, sameSite] of Object.entries(KINDS)) h.cookies.push({ ...cookie, name, sameSite });
-      for (const hasCrossSiteAncestor of [true, false]) h.cookies.push({ ...cookie, name: `partitioned-${hasCrossSiteAncestor}`, sameSite: "no_restriction",
-        partitionKey: { topLevelSite: "https://site.example", hasCrossSiteAncestor } });
-    }
+  // The page around the frame makes every request of it one to another site, also those to its own site and to the page's.
+  // In Firefox each of them is made in the frame's partition only.
+  for (const [app, capabilities, expected] of [
+    ["an app that knows such partitions", { cross_site_partitions: true }, firefox ? [["framed", true]] : [["framed", true], ["none", undefined]]],
+    ["an older app", {}, firefox ? [] : [["none", undefined]]]
+  ]) test(`${browser}: an allowed player of another site gets what its frame's requests carry, for ${app}`, async () => {
+    const h = await openEmbedded(firefox, [{ frameId: 3, url: EMBED }], capabilities);
     await h.scan({ frame: 3, players: [{ id: "1", title: "Film", urls: ["https://player.example/film.mp4"], active: true }] });
     await h.advance(1000);
-    await h.click(h.entry("Allow session cookies for player.example"), { frameId: 3, frameUrl: embed });
-    // The page around the frame makes every request of it one to another site, also those to its own site and to the page's.
+    await h.click(h.entry("Allow session cookies for player.example"), { frameId: 3, frameUrl: EMBED });
     for (const host of ["player.example", "site.example", "media.example"]) {
       const request = await handOver(h, `https://${host}/film.mp4`, { frame: 3 });
-      assert.deepEqual((request.session_cookies || []).map(cookie => [cookie.name, cookie.domain, cookie.partition_key]), firefox ? [] : [["none", host, null]], host);
-      assert.equal(h.calls("browser_media").at(-1).session_consent, !firefox, host);
+      assert.deepEqual(partitions(request), expected, host);
+      assert.ok((request.session_cookies || []).every(cookie => cookie.domain === host && cookie.partition_key === (cookie.partition_cross_site ? "https://site.example" : null)), host);
+      assert.equal(h.calls("browser_media").at(-1).session_consent, expected.length > 0, host);
     }
+  });
+
+  test(`${browser}: a frame of the page's own site inside another site's frame has that frame's partition`, async () => {
+    const h = await openEmbedded(firefox, [{ frameId: 3, url: EMBED }, { frameId: 4, parentFrameId: 3, url: "https://site.example/inner" }], { cross_site_partitions: true });
+    await h.click(h.entry("Allow session cookies for this site"));
+    assert.deepEqual(partitions(await handOver(h, "https://site.example/film.mp4", { frame: 4 })), firefox ? [["framed", true]] : [["framed", true], ["none", undefined]]);
+    assert.deepEqual(partitions(await handOver(h, "https://site.example/film.mp4")), [["first-party", undefined], ...ALL.map(name => [name, undefined])].sort());
+  });
+
+  test(`${browser}: a cookie with a partitioned and an ordinary value goes over with the ordinary one`, async () => {
+    const h = await openEmbedded(firefox, [], { cross_site_partitions: true });
+    await h.click(h.entry("Allow session cookies for this site"));
+    h.cookies.push({ ...h.cookies.find(({ name, domain }) => name === "first-party" && domain === "site.example"), name: "lax", value: "partitioned" });
+    const request = await handOver(h, "https://site.example/film.mp4");
+    assert.deepEqual(request.session_cookies.filter(({ name }) => name === "lax").map(({ value, partition_key }) => [value, partition_key]), [["v", null]]);
   });
 
   test(`${browser}: a sandboxed frame gets no cookies of the page around it`, async () => {
@@ -95,6 +123,14 @@ for (const firefox of [false, true]) {
     assert.equal(new Set(named(request)).size, 25);
   });
 }
+
+test("in Firefox a frame below one of no known site gets no partitioned cookie", async () => {
+  const h = await openEmbedded(true, [{ frameId: 3, url: "data:text/html,player" }, { frameId: 4, parentFrameId: 3, url: EMBED }], { cross_site_partitions: true });
+  await h.scan({ frame: 4, players: [{ id: "1", title: "Film", urls: ["https://player.example/film.mp4"], active: true }] });
+  await h.advance(1000);
+  await h.click(h.entry("Allow session cookies for player.example"), { frameId: 4, frameUrl: EMBED });
+  assert.deepEqual(partitions(await handOver(h, "https://player.example/film.mp4", { frame: 4 })), []);
+});
 
 test("a handover says that it carries cookies when only a subtitle needs them", async () => {
   const h = await openAllowed(true);

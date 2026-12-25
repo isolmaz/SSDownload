@@ -1053,7 +1053,7 @@ function validateCapabilities(response) {
     .filter(job=>job && typeof job.id==="string" && job.id)
     .map(job=>({id:job.id.slice(0,128),title:String(job.title||"").slice(0,180),pageUrl:safeUrl(job.page_url||"")?.href||null}))
     .slice(0,32);
-  return {status:"ready",protocol:2,capabilityVersion:3,siteEntries:value.site_entries===true,browserTakeover:value.browser_takeover===true,addStatus:value.add_status===true,pageLinks:value.page_links===true,
+  return {status:"ready",protocol:2,capabilityVersion:3,siteEntries:value.site_entries===true,browserTakeover:value.browser_takeover===true,addStatus:value.add_status===true,pageLinks:value.page_links===true,crossSitePartitions:value.cross_site_partitions===true,
     usageModes:{video:modes.video,file:modes.file,audio:modes.audio},
     sourceRefreshJobs,onboardingVersion:Number(value.onboarding_version)||0,settingsRevision:Number(value.settings_revision)||0,
     completedJobs:Number.isInteger(value.completed_jobs)?value.completed_jobs:null,checkedAt:Date.now(),error:null};
@@ -1254,19 +1254,23 @@ function frameAddress(url) {
   return /^about:(blank|srcdoc)([?#]|$)/i.test(String(url)) ? "inherit" : url;
 }
 // Firefox has no cookies.getPartitionKey. A frame whose ancestors are all same-site with the
-// top document has no cross-site ancestor; any other frame may have one, so it is reported as
-// one and gets no cookie of its partition.
+// top document has no cross-site ancestor. A frame below a document of no known site, or below
+// none of the tab's, may have one: it counts as one, and its partition stays unknown.
 async function firefoxFramePartition(tabId, frameId, storeId) {
   if (typeof api.webNavigation?.getAllFrames !== "function") throw new Error(t("partitionedScopeUnverifiable"));
   const frames = new Map((await invoke(api.webNavigation, "getAllFrames", { tabId }) || []).map(frame => [frame.frameId, frame]));
   const top = safeUrl(frames.get(0)?.url)?.origin;
-  let frame = frames.get(frameId), steps = 0;
+  let frame = frames.get(frameId), steps = 0, crossSite = false, known = true;
   while (top && frame && frame.frameId !== 0 && steps++ < frames.size) {
     const address = frameAddress(frame.url);
-    if (address !== "inherit" && !await firefoxSameSite(address, top, storeId)) break;
+    if (address !== "inherit") {
+      known &&= Boolean(safeUrl(address));
+      crossSite ||= !await firefoxSameSite(address, top, storeId);
+    }
     frame = frames.get(frame.parentFrameId);
   }
-  return { topLevelSite: top || null, hasCrossSiteAncestor: !top || frame?.frameId !== 0 };
+  known &&= frame?.frameId === 0;
+  return { topLevelSite: top || null, hasCrossSiteAncestor: crossSite || !known, known };
 }
 function sameOrParentHost(host, parent) {
   return host === parent || host.endsWith(`.${parent}`);
@@ -1275,10 +1279,11 @@ function sameOrParentHost(host, parent) {
 // which it does not otherwise expose: a returned key is in the frame's partition when its site
 // is the top host or a parent of it. Firefox sets hasCrossSiteAncestor on every partitioned
 // cookie of a host cross-site to that site, which a first-party frame still sends; on a
-// same-site host it marks a cookie of a cross-site embed, which this frame never sends.
+// same-site host it marks a cookie of a cross-site embed, which only such a frame sends.
 function inFirefoxPartition(cookie, partition) {
   const key = cookie.partitionKey, site = safeUrl(partitionSite(key)), top = safeUrl(partition?.topLevelSite);
   if (!site || !top || site.protocol !== top.protocol || !sameOrParentHost(top.hostname, site.hostname)) return false;
+  if (partition.hasCrossSiteAncestor) return Boolean(key.hasCrossSiteAncestor);
   return !key.hasCrossSiteAncestor || !sameOrParentHost(String(cookie.domain || "").replace(/^\./, "").toLowerCase(), site.hostname);
 }
 function hasSessionConsent(scopes, site, storeId) {
@@ -1404,7 +1409,7 @@ async function sessionMetadata(tabId, item) {
   } else if (isFirefoxRuntime) {
     partition = await firefoxFramePartition(tabId, frameId, storeId);
     // Firefox rejects hasCrossSiteAncestor:false for a URL cross-site to topLevelSite.
-    query = { topLevelSite: partition.topLevelSite };
+    query = { topLevelSite: partition.topLevelSite, ...(partition.hasCrossSiteAncestor ? { hasCrossSiteAncestor: true } : {}) };
     inPartition = cookie => inFirefoxPartition(cookie, partition);
     sameSite = url => firefoxSameSite(url, partition.topLevelSite, storeId);
   } else {
@@ -1412,9 +1417,10 @@ async function sessionMetadata(tabId, item) {
   }
   if (!partitionSite(partition)) throw new Error(t("partitionScopeUntransferable"));
   // Every request of a frame with a cross-site ancestor is one to another site, also to its own
-  // host or the tab's. The cookies of its partition stay in the browser: the app's partition key
-  // cannot say that there is such an ancestor.
+  // host or the tab's. Its partition is not the top document's own, which an app has to be told
+  // (`partition_cross_site`): one that does not know the field refuses such a cookie.
   const embedded = Boolean(partition.hasCrossSiteAncestor);
+  const readsPartition = !embedded || (!link && partition.known !== false && capabilityState.crossSitePartitions === true);
   const opener = link ? item.openedBy : item.pageUrl;
   const fromSite = !link && !safeUrl(opener) || await sameSite(opener);
   const cookies = new Map();
@@ -1424,13 +1430,18 @@ async function sessionMetadata(tabId, item) {
     // Total Cookie Protection keeps a host's unpartitioned cookies out of requests a page of
     // another site makes; such a target gets only the partition's cookies.
     const ordinary = own || link || !isFirefoxRuntime ? await invoke(api.cookies, "getAll", { url: target, storeId }) : [];
-    const partitioned = !embedded && (own || !link) ? await invoke(api.cookies, "getAll", { url: target, storeId, partitionKey: query }) : [];
+    const partitioned = readsPartition && (own || !link) ? await invoke(api.cookies, "getAll", { url: target, storeId, partitionKey: query }) : [];
     // Only the partitioned query's partitioned cookies count, so whether an unpartitioned cookie
     // travels is decided by the ordinary query alone.
     for (const cookie of [...ordinary, ...partitioned.filter(cookie => cookie?.partitionKey)]) {
       if (cookie?.storeId !== storeId || !cookieMatchesTarget(cookie, target)) continue;
       if (cookie.partitionKey && !inPartition(cookie) || !sent(cookie)) continue;
       const value = scopedCookie(cookie, storeId, cookie.partitionKey ? partitionSite(cookie.partitionKey) : null);
+      if (cookie.partitionKey) {
+        // The app holds one value of a cookie.
+        if (cookies.has(cookieKey({ ...value, partition_key: null }))) continue;
+        if (embedded) value.partition_cross_site = true;
+      }
       cookies.set(cookieKey(value), value);
       if (cookies.size > 500) throw new Error(t("cookieLimit"));
     }

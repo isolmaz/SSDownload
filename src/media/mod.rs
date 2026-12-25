@@ -5046,6 +5046,58 @@ segment.ts
     }
 
     #[test]
+    fn a_partition_with_a_cross_site_ancestor_is_another_one_than_the_sites_own() {
+        let own: ScopedCookie = serde_json::from_value(serde_json::json!({
+            "name": "sid", "value": "private", "domain": "player.test", "path": "/",
+            "store_id": "profile-1", "partition_key": "https://example.test",
+        }))
+        .unwrap();
+        let framed: ScopedCookie = serde_json::from_value(serde_json::json!({
+            "name": "framed", "value": "private", "domain": "player.test", "path": "/",
+            "store_id": "profile-1", "partition_key": "https://example.test",
+            "partition_cross_site": true,
+        }))
+        .unwrap();
+        // The frame is another site's, or the top page's own site inside one.
+        for page in ["https://player.test/embed", "https://example.test/inner"] {
+            assert!(validate_scoped_cookies(std::slice::from_ref(&framed), Some(page)).is_ok());
+        }
+        assert!(validate_scoped_cookies(std::slice::from_ref(&framed), None).is_err());
+        assert!(validate_scoped_cookies(
+            std::slice::from_ref(&own),
+            Some("https://player.test/embed")
+        )
+        .is_err());
+        assert!(validate_scoped_cookies(
+            &[own.clone(), framed.clone()],
+            Some("https://example.test/inner")
+        )
+        .is_err());
+
+        let with = |cookie: &ScopedCookie| AddRequest {
+            session_cookies: vec![cookie.clone()],
+            ..Default::default()
+        };
+        let mut first_party = framed.clone();
+        first_party.partition_cross_site = false;
+        assert_ne!(
+            request_context_fingerprint(&with(&framed)).unwrap(),
+            request_context_fingerprint(&with(&first_party)).unwrap()
+        );
+        // Stored fingerprints were made from exactly these fields.
+        assert_eq!(
+            request_context_fingerprint(&with(&own)).unwrap(),
+            sha256_bytes(
+                br#"{"headers":{},"referer":null,"cookies":[{"name":"sid","domain":"player.test","path":"/","secure":false,"host_only":false,"store_id":"profile-1","partition_key":"https://example.test"}]}"#
+            )
+        );
+        assert!(serde_json::to_value(&own)
+            .unwrap()
+            .get("partition_cross_site")
+            .is_none());
+    }
+
+    #[test]
     fn fingerprints_separate_access_refresh_from_track_identity() {
         let mut request = AddRequest {
             url: "https://cdn.test/master.m3u8?signature=one".into(),
