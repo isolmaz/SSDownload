@@ -4302,7 +4302,7 @@ unsafe fn main_command(ui: &mut MainUi, id: i32, notify_code: u16) {
         ID_FINISH_RECORDING => {
             let ids: Vec<String> = selected_jobs(ui)
                 .iter()
-                .filter(|job| recording_live(job))
+                .filter(|job| recording_finishable(job))
                 .map(|job| job.id.clone())
                 .collect();
             for id in ids {
@@ -6131,9 +6131,15 @@ fn source_refresh_available(job: &Job) -> bool {
         && has_page
         && matches!(job.state, JobState::AwaitingSource | JobState::Failed)
 }
-/// A running download that records a live stream, which can be finished and kept now.
-fn recording_live(job: &Job) -> bool {
-    job.live && job.remove_requested.is_none() && job.state == JobState::Downloading
+/// Whether `job` can hold a live recording that is not finished: what it recorded can be kept now,
+/// whether it runs or not.
+fn recording_finishable(job: &Job) -> bool {
+    job.live
+        && job.remove_requested.is_none()
+        && !matches!(
+            job.state,
+            JobState::Processing | JobState::Completed | JobState::Cancelled
+        )
 }
 /// Whether Start now changes anything for `job`: a running one has started, and the others have
 /// nothing to start or wait for a new address or a browser.
@@ -6251,7 +6257,7 @@ unsafe fn update_details(ui: &MainUi) {
         ),
         (
             ID_FINISH_RECORDING,
-            jobs.iter().any(|job| recording_live(job)),
+            jobs.iter().any(|job| recording_finishable(job)),
         ),
         (ID_CHANGE_FOLDER, jobs.iter().any(|job| movable(job))),
     ] {
@@ -7019,7 +7025,7 @@ unsafe fn classic_job_menu(ui: &MainUi, menu: HMENU, jobs: &[&Job]) -> Option<St
                 },
             );
         }
-        if recording_live(job) {
+        if recording_finishable(job) {
             append(
                 menu,
                 ID_FINISH_RECORDING,
@@ -7289,7 +7295,7 @@ unsafe fn modern_job_menu(
                 crate::i18n::ui("Hemen başlat", "Start now"),
             );
         }
-        if recording_live(job) {
+        if recording_finishable(job) {
             append(
                 menu,
                 ID_FINISH_RECORDING,

@@ -136,6 +136,11 @@ impl LiveRun {
         Some(run)
     }
 
+    /// Whether this version has recorded in the work folder.
+    pub(super) fn is_recorded(workspace: &Path) -> bool {
+        workspace.join(LIVE_RUN_FILE).exists()
+    }
+
     /// The entries the last live run recorded.
     pub(super) fn recorded_entries(workspace: &Path) -> BTreeSet<String> {
         Self::read(workspace).map_or_else(BTreeSet::new, |run| run.entries)

@@ -6693,3 +6693,97 @@ fn a_recording_whose_publication_was_cut_off_loses_no_part() {
     contents.sort();
     assert_eq!(contents, ["first", "second"]);
 }
+
+/// The job is started for its last recording by the user, who paused it or saw it fail. The tool is
+/// not asked for anything.
+fn finish_scripted(
+    (scripted, request, output): &(ScriptedTools, AddRequest, PathBuf),
+) -> Result<TransferResult> {
+    let control = TransferControl::default();
+    control.mark_live();
+    control.finish_recording_for_user();
+    let asked = scripted.calls().len();
+    let result = download_with(
+        |_| Ok(scripted.tools.clone()),
+        request,
+        output,
+        &control,
+        &NetworkGovernor::new(2),
+        &mut |_| {},
+        "job-1",
+    );
+    assert_eq!(scripted.calls().len(), asked, "the source is asked");
+    result
+}
+
+#[test]
+fn a_playlist_that_does_not_run_is_finished_without_its_page() {
+    let unreachable = ">&2 echo ERROR: [site] list: Unable to download webpage: \
+                       Failed to resolve host name\r\nexit /b 1\r\n";
+    let waiting = "ping -n 30 127.0.0.1 > nul\r\nexit /b 1\r\n";
+    for paused in [false, true] {
+        let answer = if paused { waiting } else { unreachable };
+        let job = recorded_playlist(&vec![answer.to_owned(); 12]);
+        let (scripted, request, output) = &job;
+        let workspace = OutputPlan::new(output, request, None).unwrap().workspace;
+        fs::write(workspace.join("001 - Entry.mp4"), "finished").unwrap();
+        let control = TransferControl::default();
+        let ended = thread::scope(|scope| {
+            if paused {
+                scope.spawn(|| {
+                    let until = Instant::now() + Duration::from_secs(20);
+                    while scripted.calls().is_empty() && Instant::now() < until {
+                        thread::sleep(Duration::from_millis(20));
+                    }
+                    control.pause();
+                });
+            }
+            download_with(
+                |_| Ok(scripted.tools.clone()),
+                request,
+                output,
+                &control,
+                &NetworkGovernor::new(2),
+                &mut |_| {},
+                "job-1",
+            )
+        });
+        assert!(ended.is_err());
+        assert!(control.is_live(), "the user is not offered to finish it");
+
+        let result = finish_scripted(&job).unwrap_or_else(|error| panic!("{error:#}"));
+
+        let text = |name: &str| fs::read_to_string(result.path.join(name)).unwrap();
+        assert_eq!(text("001 - Entry.mp4"), "finished");
+        assert!(text("002 - Entry.mp4") == unreadable_recording());
+    }
+}
+
+/// Version 1.12.1 kept no record of what it recorded.
+#[test]
+fn a_playlist_of_an_earlier_version_is_finished_with_all_that_can_be_a_recording() {
+    let start = |files: &[&str]| {
+        let scripted = ScriptedTools::new(&[]);
+        let request = AddRequest {
+            playlist: true,
+            ..hls_request()
+        };
+        let output = scripted.root.join("list");
+        let workspace = OutputPlan::new(&output, &request, None).unwrap().workspace;
+        for name in files {
+            fs::write(workspace.join(name), unreadable_recording()).unwrap();
+        }
+        let job = (scripted, request, output);
+        (finish_scripted(&job), job)
+    };
+
+    let (result, _job) = start(&["001 - Entry.mp4", "002 - Channel.mp4.part"]);
+    let result = result.unwrap_or_else(|error| panic!("{error:#}"));
+    let names = file_names(&result.path).unwrap();
+    assert_eq!(names.len(), 2, "{names:?}");
+    assert!(names[1].starts_with("002 - Channel"), "{names:?}");
+
+    let (nothing, _job) = start(&[]);
+    let error = format!("{:#}", nothing.unwrap_err());
+    assert!(error.contains("henüz kaydedilmiş bir bölüm yok"), "{error}");
+}

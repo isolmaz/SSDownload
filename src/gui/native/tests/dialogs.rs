@@ -1282,3 +1282,29 @@ fn an_alert_gets_the_frame_of_its_own_scale() {
         assert!(frame(192) > frame(96) + 20);
     }
 }
+
+#[test]
+fn a_recording_can_be_finished_until_it_is_being_saved_or_complete() {
+    for (state, offered) in [
+        (JobState::Queued, true),
+        (JobState::Scheduled, true),
+        (JobState::Connecting, true),
+        (JobState::Downloading, true),
+        (JobState::Processing, false),
+        (JobState::Paused, true),
+        (JobState::AwaitingSource, true),
+        (JobState::Completed, false),
+        (JobState::Failed, true),
+        (JobState::Cancelled, false),
+    ] {
+        let live = Job {
+            live: true,
+            ..job("recording", state, 0)
+        };
+        assert_eq!(recording_finishable(&live), offered, "{state:?}");
+        assert!(
+            !recording_finishable(&job("download", state, 0)),
+            "{state:?}"
+        );
+    }
+}

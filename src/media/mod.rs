@@ -547,8 +547,18 @@ fn download_with(
     };
     let mut reconnects = Reconnects::default();
     loop {
-        if let Some(result) = attempt(&job, &mut reconnects, progress)? {
-            return Ok(result);
+        match attempt(&job, &mut reconnects, progress) {
+            Ok(Some(result)) => return Ok(result),
+            Ok(None) => {}
+            Err(error) => {
+                // A playlist can hold a recording while it downloads other entries. The user can
+                // finish it wherever the job stops.
+                if LiveRun::earlier(output, request.playlist, false).is_ok_and(|run| run.is_some())
+                {
+                    control.mark_live();
+                }
+                return Err(error);
+            }
         }
     }
 }
@@ -581,13 +591,14 @@ fn attempt(
     refuse_when_stopped(control)?;
     let was_live = control.is_live();
     let earlier = LiveRun::earlier(output, request.playlist, was_live)?;
+    let nothing = LiveRun::default();
+    let last = earlier.as_ref().map(|(run, _)| run);
+    let last = last.or(control.finish_requested().then_some(&nothing));
+    if let Some(run) = last.filter(|_| reconnects.given_up || control.finish_requested()) {
+        return publish_recording(job, run, reconnects, progress).map(Some);
+    }
     // A playlist has other entries that are still to be downloaded.
     let alone = earlier.as_ref().filter(|_| !request.playlist);
-    if let Some((run, _)) = &earlier {
-        if reconnects.given_up || (alone.is_some() && control.finish_requested()) {
-            return publish_recording(job, run, reconnects, progress).map(Some);
-        }
-    }
     let earlier_bytes = alone.map_or(0, |(_, bytes)| *bytes);
 
     let effective_referer = request.referer.as_deref();
@@ -667,7 +678,9 @@ fn attempt(
                     return publish_recording(job, run, reconnects, progress).map(Some);
                 }
                 // What a playlist still offers is downloaded once its page can be reached again.
-                let wait = |error: &anyhow::Error| alone.is_some() || source_is_gone(error);
+                let wait = |error: &anyhow::Error| {
+                    alone.is_some() || control.finish_requested() || source_is_gone(error)
+                };
                 if inspected.as_ref().err().is_some_and(wait) && !control.stop_requested() {
                     reconnects.wait(Duration::ZERO, control, progress, *bytes);
                     return Ok(None);
@@ -1361,7 +1374,11 @@ fn publish_recording(
     job.control.mark_live();
     let plan = OutputPlan::new(job.output, job.request, None)?;
     let playlist = job.request.playlist;
+    let recorded = LiveRun::is_recorded(&plan.workspace);
     run.adopt(&plan.workspace, playlist)?;
+    if playlist && !recorded {
+        keep_unexplained_parts(&plan.workspace)?;
+    }
     progress(processing_recording(recorded_bytes(
         &plan.workspace,
         playlist,
