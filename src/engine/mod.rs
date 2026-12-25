@@ -4523,6 +4523,9 @@ impl Actor {
         let generation = self.next_generation;
         self.next_generation = self.next_generation.wrapping_add(1).max(1);
         let control = TransferControl::default();
+        if job.live {
+            control.mark_live();
+        }
         #[cfg(test)]
         if tests::pretends_live(id) {
             control.mark_live();

@@ -574,7 +574,7 @@ fn attempt(
         id: job_id,
     } = *job;
     refuse_when_stopped(control)?;
-    let earlier = LiveRun::earlier(output, request.playlist)?;
+    let earlier = LiveRun::earlier(output, request.playlist, control.is_live())?;
     // A playlist has other entries that are still to be downloaded.
     let alone = earlier.as_ref().filter(|_| !request.playlist);
     if let Some((run, _)) = alone {
@@ -718,6 +718,8 @@ fn attempt(
                 crate::error_codes::MED_009
             )),
         );
+    } else {
+        control.unmark_live();
     }
     // A live source has no end the app can predict: say so on every progress update instead of
     // the plain "Downloading media" that would read as a stuck download.
@@ -758,10 +760,13 @@ fn attempt(
     if let Some(pinned) = source_capture.pinned.as_ref() {
         output_plan.install_pinned_source(pinned)?;
     }
-    let ended = match &mut live_run {
-        Some(run) if request.playlist => run.end_recordings(&output_plan.workspace)?,
-        Some(_) => BTreeSet::new(),
-        None => {
+    let ended = match (&mut live_run, &earlier) {
+        (Some(run), Some((last, _))) if request.playlist => {
+            last.adopt(&output_plan.workspace, true)?;
+            run.end_recordings(&output_plan.workspace)?
+        }
+        (Some(_), _) => BTreeSet::new(),
+        (None, _) => {
             LiveRun::forget(&output_plan.workspace);
             BTreeSet::new()
         }
@@ -1295,6 +1300,7 @@ fn publish_recording(
     job.control.mark_live();
     let plan = OutputPlan::new(job.output, job.request, None)?;
     let playlist = job.request.playlist;
+    run.adopt(&plan.workspace, playlist)?;
     progress(processing_recording(recorded_bytes(
         &plan.workspace,
         playlist,

@@ -1244,7 +1244,8 @@ pub struct TransferResult {
 pub struct TransferControl {
     state: Arc<AtomicU8>,
     speed_limit: Arc<AtomicU64>,
-    /// The transfer records a live stream, set by the media download for the engine.
+    /// The transfer records a live stream, set by the media download for the engine. Set from the
+    /// start for a job whose last run recorded one.
     live: Arc<AtomicBool>,
     /// End a live recording now and keep what was recorded. Kept apart from the stop state,
     /// which would also stop the verification that runs on the kept file.
@@ -1287,6 +1288,10 @@ impl TransferControl {
     }
     pub fn mark_live(&self) {
         self.live.store(true, Ordering::Release);
+    }
+    /// The source of a job that has recorded a live stream is not live any more.
+    pub fn unmark_live(&self) {
+        self.live.store(false, Ordering::Release);
     }
     pub fn is_live(&self) -> bool {
         self.live.load(Ordering::Acquire)

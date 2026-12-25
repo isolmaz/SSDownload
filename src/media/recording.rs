@@ -113,9 +113,45 @@ impl LiveRun {
         let _ = fs::remove_file(workspace.join(LIVE_RUN_FILE));
     }
 
+    /// The last run of a job that recorded a live stream with version 1.12.1 or an older one, which
+    /// kept no record of it. Of a playlist only an MPEG-TS file is sure to be a recording.
+    fn unrecorded(workspace: &Path, playlist: bool) -> Result<Option<Self>> {
+        if workspace.join(MEDIA_SOURCE_FILE).exists() {
+            return Ok(None);
+        }
+        let mut files = recorded_files(workspace, playlist)?;
+        if playlist {
+            files.retain(|name| is_part(name) && is_mpeg_ts(&workspace.join(name)));
+        }
+        let entries = files.iter().map(|name| entry_of(name).to_owned());
+        let run = Self {
+            info: MediaInfo {
+                is_live: true,
+                ..MediaInfo::default()
+            },
+            from_start: left_an_index(workspace),
+            entries: entries.collect(),
+            ..Self::default()
+        };
+        Ok((!run.entries.is_empty()).then_some(run))
+    }
+
+    /// Sets aside what `unrecorded` found, whose files can hold the same recording twice.
+    pub(super) fn adopt(&self, workspace: &Path, playlist: bool) -> Result<()> {
+        match Self::read(workspace) {
+            Some(_) => Ok(()),
+            None => self.start(workspace, playlist),
+        }
+    }
+
     /// The last live run that left something in the work folder of `output` and the size of
-    /// everything recorded there.
-    pub(super) fn earlier(output: &Path, playlist: bool) -> Result<Option<(Self, u64)>> {
+    /// everything recorded there. `was_live` says that the job is known to have recorded a live
+    /// stream when it last ran.
+    pub(super) fn earlier(
+        output: &Path,
+        playlist: bool,
+        was_live: bool,
+    ) -> Result<Option<(Self, u64)>> {
         let owner = crate::output::identity(output)?;
         let workspace = workspace_path(output, &owner);
         if !workspace.exists() {
@@ -123,8 +159,11 @@ impl LiveRun {
         }
         verify_workspace(&workspace, &owner)?;
         let bytes = recorded_bytes(&workspace, playlist);
-        let run = Self::read(&workspace).filter(|_| bytes > 0);
-        Ok(run.map(|run| (run, bytes)))
+        let run = match Self::read(&workspace) {
+            None if was_live => Self::unrecorded(&workspace, playlist)?,
+            run => run,
+        };
+        Ok(run.filter(|_| bytes > 0).map(|run| (run, bytes)))
     }
 
     /// Adds the playlist entries that earlier runs recorded and the source does not offer live any
@@ -149,10 +188,8 @@ impl LiveRun {
 
     /// Prepares the work folder for this run: sets aside what the run before it recorded.
     pub(super) fn start(&self, workspace: &Path, playlist: bool) -> Result<()> {
-        // A version that kept no record left the index of a run from the beginning.
         let earlier = Self::read(workspace).unwrap_or_else(|| Self {
-            from_start: file_names(workspace)
-                .is_ok_and(|names| names.iter().any(|name| name.ends_with(".ytdl"))),
+            from_start: left_an_index(workspace),
             ..self.clone()
         });
         set_aside(workspace, playlist, &earlier)?;
@@ -160,7 +197,7 @@ impl LiveRun {
     }
 }
 
-fn file_names(workspace: &Path) -> Result<Vec<String>> {
+pub(super) fn file_names(workspace: &Path) -> Result<Vec<String>> {
     let mut names = Vec::new();
     for entry in fs::read_dir(workspace)? {
         if let Ok(name) = entry?.file_name().into_string() {
@@ -169,6 +206,12 @@ fn file_names(workspace: &Path) -> Result<Vec<String>> {
     }
     names.sort();
     Ok(names)
+}
+
+/// Whether a run that kept no record was one from the beginning of the stream: only the tool's own
+/// downloader makes such a run, and it leaves an index.
+fn left_an_index(workspace: &Path) -> bool {
+    file_names(workspace).is_ok_and(|names| names.iter().any(|name| name.ends_with(".ytdl")))
 }
 
 /// The number a playlist entry's files start with; empty for the files of any other job.

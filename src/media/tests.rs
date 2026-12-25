@@ -1931,6 +1931,7 @@ fn a_source_that_can_be_recorded_only_now_starts_the_unfinished_files_over() {
         ("media.native-video.part", "segments"),
         ("media.native-video.part.next", "3 8"),
         ("media.f2.m4a.part", "fragments"),
+        ("media.f2.m4a.ytdl", "the index of the tool"),
         ("media.f1.mp4", "a finished stream"),
     ] {
         fs::write(workspace.join(name), content).unwrap();
