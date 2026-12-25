@@ -1876,5 +1876,6 @@
   "The user name has changed; enter its password too.": "El nombre de usuario ha cambiado; introduzca también su contraseña.",
   "The proxy address or user name has changed; enter its password too.": "La dirección del proxy o el nombre de usuario ha cambiado; introduzca también la contraseña.",
   "The app cannot prove that this is the file it downloaded, so it was not deleted; you can delete it yourself": "La aplicación no puede demostrar que este es el archivo que descargó, por eso no se eliminó; puede eliminarlo usted mismo",
-  "The media components folder cannot be used, so the download was not started": "No se puede usar la carpeta de componentes multimedia, por lo que no se inició la descarga"
+  "The media components folder cannot be used, so the download was not started": "No se puede usar la carpeta de componentes multimedia, por lo que no se inició la descarga",
+  "The file could not be read because of an unexpected error.": "No se pudo leer el archivo por un error inesperado."
 }

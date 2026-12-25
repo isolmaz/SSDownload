@@ -603,6 +603,32 @@ fn a_list_that_is_read_while_a_dialog_is_open_is_offered_after_it() {
     });
 }
 
+#[test]
+fn a_list_whose_worker_panics_ends_in_a_message() {
+    in_each_theme(|window| unsafe {
+        let told = Rc::new(RefCell::new(Vec::new()));
+        let read = told.clone();
+        let shown = when_shown(CLASS_ALERT, move |alert| {
+            *read.borrow_mut() = [alert, GetDlgItem(alert, ALERT_BODY_ID)]
+                .map(|part| text(part))
+                .to_vec();
+            DestroyWindow(alert);
+        });
+        offer_links(window.hwnd, "Import list", || {
+            panic!("the worker of a test")
+        });
+        run_until("the message is shown", || shown.get());
+        // The worker writes in the language of the app, not in the one of this thread.
+        let failed = std::thread::spawn(|| {
+            crate::i18n::ui(
+                "Dosya beklenmeyen bir hata nedeniyle okunamadı.",
+                "The file could not be read because of an unexpected error.",
+            )
+        });
+        assert_eq!(told.take(), ["Import list", failed.join().unwrap()]);
+    });
+}
+
 thread_local! {
     static TEXTS: Cell<usize> = const { Cell::new(0) };
     static COUNTED_PROC: Cell<isize> = const { Cell::new(0) };

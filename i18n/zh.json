@@ -1876,5 +1876,6 @@
   "The user name has changed; enter its password too.": "用户名已更改；请同时输入其密码。",
   "The proxy address or user name has changed; enter its password too.": "代理地址或用户名已更改；请同时输入密码。",
   "The app cannot prove that this is the file it downloaded, so it was not deleted; you can delete it yourself": "应用无法证明这就是它下载的文件，因此未删除；您可以自行删除",
-  "The media components folder cannot be used, so the download was not started": "无法使用媒体组件文件夹，因此未开始下载"
+  "The media components folder cannot be used, so the download was not started": "无法使用媒体组件文件夹，因此未开始下载",
+  "The file could not be read because of an unexpected error.": "因意外错误无法读取文件。"
 }

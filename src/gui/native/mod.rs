@@ -5209,7 +5209,18 @@ unsafe fn offer_links(
     let spawned = std::thread::Builder::new()
         .name("read-list".into())
         .spawn(move || {
-            let links = read();
+            let links = std::panic::catch_unwind(std::panic::AssertUnwindSafe(read))
+                .unwrap_or_else(|panic| {
+                    crate::logging::record(crate::logging::Event::panic(
+                        "gui.list_panic",
+                        panic.as_ref(),
+                    ));
+                    let failed = crate::i18n::ui(
+                        "Dosya beklenmeyen bir hata nedeniyle okunamadı.",
+                        "The file could not be read because of an unexpected error.",
+                    );
+                    Err((failed.to_owned(), MB_ICONERROR))
+                });
             unsafe { post_list(window as HWND, ListRead { title, links }) };
         });
     if let Err(error) = spawned {

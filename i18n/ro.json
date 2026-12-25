@@ -1876,5 +1876,6 @@
   "The user name has changed; enter its password too.": "Numele de utilizator s-a schimbat; introduceți și parola lui.",
   "The proxy address or user name has changed; enter its password too.": "Adresa proxy sau numele de utilizator s-a schimbat; introduceți și parola.",
   "The app cannot prove that this is the file it downloaded, so it was not deleted; you can delete it yourself": "Aplicația nu poate dovedi că acesta este fișierul pe care l-a descărcat, așa că nu a fost șters; îl puteți șterge dumneavoastră",
-  "The media components folder cannot be used, so the download was not started": "Dosarul componentelor media nu poate fi folosit, așa că descărcarea nu a pornit"
+  "The media components folder cannot be used, so the download was not started": "Dosarul componentelor media nu poate fi folosit, așa că descărcarea nu a pornit",
+  "The file could not be read because of an unexpected error.": "Fișierul nu a putut fi citit din cauza unei erori neașteptate."
 }
