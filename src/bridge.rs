@@ -2433,6 +2433,42 @@ mod tests {
         drop(holder);
     }
 
+    /// As many clients as there are workers send a request and never read the answer.
+    #[test]
+    fn clients_that_never_read_their_answer_do_not_silence_the_bridge() {
+        let paths = pipe_test_paths();
+        let app = App::open(paths.clone()).unwrap();
+        start(app.clone()).unwrap();
+        let request = serde_json::to_vec(&WireRequest {
+            version: PROTOCOL_VERSION,
+            action: Some(Action::Status),
+        })
+        .unwrap();
+        let silent: Vec<OwnedHandle> = (0..PIPE_WORKERS)
+            .map(|_| {
+                let pipe = connect_pipe(&paths).unwrap();
+                write_message(pipe.0, &request).unwrap();
+                pipe
+            })
+            .collect();
+
+        let deadline = Instant::now() + 6 * PIPE_IO_TIMEOUT;
+        let answer = loop {
+            match send(&paths, &Action::Status) {
+                Ok(answer) => break Some(answer),
+                Err(_) if Instant::now() < deadline => {}
+                Err(_) => break None,
+            }
+        };
+        assert!(
+            answer.is_some_and(|answer| answer.ok),
+            "every worker waits for a client that does not read"
+        );
+        drop(silent);
+        app.shutdown();
+        std::fs::remove_dir_all(&paths.base_dir).ok();
+    }
+
     #[test]
     fn the_first_pipe_instance_stops_waiting_when_the_name_stays_held() {
         let paths = pipe_test_paths();

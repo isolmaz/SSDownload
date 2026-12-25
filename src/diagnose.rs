@@ -987,4 +987,59 @@ mod tests {
         // Markup that fits is carried verbatim.
         assert_eq!(bounded_markup("<p>kısa</p>"), "<p>kısa</p>");
     }
+
+    #[test]
+    fn the_package_holds_the_newest_logs_of_both_kinds() {
+        let base = std::env::temp_dir().join(format!("ssdownload-kinds-{}", uuid::Uuid::new_v4()));
+        let logs = base.join("logs");
+        std::fs::create_dir_all(&logs).unwrap();
+        // Five days, and the last one was rotated: its archive with the lowest number is the
+        // newest.
+        let days = (22..=26).map(|day| format!("202612{day}"));
+        let archives = (1..=4).map(|index| format!("20261226.{index}"));
+        for part in days.chain(archives) {
+            std::fs::write(logs.join(format!("events-{part}.jsonl")), "{}\n").unwrap();
+            std::fs::write(logs.join(format!("ssdownload-{part}.log")), "line\n").unwrap();
+        }
+
+        let written = package(&AppPaths::new(base.clone()).unwrap(), &[], 24).unwrap();
+        let holds = |name: &str| written.folder.join("logs").join(name).is_file();
+        for name in [
+            "events-20261226.jsonl",
+            "events-20261226.1.jsonl",
+            "ssdownload-20261226.log",
+            "ssdownload-20261226.1.log",
+        ] {
+            assert!(holds(name), "{name} is missing");
+        }
+        for name in ["events-20261222.jsonl", "ssdownload-20261222.log"] {
+            assert!(!holds(name), "{name} is older than what fits");
+        }
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn the_summary_reads_only_the_days_its_window_covers() {
+        let base = std::env::temp_dir().join(format!("ssdownload-days-{}", uuid::Uuid::new_v4()));
+        let logs = base.join("logs");
+        std::fs::create_dir_all(&logs).unwrap();
+        let now = chrono::Local::now();
+        for age in [0, 10] {
+            let written_at = now - chrono::Duration::days(age);
+            std::fs::write(
+                logs.join(format!("events-{}.jsonl", written_at.format("%Y%m%d"))),
+                format!(
+                    "{{\"ts\":\"{}\",\"event\":\"job.done\"}}\n",
+                    written_at.to_rfc3339()
+                ),
+            )
+            .unwrap();
+        }
+        let paths = AppPaths::new(base.clone()).unwrap();
+        let day = summary(&paths, 24).unwrap();
+        assert_eq!((day.files, day.events), (1, 1));
+        let month = summary(&paths, 24 * 30).unwrap();
+        assert_eq!((month.files, month.events), (2, 2));
+        std::fs::remove_dir_all(&base).ok();
+    }
 }

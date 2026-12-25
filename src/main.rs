@@ -1139,4 +1139,146 @@ mod tests {
         );
         instance.release();
     }
+
+    fn scratch_folder() -> PathBuf {
+        let folder = std::env::temp_dir().join(format!("ssdownload-cli-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&folder).unwrap();
+        folder
+    }
+
+    /// The one download a command line adds.
+    fn added(args: &[&str]) -> AddRequest {
+        match parse_action(&argv(args)) {
+            Ok(Some(Action::Add { request })) => request,
+            other => panic!("{args:?}: {other:?}"),
+        }
+    }
+
+    /// Windows PowerShell 5.1 starts a UTF-8 file with a byte order mark and writes UTF-16 with
+    /// `>`.
+    #[test]
+    fn a_json_file_is_read_in_the_encodings_windows_powershell_writes() {
+        let folder = scratch_folder();
+        let json = r#"{"url":"https://files.example/a.zip","filename":"İndirme.zip"}"#;
+        let utf16 = |bytes: fn(u16) -> [u8; 2]| -> Vec<u8> {
+            std::iter::once(0xFEFF)
+                .chain(json.encode_utf16())
+                .flat_map(bytes)
+                .collect()
+        };
+        for (encoding, bytes) in [
+            ("UTF-8", json.as_bytes().to_vec()),
+            (
+                "UTF-8 with a mark",
+                [&b"\xEF\xBB\xBF"[..], json.as_bytes()].concat(),
+            ),
+            ("UTF-16 LE", utf16(u16::to_le_bytes)),
+            ("UTF-16 BE", utf16(u16::to_be_bytes)),
+        ] {
+            let file = folder.join("request.json");
+            std::fs::write(&file, bytes).unwrap();
+            let request = added(&["--request-json", file.to_str().unwrap()]);
+            assert_eq!(
+                request.filename.as_deref(),
+                Some("İndirme.zip"),
+                "{encoding}"
+            );
+        }
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_relative_output_folder_is_the_one_below_the_callers_folder() {
+        let here = std::env::current_dir().unwrap();
+        for (given, expected) in [
+            (r"downloads\new", here.join(r"downloads\new")),
+            (r".\downloads", here.join("downloads")),
+            (r"C:\Files", PathBuf::from(r"C:\Files")),
+        ] {
+            let request = added(&["--add", "https://files.example/a.zip", "--output", given]);
+            assert_eq!(request.directory, Some(expected), "{given}");
+        }
+    }
+
+    #[test]
+    fn an_option_without_its_command_is_refused_instead_of_opening_the_desktop() {
+        for stray in [
+            &["--output", r"C:\Files"][..],
+            &["--playlist"][..],
+            &["--data-dir", r"D:\SSD", "--status-limit", "5"][..],
+        ] {
+            assert!(validate_arguments(&argv(stray)).is_err(), "{stray:?}");
+        }
+        assert!(validate_arguments(&[]).is_ok());
+        for start in [
+            &["--background"][..],
+            &["--data-dir", r"D:\SSD", "--background"][..],
+            &["--debug"][..],
+        ] {
+            assert!(validate_arguments(&argv(start)).is_ok(), "{start:?}");
+        }
+    }
+
+    #[test]
+    fn several_addresses_are_one_add_and_a_second_command_is_still_refused() {
+        let (first, second) = ("https://files.example/a.zip", "https://files.example/b.zip");
+        for add in [
+            &[first][..],
+            &["--add", first, "--add", second][..],
+            &["--add", first, second, "--output", r"C:\Files"][..],
+        ] {
+            assert!(validate_arguments(&argv(add)).is_ok(), "{add:?}");
+        }
+        for refused in [
+            &["--add", first, "--status"][..],
+            &[first, "--pause-all"][..],
+            &["--add", first, "--request-json", "add.json"][..],
+            &["a-word"][..],
+        ] {
+            assert!(validate_arguments(&argv(refused)).is_err(), "{refused:?}");
+        }
+    }
+
+    /// An instance with administrator rights holds a lock that a launch without them may not
+    /// open.
+    #[test]
+    fn a_lock_that_may_not_be_opened_is_explained() {
+        use windows_sys::Win32::{
+            Foundation::LocalFree,
+            Security::{
+                Authorization::{
+                    ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+                },
+                SECURITY_ATTRIBUTES,
+            },
+        };
+        let name = scratch_lock();
+        let deny_everyone = wide("D:(D;;GA;;;WD)");
+        let mut descriptor = std::ptr::null_mut();
+        let converted = unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                deny_everyone.as_ptr(),
+                SDDL_REVISION_1,
+                &mut descriptor,
+                std::ptr::null_mut(),
+            )
+        };
+        assert_ne!(converted, 0);
+        let attributes = SECURITY_ATTRIBUTES {
+            nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: descriptor,
+            bInheritHandle: 0,
+        };
+        let lock = unsafe { CreateMutexW(&attributes, 0, name.as_ptr()) };
+        unsafe { LocalFree(descriptor) };
+        assert!(!lock.is_null());
+        let owner = InstanceGuard(lock);
+
+        let refused = claim_instance(&name)
+            .err()
+            .expect("the lock cannot be opened");
+        // Unit tests run in Turkish.
+        assert!(format!("{refused:#}").contains("yönetici"), "{refused:#}");
+        drop(owner);
+    }
 }

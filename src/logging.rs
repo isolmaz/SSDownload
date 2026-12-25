@@ -1691,6 +1691,65 @@ mod tests {
         fs::remove_dir_all(&dir).ok();
     }
 
+    /// Downloads start in the order they were added, so the first job of a long list writes its
+    /// timeline after the last one's has begun.
+    #[test]
+    fn adding_many_jobs_keeps_the_timeline_of_each() {
+        let dir = temp_dir("many-jobs");
+        let jobs = dir.join("jobs");
+        fs::create_dir_all(&jobs).unwrap();
+        let earlier = std::time::SystemTime::now() - std::time::Duration::from_secs(3_600);
+        for index in 0..50 {
+            let file = File::create(jobs.join(format!("job-earlier-{index}.jsonl"))).unwrap();
+            file.set_modified(earlier).unwrap();
+        }
+        let mut sink = Sink::new(dir.clone());
+        let added = JOB_FILE_KEEP + 100;
+        for index in 0..added {
+            sink.job_line(&format!("many-{index}"), &Event::info("job.add"));
+        }
+        sink.job_line("many-0", &Event::info("job.stage"));
+
+        for index in 0..added {
+            let lines = read_job_timeline(&jobs, &format!("many-{index}"), 10);
+            assert_eq!(lines.len(), if index == 0 { 2 } else { 1 }, "job {index}");
+        }
+        let left = fs::read_dir(&jobs)
+            .unwrap()
+            .flatten()
+            .filter(|entry| entry.file_name().to_string_lossy().contains("earlier"))
+            .count();
+        assert_eq!(left, 0, "the timelines of an earlier session make room");
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_full_file_found_at_the_start_moves_every_archive_one_place() {
+        let dir = temp_dir("open-full");
+        let part = |index: usize| {
+            dir.join(match index {
+                0 => "events-20260101.jsonl".to_owned(),
+                index => format!("events-20260101.{index}.jsonl"),
+            })
+        };
+        for index in 0..3 {
+            fs::write(part(index), format!("part {index} {}\n", "x".repeat(64))).unwrap();
+        }
+        let mut rotating = Rotating::open(&dir, "events-20260101", "jsonl", 64, 5).unwrap();
+        rotating.write_line("new");
+
+        assert_eq!(fs::read_to_string(part(0)).unwrap(), "new\n");
+        for index in 0..3 {
+            let moved = fs::read_to_string(part(index + 1)).unwrap_or_default();
+            assert!(
+                moved.starts_with(&format!("part {index} ")),
+                "archive {} holds {moved:?}",
+                index + 1
+            );
+        }
+        fs::remove_dir_all(&dir).ok();
+    }
+
     #[test]
     fn bare_host_names_in_free_text_are_hidden_with_the_site_switch_off() {
         let hide = |host: &str, detail: &str| {
