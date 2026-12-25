@@ -158,7 +158,8 @@ fn run(args: &[String]) -> Result<()> {
         });
     }
     if has(args, "--unregister-host") {
-        install::unregister_current(&paths)?;
+        let named = has(args, "--data-dir").then_some(paths.base_dir.as_path());
+        install::unregister_current(named)?;
         print_response(BridgeResponse {
             result: None,
             ok: true,
@@ -377,12 +378,22 @@ fn run(args: &[String]) -> Result<()> {
 }
 
 /// The profile directory this invocation addresses: the native host uses the profile its
-/// registration recorded, every other invocation `--data-dir`. `None` is the default profile.
+/// registration recorded, every other invocation `--data-dir`. Without it the commands of Setup
+/// keep the registered profile too. `None` is the default profile.
 fn profile_dir(args: &[String]) -> Result<Option<PathBuf>> {
     if bridge::is_native_invocation(args) {
         return bridge::registered_profile(&std::env::current_exe()?);
     }
-    Ok(value(args, "--data-dir")?.map(PathBuf::from))
+    let named = value(args, "--data-dir")?.map(PathBuf::from);
+    let of_setup = [
+        "--register-host",
+        "--enable-autostart",
+        "--disable-autostart",
+    ];
+    if named.is_none() && of_setup.iter().any(|command| has(args, command)) {
+        return Ok(install::setup_profile());
+    }
+    Ok(named)
 }
 fn parse_action(args: &[String]) -> Result<Option<Action>> {
     if let Some(file) = value(args, "--action-json")? {

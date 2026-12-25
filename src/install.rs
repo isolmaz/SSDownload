@@ -50,8 +50,27 @@ pub fn register_current(paths: &AppPaths) -> Result<()> {
     Ok(())
 }
 
-pub fn unregister_current(paths: &AppPaths) -> Result<()> {
-    bridge::unregister(&std::env::current_exe()?, paths).context(ui(
+/// The profile `--register-host`, `--enable-autostart` and `--disable-autostart` act on when they
+/// name none, as Setup and its uninstaller call them: the one this executable is registered for,
+/// so an upgrade keeps it. `None` is the default profile.
+pub fn setup_profile() -> Option<PathBuf> {
+    let registered = bridge::registered_profile(&std::env::current_exe().ok()?);
+    kept_profile(
+        registered.ok().flatten(),
+        std::env::var_os("SSDOWNLOAD_HOME").is_some(),
+    )
+}
+
+/// A profile whose folder is gone gives way to the default one, and `SSDOWNLOAD_HOME` names the
+/// default profile itself.
+fn kept_profile(registered: Option<PathBuf>, home_is_set: bool) -> Option<PathBuf> {
+    registered.filter(|folder| !home_is_set && folder.is_dir())
+}
+
+/// Ends the browser registration of this executable, whatever profile it was made for. With a
+/// `profile`, only a registration for that one.
+pub fn unregister_current(profile: Option<&Path>) -> Result<()> {
+    bridge::unregister(&std::env::current_exe()?, profile).context(ui(
         "Tarayıcı native messaging kaydı kaldırılamadı",
         "The browser Native Messaging registration could not be removed",
     ))?;
@@ -73,16 +92,21 @@ fn startup_name(paths: &AppPaths) -> String {
     ));
     format!("SSDownload-{}", &digest[..16])
 }
+fn quote(path: &Path) -> String {
+    let value = path.to_string_lossy();
+    let trailing = value.chars().rev().take_while(|c| *c == '\\').count();
+    format!("\"{}{}\"", value, "\\".repeat(trailing))
+}
+/// The arguments that open the application with this profile, in the tray when `background`.
+pub(crate) fn launch_arguments(paths: &AppPaths, background: bool) -> String {
+    let background = if background { "--background " } else { "" };
+    format!("{background}--data-dir {}", quote(&paths.base_dir))
+}
 fn startup_command(paths: &AppPaths) -> Result<String> {
-    fn quote(path: &Path) -> String {
-        let value = path.to_string_lossy();
-        let trailing = value.chars().rev().take_while(|c| *c == '\\').count();
-        format!("\"{}{}\"", value, "\\".repeat(trailing))
-    }
     Ok(format!(
-        "{} --background --data-dir {}",
+        "{} {}",
         quote(&std::env::current_exe()?),
-        quote(&paths.base_dir)
+        launch_arguments(paths, true)
     ))
 }
 pub fn autostart_enabled(paths: &AppPaths) -> Result<bool> {
@@ -517,6 +541,39 @@ fn wide_os(value: &OsStr) -> Vec<u16> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_plain_registration_keeps_the_registered_profile_while_its_folder_exists() {
+        let folder =
+            std::env::temp_dir().join(format!("ssdownload-install-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&folder).unwrap();
+        assert_eq!(
+            kept_profile(Some(folder.clone()), false),
+            Some(folder.clone())
+        );
+        assert_eq!(kept_profile(Some(folder.clone()), true), None);
+        assert_eq!(kept_profile(None, false), None);
+        std::fs::remove_dir(&folder).unwrap();
+        assert_eq!(kept_profile(Some(folder), false), None);
+    }
+
+    #[test]
+    fn a_restart_names_the_profile_in_quotes_that_survive_a_closing_backslash() {
+        let paths = |folder: &str| AppPaths {
+            base_dir: folder.into(),
+            database: PathBuf::new(),
+            tools_dir: PathBuf::new(),
+            download_dir: PathBuf::new(),
+        };
+        assert_eq!(
+            launch_arguments(&paths(r"D:\My profile"), false),
+            r#"--data-dir "D:\My profile""#
+        );
+        assert_eq!(
+            launch_arguments(&paths(r"D:\"), true),
+            r#"--background --data-dir "D:\\""#
+        );
+    }
 
     #[test]
     fn setup_page_uses_the_selected_profile_directory_and_chrome_source() {
