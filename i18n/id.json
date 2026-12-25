@@ -1820,5 +1820,10 @@
   "Media verification: the video has {0:.2} frames per second, the source announced {1:.2}": "Verifikasi media: video memiliki {0:.2} frame per detik, sumber menyebutkan {1:.2}",
   "Media verification: the {0} stream has nothing from {1} to {2}, although the source lists segments for that time (missing fragment).": "Verifikasi media: aliran {0} kosong dari {1} hingga {2}, padahal sumber mencantumkan segmen untuk waktu itu (fragmen hilang).",
   "Media verification: the {0} stream has nothing from {1} to {2}; the source may lack that part too": "Verifikasi media: aliran {0} kosong dari {1} hingga {2}; bagian itu mungkin juga tidak ada di sumber",
-  "Media verification: the source gives its segment lengths in whole seconds and the file is shorter than their sum; a missing part could not be ruled out": "Verifikasi media: sumber memberikan panjang segmen dalam detik bulat dan berkas lebih pendek dari jumlahnya; kemungkinan ada bagian yang hilang tidak dapat disingkirkan"
+  "Media verification: the source gives its segment lengths in whole seconds and the file is shorter than their sum; a missing part could not be ruled out": "Verifikasi media: sumber memberikan panjang segmen dalam detik bulat dan berkas lebih pendek dari jumlahnya; kemungkinan ada bagian yang hilang tidak dapat disingkirkan",
+  "Adding...": "Menambahkan...",
+  "Adding {0} of {1}...": "Menambahkan {0} dari {1}...",
+  "These lines hold no link and are skipped:\n\n{lines}\n\nContinue with the rest?": "Baris berikut tidak berisi tautan dan dilewati:\n\n{lines}\n\nLanjutkan dengan sisanya?",
+  "External subtitles": "Subtitel eksternal",
+  "Playlist items": "Item playlist"
 }

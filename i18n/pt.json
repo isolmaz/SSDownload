@@ -1820,5 +1820,10 @@
   "Media verification: the video has {0:.2} frames per second, the source announced {1:.2}": "Verificação de mídia: o vídeo tem {0:.2} quadros por segundo; a origem anunciava {1:.2}",
   "Media verification: the {0} stream has nothing from {1} to {2}, although the source lists segments for that time (missing fragment).": "Verificação de mídia: o fluxo de {0} não tem nada de {1} a {2}, embora a origem liste segmentos para esse período (segmento ausente).",
   "Media verification: the {0} stream has nothing from {1} to {2}; the source may lack that part too": "Verificação de mídia: o fluxo de {0} não tem nada de {1} a {2}; essa parte também pode faltar na origem",
-  "Media verification: the source gives its segment lengths in whole seconds and the file is shorter than their sum; a missing part could not be ruled out": "Verificação de mídia: a origem informa a duração dos segmentos em segundos inteiros e o arquivo é mais curto que a soma; não foi possível descartar a falta de uma parte"
+  "Media verification: the source gives its segment lengths in whole seconds and the file is shorter than their sum; a missing part could not be ruled out": "Verificação de mídia: a origem informa a duração dos segmentos em segundos inteiros e o arquivo é mais curto que a soma; não foi possível descartar a falta de uma parte",
+  "Adding...": "Adicionando...",
+  "Adding {0} of {1}...": "Adicionando {0} de {1}...",
+  "These lines hold no link and are skipped:\n\n{lines}\n\nContinue with the rest?": "Estas linhas não contêm nenhum link e serão ignoradas:\n\n{lines}\n\nContinuar com o restante?",
+  "External subtitles": "Legendas externas",
+  "Playlist items": "Itens da playlist"
 }

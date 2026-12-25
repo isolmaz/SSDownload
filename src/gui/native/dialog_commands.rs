@@ -1545,9 +1545,7 @@ unsafe fn add_external_subtitle(dlg: &DialogUi, f: &mut MediaFields) -> bool {
     let url = text(f.external_url).trim().to_string();
     let language = text(f.external_language).trim().to_string();
     let label = text(f.external_label).trim().to_string();
-    if !url::Url::parse(&url)
-        .is_ok_and(|value| matches!(value.scheme(), "http" | "https"))
-    {
+    if !url::Url::parse(&url).is_ok_and(|value| matches!(value.scheme(), "http" | "https")) {
         set_dialog_error(
             dlg.hwnd,
             dlg.error,

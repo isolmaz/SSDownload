@@ -1820,5 +1820,10 @@
   "Media verification: the video has {0:.2} frames per second, the source announced {1:.2}": "媒体校验：视频为每秒 {0:.2} 帧，而源声明为 {1:.2}",
   "Media verification: the {0} stream has nothing from {1} to {2}, although the source lists segments for that time (missing fragment).": "媒体校验：{0} 流在 {1} 至 {2} 之间没有内容，但源列出了该时段的分片（分片缺失）。",
   "Media verification: the {0} stream has nothing from {1} to {2}; the source may lack that part too": "媒体校验：{0} 流在 {1} 至 {2} 之间没有内容；源中可能也缺少该部分",
-  "Media verification: the source gives its segment lengths in whole seconds and the file is shorter than their sum; a missing part could not be ruled out": "媒体校验：源以整秒给出分片长度，而文件短于其总和；无法排除有部分缺失"
+  "Media verification: the source gives its segment lengths in whole seconds and the file is shorter than their sum; a missing part could not be ruled out": "媒体校验：源以整秒给出分片长度，而文件短于其总和；无法排除有部分缺失",
+  "Adding...": "正在添加...",
+  "Adding {0} of {1}...": "正在添加第 {0} 个，共 {1} 个...",
+  "These lines hold no link and are skipped:\n\n{lines}\n\nContinue with the rest?": "以下各行不含链接，将被跳过：\n\n{lines}\n\n是否继续处理其余链接？",
+  "External subtitles": "外部字幕",
+  "Playlist items": "播放列表项目"
 }

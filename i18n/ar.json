@@ -1820,5 +1820,10 @@
   "Media verification: the video has {0:.2} frames per second, the source announced {1:.2}": "التحقق من الوسائط: معدل الفيديو {0:.2} إطار في الثانية، بينما أعلن المصدر {1:.2}",
   "Media verification: the {0} stream has nothing from {1} to {2}, although the source lists segments for that time (missing fragment).": "التحقق من الوسائط: لا يوجد شيء في بث {0} من {1} إلى {2}، مع أن المصدر يدرج مقاطع لهذه الفترة (مقطع مفقود).",
   "Media verification: the {0} stream has nothing from {1} to {2}; the source may lack that part too": "التحقق من الوسائط: لا يوجد شيء في بث {0} من {1} إلى {2}؛ قد يكون هذا الجزء مفقودًا في المصدر أيضًا",
-  "Media verification: the source gives its segment lengths in whole seconds and the file is shorter than their sum; a missing part could not be ruled out": "التحقق من الوسائط: يعطي المصدر أطوال مقاطعه بالثواني الكاملة والملف أقصر من مجموعها؛ لا يمكن استبعاد وجود جزء مفقود"
+  "Media verification: the source gives its segment lengths in whole seconds and the file is shorter than their sum; a missing part could not be ruled out": "التحقق من الوسائط: يعطي المصدر أطوال مقاطعه بالثواني الكاملة والملف أقصر من مجموعها؛ لا يمكن استبعاد وجود جزء مفقود",
+  "Adding...": "جارٍ الإضافة...",
+  "Adding {0} of {1}...": "جارٍ إضافة {0} من {1}...",
+  "These lines hold no link and are skipped:\n\n{lines}\n\nContinue with the rest?": "لا تحتوي هذه الأسطر على رابط وسيتم تخطيها:\n\n{lines}\n\nهل تريد المتابعة بالباقي؟",
+  "External subtitles": "الترجمات الخارجية",
+  "Playlist items": "عناصر قائمة التشغيل"
 }

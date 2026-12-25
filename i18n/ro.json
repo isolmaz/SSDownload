@@ -1820,5 +1820,10 @@
   "Media verification: the video has {0:.2} frames per second, the source announced {1:.2}": "Verificare media: videoclipul are {0:.2} cadre pe secundă, sursa anunța {1:.2}",
   "Media verification: the {0} stream has nothing from {1} to {2}, although the source lists segments for that time (missing fragment).": "Verificare media: fluxul {0} nu conține nimic de la {1} la {2}, deși sursa enumeră segmente pentru acel interval (fragment lipsă).",
   "Media verification: the {0} stream has nothing from {1} to {2}; the source may lack that part too": "Verificare media: fluxul {0} nu conține nimic de la {1} la {2}; este posibil ca partea aceea să lipsească și din sursă",
-  "Media verification: the source gives its segment lengths in whole seconds and the file is shorter than their sum; a missing part could not be ruled out": "Verificare media: sursa dă lungimea segmentelor în secunde întregi, iar fișierul este mai scurt decât suma lor; lipsa unei părți nu a putut fi exclusă"
+  "Media verification: the source gives its segment lengths in whole seconds and the file is shorter than their sum; a missing part could not be ruled out": "Verificare media: sursa dă lungimea segmentelor în secunde întregi, iar fișierul este mai scurt decât suma lor; lipsa unei părți nu a putut fi exclusă",
+  "Adding...": "Se adaugă...",
+  "Adding {0} of {1}...": "Se adaugă {0} din {1}...",
+  "These lines hold no link and are skipped:\n\n{lines}\n\nContinue with the rest?": "Aceste rânduri nu conțin niciun link și sunt omise:\n\n{lines}\n\nContinuați cu restul?",
+  "External subtitles": "Subtitrări externe",
+  "Playlist items": "Elementele playlistului"
 }

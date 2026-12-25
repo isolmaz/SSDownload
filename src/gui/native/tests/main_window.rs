@@ -285,7 +285,10 @@ unsafe extern "system" fn on_step(_: HWND, _: u32, id: usize, _: u32) {
 /// Runs `act` on the first window of `class` that this thread shows, from inside the message loop
 /// of that window. When none comes up within 10 s every open dialog and menu is closed, so that a
 /// test fails instead of waiting for good. The answer says whether `act` has run.
-pub(super) unsafe fn when_shown(class: &'static str, act: impl FnOnce(HWND) + 'static) -> Rc<Cell<bool>> {
+pub(super) unsafe fn when_shown(
+    class: &'static str,
+    act: impl FnOnce(HWND) + 'static,
+) -> Rc<Cell<bool>> {
     let ran = Rc::new(Cell::new(false));
     let (mut act, seen) = (Some(act), ran.clone());
     let limit = Instant::now() + Duration::from_secs(10);

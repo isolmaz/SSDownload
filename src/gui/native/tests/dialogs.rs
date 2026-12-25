@@ -643,7 +643,10 @@ fn lines_without_a_link_are_named_before_the_rest_is_added() {
             question.contains("https//b.example/b.zip"),
             "modern {in_modern}: {question}"
         );
-        assert!(!question.contains("a.zip"), "modern {in_modern}: {question}");
+        assert!(
+            !question.contains("a.zip"),
+            "modern {in_modern}: {question}"
+        );
         assert!(dialog.is_open(), "modern {in_modern}: Cancel goes back");
         assert!(dialog.app().snapshot().jobs.is_empty());
     });
@@ -717,7 +720,10 @@ fn settings_keeps_a_change_made_elsewhere_while_the_setup_was_open() {
             });
             command(&dialog, ID_SETTINGS_REOPEN_WIZARD);
             command(&dialog, S_OK);
-            assert!(!dialog.is_open(), "modern {in_modern}: the settings are saved");
+            assert!(
+                !dialog.is_open(),
+                "modern {in_modern}: the settings are saved"
+            );
             let limit = dialog.app().snapshot().settings.speed_limit_kib;
             assert_eq!(limit, 777, "modern {in_modern}");
         });
@@ -838,10 +844,9 @@ fn settings_never_shows_an_unfinished_or_wrongly_coloured_picture() {
                         DialogKind::Settings(Box::new(settings_fields(settings)))
                     };
                     let height = settings_logical_height(in_modern, false) + SETTINGS_FRAME;
-                    let dialog =
-                        HiddenDialog::seeded_by(kind, settings_width(), height, |app| {
-                            use_scheme(app, dark)
-                        });
+                    let dialog = HiddenDialog::seeded_by(kind, settings_width(), height, |app| {
+                        use_scheme(app, dark)
+                    });
                     let theme = format!("modern {in_modern}, dark {dark}");
                     show_painted(dialog.hwnd);
                     assert_finished(dialog.hwnd, dark, &format!("{theme}, opening"));
@@ -934,7 +939,11 @@ fn a_download_window_blinks_once_all_its_downloads_are_done() {
         refresh_with(dialog, vec![done.clone(), running("b")]);
         assert_eq!(BLINKS.get(), 0, "modern {in_modern}: one is still running");
         refresh_with(dialog, vec![done, job("b", JobState::Failed, 10)]);
-        assert_ne!(BLINKS.get(), 0, "modern {in_modern}: nothing is left to wait for");
+        assert_ne!(
+            BLINKS.get(),
+            0,
+            "modern {in_modern}: nothing is left to wait for"
+        );
         SetWindowLongPtrW(dialog.hwnd, GWLP_WNDPROC, WATCHED.get());
         DestroyWindow(other);
     });
