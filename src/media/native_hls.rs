@@ -772,8 +772,9 @@ impl Join {
             )?;
             state = self.lock();
             (state.next, state.length) = (next, length);
+            // One that another program holds right now goes with the next `resume` or the folder.
             for index in first..next {
-                fs::remove_file(segment_path(&self.joined, index))?;
+                let _ = fs::remove_file(segment_path(&self.joined, index));
             }
         }
     }
@@ -4364,6 +4365,31 @@ mod tests {
         // ERROR_SHARING_VIOLATION: another program holds the file.
         let held = file_failure(std::io::Error::from_raw_os_error(32));
         assert!(matches!(held, Ok(Fetched::Retry { status: None, .. })));
+    }
+
+    /// Another program, a virus scanner for one, reads a segment that has just been joined.
+    #[test]
+    fn a_joined_segment_that_another_program_holds_does_not_stop_the_download() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+        let folder = crate::test_http::TempDir::new("native-held");
+        let join = Join::resume(&folder.0, &one_host_stream(2)).unwrap();
+        let segment = |index| segment_path(&join.joined, index);
+        for index in 0..2 {
+            fs::write(segment(index), [index as u8; 1000]).unwrap();
+        }
+        let mut reader = OpenOptions::new();
+        let reader = reader.read(true).share_mode(FILE_SHARE_READ);
+        let held = reader.open(segment(0)).unwrap();
+
+        join.mark_ready(0).unwrap();
+        join.mark_ready(1).unwrap();
+
+        assert_eq!(join.estimate(), (Some(2000), true));
+        assert!(segment(0).exists() && !segment(1).exists());
+        drop(held);
+        Join::resume(&folder.0, &one_host_stream(2)).unwrap();
+        assert!(!segment(0).exists());
     }
 
     #[test]
