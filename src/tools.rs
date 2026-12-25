@@ -673,8 +673,9 @@ impl<'a> Origin<'a> {
 
 fn record_taken_over(name: &str, error: &anyhow::Error) {
     crate::logging::record(
-        crate::logging::Event::warn("tools.component_kept")
-            .detail(format!("{name} is taken over from the active set: {error:#}")),
+        crate::logging::Event::warn("tools.component_kept").detail(format!(
+            "{name} is taken over from the active set: {error:#}"
+        )),
     );
 }
 
@@ -759,15 +760,16 @@ fn install_newest(
     let (yt_dlp, deno, ffmpeg) = (stage(yt_dlp)?, stage(deno)?, stage(ffmpeg)?);
 
     let yt_path = component_dir(&staging, YT_DLP).join(YT_DLP_ASSET);
-    let deno_path = find_file_named(&component_dir(&staging, DENO), "deno.exe").ok_or_else(|| {
-        anyhow!(
-            "{}",
-            crate::i18n::ui(
-                "Çalıştırma ortamı arşivinde bulunamadı",
-                "The runtime was not found in its archive"
+    let deno_path =
+        find_file_named(&component_dir(&staging, DENO), "deno.exe").ok_or_else(|| {
+            anyhow!(
+                "{}",
+                crate::i18n::ui(
+                    "Çalıştırma ortamı arşivinde bulunamadı",
+                    "The runtime was not found in its archive"
+                )
             )
-        )
-    })?;
+        })?;
     let ffmpeg_dir = component_dir(&staging, FFMPEG);
     let ffmpeg_path = find_file_named(&ffmpeg_dir, "ffmpeg.exe").ok_or_else(|| {
         anyhow!(
@@ -975,10 +977,11 @@ fn fetch_component(
 /// Where the file of an offer is downloaded to. It stays there until a set is activated, so an
 /// attempt that fails after the download, or in the middle of it, does not start over.
 fn download_path(paths: &AppPaths, offer: &Offer) -> PathBuf {
-    paths
-        .tools_dir
-        .join(DOWNLOADS_DIR)
-        .join(format!("{}-{}", &offer.sha256[..16], offer.asset.name))
+    paths.tools_dir.join(DOWNLOADS_DIR).join(format!(
+        "{}-{}",
+        &offer.sha256[..16],
+        offer.asset.name
+    ))
 }
 
 /// Deletes the kept downloads no component of `origins` comes from.
@@ -1044,7 +1047,11 @@ fn newest_release_from_pages(
     assets: &[&str],
 ) -> Result<GithubRelease> {
     let releases = format!("{}/{project}/releases", source.site);
-    let mut easy = configured_easy(&format!("{releases}/latest"), source.control, source.network)?;
+    let mut easy = configured_easy(
+        &format!("{releases}/latest"),
+        source.control,
+        source.network,
+    )?;
     easy.follow_location(false)?;
     easy.nobody(true)?;
     easy.timeout(Duration::from_secs(60))?;
@@ -1105,19 +1112,15 @@ fn deno_offer(source: &Source) -> Result<Offer> {
 
 fn ffmpeg_offer(source: &Source) -> Result<Offer> {
     let listed = github_json(
-        &format!(
-            "{}/repos/{FFMPEG_PROJECT}/releases/tags/latest",
-            source.api
-        ),
+        &format!("{}/repos/{FFMPEG_PROJECT}/releases/tags/latest", source.api),
         source.control,
         source.network,
     );
-    let release = or_from_pages(listed, || ffmpeg_release_from_pages(source)).context(
-        crate::i18n::ui(
+    let release =
+        or_from_pages(listed, || ffmpeg_release_from_pages(source)).context(crate::i18n::ui(
             "Dönüştürücünün sürüm bilgisi alınamadı",
             "The converter version information could not be retrieved",
-        ),
-    )?;
+        ))?;
     let asset = choose_ffmpeg_asset(&release)?;
     if let Some(notice) = ffmpeg_fallback_notice(&asset.name) {
         crate::logging::record(
@@ -3901,10 +3904,8 @@ mod tests {
                 ("denoland/deno", "v2.9.10", DENO_SUMS, &sums[1]),
                 (FFMPEG_PROJECT, "latest", FFMPEG_SUMS, &sums[2]),
             ] {
-                let mut latest =
-                    Github::document(&format!("/{project}/releases/latest"), 302, b"");
-                latest.headers =
-                    vec![format!("Location: {base}/{project}/releases/tag/{tag}")];
+                let mut latest = Github::document(&format!("/{project}/releases/latest"), 302, b"");
+                latest.headers = vec![format!("Location: {base}/{project}/releases/tag/{tag}")];
                 documents.push(latest);
                 documents.push(Github::document(
                     &format!("/{project}/releases/download/{tag}/{file}"),
@@ -3920,7 +3921,10 @@ mod tests {
         // Its age counts from two days after the date in its tag.
         let settled = |now| yt_dlp_release(listed_again(&source), at(now), THREE_DAYS);
         assert!(settled("2026-10-30T23:59:59Z").is_err());
-        assert_eq!(settled("2026-10-31T00:00:00Z").unwrap().tag_name, "2026.10.26");
+        assert_eq!(
+            settled("2026-10-31T00:00:00Z").unwrap().tag_name,
+            "2026.10.26"
+        );
         let release = listed.into_iter().next().unwrap();
         let asset = exact_asset(&release, YT_DLP_ASSET).unwrap();
         let yt_dlp = Offer::new(&source, YT_DLP, release, asset, YT_DLP_SUMS).unwrap();
@@ -4052,7 +4056,10 @@ mod tests {
                     "Video ve ses desteği hazır.",
                     "Video and audio support is ready.",
                 );
-                assert!(snapshot.messages.iter().all(|message| message.text != ready));
+                assert!(snapshot
+                    .messages
+                    .iter()
+                    .all(|message| message.text != ready));
                 assert!(snapshot.tools_error.is_none());
                 break;
             }
