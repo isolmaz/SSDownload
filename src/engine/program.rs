@@ -1,10 +1,17 @@
 //! The program the user has started for each finished file.
 
 use super::*;
-use std::ffi::{OsStr, OsString};
+use std::{
+    ffi::{OsStr, OsString},
+    os::windows::io::AsRawHandle,
+};
 
 /// Stands for the path of the finished file in the arguments.
 const FILE: &str = "{file}";
+
+/// How long the program of one file holds back the start for the next one. A player that stays open
+/// must not leave the rest of a playlist without its program.
+const TURN: Duration = Duration::from_secs(if cfg!(test) { 5 } else { 60 });
 
 /// The arguments in `line`, split by the rules of a Windows command line.
 fn split_arguments(line: &str) -> std::io::Result<Vec<String>> {
@@ -70,7 +77,7 @@ pub(super) fn run_for_finished_files(
 
 /// Starts the program of the settings, if there is one, for each of `files`, which belong to the
 /// job `id` or to none. A playlist can have hundreds, so each waits until the program of the one
-/// before has ended, on a thread that nothing waits for.
+/// before has ended or had its `TURN`, on a thread that nothing waits for.
 pub(super) fn run_for(
     settings: &Settings,
     files: Vec<PathBuf>,
@@ -91,13 +98,15 @@ pub(super) fn run_for(
         for file in files {
             let name = crate::logging::file_name(&file);
             match start(&program, &arguments, &file) {
-                Ok(mut running) => {
+                Ok(running) => {
                     record(
                         crate::logging::Event::info("job.program")
                             .outcome(crate::logging::Outcome::Ok)
                             .detail(format!("started for file={name}")),
                     );
-                    let _ = running.wait();
+                    unsafe {
+                        WaitForSingleObject(running.as_raw_handle(), TURN.as_millis() as u32)
+                    };
                 }
                 Err(error) => {
                     record(
