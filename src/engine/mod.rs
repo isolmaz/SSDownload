@@ -1152,8 +1152,11 @@ impl Actor {
                 .values()
                 .find(|job| job.request.request_id.as_ref() == Some(key))
             {
+                let mut asked = request.idempotency_view();
+                // Left open, it is what the setting said when the job was added.
+                asked.embed_tags = asked.embed_tags.or(existing.request.embed_tags);
                 if serde_json::to_value(existing.request.idempotency_view())?
-                    != serde_json::to_value(request.idempotency_view())?
+                    != serde_json::to_value(asked)?
                 {
                     bail!(
                         "{}",
@@ -1169,6 +1172,10 @@ impl Actor {
         if let Some(checksum) = request.checksum.as_deref() {
             checksum_hex(checksum)?;
         }
+        // Decided once, so that a job that is resumed later gives the same file.
+        request.embed_tags = request
+            .embed_tags
+            .or(self.settings.embed_tags.then_some(true));
         let id = Uuid::new_v4().to_string();
         if request.request_id.is_none() {
             request.request_id = Some(id.clone());

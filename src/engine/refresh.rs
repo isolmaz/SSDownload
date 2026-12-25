@@ -126,6 +126,7 @@ pub(super) fn preserve_refresh_contract(previous: &AddRequest, next: &mut AddReq
     next.checksum = previous.checksum.clone();
     next.full_verification = previous.full_verification;
     next.live_from_start = previous.live_from_start;
+    next.embed_tags = previous.embed_tags;
     next.page_url = previous.page_url.clone();
     next.top_page_url = previous.top_page_url.clone();
     if let (Some(old), Some(new)) = (&previous.source_identity, &mut next.source_identity) {
