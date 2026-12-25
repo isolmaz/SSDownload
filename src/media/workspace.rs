@@ -206,9 +206,15 @@ impl SourceInfoLease {
             .join(format!("{PINNED_LEASE_PREFIX}{}", uuid::Uuid::new_v4()));
         fs::create_dir(&root)?;
         let result = (|| -> Result<PathBuf> {
+            // The tool falls back to the page when it cannot use this document, and would then
+            // download whatever the page names by now, a local file included, into the files of
+            // the recorded source.
+            if let Some(document) = source.inspection.as_object_mut() {
+                document.remove("webpage_url");
+            }
             for (index, manifest) in source.manifests.iter().enumerate() {
                 let path = root.join(format!("manifest-{index}.m3u8"));
-                fs::write(&path, manifest.body.as_bytes())?;
+                fs::write(&path, with_explicit_positions(&manifest.body))?;
                 let url = Url::from_file_path(&path).map_err(|_| {
                     anyhow!(crate::i18n::ui(
                         "Doğrulanmış manifest dosya adresine dönüştürülemedi",

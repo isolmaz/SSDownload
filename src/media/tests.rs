@@ -3263,31 +3263,6 @@ fn a_new_speed_limit_restarts_a_download_but_not_a_live_recording() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// A restarted fragmented download starts its fragments again, whatever the stream is; a
-/// download that is not fragmented resumes its partial file.
-#[test]
-fn a_restarted_fragmented_download_starts_its_fragments_again() {
-    let root =
-        std::env::temp_dir().join(format!("ssdownload-restart-test-{}", uuid::Uuid::new_v4()));
-    fs::create_dir_all(&root).unwrap();
-    let request = AddRequest {
-        url: "https://example.test/stream.m3u8".into(),
-        kind: DownloadKind::Video,
-        ..AddRequest::default()
-    };
-    let plan = OutputPlan::new(&root.join("stream"), &request, None).unwrap();
-    let partial = plan.workspace.join("media.f299.mp4.part");
-    fs::write(&partial, b"partial").unwrap();
-
-    discard_fragmented_restart(false, &plan, &HashSet::new(), "job").unwrap();
-    assert!(partial.exists());
-
-    discard_fragmented_restart(true, &plan, &HashSet::new(), "job").unwrap();
-    assert!(!partial.exists());
-    remove_workspace(&plan.workspace, &plan.owner).unwrap();
-    fs::remove_dir_all(root).unwrap();
-}
-
 #[test]
 fn retained_bytes_are_unknown_while_the_folder_of_the_download_cannot_be_found() {
     // A folder that does not exist stands in for a drive or share that is gone.
@@ -3317,6 +3292,40 @@ fn only_a_pinned_source_enables_file_urls() {
         unpinned,
         ["--load-info-json", r"C:\lease\source.info.json"],
         "an extractor document built from site data must not be able to open a file or share"
+    );
+}
+
+/// The tool that cannot use the recorded source must end with an error: the page it would turn to
+/// can name other segments by now, and local files.
+#[test]
+fn the_recorded_source_gives_the_tool_no_page_and_every_position_of_its_segments() {
+    let folder = crate::test_http::TempDir::new("pinned-lease");
+    let request = hls_request();
+    let plan = OutputPlan::new(&folder.0.join("film"), &request, None).unwrap();
+    plan.install_pinned_source(&PinnedMediaSource {
+        inspection: json!({"id": "film", "webpage_url": request.url, "formats": [{
+            "format_id": "hls", "url": "ssdownload-pinned-manifest:0", "protocol": "m3u8_native",
+        }]}),
+        manifests: vec![PinnedManifest {
+            marker: "ssdownload-pinned-manifest:0".into(),
+            body: "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:4\n\
+                   #EXT-X-KEY:METHOD=AES-128,URI=\"https://cdn.example/k\"\n\
+                   #EXTINF:2,\nhttps://cdn.example/0.ts\n#EXT-X-ENDLIST\n"
+                .into(),
+        }],
+        dash_formats: Vec::new(),
+    })
+    .unwrap();
+
+    let lease = SourceInfoLease::from_pinned_workspace(&plan.workspace).unwrap();
+
+    let document: Value = serde_json::from_slice(&fs::read(&lease.info_path).unwrap()).unwrap();
+    assert_eq!(document["webpage_url"], Value::Null);
+    let playlist = Url::parse(document["formats"][0]["url"].as_str().unwrap()).unwrap();
+    let playlist = fs::read_to_string(playlist.to_file_path().unwrap()).unwrap();
+    assert!(
+        playlist.contains(",IV=0x00000000000000000000000000000004\nhttps://cdn.example/0.ts"),
+        "{playlist}"
     );
 }
 

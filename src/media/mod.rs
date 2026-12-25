@@ -28,6 +28,7 @@ use url::Url;
 use windows_sys::Win32::System::Threading::{CREATE_NO_WINDOW, CREATE_SUSPENDED};
 
 mod evidence;
+mod fragments;
 mod metadata;
 mod naming;
 mod native_hls;
@@ -40,6 +41,7 @@ mod selftest;
 mod session;
 mod workspace;
 use evidence::*;
+use fragments::*;
 use metadata::*;
 pub(crate) use naming::picker_file_name;
 use naming::published_output;
@@ -652,6 +654,8 @@ fn download_with(
         "20".into(),
         // Never accept a hole: without this yt-dlp writes the stream with the missing fragment.
         "--abort-on-unavailable-fragments".into(),
+        // They prove how far a stream is written, and `FragmentRecord` deletes them.
+        "--keep-fragments".into(),
         "--retry-sleep".into(),
         "fragment:exp=1:15".into(),
         "--retry-sleep".into(),
@@ -854,6 +858,19 @@ fn download_with(
         // Files finished before this attempt are known good; of the attempt's own files only the
         // streams the tool finished survive a lost fragment.
         let known_good = completed_files.clone();
+        verify_workspace(&output_plan.workspace, &output_plan.owner)?;
+        let mut fragments = FragmentRecord::open(&output_plan.workspace, false);
+        let discarded =
+            fragments.settle(source_capture.pinned.is_some(), failure_stages.fragmented)?;
+        if discarded.0 > 0 {
+            crate::logging::record_job(
+                job_id,
+                crate::logging::Event::warn("download.fragment_restart_discard").detail(format!(
+                    "discarded files={} bytes={}",
+                    discarded.0, discarded.1
+                )),
+            );
+        }
         recheck_plugin_dirs(&mut args, plugins.as_ref());
         let mut running = RunningDownload::spawn_ytdlp(
             yt_dlp,
@@ -864,6 +881,7 @@ fn download_with(
             network,
             live,
         )?;
+        running.fragments = Some(fragments);
         let mut live_gauge = live.then(|| LiveRecordingGauge::new(&output_plan.workspace));
         let outcome = monitor_download(
             &mut running,
@@ -877,12 +895,6 @@ fn download_with(
         match outcome {
             MonitorOutcome::RestartForSpeed => {
                 restart_count = restart_count.saturating_add(1);
-                discard_fragmented_restart(
-                    failure_stages.fragmented,
-                    &output_plan,
-                    &known_good,
-                    job_id,
-                )?;
                 continue;
             }
             MonitorOutcome::Stalled => {
@@ -890,16 +902,6 @@ fn download_with(
                 if stall_restarts > STALL_RESTARTS {
                     crate::bail_code!(crate::error_codes::TRF_001);
                 }
-                // A killed fragmented run leaves untrustworthy per-fragment resume
-                // state: the next run can conclude a never-downloaded fragment is
-                // done and publish a hole. Start the fragments again from known-good
-                // files instead of resuming inside the chain.
-                discard_fragmented_restart(
-                    failure_stages.fragmented,
-                    &output_plan,
-                    &known_good,
-                    job_id,
-                )?;
                 progress(TransferProgress {
                     ranges: None,
                     resumable: None,
@@ -2253,32 +2255,6 @@ fn drm_protected(stderr: &str) -> bool {
 /// yt-dlp reports a hole in the stream instead of failing the download: "[download] fragment not
 /// found; Skipping fragment 5". A resumed `.part` file keeps that hole forever, so the attempt
 /// that produced it must be thrown away rather than continued.
-/// A fragmented (HLS/DASH) run killed mid-chain must not resume its fragment state:
-/// observed yt-dlp resume states can treat a never-fetched fragment as done. Discard
-/// this attempt's own outputs back to the known-good set; completed playlist entries
-/// (`known_good`) are kept, so multi-entry playlists lose only the unfinished entry.
-fn discard_fragmented_restart(
-    fragmented: bool,
-    output_plan: &OutputPlan,
-    known_good: &HashSet<PathBuf>,
-    job_id: &str,
-) -> Result<()> {
-    if !fragmented {
-        return Ok(());
-    }
-    let discarded = discard_attempt_outputs(output_plan, known_good)?;
-    if discarded.0 > 0 {
-        crate::logging::record_job(
-            job_id,
-            crate::logging::Event::warn("download.fragment_restart_discard").detail(format!(
-                "discarded files={} bytes={}",
-                discarded.0, discarded.1
-            )),
-        );
-    }
-    Ok(())
-}
-
 fn fragment_loss(stderr: &str) -> bool {
     if stderr.contains("Skipping fragment")
         || stderr.contains("Skipping already downloaded fragment")

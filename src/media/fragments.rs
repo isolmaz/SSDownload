@@ -1,0 +1,494 @@
+//! What the unfinished streams of a media tool run hold, so that a later run continues only behind
+//! bytes that are known to be there.
+//!
+//! The tool downloads the fragments of a stream in parallel and appends them in order to
+//! `<stream>.part`. The index it keeps in `<stream>.ytdl` counts finished downloads as well as
+//! appended fragments, so a run that is ended at any moment can leave an index ahead of the file
+//! or behind it. The tool is therefore told to keep the file of every fragment
+//! (`<stream>.part-Frag<number>`): the fragment files whose sizes add up to the length of the
+//! `.part` are the ones it holds. That point is recorded once the `.part` is on the disk, and only
+//! then the fragment files before it are deleted, so a crash or a power loss leaves either the
+//! record of a point or the files that prove it.
+
+use super::*;
+use std::collections::BTreeMap;
+
+const RECORD_FILE: &str = ".fragments";
+/// How often a running tool's fragments are looked at. The fragment files of this time are what
+/// the download needs on the disk beside its `.part`.
+const CHECK_INTERVAL: Duration = Duration::from_secs(2);
+const FRAGMENT_MARK: &str = ".part-Frag";
+
+/// The last fragment a stream's `.part` holds and where that fragment ends.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+struct Appended {
+    index: u64,
+    bytes: u64,
+    /// The fragments before `index` that the source no longer had and the tool left out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    skipped: Vec<u64>,
+}
+
+pub(super) struct FragmentRecord {
+    workspace: PathBuf,
+    streams: BTreeMap<String, Appended>,
+    /// Whether the tool may leave out a fragment the source no longer has.
+    skips_allowed: bool,
+    checked_at: Instant,
+}
+
+/// The finished fragment files of every stream, by the stream's file name: number and size.
+fn fragment_files(workspace: &Path) -> Result<BTreeMap<String, BTreeMap<u64, u64>>> {
+    let mut streams = BTreeMap::<String, BTreeMap<u64, u64>>::new();
+    for entry in fs::read_dir(workspace)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        // A fragment that is still being downloaded is `<number>.part`.
+        let fragment = name
+            .to_str()
+            .and_then(|name| name.rsplit_once(FRAGMENT_MARK))
+            .and_then(|(stream, number)| Some((stream, number.parse::<u64>().ok()?)));
+        if let Some(((stream, number), file)) = fragment.zip(fs::metadata(entry.path()).ok()) {
+            let files = streams.entry(stream.to_owned()).or_default();
+            files.insert(number, file.len());
+        }
+    }
+    Ok(streams)
+}
+
+/// The last of `files` that a `.part` of `length` bytes holds, counted on from `start`. `None`
+/// where none of them ends there or more than one could.
+fn appended_until(
+    start: &Appended,
+    files: &BTreeMap<u64, u64>,
+    length: u64,
+    skips_allowed: bool,
+) -> Option<Appended> {
+    let mut reached = None;
+    let mut next = start.clone();
+    // AES-128 fills a fragment up to a multiple of 16 bytes with 1 to 16 bytes that the tool
+    // takes off before it appends the fragment.
+    let (mut most, mut padding) = (start.bytes, 0);
+    for (&number, &size) in files.range(start.index + 1..) {
+        if number != next.index + 1 {
+            if !skips_allowed {
+                break;
+            }
+            next.skipped.extend(next.index + 1..number);
+        }
+        next.index = number;
+        most += size;
+        if size % 16 == 0 {
+            padding += 16;
+        }
+        if most.saturating_sub(padding) > length {
+            break;
+        }
+        if length <= most {
+            if reached.is_some() {
+                return None;
+            }
+            next.bytes = length;
+            reached = Some(next.clone());
+        }
+    }
+    reached
+}
+
+impl FragmentRecord {
+    pub(super) fn open(workspace: &Path, skips_allowed: bool) -> Self {
+        // Without a readable record nothing is known, and the unfinished streams start over.
+        let streams = fs::read(workspace.join(RECORD_FILE))
+            .ok()
+            .and_then(|record| serde_json::from_slice(&record).ok())
+            .unwrap_or_default();
+        Self {
+            workspace: workspace.to_path_buf(),
+            streams,
+            skips_allowed,
+            checked_at: Instant::now(),
+        }
+    }
+
+    fn save(&self) -> Result<()> {
+        crate::recovery::atomic_write(
+            &self.workspace.join(RECORD_FILE),
+            &serde_json::to_vec(&self.streams)?,
+        )
+    }
+
+    /// Looks at the fragments of a running tool once per interval. What cannot be recorded now
+    /// stays in the fragment files for the next look.
+    pub(super) fn check_when_due(&mut self) {
+        if self.checked_at.elapsed() >= CHECK_INTERVAL {
+            let _ = self.check();
+            self.checked_at = Instant::now();
+        }
+    }
+
+    /// Records how far every stream has been written and deletes the fragment files that are no
+    /// longer needed for it.
+    pub(super) fn check(&mut self) -> Result<()> {
+        let mut unneeded = Vec::new();
+        let mut changed = false;
+        let mut listed = fragment_files(&self.workspace)?;
+        for stream in self.streams.keys() {
+            listed.entry(stream.clone()).or_default();
+        }
+        for (stream, files) in listed {
+            let file_of = |number: &u64| {
+                self.workspace
+                    .join(format!("{stream}{FRAGMENT_MARK}{number}"))
+            };
+            let part = self.workspace.join(format!("{stream}.part"));
+            let Ok(length) = fs::metadata(&part).map(|part| part.len()) else {
+                // The tool gave the finished stream its name. It counts as finished once it is on
+                // the disk.
+                let finished = self.workspace.join(&stream);
+                match OpenOptions::new().write(true).open(finished) {
+                    Ok(finished) => finished.sync_data()?,
+                    // The tool made another file of it.
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(error) => return Err(error.into()),
+                }
+                unneeded.extend(files.keys().map(file_of));
+                changed |= self.streams.remove(&stream).is_some();
+                continue;
+            };
+            let start = self.streams.get(&stream).cloned().unwrap_or_default();
+            // The tool rewrites the cues of a WebVTT stream while it appends them.
+            let reached = if stream.ends_with(".vtt") {
+                None
+            } else {
+                appended_until(&start, &files, length, self.skips_allowed)
+            };
+            if let Some(reached) = reached {
+                OpenOptions::new().write(true).open(&part)?.sync_data()?;
+                let held = files.keys().take_while(|number| **number <= reached.index);
+                unneeded.extend(held.map(file_of));
+                self.streams.insert(stream, reached);
+                changed = true;
+            }
+        }
+        if changed {
+            self.save()?;
+        }
+        for file in unneeded {
+            let _ = fs::remove_file(file);
+        }
+        Ok(())
+    }
+
+    /// Prepares the work folder for a new run of the tool: every unfinished stream is cut back to
+    /// the point recorded for it, and one without such a point is discarded. `continues` says
+    /// whether the new run is sure to number the fragments as the runs before it did; otherwise
+    /// no recorded point is of use. `fragmented` says whether the streams of the job come in
+    /// fragments, which a `.part` alone does not show. Returns the discarded files and bytes.
+    pub(super) fn settle(&mut self, continues: bool, fragmented: bool) -> Result<(usize, u64)> {
+        let mut unfinished = self.streams.keys().cloned().collect::<BTreeSet<_>>();
+        let mut fragments = Vec::new();
+        for entry in fs::read_dir(&self.workspace)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let Some(name) = name.to_str().filter(|name| !name.starts_with('.')) else {
+                continue;
+            };
+            if let Some((stream, _)) = name.rsplit_once(FRAGMENT_MARK) {
+                unfinished.insert(stream.to_owned());
+                fragments.push(entry.path());
+            } else if let Some(stream) = name.strip_suffix(".ytdl") {
+                unfinished.insert(stream.to_owned());
+            } else if let Some(stream) = name.strip_suffix(".part").filter(|_| fragmented) {
+                unfinished.insert(stream.to_owned());
+            }
+        }
+        let (mut files, mut bytes) = (0, 0);
+        for stream in unfinished {
+            let part = self.workspace.join(format!("{stream}.part"));
+            let state = self.workspace.join(format!("{stream}.ytdl"));
+            let length = fs::metadata(&part).map(|part| part.len()).ok();
+            let point = self.streams.get(&stream).filter(|point| {
+                continues && length.is_some_and(|length| length >= point.bytes)
+            });
+            if let Some(point) = point {
+                OpenOptions::new()
+                    .write(true)
+                    .open(&part)?
+                    .set_len(point.bytes)?;
+                let index = serde_json::json!({
+                    "downloader": {"current_fragment": {"index": point.index}}
+                });
+                fs::write(&state, index.to_string())?;
+                continue;
+            }
+            self.streams.remove(&stream);
+            // Without its `.part` the stream was given its name, but nothing says that the file
+            // reached the disk.
+            for path in [part, state, self.workspace.join(&stream)] {
+                if let Ok(discarded) = fs::metadata(&path) {
+                    fs::remove_file(&path)?;
+                    files += 1;
+                    bytes += discarded.len();
+                }
+            }
+        }
+        for fragment in fragments {
+            fs::remove_file(fragment)?;
+        }
+        self.save()?;
+        Ok((files, bytes))
+    }
+
+    /// The numbers of the fragments the source no longer had, over all streams.
+    pub(super) fn skipped(&self) -> BTreeSet<u64> {
+        self.streams
+            .values()
+            .flat_map(|stream| stream.skipped.iter().copied())
+            .collect()
+    }
+}
+
+/// The playlist with every segment's initialization vector and byte offset written out where the
+/// playlist leaves them to be counted. The tool counts them over the segments it downloads
+/// itself, so a run that continues in the middle of the list would count wrong ones.
+pub(super) fn with_explicit_positions(playlist: &str) -> String {
+    let mut output = String::with_capacity(playlist.len());
+    let mut sequence = 0u64;
+    let mut implied_key = None;
+    let mut range_end = 0u64;
+    for line in playlist.lines() {
+        let trimmed = line.trim();
+        if let Some(first) = trimmed.strip_prefix("#EXT-X-MEDIA-SEQUENCE:") {
+            sequence = first.trim().parse().unwrap_or(0);
+        } else if trimmed.starts_with("#EXT-X-KEY:") {
+            let given = trimmed.contains("IV=0x") || trimmed.contains("IV=0X");
+            implied_key =
+                (trimmed.contains("METHOD=AES-128") && !given).then(|| trimmed.to_owned());
+        } else if let Some(range) = trimmed.strip_prefix("#EXT-X-BYTERANGE:") {
+            let (length, offset) = match range.split_once('@') {
+                Some((length, offset)) => (length, offset.trim().parse().unwrap_or(0)),
+                None => (range, range_end),
+            };
+            range_end = offset + length.trim().parse::<u64>().unwrap_or(0);
+            output.push_str(&format!("#EXT-X-BYTERANGE:{}@{offset}\n", length.trim()));
+            continue;
+        } else if !trimmed.is_empty() && !trimmed.starts_with('#') {
+            if let Some(key) = &implied_key {
+                output.push_str(&format!("{key},IV=0x{sequence:032x}\n"));
+            }
+            sequence += 1;
+        }
+        output.push_str(line);
+        output.push('\n');
+    }
+    output
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_http::TempDir;
+
+    fn sizes(files: &[(u64, u64)]) -> BTreeMap<u64, u64> {
+        files.iter().copied().collect()
+    }
+
+    fn point(index: u64, bytes: u64) -> Appended {
+        Appended {
+            index,
+            bytes,
+            skipped: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn the_sizes_of_the_fragment_files_say_which_fragment_was_appended_last() {
+        let start = point(2, 5_000);
+        let files = sizes(&[(2, 900), (3, 1_001), (4, 2_003), (5, 777)]);
+        let until = |length| appended_until(&start, &files, length, false);
+
+        assert_eq!(until(6_001), Some(point(3, 6_001)));
+        assert_eq!(until(8_004), Some(point(4, 8_004)));
+        assert_eq!(until(8_781), Some(point(5, 8_781)));
+        // Nothing new, a fragment written halfway, and more than the files explain.
+        for length in [5_000, 7_000, 8_782] {
+            assert_eq!(until(length), None, "{length}");
+        }
+        // The third fragment is still being downloaded: the fourth cannot have been appended.
+        let without_third = sizes(&[(4, 2_003), (5, 777)]);
+        assert_eq!(appended_until(&start, &without_third, 7_003, false), None);
+    }
+
+    #[test]
+    fn the_padding_of_encrypted_fragments_is_not_in_the_file() {
+        let files = sizes(&[(1, 1_600), (2, 3_200), (3, 160)]);
+        let until = |length| appended_until(&Appended::default(), &files, length, false);
+
+        assert_eq!(until(1_599), Some(point(1, 1_599)));
+        assert_eq!(until(4_800 - 17), Some(point(2, 4_783)));
+        assert_eq!(until(4_960 - 3), Some(point(3, 4_957)));
+        assert_eq!(until(3_000), None);
+        // Fragments as small as the padding do not tell where the file ends.
+        let tiny = sizes(&[(1, 16), (2, 16)]);
+        assert_eq!(appended_until(&Appended::default(), &tiny, 16, false), None);
+    }
+
+    #[test]
+    fn a_fragment_the_source_lost_is_remembered_where_the_tool_may_leave_it_out() {
+        let files = sizes(&[(1, 1_001), (3, 2_003), (4, 777)]);
+
+        let reached = appended_until(&Appended::default(), &files, 3_781, true).unwrap();
+
+        assert_eq!((reached.index, reached.bytes), (4, 3_781));
+        assert_eq!(reached.skipped, [2]);
+    }
+
+    /// A work folder of one stream whose `.part` is made of `fragments` and is followed by the
+    /// files of the fragments `kept`.
+    fn folder(fragments: &[&[u8]], kept: &[(u64, &[u8])]) -> TempDir {
+        let folder = TempDir::new("fragments");
+        fs::write(folder.0.join("media.mp4.part"), fragments.concat()).unwrap();
+        for (number, bytes) in kept {
+            let name = format!("media.mp4{FRAGMENT_MARK}{number}");
+            fs::write(folder.0.join(name), bytes).unwrap();
+        }
+        folder
+    }
+
+    fn names(folder: &TempDir) -> Vec<String> {
+        let mut names = fs::read_dir(&folder.0)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .filter(|name| name != RECORD_FILE)
+            .collect::<Vec<_>>();
+        names.sort();
+        names
+    }
+
+    fn index(folder: &TempDir) -> u64 {
+        let state = fs::read(folder.0.join("media.mp4.ytdl")).unwrap();
+        let state: Value = serde_json::from_slice(&state).unwrap();
+        state["downloader"]["current_fragment"]["index"]
+            .as_u64()
+            .unwrap()
+    }
+
+    const FIRST: &[u8] = b"the first fragment";
+    const SECOND: &[u8] = b"the second one is longer";
+    const THIRD: &[u8] = b"third";
+
+    #[test]
+    fn a_crash_after_a_look_at_the_fragments_leaves_the_point_of_that_look() {
+        let folder = folder(&[FIRST, SECOND], &[(1, FIRST), (2, SECOND), (3, THIRD)]);
+        FragmentRecord::open(&folder.0, false).check().unwrap();
+        assert_eq!(names(&folder), ["media.mp4.part", "media.mp4.part-Frag3"]);
+        // The tool goes on alone: it appends the third fragment, starts on the fourth, and dies
+        // while it rewrites its index.
+        let part = folder.0.join("media.mp4.part");
+        fs::write(&part, [FIRST, SECOND, THIRD, b"half of the fou"].concat()).unwrap();
+        fs::write(folder.0.join("media.mp4.ytdl"), b"").unwrap();
+
+        let discarded = FragmentRecord::open(&folder.0, false).settle(true, true);
+
+        assert_eq!(discarded.unwrap(), (0, 0));
+        assert_eq!(fs::read(&part).unwrap(), [FIRST, SECOND].concat());
+        assert_eq!(index(&folder), 2);
+        assert_eq!(names(&folder), ["media.mp4.part", "media.mp4.ytdl"]);
+    }
+
+    #[test]
+    fn a_stream_nothing_is_recorded_of_starts_over_and_a_finished_one_stays() {
+        // What a version that kept no fragment files left, at a stop and in the moment between
+        // the end of the stream and the new name of its file.
+        for state in [Some(r#"{"downloader": {"current_fragment": {"index": 2}}}"#), None] {
+            let folder = folder(&[FIRST, SECOND], &[]);
+            fs::write(folder.0.join("media.f140.m4a"), b"the finished audio").unwrap();
+            if let Some(state) = state {
+                fs::write(folder.0.join("media.mp4.ytdl"), state).unwrap();
+            }
+
+            FragmentRecord::open(&folder.0, false)
+                .settle(true, true)
+                .unwrap();
+
+            assert_eq!(names(&folder), ["media.f140.m4a"]);
+        }
+    }
+
+    #[test]
+    fn a_recorded_point_is_of_no_use_to_a_run_that_may_number_the_fragments_anew() {
+        let folder = folder(&[FIRST], &[(1, FIRST)]);
+        FragmentRecord::open(&folder.0, false).check().unwrap();
+
+        let discarded = FragmentRecord::open(&folder.0, false).settle(false, false);
+
+        assert_eq!(discarded.unwrap(), (1, FIRST.len() as u64));
+        assert_eq!(names(&folder), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_file_shorter_than_its_recorded_point_starts_over() {
+        let folder = folder(&[FIRST, SECOND], &[(1, FIRST), (2, SECOND)]);
+        FragmentRecord::open(&folder.0, false).check().unwrap();
+        fs::write(folder.0.join("media.mp4.part"), FIRST).unwrap();
+
+        FragmentRecord::open(&folder.0, false)
+            .settle(true, true)
+            .unwrap();
+
+        assert_eq!(names(&folder), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_download_that_is_not_in_fragments_keeps_its_partial_file() {
+        let folder = folder(&[FIRST], &[]);
+
+        let discarded = FragmentRecord::open(&folder.0, false).settle(true, false);
+
+        assert_eq!(discarded.unwrap(), (0, 0));
+        assert_eq!(names(&folder), ["media.mp4.part"]);
+    }
+
+    #[test]
+    fn a_stream_that_was_renamed_counts_as_finished_only_after_a_look_at_it() {
+        for looked in [true, false] {
+            let folder = folder(&[FIRST], &[(1, FIRST)]);
+            let mut record = FragmentRecord::open(&folder.0, false);
+            record.check().unwrap();
+            fs::rename(folder.0.join("media.mp4.part"), folder.0.join("media.mp4")).unwrap();
+            if looked {
+                record.check().unwrap();
+            }
+
+            FragmentRecord::open(&folder.0, false)
+                .settle(true, true)
+                .unwrap();
+
+            assert_eq!(folder.0.join("media.mp4").exists(), looked);
+        }
+    }
+
+    #[test]
+    fn implied_vectors_and_offsets_are_written_out_and_given_ones_stay() {
+        let given = "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:9\n#EXT-X-KEY:METHOD=AES-128,URI=\"k\"\n\
+                     #EXTINF:2,\n0.ts\n#EXTINF:2,\n1.ts\n\
+                     #EXT-X-KEY:METHOD=AES-128,URI=\"k\",IV=0x7\n#EXTINF:2,\n2.ts\n\
+                     #EXT-X-KEY:METHOD=NONE\n#EXT-X-BYTERANGE:100@40\n#EXTINF:2,\n3.ts\n\
+                     #EXT-X-BYTERANGE:60\n#EXTINF:2,\n3.ts\n#EXT-X-ENDLIST\n";
+
+        let explicit = with_explicit_positions(given);
+
+        let vector = |number: u64| {
+            let segment = number - 9;
+            format!("#EXT-X-KEY:METHOD=AES-128,URI=\"k\",IV=0x{number:032x}\n{segment}.ts\n")
+        };
+        assert!(explicit.contains(&vector(9)), "{explicit}");
+        assert!(explicit.contains(&vector(10)), "{explicit}");
+        assert!(explicit.contains("IV=0x7\n#EXTINF:2,\n2.ts\n"), "{explicit}");
+        assert!(explicit.contains("#EXT-X-BYTERANGE:100@40\n"), "{explicit}");
+        assert!(explicit.contains("#EXT-X-BYTERANGE:60@140\n"), "{explicit}");
+
+        let plain = "#EXTM3U\n#EXTINF:2,\nhttps://cdn.example/0.ts\n#EXT-X-ENDLIST\n";
+        assert_eq!(with_explicit_positions(plain), plain);
+    }
+}
