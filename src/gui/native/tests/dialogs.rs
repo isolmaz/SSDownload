@@ -474,7 +474,7 @@ fn a_subtitle_typed_in_the_picker_and_not_added_is_part_of_the_download() {
 }
 
 #[test]
-fn every_selected_download_stands_out_in_the_dark_classic_list() {
+fn only_selected_downloads_stand_out_in_the_dark_classic_list() {
     on_main_window(
         false,
         |app| {
@@ -483,24 +483,33 @@ fn every_selected_download_stands_out_in_the_dark_classic_list() {
             app.update_settings_quiet(settings).unwrap();
         },
         |window| unsafe {
-            window.show_jobs(
-                (0..3)
-                    .map(|index| job(&format!("{index}.bin"), JobState::Paused, 10))
-                    .collect(),
-            );
+            let jobs: Vec<Job> = (0..3)
+                .map(|index| job(&format!("{index}.bin"), JobState::Paused, 10))
+                .collect();
+            let middle = jobs[1].id.clone();
+            window.show_jobs(jobs);
+            let stands_out = || {
+                RedrawWindow(
+                    window.list(),
+                    null(),
+                    null_mut(),
+                    RDW_INVALIDATE | RDW_UPDATENOW,
+                );
+                [0, 1, 2].map(|row| {
+                    let area = window.row_area(row);
+                    let colours = row_colours(window.list(), (area.top + area.bottom) / 2);
+                    // The mark at the start of the row and the fill beside it.
+                    let marked = contrast(colours[1], DARK_BACKGROUND) >= 3.0;
+                    let filled = colours[6] != DARK_BACKGROUND;
+                    assert_eq!(marked, filled, "row {row}");
+                    marked
+                })
+            };
+            assert_eq!(stands_out(), [false; 3], "nothing is selected");
             window.select_all();
-            RedrawWindow(
-                window.list(),
-                null(),
-                null_mut(),
-                RDW_INVALIDATE | RDW_UPDATENOW,
-            );
-            for row in 0..3 {
-                let area = window.row_area(row);
-                let colours = row_colours(window.list(), (area.top + area.bottom) / 2);
-                let start = contrast(colours[1], DARK_BACKGROUND);
-                assert!(start >= 3.0, "row {row}: {start:.2}:1 at its start");
-            }
+            assert_eq!(stands_out(), [true; 3], "everything is selected");
+            window.select_only(&middle);
+            assert_eq!(stands_out(), [false, true, false], "one is selected");
         },
     );
 }

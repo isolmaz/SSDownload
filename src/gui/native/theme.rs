@@ -1072,7 +1072,13 @@ pub(super) unsafe fn paint_list_cell(ui: &MainUi, draw: &NMLVCUSTOMDRAW) {
         );
         rect.left = row.left;
     }
-    let selected = draw.nmcd.uItemState & CDIS_SELECTED != 0;
+    // A list that always shows its selection reports `CDIS_SELECTED` for every row.
+    let selected = SendMessageW(
+        list,
+        LVM_GETITEMSTATE,
+        draw.nmcd.dwItemSpec,
+        LVIS_SELECTED as LPARAM,
+    ) != 0;
     let focused = draw.nmcd.uItemState & CDIS_FOCUS != 0;
     FillRect(
         dc,
