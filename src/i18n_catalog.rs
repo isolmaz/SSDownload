@@ -1332,7 +1332,7 @@ static AR: &[(&str, &str)] = &[
     ("The status summary shows the latest jobs; the full history is available on the desktop.", "يعرض ملخص الحالة أحدث المهام؛ والسجل الكامل متاح على سطح المكتب."),
     ("The stored state is corrupted", "الحالة المخزّنة تالفة"),
     ("The stream ID or stream count exceeds its limit", "معرّف البث أو عدده يتجاوز الحد"),
-    ("The stream ended while this download was stopped; the file holds what was recorded until then", "انتهى البث بينما كان هذا التنزيل متوقفًا؛ يحتوي الملف على ما سُجّل حتى ذلك الحين"),
+    ("The stream ended while nothing was being recorded; the file holds what was recorded until then", "انتهى البث في وقت لم يكن فيه أي شيء يُسجَّل؛ يحتوي الملف على ما سُجّل حتى ذلك الحين"),
     ("The stream identity changed; the existing part is kept", "تغيّرت هوية البث؛ تم الاحتفاظ بالجزء الموجود"),
     ("The stream was not opened", "لم يُفتح البث"),
     ("The subtitle type is invalid", "نوع الترجمة غير صالح"),
@@ -2889,7 +2889,7 @@ static ES: &[(&str, &str)] = &[
     ("The status summary shows the latest jobs; the full history is available on the desktop.", "El resumen de estado muestra las tareas más recientes; el historial completo está disponible en la aplicación de escritorio."),
     ("The stored state is corrupted", "El estado guardado está dañado"),
     ("The stream ID or stream count exceeds its limit", "El ID de flujo o el número de flujos supera su límite"),
-    ("The stream ended while this download was stopped; the file holds what was recorded until then", "La emisión terminó mientras esta descarga estaba detenida; el archivo contiene lo grabado hasta entonces"),
+    ("The stream ended while nothing was being recorded; the file holds what was recorded until then", "La emisión terminó mientras no se estaba grabando nada; el archivo contiene lo grabado hasta entonces"),
     ("The stream identity changed; the existing part is kept", "La identidad del flujo ha cambiado; se conserva la parte existente"),
     ("The stream was not opened", "No se ha abierto el flujo"),
     ("The subtitle type is invalid", "El tipo de subtítulo no es válido"),
@@ -4446,7 +4446,7 @@ static PT: &[(&str, &str)] = &[
     ("The status summary shows the latest jobs; the full history is available on the desktop.", "O resumo de status mostra as tarefas mais recentes; o histórico completo está disponível no desktop."),
     ("The stored state is corrupted", "O estado armazenado está corrompido"),
     ("The stream ID or stream count exceeds its limit", "O ID ou a quantidade de fluxos excede o limite"),
-    ("The stream ended while this download was stopped; the file holds what was recorded until then", "A transmissão terminou enquanto este download estava parado; o arquivo contém o que foi gravado até então"),
+    ("The stream ended while nothing was being recorded; the file holds what was recorded until then", "A transmissão terminou enquanto nada estava sendo gravado; o arquivo contém o que foi gravado até então"),
     ("The stream identity changed; the existing part is kept", "A identidade do fluxo mudou; a parte existente foi mantida"),
     ("The stream was not opened", "O fluxo não foi aberto"),
     ("The subtitle type is invalid", "O tipo de legenda é inválido"),
@@ -6003,7 +6003,7 @@ static FR: &[(&str, &str)] = &[
     ("The status summary shows the latest jobs; the full history is available on the desktop.", "Le résumé d'état affiche les dernières tâches ; l'historique complet est disponible sur le bureau."),
     ("The stored state is corrupted", "L'état enregistré est corrompu"),
     ("The stream ID or stream count exceeds its limit", "L'identifiant ou le nombre de flux dépasse sa limite"),
-    ("The stream ended while this download was stopped; the file holds what was recorded until then", "La diffusion s'est terminée pendant que ce téléchargement était arrêté ; le fichier contient ce qui a été enregistré jusque-là"),
+    ("The stream ended while nothing was being recorded; the file holds what was recorded until then", "La diffusion s'est terminée alors que rien n'était enregistré ; le fichier contient ce qui a été enregistré jusque-là"),
     ("The stream identity changed; the existing part is kept", "L'identité du flux a changé ; le fragment existant est conservé"),
     ("The stream was not opened", "Le flux n'a pas été ouvert"),
     ("The subtitle type is invalid", "Le type de sous-titre est invalide"),
@@ -7560,7 +7560,7 @@ static DE: &[(&str, &str)] = &[
     ("The status summary shows the latest jobs; the full history is available on the desktop.", "Die Statusübersicht zeigt die neuesten Aufträge; der vollständige Verlauf ist auf dem Desktop verfügbar."),
     ("The stored state is corrupted", "Der gespeicherte Status ist beschädigt"),
     ("The stream ID or stream count exceeds its limit", "Die Stream-ID oder Anzahl der Streams überschreitet das Limit"),
-    ("The stream ended while this download was stopped; the file holds what was recorded until then", "Der Stream endete, während dieser Download angehalten war; die Datei enthält, was bis dahin aufgenommen wurde"),
+    ("The stream ended while nothing was being recorded; the file holds what was recorded until then", "Der Stream endete, während nichts aufgenommen wurde; die Datei enthält, was bis dahin aufgenommen wurde"),
     ("The stream identity changed; the existing part is kept", "Die Stream-Identität hat sich geändert; der vorhandene Teil bleibt erhalten"),
     ("The stream was not opened", "Der Stream wurde nicht geöffnet"),
     ("The subtitle type is invalid", "Der Untertiteltyp ist ungültig"),
@@ -9117,7 +9117,7 @@ static ID: &[(&str, &str)] = &[
     ("The status summary shows the latest jobs; the full history is available on the desktop.", "Ringkasan status menampilkan tugas terbaru; riwayat lengkap tersedia di desktop."),
     ("The stored state is corrupted", "Status tersimpan rusak"),
     ("The stream ID or stream count exceeds its limit", "ID atau jumlah aliran melebihi batasnya"),
-    ("The stream ended while this download was stopped; the file holds what was recorded until then", "Siaran berakhir saat unduhan ini berhenti; file berisi rekaman hingga saat itu"),
+    ("The stream ended while nothing was being recorded; the file holds what was recorded until then", "Siaran berakhir saat tidak ada yang sedang direkam; file berisi rekaman hingga saat itu"),
     ("The stream identity changed; the existing part is kept", "Identitas aliran berubah; bagian yang ada dipertahankan"),
     ("The stream was not opened", "Aliran tidak dibuka"),
     ("The subtitle type is invalid", "Jenis subjudul tidak valid"),
@@ -10674,7 +10674,7 @@ static RO: &[(&str, &str)] = &[
     ("The status summary shows the latest jobs; the full history is available on the desktop.", "Rezumatul stării arată cele mai recente activități; istoricul complet este disponibil pe desktop."),
     ("The stored state is corrupted", "Starea stocată este coruptă"),
     ("The stream ID or stream count exceeds its limit", "ID-ul fluxului sau numărul de fluxuri depășește limita"),
-    ("The stream ended while this download was stopped; the file holds what was recorded until then", "Transmisia s-a încheiat în timp ce această descărcare era oprită; fișierul conține ce s-a înregistrat până atunci"),
+    ("The stream ended while nothing was being recorded; the file holds what was recorded until then", "Transmisia s-a încheiat în timp ce nu se înregistra nimic; fișierul conține ce s-a înregistrat până atunci"),
     ("The stream identity changed; the existing part is kept", "Identitatea fluxului s-a schimbat; partea existentă este păstrată"),
     ("The stream was not opened", "Fluxul nu a fost deschis"),
     ("The subtitle type is invalid", "Tipul subtitrării este invalid"),
@@ -12231,7 +12231,7 @@ static ZH: &[(&str, &str)] = &[
     ("The status summary shows the latest jobs; the full history is available on the desktop.", "状态摘要显示最新任务；完整历史可在桌面端查看。"),
     ("The stored state is corrupted", "存储的状态已损坏"),
     ("The stream ID or stream count exceeds its limit", "流 ID 或流数量超出限制"),
-    ("The stream ended while this download was stopped; the file holds what was recorded until then", "此下载停止期间直播已结束；文件包含此前录制的内容"),
+    ("The stream ended while nothing was being recorded; the file holds what was recorded until then", "直播在未进行录制时已结束；文件包含此前录制的内容"),
     ("The stream identity changed; the existing part is kept", "流标识已更改；保留现有分片"),
     ("The stream was not opened", "流未打开"),
     ("The subtitle type is invalid", "字幕类型无效"),
@@ -13220,6 +13220,9 @@ macro_rules! __ui_template_ar {
     ("These playlist items are missing: {0}") => {
         "عناصر القائمة هذه مفقودة: {0}"
     };
+    ("These playlist items did not pass the check and were saved as they are: {0}") => {
+        "لم تجتز عناصر قائمة التشغيل هذه الفحص، وقد حُفظت كما هي: {0}"
+    };
     ("These playlist items do not have all chosen subtitles: {0}") => {
         "عناصر القائمة هذه لا تحتوي على كل الترجمات المختارة: {0}"
     };
@@ -14181,6 +14184,9 @@ macro_rules! __ui_template_es {
     };
     ("These playlist items are missing: {0}") => {
         "Faltan estos elementos de la lista: {0}"
+    };
+    ("These playlist items did not pass the check and were saved as they are: {0}") => {
+        "Estos elementos de la lista no superaron la comprobación y se guardaron tal como están: {0}"
     };
     ("These playlist items do not have all chosen subtitles: {0}") => {
         "Estos elementos de la lista no tienen todos los subtítulos elegidos: {0}"
@@ -15144,6 +15150,9 @@ macro_rules! __ui_template_pt {
     ("These playlist items are missing: {0}") => {
         "Faltam estes itens da playlist: {0}"
     };
+    ("These playlist items did not pass the check and were saved as they are: {0}") => {
+        "Estes itens da playlist não passaram na verificação e foram salvos como estão: {0}"
+    };
     ("These playlist items do not have all chosen subtitles: {0}") => {
         "Estes itens da playlist não têm todas as legendas escolhidas: {0}"
     };
@@ -16105,6 +16114,9 @@ macro_rules! __ui_template_fr {
     };
     ("These playlist items are missing: {0}") => {
         "Ces éléments de la playlist manquent : {0}"
+    };
+    ("These playlist items did not pass the check and were saved as they are: {0}") => {
+        "Ces éléments de la playlist n'ont pas réussi la vérification et ont été enregistrés tels quels : {0}"
     };
     ("These playlist items do not have all chosen subtitles: {0}") => {
         "Ces éléments de la playlist n'ont pas tous les sous-titres choisis : {0}"
@@ -17068,6 +17080,9 @@ macro_rules! __ui_template_de {
     ("These playlist items are missing: {0}") => {
         "Diese Einträge der Playlist fehlen: {0}"
     };
+    ("These playlist items did not pass the check and were saved as they are: {0}") => {
+        "Diese Playlist-Einträge haben die Prüfung nicht bestanden und wurden unverändert gespeichert: {0}"
+    };
     ("These playlist items do not have all chosen subtitles: {0}") => {
         "Diese Einträge der Playlist haben nicht alle gewählten Untertitel: {0}"
     };
@@ -18029,6 +18044,9 @@ macro_rules! __ui_template_id {
     };
     ("These playlist items are missing: {0}") => {
         "Item playlist ini tidak ada: {0}"
+    };
+    ("These playlist items did not pass the check and were saved as they are: {0}") => {
+        "Item playlist ini tidak lolos pemeriksaan dan disimpan apa adanya: {0}"
     };
     ("These playlist items do not have all chosen subtitles: {0}") => {
         "Item playlist ini tidak memiliki semua subtitle yang dipilih: {0}"
@@ -18992,6 +19010,9 @@ macro_rules! __ui_template_ro {
     ("These playlist items are missing: {0}") => {
         "Lipsesc aceste elemente din playlist: {0}"
     };
+    ("These playlist items did not pass the check and were saved as they are: {0}") => {
+        "Aceste elemente din playlist nu au trecut verificarea și au fost salvate așa cum sunt: {0}"
+    };
     ("These playlist items do not have all chosen subtitles: {0}") => {
         "Aceste elemente din playlist nu au toate subtitrările alese: {0}"
     };
@@ -19953,6 +19974,9 @@ macro_rules! __ui_template_zh {
     };
     ("These playlist items are missing: {0}") => {
         "播放列表缺少以下项目：{0}"
+    };
+    ("These playlist items did not pass the check and were saved as they are: {0}") => {
+        "这些播放列表项目未通过检查，已按原样保存：{0}"
     };
     ("These playlist items do not have all chosen subtitles: {0}") => {
         "以下播放列表项目没有全部所选字幕：{0}"

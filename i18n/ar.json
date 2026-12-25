@@ -1863,12 +1863,13 @@
   "{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.": "تنزيلات {kind} معطّلة في وضع الاستخدام لديك. فعّلها من الإعدادات > وضع الاستخدام.",
   "The folder of the download cannot be reached now; its files stay where they are": "لا يمكن الوصول إلى مجلد التنزيل الآن؛ تبقى ملفاته في مكانها",
   "The file could not be checked because of a problem on this computer: {0}": "تعذّر فحص الملف بسبب مشكلة في هذا الكمبيوتر: {0}",
-  "The stream ended while this download was stopped; the file holds what was recorded until then": "انتهى البث بينما كان هذا التنزيل متوقفًا؛ يحتوي الملف على ما سُجّل حتى ذلك الحين",
   "These unfinished files can be live recordings of an earlier version and were saved as they are: {0}": "قد تكون هذه الملفات غير المكتملة تسجيلات لبث مباشر من إصدار سابق، وقد حُفظت كما هي: {0}",
   "The recording could not be joined into one file; it was saved in {0} files": "تعذّر دمج التسجيل في ملف واحد؛ وحُفظ في {0} من الملفات",
   "Short pieces of the recording that could not be read were left out: {0}": "استُبعدت مقاطع قصيرة من التسجيل تعذّرت قراءتها: {0}",
   "The recording did not pass the check; parts of it can be damaged or missing: {0}": "لم يجتز التسجيل الفحص؛ قد تكون أجزاء منه تالفة أو مفقودة: {0}",
   "Parts of the recording that could not be processed were saved as they were recorded, without a check: {0}": "حُفظت أجزاء التسجيل التي تعذّرت معالجتها كما سُجّلت، دون فحص: {0}",
   "Unfinished downloads and recordings are deleted in either case. To keep a recording, finish it first.": "تُحذف التنزيلات والتسجيلات غير المكتملة في كلتا الحالتين. للاحتفاظ بتسجيل، أنهِه أولًا.",
-  "Cancel the download \"{name}\"?\n\nUnfinished files are deleted, recordings included; finished output is kept.": "هل تريد إلغاء تنزيل «{name}»؟\n\nستُحذف الملفات غير المكتملة، بما فيها التسجيلات، ويُحتفظ بالمخرجات المكتملة."
+  "Cancel the download \"{name}\"?\n\nUnfinished files are deleted, recordings included; finished output is kept.": "هل تريد إلغاء تنزيل «{name}»؟\n\nستُحذف الملفات غير المكتملة، بما فيها التسجيلات، ويُحتفظ بالمخرجات المكتملة.",
+  "The stream ended while nothing was being recorded; the file holds what was recorded until then": "انتهى البث في وقت لم يكن فيه أي شيء يُسجَّل؛ يحتوي الملف على ما سُجّل حتى ذلك الحين",
+  "These playlist items did not pass the check and were saved as they are: {0}": "لم تجتز عناصر قائمة التشغيل هذه الفحص، وقد حُفظت كما هي: {0}"
 }
