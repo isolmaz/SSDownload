@@ -2205,14 +2205,14 @@ async function handleContentMessage(message, sender) {
       saveSession();
     }
   }
-  // A frame that reported players or observation capabilities but produced no
-  // usable candidate is recorded once per document for the failure report,
+  // A frame that reported players or signs of one but produced no usable
+  // candidate is recorded once per document for the failure report,
   // without its address: the user has handed nothing over.
   if (Array.isArray(message.players) && sender.tab.incognito !== true) {
     const frameId = sender.frameId || 0;
     const frame = frames.get(`${tabId}\n${frameId}`);
     const key = `${tabId}\n${frameId}\n${frame?.documentId || ""}`;
-    if (frame && !observationLimits.has(key) && (frame.players.length || frame.observationCapabilities)
+    if (frame && !observationLimits.has(key) && (frame.players.length || frame.playerSignals)
       && !videoRecords(tabId).some(video => video.frameId === frameId && video.downloadable === true)) {
       observationLimits.add(key);
       while (observationLimits.size > 200) observationLimits.delete(observationLimits.values().next().value);
