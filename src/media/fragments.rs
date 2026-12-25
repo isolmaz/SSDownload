@@ -34,6 +34,8 @@ pub(super) struct FragmentRecord {
     streams: BTreeMap<String, Appended>,
     /// Whether the tool may leave out a fragment the source no longer has.
     skips_allowed: bool,
+    /// The fragments the tool left out of the streams it finished.
+    skipped: BTreeSet<u64>,
     checked_at: Instant,
 }
 
@@ -106,6 +108,7 @@ impl FragmentRecord {
             workspace: workspace.to_path_buf(),
             streams,
             skips_allowed,
+            skipped: BTreeSet::new(),
             checked_at: Instant::now(),
         }
     }
@@ -151,8 +154,18 @@ impl FragmentRecord {
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
                     Err(error) => return Err(error.into()),
                 }
+                let last = self.streams.remove(&stream);
+                changed |= last.is_some();
+                if self.skips_allowed {
+                    let last = last.unwrap_or_default();
+                    let mut next = last.index + 1;
+                    for &number in files.range(next..).map(|(number, _)| number) {
+                        self.skipped.extend(next..number);
+                        next = number + 1;
+                    }
+                    self.skipped.extend(last.skipped);
+                }
                 unneeded.extend(files.keys().map(file_of));
-                changed |= self.streams.remove(&stream).is_some();
                 continue;
             };
             let start = self.streams.get(&stream).cloned().unwrap_or_default();
@@ -240,11 +253,9 @@ impl FragmentRecord {
     }
 
     /// The numbers of the fragments the source no longer had, over all streams.
-    pub(super) fn skipped(&self) -> BTreeSet<u64> {
-        self.streams
-            .values()
-            .flat_map(|stream| stream.skipped.iter().copied())
-            .collect()
+    pub(super) fn skipped(&self) -> impl Iterator<Item = u64> + '_ {
+        let unfinished = self.streams.values().flat_map(|stream| &stream.skipped);
+        self.skipped.iter().chain(unfinished).copied()
     }
 }
 
@@ -341,6 +352,25 @@ mod tests {
 
         assert_eq!((reached.index, reached.bytes), (4, 3_781));
         assert_eq!(reached.skipped, [2]);
+    }
+
+    #[test]
+    fn the_fragments_a_finished_stream_lacks_are_known_after_it_got_its_name() {
+        let folder = folder(&[FIRST, THIRD], &[(1, FIRST), (3, THIRD)]);
+        let mut record = FragmentRecord::open(&folder.0, true);
+        record.check().unwrap();
+        let named = |number: u64| folder.0.join(format!("media.mp4{FRAGMENT_MARK}{number}"));
+        fs::write(named(6), SECOND).unwrap();
+        fs::rename(
+            folder.0.join("media.mp4.part"),
+            folder.0.join("media.mp4"),
+        )
+        .unwrap();
+
+        record.check().unwrap();
+
+        assert_eq!(record.skipped().collect::<BTreeSet<_>>(), [2, 4, 5].into());
+        assert_eq!(names(&folder), ["media.mp4"]);
     }
 
     /// A work folder of one stream whose `.part` is made of `fragments` and is followed by the

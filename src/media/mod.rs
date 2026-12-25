@@ -36,6 +36,7 @@ mod plugin;
 mod postprocess;
 mod probe;
 mod process;
+mod recording;
 mod selection;
 mod selftest;
 mod session;
@@ -50,6 +51,7 @@ pub(crate) use postprocess::validate_options;
 use postprocess::*;
 use probe::*;
 use process::*;
+use recording::*;
 use selection::*;
 pub(crate) use selection::{format_fits_container, selected_formats};
 pub(crate) use selftest::self_test;
@@ -437,6 +439,26 @@ pub(crate) fn download(
 
 /// `download` with the media tools taken from `toolchain_of`, which is asked once the request is
 /// accepted.
+/// A media download with what every step of it needs.
+struct MediaJob<'a> {
+    request: &'a AddRequest,
+    output: &'a Path,
+    toolchain: &'a tools::VerifiedTools,
+    control: &'a TransferControl,
+    network: &'a NetworkGovernor,
+    id: &'a str,
+}
+
+/// The files a job finished, with what is known of them.
+struct Finished<'a> {
+    files: HashSet<PathBuf>,
+    last: Option<PathBuf>,
+    warnings: Vec<String>,
+    /// Set for files the tool put together from fragments, whose holes only their packets show:
+    /// the recorded source, where there is one.
+    fragments: Option<Option<&'a PinnedMediaSource>>,
+}
+
 fn download_with(
     toolchain_of: impl FnOnce(&TransferControl) -> Result<Arc<tools::VerifiedTools>>,
     request: &AddRequest,
@@ -448,12 +470,7 @@ fn download_with(
 ) -> Result<TransferResult> {
     validate_web_url(&request.url)?;
     reject_unsafe_media_headers(&request.headers)?;
-    if control.is_cancelled() {
-        crate::bail_code!(crate::error_codes::TRF_008);
-    }
-    if control.is_paused() {
-        crate::bail_code!(crate::error_codes::TRF_009);
-    }
+    refuse_when_stopped(control)?;
     let from_start;
     let request = if request.live_from_start {
         from_start = live_from_start_request(request);
@@ -461,10 +478,63 @@ fn download_with(
     } else {
         request
     };
+    let toolchain = toolchain_of(control)?;
+    let job = MediaJob {
+        request,
+        output,
+        toolchain: &toolchain,
+        control,
+        network,
+        id: job_id,
+    };
+    let mut reconnects = Reconnects::default();
+    loop {
+        if let Some(result) = attempt(&job, &mut reconnects, progress)? {
+            return Ok(result);
+        }
+    }
+}
+
+fn refuse_when_stopped(control: &TransferControl) -> Result<()> {
+    if control.is_cancelled() {
+        crate::bail_code!(crate::error_codes::TRF_008);
+    }
+    if control.is_paused() {
+        crate::bail_code!(crate::error_codes::TRF_009);
+    }
+    Ok(())
+}
+
+/// Runs the job from the analysis of its source to the published file. `None` when a live source
+/// broke off: the next attempt goes on with the recording, or ends it where the stream is over.
+fn attempt(
+    job: &MediaJob,
+    reconnects: &mut Reconnects,
+    progress: &mut dyn FnMut(TransferProgress),
+) -> Result<Option<TransferResult>> {
+    let MediaJob {
+        request,
+        output,
+        toolchain,
+        control,
+        network,
+        id: job_id,
+    } = *job;
+    refuse_when_stopped(control)?;
+    let earlier = if request.playlist {
+        None
+    } else {
+        LiveRun::earlier(output)?
+    };
+    if let Some((run, _)) = &earlier {
+        if reconnects.given_up || control.finish_requested() {
+            return publish_recording(job, run, reconnects, progress).map(Some);
+        }
+    }
+    let earlier_bytes = earlier.as_ref().map_or(0, |(_, bytes)| *bytes);
 
     let effective_referer = request.referer.as_deref();
-    let toolchain = toolchain_of(control)?;
-    let (mut info, source_capture, selector, failure_stages, from_start) =
+    let (mut info, source_capture, selector, failure_stages, from_start, live_run) =
         if let Some((pinned, evidence)) = load_pinned_source_for_request(output, request)? {
             let info = media_info_from_json(&pinned.inspection)?;
             let from_start = from_start_formats(&pinned.inspection);
@@ -481,6 +551,7 @@ fn download_with(
                 selector,
                 failure_stages,
                 from_start,
+                None,
             )
         } else {
             let mut inspect_request = InspectRequest {
@@ -495,7 +566,7 @@ fn download_with(
                 ..InspectRequest::default()
             };
             let mut inspected = reuse_inspection(&inspect_request).map_or_else(
-                || inspect_document_with_tools(&inspect_request, &toolchain, control, network),
+                || inspect_document_with_tools(&inspect_request, toolchain, control, network),
                 Ok,
             );
             // Which sites keep a running stream from its beginning is yt-dlp's knowledge; where
@@ -503,7 +574,20 @@ fn download_with(
             if inspected.is_err() && inspect_request.live_from_start && !control.stop_requested() {
                 inspect_request.live_from_start = false;
                 inspected =
-                    inspect_document_with_tools(&inspect_request, &toolchain, control, network);
+                    inspect_document_with_tools(&inspect_request, toolchain, control, network);
+            }
+            if let Some((run, bytes)) = &earlier {
+                let over = match &inspected {
+                    Ok((_, info)) => !info.is_live,
+                    Err(error) => stream_is_over(error),
+                };
+                if over {
+                    return publish_recording(job, run, reconnects, progress).map(Some);
+                }
+                if inspected.is_err() && !control.stop_requested() {
+                    reconnects.wait(Duration::ZERO, control, progress, *bytes);
+                    return Ok(None);
+                }
             }
             let (inspection, info) = inspected.map_err(|error| {
                 let phase = if media_manifest_url(&request.url) {
@@ -519,7 +603,17 @@ fn download_with(
                 DownloadFailureStages::from_inspection(&inspection, request, &selector);
             let capture =
                 capture_media_source(request, &inspection, &info, &selector, control, network)?;
-            (info, capture, selector, failure_stages, from_start)
+            let live_run = info
+                .is_live
+                .then(|| LiveRun::new(&info, from_start, &inspection, request.playlist));
+            (
+                info,
+                capture,
+                selector,
+                failure_stages,
+                from_start,
+                live_run,
+            )
         };
     if info.duration_tolerance.is_none() && !request.playlist {
         info.duration_tolerance = source_capture
@@ -548,6 +642,7 @@ fn download_with(
     // A live source has no end the app can predict: say so on every progress update instead of
     // the plain "Downloading media" that would read as a stuck download.
     let mut report = |mut update: TransferProgress| {
+        update.downloaded = update.downloaded.saturating_add(earlier_bytes);
         if live && update.phase == crate::i18n::ui("Medya indiriliyor", "Downloading media") {
             let from_now = request.live_from_start && !from_start;
             update.phase = if from_now {
@@ -645,15 +740,11 @@ fn download_with(
         "--part".into(),
         "--no-overwrites".into(),
         "--no-keep-video".into(),
-        // 20 fragment retries plus --abort-on-unavailable-fragments: a transient
-        // tunnel/503 error must not kill a multi-GB VOD, but a stream must never be
-        // completed with a missing fragment. Sleeps are capped at 15s so a
-        // permanently unavailable fragment surfaces within minutes while the
-        // backoff still bounds retry pressure toward signed origins.
+        // 20 fragment retries: a transient tunnel/503 error must not kill a multi-GB VOD. Sleeps
+        // are capped at 15s so a permanently unavailable fragment surfaces within minutes while
+        // the backoff still bounds retry pressure toward signed origins.
         "--fragment-retries".into(),
         "20".into(),
-        // Never accept a hole: without this yt-dlp writes the stream with the missing fragment.
-        "--abort-on-unavailable-fragments".into(),
         // They prove how far a stream is written, and `FragmentRecord` deletes them.
         "--keep-fragments".into(),
         "--retry-sleep".into(),
@@ -667,6 +758,12 @@ fn download_with(
         "--windows-filenames".into(),
         "--no-allow-unplayable-formats".into(),
     ]);
+    // Never accept a hole in a finished stream: without this yt-dlp writes the stream with the
+    // missing fragment. A live recording goes on behind it instead, because nothing brings back
+    // what the stream has moved past.
+    if !live {
+        base_args.push("--abort-on-unavailable-fragments".into());
+    }
     base_args.extend(marker_args());
     base_args.extend([
         "--format".into(),
@@ -693,7 +790,8 @@ fn download_with(
     if !request.audio_tracks.is_empty() {
         base_args.push("--audio-multistreams".into());
     }
-    if request.kind == DownloadKind::Audio {
+    // The runs of a live recording are converted once they are joined.
+    if request.kind == DownloadKind::Audio && !live {
         base_args.extend([
             "--extract-audio".into(),
             "--audio-format".into(),
@@ -780,7 +878,7 @@ fn download_with(
                 &streams,
                 &output_plan.workspace,
                 request,
-                &toolchain,
+                toolchain,
                 control,
                 network,
                 progress,
@@ -793,7 +891,7 @@ fn download_with(
     };
     let mut completed_files = HashSet::new();
     let mut last_path = None;
-    let mut compatibility_retry = false;
+    let mut compatibility_retry = reconnects.as_browser;
     let mut fragment_restarts = 0u32;
     let mut stall_restarts = 0u32;
     loop {
@@ -842,7 +940,10 @@ fn download_with(
         // streams the tool finished survive a lost fragment.
         let known_good = completed_files.clone();
         verify_workspace(&output_plan.workspace, &output_plan.owner)?;
-        let mut fragments = FragmentRecord::open(&output_plan.workspace, false);
+        if let Some(run) = &live_run {
+            run.start(&output_plan.workspace, request.playlist)?;
+        }
+        let mut fragments = FragmentRecord::open(&output_plan.workspace, live);
         let discarded =
             fragments.settle(source_capture.pinned.is_some(), failure_stages.fragmented)?;
         if discarded.0 > 0 {
@@ -874,6 +975,43 @@ fn download_with(
             &mut last_path,
             live_gauge.as_mut(),
         )?;
+        if let Some(fragments) = &running.fragments {
+            reconnects.skipped.extend(fragments.skipped());
+        }
+        // Only a new analysis tells whether the stream of a live run that ended is over. A run
+        // from the beginning ends by itself once the site says so.
+        let may_go_on = match &outcome {
+            MonitorOutcome::Stalled => true,
+            MonitorOutcome::Exited(status) => !from_start || !status.success(),
+            _ => false,
+        };
+        if let Some(run) = live_run
+            .as_ref()
+            .filter(|_| may_go_on && !request.playlist)
+        {
+            let bytes = recorded_bytes(&output_plan.workspace, false);
+            let stderr = running.stderr_text();
+            let refused = bytes == earlier_bytes && !compatibility_retry && is_forbidden(&stderr);
+            if bytes > 0 && !refused {
+                let visible = non_debug_lines(&stderr);
+                let lines = visible.lines().collect::<Vec<_>>();
+                crate::logging::record_job(
+                    job_id,
+                    crate::logging::Event::warn("download.live_run_ended").detail(useful_error(
+                        &lines[lines.len().saturating_sub(12)..].join("\n"),
+                        &secrets.redactions,
+                    )),
+                );
+                let steady =
+                    !from_start || outgrew_earlier_runs(&output_plan.workspace, request, run);
+                let recorded = live_gauge
+                    .filter(|_| steady)
+                    .map_or(Duration::ZERO, |gauge| gauge.recorded_for());
+                let bytes = bytes.saturating_sub(earlier_bytes);
+                reconnects.wait(recorded, control, progress, bytes);
+                return Ok(None);
+            }
+        }
         match outcome {
             MonitorOutcome::Stalled => {
                 stall_restarts = stall_restarts.saturating_add(1);
@@ -895,25 +1033,7 @@ fn download_with(
             }
             MonitorOutcome::Paused => crate::bail_code!(crate::error_codes::TRF_009),
             MonitorOutcome::Cancelled => crate::bail_code!(crate::error_codes::TRF_008),
-            MonitorOutcome::Finished => {
-                progress(TransferProgress {
-                    ranges: None,
-                    resumable: None,
-                    downloaded: completed_file_bytes(&completed_files),
-                    phase_name: "processing the live recording",
-                    phase: crate::i18n::ui(
-                        "Canlı kayıt bitirildi; kaydedilen kısım işleniyor",
-                        "Live recording finished; processing the recorded part",
-                    )
-                    .into(),
-                    processing: true,
-                    ..TransferProgress::default()
-                });
-                let kept = keep_live_recording(&output_plan, request, &toolchain, control)?;
-                completed_files.insert(kept.clone());
-                last_path = Some(kept);
-                break;
-            }
+            MonitorOutcome::Finished => break,
             MonitorOutcome::Exited(status) => {
                 if status.success() {
                     if let Some(error) = running.input_error.take() {
@@ -926,7 +1046,7 @@ fn download_with(
                 // A skipped fragment leaves a permanent hole: discard this attempt's unfinished files
                 // so the next one downloads the affected stream again instead of resuming it.
                 let stderr = running.stderr_text();
-                if fragment_loss(&stderr) {
+                if !live && fragment_loss(&stderr) {
                     // The tool's own account of the loss, which the restart below hides.
                     let visible = non_debug_lines(&stderr);
                     let lines = visible.lines().collect::<Vec<_>>();
@@ -977,6 +1097,7 @@ fn download_with(
                     // Retry the identical selection once, preserving context and partial files.
                     if !compatibility_retry && is_forbidden(&error) && completed_files.is_empty() {
                         compatibility_retry = true;
+                        reconnects.as_browser = true;
                         progress(TransferProgress {
                             ranges: None,
                             resumable: None,
@@ -1015,19 +1136,87 @@ fn download_with(
     }
 
     let mut warnings = Vec::new();
-    for path in &completed_files {
-        let checked = output_plan.checked_output(path)?;
+    if let Some(run) = &live_run {
+        let bytes = recorded_bytes(&output_plan.workspace, request.playlist);
+        progress(processing_recording(bytes.saturating_sub(earlier_bytes)));
+        warnings = join_recording(job, &output_plan, run, &mut completed_files, &mut last_path)?;
+        warnings.extend(reconnects.warnings());
+    }
+    // The app's own downloader has every listed segment, so a hole there is the source's.
+    let pinned = source_capture.pinned.as_ref().filter(|_| !request.playlist);
+    let fragments = (failure_stages.fragmented && !live && !joined_here).then_some(pinned);
+    let finished = Finished {
+        files: completed_files,
+        last: last_path,
+        warnings,
+        fragments,
+    };
+    publish_files(job, &output_plan, &info, finished).map(Some)
+}
+
+fn processing_recording(bytes: u64) -> TransferProgress {
+    TransferProgress {
+        downloaded: bytes,
+        phase_name: "processing the live recording",
+        phase: crate::i18n::ui(
+            "Canlı kayıt bitirildi; kaydedilen kısım işleniyor",
+            "Live recording finished; processing the recorded part",
+        )
+        .into(),
+        processing: true,
+        ..TransferProgress::default()
+    }
+}
+
+/// Ends a recording that has no run to wait for: `run` was the last one.
+fn publish_recording(
+    job: &MediaJob,
+    run: &LiveRun,
+    reconnects: &Reconnects,
+    progress: &mut dyn FnMut(TransferProgress),
+) -> Result<TransferResult> {
+    job.control.mark_live();
+    let plan = OutputPlan::new(job.output, job.request, None)?;
+    progress(processing_recording(recorded_bytes(&plan.workspace, false)));
+    let mut files = HashSet::new();
+    let mut last = None;
+    let mut warnings = join_recording(job, &plan, run, &mut files, &mut last)?;
+    warnings.extend(reconnects.warnings());
+    let finished = Finished {
+        files,
+        last,
+        warnings,
+        fragments: None,
+    };
+    publish_files(job, &plan, &run.info, finished)
+}
+
+/// Checks the finished files and moves them to the job's destination.
+fn publish_files(
+    job: &MediaJob,
+    plan: &OutputPlan,
+    info: &MediaInfo,
+    finished: Finished,
+) -> Result<TransferResult> {
+    let MediaJob {
+        request,
+        toolchain,
+        control,
+        network,
+        ..
+    } = *job;
+    let mut warnings = finished.warnings;
+    for path in &finished.files {
+        let checked = plan.checked_output(path)?;
         let processed =
-            postprocess_selected_streams(&checked, request, &info, &toolchain, control, network)?;
+            postprocess_selected_streams(&checked, request, info, toolchain, control, network)?;
         let mut found = match processed {
             Some(found) => found,
-            None => verify_media_output(&checked, request, &info, &toolchain, control)?,
+            None => verify_media_output(&checked, request, info, toolchain, control)?,
         };
-        // The app's own downloader has every listed segment, so a hole there is the source's.
-        if failure_stages.fragmented && !live && !joined_here {
-            let pinned = source_capture.pinned.as_ref().filter(|_| !request.playlist);
+        if let Some(pinned) = finished.fragments {
             found.extend(verify_segments_present(
-                &checked, pinned, &toolchain, control,
+                &checked, pinned, toolchain, control,
             )?);
         }
         for warning in found {
@@ -1036,11 +1225,11 @@ fn download_with(
             }
         }
     }
-    let result_path = output_plan.publish(
-        &published_output(output, request, &info),
+    let result_path = plan.publish(
+        &published_output(job.output, request, info),
         request.playlist,
-        &completed_files,
-        last_path.as_deref(),
+        &finished.files,
+        finished.last.as_deref(),
     )?;
     let bytes = path_bytes(&result_path)?;
     Ok(TransferResult {
@@ -1826,206 +2015,6 @@ fn browser_mux_args(
     args.extend(["-f".into(), muxer.into()]);
     args.push(staged.to_string_lossy().into_owned());
     args
-}
-
-/// The request as it is downloaded from the stream's beginning. The picker chose its quality
-/// from the live formats, whose ids the beginning's formats do not share, so only the height
-/// carries over.
-fn live_from_start_request(request: &AddRequest) -> AddRequest {
-    let mut resolved = request.clone();
-    resolved.format_id = None;
-    resolved.video_format_id = None;
-    resolved.audio_format_id = None;
-    resolved.audio_language = None;
-    resolved.audio_tracks.clear();
-    resolved
-}
-
-/// Whether yt-dlp answered with formats that begin at a live stream's start: it keeps only
-/// those when asked for them and the site offers them.
-fn from_start_formats(inspection: &Value) -> bool {
-    std::iter::once(inspection)
-        .chain(inspection["entries"].as_array().into_iter().flatten())
-        .filter_map(|item| item["formats"].as_array())
-        .flatten()
-        .any(|format| format["is_from_start"].as_bool() == Some(true))
-}
-
-/// The partial files of a stopped live recording: the tool's `.part` outputs, never its
-/// per-fragment `.part-FragN` pieces.
-fn live_recording_parts(workspace: &Path) -> Result<Vec<PathBuf>> {
-    let mut parts = Vec::new();
-    for entry in fs::read_dir(workspace)? {
-        let path = entry?.path();
-        // `<part>-Frag<n>.part` is a fragment yt-dlp is still fetching for `<part>`.
-        let is_part = path
-            .extension()
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("part"))
-            && !path.to_string_lossy().contains(".part-Frag");
-        if is_part && fs::metadata(&path).is_ok_and(|metadata| metadata.len() > 0) {
-            parts.push(path);
-        }
-    }
-    parts.sort();
-    Ok(parts)
-}
-
-/// FFmpeg arguments that copy the audio and video of every part into one file. Live HLS
-/// carries timed metadata streams the MP4 container cannot hold, so only audio and video
-/// are mapped.
-fn live_recording_remux_args(
-    parts: &[PathBuf],
-    output: &Path,
-    container: &str,
-    keep_seconds: Option<f64>,
-) -> Vec<String> {
-    let mut args: Vec<String> = ["-y", "-v", "error", "-nostdin"]
-        .into_iter()
-        .map(str::to_string)
-        .collect();
-    for part in parts {
-        args.extend(["-i".into(), part.to_string_lossy().into_owned()]);
-    }
-    for index in 0..parts.len() {
-        args.extend([
-            "-map".into(),
-            format!("{index}:v?"),
-            "-map".into(),
-            format!("{index}:a?"),
-        ]);
-    }
-    if let Some(seconds) = keep_seconds {
-        args.extend(["-t".into(), format!("{seconds:.3}")]);
-    }
-    args.extend(["-c".into(), "copy".into()]);
-    if container == "mp4" {
-        args.extend(["-movflags".into(), "+faststart".into()]);
-    }
-    args.extend([
-        "-f".into(),
-        if container == "mkv" {
-            "matroska"
-        } else {
-            "mp4"
-        }
-        .into(),
-        output.to_string_lossy().into_owned(),
-    ]);
-    args
-}
-
-/// How long every stream of `file` runs, from the earliest start to the end of the shortest.
-fn recorded_seconds(
-    toolchain: &tools::VerifiedTools,
-    file: &Path,
-    control: &TransferControl,
-) -> Result<Option<f64>> {
-    let result = run_capture(
-        &toolchain.ffprobe,
-        &[
-            "-v".into(),
-            "error".into(),
-            "-show_streams".into(),
-            "-of".into(),
-            "json".into(),
-            file.to_string_lossy().into_owned(),
-        ],
-        b"",
-        Duration::from_secs(60),
-        control,
-    )?;
-    let probe: Value = serde_json::from_slice(&result.stdout).unwrap_or_default();
-    let spans: Vec<(f64, f64)> = probe["streams"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(stream_time_span)
-        .collect();
-    let start = spans.iter().map(|span| span.0).reduce(f64::min);
-    let end = spans.iter().map(|span| span.1).reduce(f64::min);
-    Ok(start.zip(end).map(|(start, end)| end - start))
-}
-
-/// Turns what a stopped live recording wrote into one finished file in the workspace.
-fn keep_live_recording(
-    plan: &OutputPlan,
-    request: &AddRequest,
-    toolchain: &tools::VerifiedTools,
-    control: &TransferControl,
-) -> Result<PathBuf> {
-    // FFmpeg needs the extended form of the nested workspace path, which can exceed MAX_PATH.
-    let workspace = plan.workspace.canonicalize()?;
-    let parts = live_recording_parts(&workspace)?;
-    if parts.is_empty() {
-        bail!(crate::i18n::ui(
-            "Canlı kayıt bitirildi ama henüz kaydedilmiş bir bölüm yok",
-            "The live recording was finished, but nothing had been recorded yet"
-        ));
-    }
-    let container = match request.container.as_deref() {
-        Some("mkv") => "mkv",
-        _ => "mp4",
-    };
-    // The parts end at different moments (video and audio download apart), and a recorder
-    // stopped by force leaves its last frame incomplete. Their own durations are unreliable
-    // (fragmented parts carry the stream's absolute timestamps), so they are joined first and
-    // the joined file is cut to its shortest stream, minus the final second.
-    let joined = workspace.join("joined.mkv");
-    remux_live_recording(
-        toolchain,
-        &live_recording_remux_args(&parts, &joined, "mkv", None),
-        &joined,
-        control,
-    )?;
-    let keep_seconds = recorded_seconds(toolchain, &joined, control)?
-        .map(|seconds| seconds - 1.0)
-        .filter(|seconds| *seconds > 1.0);
-    let output = workspace.join(format!("media.{container}"));
-    remux_live_recording(
-        toolchain,
-        &live_recording_remux_args(
-            std::slice::from_ref(&joined),
-            &output,
-            container,
-            keep_seconds,
-        ),
-        &output,
-        control,
-    )?;
-    Ok(output)
-}
-
-fn remux_live_recording(
-    toolchain: &tools::VerifiedTools,
-    args: &[String],
-    output: &Path,
-    control: &TransferControl,
-) -> Result<()> {
-    let result = run_capture(
-        &toolchain.ffmpeg,
-        args,
-        b"",
-        Duration::from_secs(60 * 60),
-        control,
-    );
-    let written = result.as_ref().is_ok_and(|result| result.status.success())
-        && fs::metadata(output).is_ok_and(|m| m.len() > 0);
-    if !written {
-        // A half-written file under the final name would pass as already downloaded on retry.
-        let _ = fs::remove_file(output);
-    }
-    let result = result?;
-    if !written {
-        bail!(
-            "{}",
-            crate::i18n::ui_format!(
-                "Canlı kaydın kaydedilen kısmı dosyaya yazılamadı: {0}",
-                "The recorded part of the live stream could not be written to a file: {0}",
-                result.stderr.trim()
-            )
-        );
-    }
-    Ok(())
 }
 
 /// Arguments that make yt-dlp download from a captured extractor document. Only the pinned

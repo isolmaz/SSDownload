@@ -482,6 +482,8 @@ pub(super) struct LiveRecordingGauge {
     sampled_at: Option<Instant>,
     /// The size each time it changed, with when the change was first seen.
     steps: VecDeque<(u64, Instant)>,
+    /// When the recording was first and last seen to hold more.
+    growth: Option<(Instant, Instant)>,
 }
 
 impl LiveRecordingGauge {
@@ -494,7 +496,14 @@ impl LiveRecordingGauge {
             workspace: workspace.to_path_buf(),
             sampled_at: None,
             steps: VecDeque::new(),
+            growth: None,
         }
+    }
+
+    /// How long the recording kept growing.
+    pub(super) fn recorded_for(&self) -> Duration {
+        self.growth
+            .map_or(Duration::ZERO, |(first, last)| last.duration_since(first))
     }
 
     pub(super) fn is_recording(&self) -> bool {
@@ -516,6 +525,9 @@ impl LiveRecordingGauge {
         let bytes = part_file_bytes(&self.workspace);
         if self.steps.back().is_none_or(|(last, _)| *last != bytes) {
             self.steps.push_back((bytes, now));
+            if bytes > 0 {
+                self.growth = Some((self.growth.map_or(now, |(first, _)| first), now));
+            }
         }
         while self.steps.len() > 2 && now.duration_since(self.steps[1].1) >= Self::SPEED_WINDOW {
             self.steps.pop_front();
@@ -554,6 +566,7 @@ fn part_file_bytes(directory: &Path) -> u64 {
         .filter(|path| {
             path.extension()
                 .is_some_and(|extension| extension.eq_ignore_ascii_case("part"))
+                && !is_set_aside(path)
         })
         // fs::metadata opens the file; the directory entry (DirEntry::metadata) keeps the size
         // from when FFmpeg opened it until FFmpeg closes it.

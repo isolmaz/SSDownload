@@ -2487,17 +2487,17 @@ fn a_stopped_recording_keeps_only_its_part_outputs() {
     fs::write(root.join("media.f140.m4a.part"), b"audio").unwrap();
     fs::write(root.join("media.f299.mp4.part"), b"video").unwrap();
     fs::write(root.join("media.f299.mp4.part-Frag7.part"), b"piece").unwrap();
-    fs::write(root.join("empty.mp4.part"), b"").unwrap();
+    fs::write(root.join("media.f300.mp4.part"), b"").unwrap();
     fs::write(root.join("media.info.json"), b"{}").unwrap();
+    fs::write(root.join("media.tr.vtt"), b"WEBVTT").unwrap();
+    fs::write(root.join("media.temp.mp4"), b"unfinished").unwrap();
 
-    let parts = live_recording_parts(&root).unwrap();
-    assert_eq!(
-        parts,
-        vec![
-            root.join("media.f140.m4a.part"),
-            root.join("media.f299.mp4.part")
-        ]
-    );
+    let names = recorded_files(&root, false).unwrap();
+    assert_eq!(names, ["media.f140.m4a.part", "media.f299.mp4.part"]);
+    let parts = names
+        .iter()
+        .map(|name| root.join(name))
+        .collect::<Vec<_>>();
     let args = live_recording_remux_args(&parts, &root.join("media.mp4"), "mp4", Some(61.0333));
     let maps: Vec<&str> = args
         .windows(2)
@@ -5616,4 +5616,73 @@ fn a_download_never_continues_behind_fragments_its_file_does_not_hold() {
         assert_eq!(held, part[..held.len()], "{kept} kept fragment files");
         assert_eq!(index, continued, "{kept} kept fragment files");
     }
+}
+
+/// A live source that breaks off, a fragment that is gone and a job that starts again each lead to
+/// a new run of the tool, which writes to the same file name as the runs before it.
+#[test]
+fn no_run_of_a_live_recording_writes_over_what_earlier_runs_recorded() {
+    let run = |error: &str| {
+        format!(
+            "for /d %%w in (\"%~dp0.ssdownload-work\\*\") do >\"%%w\\media.mp4.part\" echo run %n%\r\n\
+             >&2 echo ERROR: {error}\r\nexit /b 1\r\n"
+        )
+    };
+    let scripted = ScriptedTools::new(&[
+        analysis_answer(),
+        run("fragment 41 not found, unable to continue"),
+        analysis_answer(),
+        run("unable to download video data: timed out"),
+        // The site says that the stream is over, and the recording cannot be put together here.
+        ">&2 echo ERROR: [site] film: The channel is not currently live\r\nexit /b 1\r\n".into(),
+        analysis_answer(),
+        run("unable to download video data: timed out"),
+    ]);
+    fs::write(
+        scripted.root.join("analysis.json"),
+        json!({
+            "id": "film", "title": "Film", "webpage_url": FRAME, "extractor_key": "Generic",
+            "is_live": true,
+            "formats": [{
+                "format_id": "hls", "ext": "mp4", "protocol": "m3u8_native",
+                "url": "https://media.example/live.m3u8",
+                "vcodec": "avc1.64001e", "acodec": "mp4a.40.2", "width": 640, "height": 360,
+            }],
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let request = AddRequest {
+        url: FRAME.into(),
+        kind: DownloadKind::Video,
+        ..AddRequest::default()
+    };
+    for _ in 0..2 {
+        let outcome = download_with(
+            |_| Ok(scripted.tools.clone()),
+            &request,
+            &scripted.root.join("film"),
+            &TransferControl::default(),
+            &NetworkGovernor::new(2),
+            &mut |_| {},
+            "job-1",
+        );
+        assert!(outcome.is_err(), "nothing here can put the recording together");
+    }
+
+    // The runs are the second, the fourth and the seventh call of the tool.
+    let workspace = fs::read_dir(scripted.root.join(".ssdownload-work"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let mut recorded = fs::read_dir(workspace)
+        .unwrap()
+        .map(|entry| fs::read_to_string(entry.unwrap().path()).unwrap_or_default())
+        .filter(|content| content.starts_with("run "))
+        .map(|content| content.trim().to_owned())
+        .collect::<Vec<_>>();
+    recorded.sort();
+    assert_eq!(recorded, ["run 2", "run 4", "run 7"]);
 }

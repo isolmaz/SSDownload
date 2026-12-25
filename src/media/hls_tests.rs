@@ -2717,3 +2717,139 @@ fn a_speed_limit_holds_for_all_segments_together_and_changes_without_a_new_run()
     let requests = fixture.requests("m");
     assert!(requests.iter().all(|count| *count == 1), "{requests:?}");
 }
+
+/// Turns the fixture's address into a live playlist that lists the last eight segments and moves
+/// on by one every second. It is gone for two seconds before each segment in `gone_before`, and
+/// after the last segment it says that the stream has ended.
+fn broadcast(fixture: &Fixture, segments: usize, gone_before: &'static [usize]) {
+    let site = fixture.server.site.clone();
+    let publish = move |last: usize| {
+        let first = last.saturating_sub(7);
+        let mut playlist = format!(
+            "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:{first}\n"
+        );
+        for index in first..=last {
+            playlist.push_str(&format!("#EXTINF:2.0,\nm{index}.ts\n"));
+        }
+        if last + 1 == segments {
+            playlist.push_str("#EXT-X-ENDLIST\n");
+        }
+        // A reader may hold the old one for a moment.
+        while fs::write(site.join("next"), &playlist).is_err()
+            || fs::rename(site.join("next"), site.join("master.m3u8")).is_err()
+        {
+            thread::sleep(Duration::from_millis(10));
+        }
+    };
+    publish(3);
+    let site = fixture.server.site.clone();
+    thread::spawn(move || {
+        for last in 4..segments {
+            thread::sleep(Duration::from_secs(1));
+            if gone_before.contains(&last) {
+                let _ = fs::remove_file(site.join("master.m3u8"));
+                thread::sleep(Duration::from_secs(2));
+            }
+            publish(last);
+        }
+    });
+}
+
+/// How many different segments of a muxed fixture have been requested.
+fn requested_segments(fixture: &Fixture) -> usize {
+    let requests = fixture.requests("m");
+    requests.iter().filter(|count| **count > 0).count()
+}
+
+fn record(
+    fixture: &Fixture,
+    kind: DownloadKind,
+    control: &TransferControl,
+) -> Result<TransferResult> {
+    let request = AddRequest {
+        url: fixture.master.clone(),
+        audio_format: (kind == DownloadKind::Audio).then(|| "mp3".into()),
+        container: (kind == DownloadKind::Video).then(|| "mp4".into()),
+        kind,
+        ..AddRequest::default()
+    };
+    download(
+        &fixture.paths,
+        &request,
+        &fixture.folder.join("channel"),
+        control,
+        &NetworkGovernor::new(16),
+        &mut |_| {},
+        "live-end-to-end",
+    )
+}
+
+/// The recording holds what came before a pause and before a moment in which the source was gone,
+/// and it ends with the stream.
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn a_live_recording_holds_every_run_after_a_pause_and_a_break_of_its_source() {
+    let fixture = Fixture::new(Source {
+        video_seconds: 90,
+        muxed: true,
+        deep_folder: true,
+        ..Source::default()
+    });
+    broadcast(&fixture, 45, &[28]);
+    let control = TransferControl::default();
+    pause_after(&fixture, &control, 12);
+    let paused = record(&fixture, DownloadKind::Video, &control).unwrap_err();
+    assert!(format!("{paused:#}").contains("SSD-TRF-009"), "{paused:#}");
+
+    let result = record(&fixture, DownloadKind::Video, &TransferControl::default()).unwrap();
+
+    let warning = result.warning.expect("a warning that names the gaps");
+    assert_eq!(warning.matches(":").count() - 1, 2 * 2, "two gaps: {warning}");
+    // Each forced end costs the last second, and what the recorder had not yet written.
+    let segments = requested_segments(&fixture) as f64;
+    let seconds = fixture.stream_seconds(&result.path, "video");
+    assert!(
+        seconds >= segments * 2.0 - 8.0 && seconds <= 100.0,
+        "{seconds} s of {segments} requested segments"
+    );
+    assert!(segments >= 24.0, "{segments} requested segments");
+}
+
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn a_live_audio_recording_that_is_finished_early_is_converted_and_kept() {
+    let fixture = Fixture::new(Source {
+        video_seconds: 80,
+        muxed: true,
+        ..Source::default()
+    });
+    broadcast(&fixture, 40, &[]);
+    let control = TransferControl::default();
+    let (server, finishing) = (Arc::clone(&fixture.server), control.clone());
+    thread::spawn(move || {
+        let requested = || {
+            let requests = server.requests.lock().unwrap();
+            requests.iter().filter(|name| name.ends_with(".ts")).count()
+        };
+        while requested() < 10 {
+            thread::sleep(Duration::from_millis(20));
+        }
+        finishing.finish_recording();
+    });
+
+    let result = record(&fixture, DownloadKind::Audio, &control).unwrap();
+
+    assert_eq!(result.path.extension().unwrap(), "mp3");
+    assert_eq!(result.warning, None);
+    let tools = tools::verified_toolchain(&fixture.paths, &TransferControl::default()).unwrap();
+    let probe = std::process::Command::new(&tools.ffprobe)
+        .args(["-v", "error", "-show_entries", "stream=codec_name:format=duration"])
+        .args(["-of", "csv=p=0"])
+        .arg(&result.path)
+        .output()
+        .unwrap();
+    let probe = String::from_utf8_lossy(&probe.stdout).into_owned();
+    let (codec, seconds) = probe.trim().split_once('\n').unwrap();
+    assert_eq!(codec.trim(), "mp3");
+    assert!(seconds.trim().parse::<f64>().unwrap() >= 12.0, "{probe}");
+}
