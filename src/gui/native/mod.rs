@@ -42,7 +42,7 @@ use windows_sys::Win32::{
         Threading::{AttachThreadInput, GetCurrentProcessId},
     },
     UI::{
-        Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW},
+        Accessibility::{NotifyWinEvent, HCF_HIGHCONTRASTON, HIGHCONTRASTW},
         Controls::*,
         HiDpi::{
             AdjustWindowRectExForDpi, GetDpiForSystem, GetDpiForWindow, GetSystemMetricsForDpi,
@@ -60,6 +60,7 @@ use windows_sys::Win32::{
 };
 
 mod accessible;
+mod adding;
 mod alert;
 mod card;
 mod commands;
@@ -74,6 +75,7 @@ mod links;
 mod reorder;
 mod theme;
 use accessible::*;
+use adding::*;
 use alert::*;
 use card::*;
 use commands::*;
@@ -3778,10 +3780,12 @@ unsafe fn apply_menu_mode(ui: &mut MainUi, snapshot: &AppSnapshot) {
         }
         ui.row_cache.clear();
         name_main_controls(ui);
+        // The languages use different faces.
         if modern() {
-            // Arabic and the other languages use different faces.
             apply_main_metrics(ui);
             update_details(ui);
+        } else {
+            refresh_classic_fonts(ui);
         }
         layout_main(ui);
         DrawMenuBar(ui.hwnd);
@@ -3905,6 +3909,13 @@ unsafe fn update_classic_dpi(ui: &mut MainUi) {
             width * ui.dpi as isize / old_dpi.max(96) as isize,
         );
     }
+    refresh_classic_fonts(ui);
+    layout_main(ui);
+    DrawMenuBar(ui.hwnd);
+}
+
+/// Gives Classic's controls and its menu bar the fonts for the DPI and the language.
+unsafe fn refresh_classic_fonts(ui: &mut MainUi) {
     let new_font = make_font(ui.dpi, 9, FW_NORMAL as i32);
     let new_details = make_font(ui.dpi, 9, FW_NORMAL as i32);
     for &h in &ui.toolbar {
@@ -3924,8 +3935,6 @@ unsafe fn update_classic_dpi(ui: &mut MainUi) {
     if !menu.is_null() {
         SendMessageW(menu as HWND, WM_SETFONT, ui.font as usize, 1);
     }
-    layout_main(ui);
-    DrawMenuBar(ui.hwnd);
 }
 
 unsafe fn layout_main(ui: &MainUi) {
@@ -4415,7 +4424,7 @@ unsafe fn main_command(ui: &mut MainUi, id: i32, notify_code: u16) {
             show_settings_dialog(ui.hwnd, ui.app.clone(), snapshot.settings);
         }
         ID_QUEUE_MANAGER if ui.management_capable => {
-            show_queue_manager(ui.hwnd, ui.app.clone(), selected_id(ui))
+            show_queue_manager(ui.hwnd, ui.app.clone(), selected_ids(ui))
         }
         ID_EVENT_LOG => show_event_log(ui.hwnd, ui.app.clone()),
         ID_JOB_LOG => show_selected_job_log(ui),
@@ -5676,7 +5685,7 @@ unsafe fn refresh(ui: &mut MainUi, force_rows: bool) {
     for job in &newly_completed {
         if job.open_when_done {
             let _ = ui.app.dispatch(Action::OpenFile { id: job.id.clone() });
-        } else if snapshot.settings.completion_card && !quiet {
+        } else if snapshot.settings.completion_card && !quiet && !notices_held() {
             open_card(ui.hwnd, ui.app.clone(), CardKind::Done(job.id.clone()));
         }
     }
@@ -7852,13 +7861,16 @@ unsafe fn handle_dropped_paths(ui: &MainUi, paths: Vec<PathBuf>) {
 const DARK_BACKGROUND: u32 = 0x202020;
 const DARK_SURFACE: u32 = 0x333333;
 const DARK_BORDER: u32 = 0x4d4d4d;
+/// The edge of a field or a list, which has to stand out from the background around it; the
+/// lines inside a surface take the quieter `DARK_BORDER`.
+const DARK_FIELD_BORDER: u32 = 0x757575;
 const DARK_TEXT: u32 = 0xeeeeee;
 const DARK_MUTED: u32 = 0xa0a0a0;
 const DARK_SELECTION: u32 = 0x6f4f2f; // COLORREF: renders RGB(47,79,111)
 /// The same fill, dimmed, for the rest of a multi selection (COLORREF is BGR:
 /// this renders RGB(31,42,51)).
 const DARK_SELECTION_DIM: u32 = 0x332a1f;
-const DARK_ACCENT: u32 = 0xa86e2f; // COLORREF: renders RGB(47,110,168)
+const DARK_ACCENT: u32 = 0xd0904a; // COLORREF: renders RGB(74,144,208)
 /// Link text; lighter than the accent so it reads on the dark surface.
 const DARK_LINK: u32 = 0xffcd60; // COLORREF: renders RGB(96,205,255)
 /// Tab strip of the settings dialog.
@@ -8075,6 +8087,8 @@ struct ToolsFields {
     install: HWND,
     update: HWND,
     last_render: String,
+    /// Whether the error line says that a tool operation runs.
+    installing: bool,
 }
 struct QueueFields {
     list: HWND,
@@ -8089,7 +8103,8 @@ struct QueueFields {
     program: HWND,
     arguments: HWND,
     delay: HWND,
-    job_id: Option<String>,
+    /// The downloads selected in the main list, which "Move selected job" moves.
+    job_ids: Vec<String>,
 }
 struct RuleFields {
     list: HWND,
@@ -8235,9 +8250,9 @@ struct ProgressFields {
     /// Filled from the playlist rows, never from a list position of the main
     /// window.
     selected: usize,
-    /// Jobs whose completion was already brought to the front: a re-render of
-    /// the same completed state must not pull the window forward again.
-    raised: HashSet<String>,
+    /// Whether an item was still on its way at the last refresh, so that the notice that all are
+    /// done is given once and not for a window opened on finished downloads.
+    waiting: bool,
     /// Last rendered detail text, so the read-only status is rewritten only
     /// when the engine state it shows actually changed.
     rendered: String,
@@ -8275,7 +8290,7 @@ impl ProgressFields {
         Box::new(ProgressFields {
             ids,
             selected: 0,
-            raised: HashSet::new(),
+            waiting: false,
             rendered: String::new(),
             rendered_rows: String::new(),
             action_label: String::new(),
@@ -8327,6 +8342,8 @@ struct JobLogFields {
     job: String,
     list: HWND,
     rendered: Vec<String>,
+    /// What `job_timeline_stamp` gave for the lines shown.
+    stamp: Option<Vec<Option<(u64, std::time::SystemTime)>>>,
 }
 enum DialogKind {
     Wizard(WizardFields),
@@ -8386,6 +8403,8 @@ struct DialogUi {
     launch: Option<u64>,
     /// Raise counter of that handoff this window has already honoured.
     raise_seq: u64,
+    /// The downloads the dialog is adding now; it takes no other command until they are done.
+    adding: Option<Adding>,
     kind: DialogKind,
     /// The logical size the layout was designed for; the window may not be
     /// shrunk below it.
@@ -8478,6 +8497,7 @@ unsafe fn create_dialog(
         destroyed: false,
         launch: launch_seq,
         raise_seq,
+        adding: None,
         kind,
         design: (width, height),
         grown: std::cell::Cell::new(0),
@@ -8538,6 +8558,23 @@ unsafe fn create_dialog(
     Some((raw, hwnd))
 }
 
+/// Shows a new window with its picture complete. The screen would otherwise get the bare surface
+/// first and then the controls one by one, as each of them paints.
+unsafe fn show_painted(hwnd: HWND) {
+    let cloak = |on: BOOL| {
+        DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAK as u32,
+            (&on as *const BOOL).cast(),
+            size_of::<BOOL>() as u32,
+        )
+    };
+    cloak(1);
+    ShowWindow(hwnd, SW_SHOW);
+    RedrawWindow(hwnd, null(), null_mut(), RDW_UPDATENOW | RDW_ALLCHILDREN);
+    cloak(0);
+}
+
 /// Opens a window that stays modeless: the owner is never disabled, the window
 /// drives itself from its own timer, and it lives exactly until it is
 /// destroyed. Used by the media picker, whose window has to outlive a long
@@ -8545,7 +8582,7 @@ unsafe fn create_dialog(
 unsafe fn show_modeless(owner: HWND, app: App, request: DialogRequest<'_>) -> HWND {
     match create_dialog(owner, app, request) {
         Some((_raw, hwnd)) => {
-            ShowWindow(hwnd, SW_SHOW);
+            show_painted(hwnd);
             activate_window(hwnd);
             hwnd
         }
@@ -8730,7 +8767,7 @@ unsafe fn run_modal_at(
     };
     // Another dialog can have the owner disabled already, and then keeps it.
     let owner_enabled = EnableWindow(owner, 0) == 0;
-    ShowWindow(hwnd, SW_SHOW);
+    show_painted(hwnd);
     SetForegroundWindow(hwnd);
     let mut msg: MSG = zeroed();
     let mut repost_quit = false;
@@ -9265,7 +9302,7 @@ unsafe fn refresh_login_list(f: &LoginFields) {
         SendMessageW(f.list, LB_ADDSTRING, 0, wide(&line).as_ptr() as LPARAM);
     }
 }
-unsafe fn show_queue_manager(owner: HWND, app: App, job_id: Option<String>) {
+unsafe fn show_queue_manager(owner: HWND, app: App, job_ids: Vec<String>) {
     let (width, height) = form_window(QUEUES_WIDTH, QUEUES_HEIGHT);
     run_modal(
         owner,
@@ -9286,7 +9323,7 @@ unsafe fn show_queue_manager(owner: HWND, app: App, job_id: Option<String>) {
             program: null_mut(),
             arguments: null_mut(),
             delay: null_mut(),
-            job_id,
+            job_ids,
         }),
     );
 }
@@ -9321,6 +9358,7 @@ unsafe fn show_job_log(owner: HWND, app: App, job: &str, name: &str) {
             job: job.to_owned(),
             list: null_mut(),
             rendered: Vec::new(),
+            stamp: None,
         }),
     );
 }
@@ -9398,6 +9436,7 @@ unsafe fn show_tools_dialog(owner: HWND, app: App) {
             install: null_mut(),
             update: null_mut(),
             last_render: String::new(),
+            installing: false,
         }),
     );
 }
@@ -9801,7 +9840,7 @@ unsafe extern "system" fn dialog_proc(
         WM_CTLCOLORSTATIC => {
             SetTextColor(
                 wparam as HDC,
-                if lparam as HWND == dlg.error {
+                if lparam as HWND == dlg.error && !high_contrast() {
                     190 | (25 << 8) | (25 << 16)
                 } else {
                     GetSysColor(COLOR_WINDOWTEXT)
@@ -9812,6 +9851,10 @@ unsafe extern "system" fn dialog_proc(
         }
         WM_CLOSE => {
             DestroyWindow(hwnd);
+            0
+        }
+        WM_ADDED => {
+            downloads_added(dlg);
             0
         }
         WM_THUMBNAIL => {
@@ -9834,6 +9877,7 @@ unsafe extern "system" fn dialog_proc(
             0
         }
         WM_DESTROY => {
+            dlg.adding = None;
             if let DialogKind::Crawler(CrawlerFields {
                 pending: Some((scan, _)),
                 ..
@@ -9886,22 +9930,28 @@ unsafe fn show_dialog_page(dlg: &DialogUi) {
     }
     SendMessageW(dlg.hwnd, WM_SETREDRAW, 0, 0);
     layout_dialog(dlg);
-    SendMessageW(dlg.hwnd, WM_SETREDRAW, 1, 0);
+    paint_again(dlg.hwnd);
+}
+
+/// Ends a `WM_SETREDRAW` pause of a shown window with its new picture, painted at once.
+unsafe fn paint_again(hwnd: HWND) {
+    SendMessageW(hwnd, WM_SETREDRAW, 1, 0);
     RedrawWindow(
-        dlg.hwnd,
+        hwnd,
         null(),
         null_mut(),
-        RDW_ERASE | RDW_FRAME | RDW_INVALIDATE | RDW_ALLCHILDREN,
+        RDW_ERASE | RDW_FRAME | RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW,
     );
 }
 
+/// The layout goes by the settings and comes first, so the one repaint in the new colours is the
+/// last.
 unsafe fn apply_dialog_scheme(dlg: &DialogUi, dark: bool) {
-    let changed = dark != scheme_dark(dlg.hwnd);
-    apply_dark_mode(dlg.hwnd, dark);
-    colour_link_list(dlg);
-    if changed {
+    if dark != scheme_dark(dlg.hwnd) {
         layout_dialog(dlg);
     }
+    apply_dark_mode(dlg.hwnd, dark);
+    colour_link_list(dlg);
 }
 
 /// Fluent's field labels carry no colon, so Modern drops a trailing one.
@@ -10028,12 +10078,33 @@ unsafe fn dialog_list(parent: HWND, font: HFONT, id: i32, style: u32) -> HWND {
     h
 }
 
-/// Puts `controls` in the Tab order right after `first`, in the order given.
+/// The label screen readers name a field by: the text just before it. Null for a control that has
+/// none, and for a button, which has its own text.
+unsafe fn label_of(control: HWND) -> HWND {
+    let before = GetWindow(control, GW_HWNDPREV);
+    let labels = !before.is_null()
+        && window_class(before).eq_ignore_ascii_case("Static")
+        && GetDlgCtrlID(before) != D_ERROR
+        && !window_class(control).eq_ignore_ascii_case("Button");
+    if labels {
+        before
+    } else {
+        null_mut()
+    }
+}
+
+/// Puts `controls` in the Tab order right after `first`, before everything when it is null, in the
+/// order given. A field takes its label along, or it would lose its name.
 unsafe fn tab_order(first: HWND, controls: &[HWND]) {
+    // Asked before anything moves: a field without a label could come to stand after one.
+    let labels: Vec<HWND> = controls.iter().map(|&control| label_of(control)).collect();
     let mut previous = first;
-    for &control in controls {
+    for window in labels.iter().zip(controls).flat_map(|(&l, &c)| [l, c]) {
+        if window.is_null() {
+            continue;
+        }
         SetWindowPos(
-            control,
+            window,
             previous,
             0,
             0,
@@ -10041,7 +10112,7 @@ unsafe fn tab_order(first: HWND, controls: &[HWND]) {
             0,
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
         );
-        previous = control;
+        previous = window;
     }
 }
 
@@ -10079,6 +10150,7 @@ unsafe fn wizard_start_enabled(f: &WizardFields) -> bool {
 
 unsafe fn create_error(dlg: &mut DialogUi) {
     dlg.error = dialog_label(dlg.hwnd, dlg.font, "", D_ERROR);
+    set_alert_role(dlg.error);
 }
 
 /// Modern's dialogs use the Windows 11 Body style; Classic's use the classic
@@ -10109,6 +10181,7 @@ unsafe fn create_dialog_controls(dlg: &mut DialogUi) {
     dlg.font = dialog_font(dlg);
     create_error(dlg);
     create_kind_controls(dlg);
+    name_unlabelled_fields(dlg);
     if modern() {
         prepare_modern_form(dlg);
         fit_first_label(dlg);
@@ -10314,7 +10387,7 @@ unsafe fn refresh_completion_countdown(hwnd: HWND, f: &QueueFields, snapshot: &A
                 remaining = countdown.remaining_seconds
             ),
         );
-        EnableWindow(GetDlgItem(hwnd, Q_CANCEL_COMPLETION), 1);
+        enable_control(GetDlgItem(hwnd, Q_CANCEL_COMPLETION), true);
     } else {
         set_text(
             f.countdown,
@@ -10324,7 +10397,7 @@ unsafe fn refresh_completion_countdown(hwnd: HWND, f: &QueueFields, snapshot: &A
                 quota = quota
             ),
         );
-        EnableWindow(GetDlgItem(hwnd, Q_CANCEL_COMPLETION), 0);
+        enable_control(GetDlgItem(hwnd, Q_CANCEL_COMPLETION), false);
     }
 }
 unsafe fn refresh_rule_list(f: &mut RuleFields, rules: &[FolderRule]) {
@@ -10353,45 +10426,88 @@ unsafe fn refresh_sync_list(f: &mut SyncFields, policies: &[SyncPolicy]) {
     }
 }
 unsafe fn refresh_event_list(f: &mut EventFields) {
-    let lines = crate::logging::recent(200);
-    if lines == f.rendered {
-        return;
-    }
-    f.rendered = lines;
-    SendMessageW(f.list, LB_RESETCONTENT, 0, 0);
-    for line in &f.rendered {
-        let value = wide(line);
-        SendMessageW(f.list, LB_ADDSTRING, 0, value.as_ptr() as isize);
-    }
-    if !f.rendered.is_empty() {
-        SendMessageW(f.list, LB_SETTOPINDEX, f.rendered.len() - 1, 0);
-    }
+    follow_log(f.list, &mut f.rendered, crate::logging::recent(200));
 }
-/// Fills the list from the download's own timeline file. Compared before redrawing, so an open
-/// window keeps its scroll position while nothing new arrives.
+/// Fills the list from the download's own timeline file, which is read again only once it has
+/// changed.
 unsafe fn refresh_job_log(f: &mut JobLogFields) {
-    let lines = crate::logging::job_timeline(&f.job, 400);
-    let rendered = if lines.is_empty() {
-        vec![crate::i18n::ui(
-            "Bu indirme için henüz kayıt yok.",
-            "No entries for this download yet.",
-        )
-        .to_string()]
-    } else {
-        lines
-    };
-    if rendered == f.rendered {
+    let stamp = crate::logging::job_timeline_stamp(&f.job);
+    if f.stamp.as_ref() == Some(&stamp) {
         return;
     }
-    f.rendered = rendered;
-    SendMessageW(f.list, LB_RESETCONTENT, 0, 0);
-    for line in &f.rendered {
-        let value = wide(line);
-        SendMessageW(f.list, LB_ADDSTRING, 0, value.as_ptr() as isize);
+    f.stamp = Some(stamp);
+    let mut lines = crate::logging::job_timeline(&f.job, 400);
+    if lines.is_empty() {
+        lines.push(
+            crate::i18n::ui(
+                "Bu indirme için henüz kayıt yok.",
+                "No entries for this download yet.",
+            )
+            .to_string(),
+        );
     }
-    if !f.rendered.is_empty() {
-        SendMessageW(f.list, LB_SETTOPINDEX, f.rendered.len() - 1, 0);
+    follow_log(f.list, &mut f.rendered, lines);
+}
+
+/// Shows `lines` in a log's list, whose rows are `rendered`. The list follows new lines only while
+/// its last row is in view; a reader further up keeps the rows in view and the selected one, also
+/// when the oldest lines drop out.
+unsafe fn follow_log(list: HWND, rendered: &mut Vec<String>, lines: Vec<String>) {
+    if lines == *rendered {
+        return;
     }
+    let dropped = lines
+        .first()
+        .and_then(|first| rendered.iter().position(|line| line == first))
+        .unwrap_or(0) as isize;
+    let selected = SendMessageW(list, LB_GETCURSEL, 0, 0) - dropped;
+    let top = if last_row_in_view(list) {
+        lines.len() as isize - 1
+    } else {
+        SendMessageW(list, LB_GETTOPINDEX, 0, 0) - dropped
+    };
+    *rendered = lines;
+    fill_list(list, rendered.iter().map(String::as_str), selected, top);
+}
+
+/// Whether the end of a list box is on screen, as it is in an empty one.
+unsafe fn last_row_in_view(list: HWND) -> bool {
+    let rows = SendMessageW(list, LB_GETCOUNT, 0, 0);
+    if rows <= 0 {
+        return true;
+    }
+    let mut last: RECT = zeroed();
+    let mut client: RECT = zeroed();
+    SendMessageW(
+        list,
+        LB_GETITEMRECT,
+        rows as usize - 1,
+        &mut last as *mut RECT as LPARAM,
+    );
+    GetClientRect(list, &mut client);
+    last.bottom <= client.bottom
+}
+
+/// Replaces the rows of a list box in one repaint. `selected` is the row to select, negative for
+/// none, and `top` the first row in view.
+unsafe fn fill_list<'a>(
+    list: HWND,
+    rows: impl Iterator<Item = &'a str>,
+    selected: isize,
+    top: isize,
+) {
+    SendMessageW(list, WM_SETREDRAW, 0, 0);
+    SendMessageW(list, LB_RESETCONTENT, 0, 0);
+    for row in rows {
+        SendMessageW(list, LB_ADDSTRING, 0, wide(row).as_ptr() as isize);
+    }
+    if selected >= 0 {
+        SendMessageW(list, LB_SETCURSEL, selected as usize, 0);
+    }
+    // Selecting a row scrolls it into view, so the first row is set last.
+    SendMessageW(list, LB_SETTOPINDEX, top.max(0) as usize, 0);
+    SendMessageW(list, WM_SETREDRAW, 1, 0);
+    InvalidateRect(list, null(), 1);
 }
 
 /// Puts text on the clipboard as CF_UNICODETEXT, so a log can be pasted into a report.
@@ -10458,7 +10574,7 @@ unsafe fn place(control: HWND, visible: bool, x: i32, y: i32, w: i32, h: i32) {
     if control.is_null() {
         return;
     }
-    ShowWindow(control, if visible { SW_SHOW } else { SW_HIDE });
+    show_control(control, visible);
     MoveWindow(control, x, y, w, h, 1);
 }
 /// Position a label static by its creation index and toggle it with its tab.
@@ -10578,9 +10694,26 @@ unsafe fn refresh_dialog_fonts(dlg: &mut DialogUi) {
     }
     DeleteObject(dlg.font);
     dlg.font = f;
+    refresh_title_font(dlg);
     let tabs = GetDlgItem(dlg.hwnd, S_TABS);
     if modern() && !tabs.is_null() {
         size_selector_tabs(tabs, dlg.dpi);
+    }
+}
+
+/// Gives the title of a download window, and of a picker that prepares, its semibold face for the
+/// dialog's DPI.
+unsafe fn refresh_title_font(dlg: &mut DialogUi) {
+    let (title, font) = match &mut dlg.kind {
+        DialogKind::Progress(f) => (f.summary, &mut f.title_font),
+        DialogKind::Media(f) => (f.prep_title, &mut f.title_font),
+        _ => return,
+    };
+    let (points, weight, faces) = card_font_spec(true, modern());
+    let previous = std::mem::replace(font, make_face_font(dlg.dpi, points, weight, faces));
+    apply_font(title, *font);
+    if !previous.is_null() {
+        DeleteObject(previous as HGDIOBJ);
     }
 }
 
@@ -10618,7 +10751,12 @@ unsafe fn set_dialog_error(hwnd: HWND, error: HWND, value: &str, focus: HWND) {
     } else {
         dialog_own_text(&*state)
     };
-    set_text(error, &without_component_names(value, &own));
+    let value = without_component_names(value, &own);
+    if text(error) != value {
+        set_text(error, &value);
+        // The line never has the focus, so a screen reader has to be told of it.
+        NotifyWinEvent(EVENT_SYSTEM_ALERT, error, OBJID_CLIENT, CHILDID_SELF as i32);
+    }
     if !focus.is_null() {
         SetFocus(focus);
         if !state.is_null() {
@@ -10687,33 +10825,35 @@ unsafe fn add_kind(f: &AddFields) -> DownloadKind {
         .copied()
         .unwrap_or(DownloadKind::Auto)
 }
-/// The addresses in New download's links box: batch ranges expanded, each
-/// address once, in the order they appear.
+/// The addresses in one line of New download's links box, with a batch range
+/// (`img[001-120].jpg`) expanded into its addresses.
+fn line_urls(line: &str) -> std::result::Result<Vec<String>, String> {
+    let line = line.trim();
+    match crate::validation::expand_batch_pattern(line) {
+        Ok(Some(mut expanded)) => {
+            expanded.retain(|url| crate::validation::validate_url(url, false).is_ok());
+            Ok(expanded)
+        }
+        Ok(None) if crate::validation::validate_url(line, false).is_ok() => {
+            Ok(vec![line.to_string()])
+        }
+        Ok(None) => Ok(extract_urls(line)),
+        Err(error) => Err(error.to_string()),
+    }
+}
+/// The lines of New download's links box that say something but hold no address.
+fn lines_without_link(raw: &str) -> Vec<&str> {
+    raw.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && line_urls(line).is_ok_and(|urls| urls.is_empty()))
+        .collect()
+}
+/// The addresses in New download's links box, each once, in the order they
+/// appear.
 fn add_urls(raw: &str) -> std::result::Result<Vec<String>, String> {
     let mut urls = Vec::new();
-    for line in raw.lines() {
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        // A batch range (`img[001-120].jpg`) expands into its addresses first.
-        match crate::validation::expand_batch_pattern(line) {
-            Ok(Some(expanded)) => {
-                for url in expanded {
-                    if crate::validation::validate_url(&url, false).is_ok() {
-                        urls.push(url);
-                    }
-                }
-                continue;
-            }
-            Ok(None) => {}
-            Err(error) => return Err(error.to_string()),
-        }
-        if crate::validation::validate_url(line, false).is_ok() {
-            urls.push(line.to_string());
-        } else {
-            urls.extend(extract_urls(line));
-        }
+    for line in raw.lines().filter(|line| !line.trim().is_empty()) {
+        urls.extend(line_urls(line)?);
     }
     let mut seen = std::collections::HashSet::new();
     urls.retain(|url| seen.insert(url.clone()));

@@ -111,6 +111,7 @@ static AR: &[(&str, &str)] = &[
     ("Add subtitle", "إضافة ترجمة"),
     ("Add the clipboard's link from anywhere with Ctrl+Shift+D", "أضِف رابط الحافظة من أي مكان باستخدام Ctrl+Shift+D"),
     ("Add the clipboard's link with Ctrl+Shift+D (another program uses the key now)", "أضِف رابط الحافظة باستخدام Ctrl+Shift+D (يستخدمه برنامج آخر الآن)"),
+    ("Adding...", "جارٍ الإضافة..."),
     ("Address copied to the clipboard.", "تم نسخ العنوان إلى الحافظة."),
     ("Advanced", "متقدّم"),
     ("Advanced - queues, rules, crawler, sync, logs", "متقدّم - قوائم الانتظار، والقواعد، والزاحف، والمزامنة، والسجلات"),
@@ -307,6 +308,7 @@ static AR: &[(&str, &str)] = &[
     ("Extension identity could not be verified; request rejected", "تعذّر التحقق من هوية الإضافة؛ تم رفض الطلب"),
     ("External subtitle URL (VTT/SRT):", "عنوان URL للترجمة الخارجية (VTT/SRT):"),
     ("External subtitle language", "لغة الترجمة الخارجية"),
+    ("External subtitles", "الترجمات الخارجية"),
     ("External subtitles cannot be used together with extractor subtitle selections", "لا يمكن استخدام الترجمات الخارجية مع اختيارات ترجمة أداة الاستخراج"),
     ("F&older", "الم&جلد"),
     ("FTP exceeded the limit of two concurrent sockets", "تجاوز FTP حد المقبسين المتزامنين"),
@@ -444,6 +446,7 @@ static AR: &[(&str, &str)] = &[
     ("Media verification: the selected video height does not match in the output", "التحقق من الوسائط: ارتفاع الفيديو المحدد لا يطابق المخرجات"),
     ("Media verification: the selected video stream is not in the output", "التحقق من الوسائط: بث الفيديو المحدد غير موجود في المخرجات"),
     ("Media verification: the source duration is known but the output timestamps could not be read", "التحقق من الوسائط: مدة المصدر معروفة، لكن تعذّرت قراءة الطوابع الزمنية للمخرجات"),
+    ("Media verification: the source gives its segment lengths in whole seconds and the file is shorter than their sum; a missing part could not be ruled out", "التحقق من الوسائط: يعطي المصدر أطوال مقاطعه بالثواني الكاملة والملف أقصر من مجموعها؛ لا يمكن استبعاد وجود جزء مفقود"),
     ("Media verification: the video stream is missing", "التحقق من الوسائط: بث الفيديو مفقود"),
     ("Media verification: unexpected video stream in an audio-only output", "التحقق من الوسائط: بث فيديو غير متوقع في مخرجات الصوت فقط"),
     ("Media workspace ownership could not be verified; artifacts were kept", "تعذّر التحقق من ملكية مساحة عمل الوسائط؛ تم الاحتفاظ بالملفات الناتجة"),
@@ -561,6 +564,7 @@ static AR: &[(&str, &str)] = &[
     ("Pin", "تثبيت"),
     ("Play a sound when a download completes", "تشغيل صوت عند اكتمال التنزيل"),
     ("Play the video on the page and try again", "شغّل الفيديو في الصفحة ثم حاول مرة أخرى"),
+    ("Playlist items", "عناصر قائمة التشغيل"),
     ("Playlist items must be in the form 1-10,15", "يجب أن تكون عناصر قائمة التشغيل بالصيغة 1-10,15"),
     ("Playlist items must look like 1-10,15.", "يجب أن تكون عناصر قائمة التشغيل بالصيغة 1-10,15."),
     ("Preparing resolutions...", "جارٍ تحضير الدقات..."),
@@ -970,6 +974,7 @@ static AR: &[(&str, &str)] = &[
     ("The file name is too long", "اسم الملف طويل جدًا"),
     ("The file size is unknown", "حجم الملف غير معروف"),
     ("The file system capabilities could not be read", "تعذّرت قراءة إمكانات نظام الملفات"),
+    ("The file was saved, but it does not match the SHA-256 digest its source publishes; the source refused a second download to check it", "تم حفظ الملف، لكنه لا يطابق ملخص SHA-256 الذي ينشره مصدره؛ ورفض المصدر تنزيلًا ثانيًا للتحقق منه"),
     ("The final file could not be moved", "تعذّر نقل الملف النهائي"),
     ("The final file has changed; it was not deleted", "تغيّر الملف النهائي؛ لم يُحذف"),
     ("The folder contains other files; it was kept", "يحتوي المجلد على ملفات أخرى؛ تم الاحتفاظ به"),
@@ -1265,6 +1270,7 @@ static AR: &[(&str, &str)] = &[
     ("The source identity changed; the verified parts cannot be reused and the next attempt restarts the download from the beginning", "تغيّرت هوية المصدر؛ لا يمكن إعادة استخدام الأجزاء المتحقَّق منها، وستبدأ المحاولة التالية التنزيل من البداية"),
     ("The source identity could not be proven; restarting from the beginning", "تعذّر إثبات هوية المصدر؛ جارٍ البدء من جديد"),
     ("The source identity record could not be backed up", "تعذّر إنشاء نسخة احتياطية لسجل هوية المصدر"),
+    ("The source lists parts of this quality as missing; choose another quality", "يذكر المصدر أن أجزاء من هذه الجودة مفقودة؛ اختر جودة أخرى"),
     ("The source of an active, completed, or removed job cannot be refreshed.", "لا يمكن تحديث مصدر مهمة نشطة أو مكتملة أو مُزالة."),
     ("The source or selection changed; the previous transfer was kept. An explicit restart is required.", "تغيّر المصدر أو التحديد؛ تم الاحتفاظ بالنقل السابق. يلزم إعادة تشغيل صريحة."),
     ("The source page context contains an invalid line character", "يحتوي سياق صفحة المصدر على حرف سطر غير صالح"),
@@ -1287,6 +1293,7 @@ static AR: &[(&str, &str)] = &[
     ("The source selection changed. Select the source again.", "تغيّر تحديد المصدر. اختر المصدر مرة أخرى."),
     ("The source was refreshed; the download was rescheduled.", "تم تحديث المصدر؛ أُعيدت جدولة التنزيل."),
     ("The source was refreshed; the previous parts were archived and the download will start over", "تم تحديث المصدر؛ أُرشفت الأجزاء السابقة وسيبدأ التنزيل من جديد"),
+    ("The source's playlist uses variables in its addresses (EXT-X-DEFINE), which is not supported", "تستخدم قائمة المصدر متغيرات في عناوينها (EXT-X-DEFINE)، وهذا غير مدعوم"),
     ("The source-refresh grant is invalid or expired.", "تصريح تحديث المصدر غير صالح أو منتهي الصلاحية."),
     ("The source-refresh preparation is no longer valid; work data was not modified.", "تحضير تحديث المصدر لم يعد صالحًا؛ ولم تُعدَّل بيانات العمل."),
     ("The source-refresh work folder does not belong to this job; artifacts were kept", "مجلد عمل تحديث المصدر لا يتبع هذه المهمة؛ تم الاحتفاظ بالملفات الناتجة"),
@@ -1632,6 +1639,7 @@ static ES: &[(&str, &str)] = &[
     ("Add subtitle", "Añadir subtítulo"),
     ("Add the clipboard's link from anywhere with Ctrl+Shift+D", "Añadir el enlace del portapapeles desde cualquier lugar con Ctrl+Shift+D"),
     ("Add the clipboard's link with Ctrl+Shift+D (another program uses the key now)", "Añadir el enlace del portapapeles con Ctrl+Shift+D (ahora lo usa otro programa)"),
+    ("Adding...", "Añadiendo..."),
     ("Address copied to the clipboard.", "Dirección copiada al portapapeles."),
     ("Advanced", "Avanzado"),
     ("Advanced - queues, rules, crawler, sync, logs", "Avanzado - colas, reglas, rastreador, sincronización, registros"),
@@ -1828,6 +1836,7 @@ static ES: &[(&str, &str)] = &[
     ("Extension identity could not be verified; request rejected", "No se pudo verificar la identidad de la extensión; solicitud rechazada"),
     ("External subtitle URL (VTT/SRT):", "URL del subtítulo externo (VTT/SRT):"),
     ("External subtitle language", "Idioma del subtítulo externo"),
+    ("External subtitles", "Subtítulos externos"),
     ("External subtitles cannot be used together with extractor subtitle selections", "Los subtítulos externos no se pueden usar junto con las selecciones de subtítulos del extractor"),
     ("F&older", "Carpe&ta"),
     ("FTP exceeded the limit of two concurrent sockets", "FTP superó el límite de dos sockets simultáneos"),
@@ -1965,6 +1974,7 @@ static ES: &[(&str, &str)] = &[
     ("Media verification: the selected video height does not match in the output", "Verificación de medios: la altura de vídeo seleccionada no coincide en la salida"),
     ("Media verification: the selected video stream is not in the output", "Verificación de medios: el flujo de vídeo seleccionado no está en la salida"),
     ("Media verification: the source duration is known but the output timestamps could not be read", "Verificación de medios: se conoce la duración del origen, pero no se pudieron leer las marcas de tiempo de la salida"),
+    ("Media verification: the source gives its segment lengths in whole seconds and the file is shorter than their sum; a missing part could not be ruled out", "Verificación de medios: el origen indica la duración de sus segmentos en segundos enteros y el archivo es más corto que su suma; no se puede descartar que falte una parte"),
     ("Media verification: the video stream is missing", "Verificación de medios: falta el flujo de vídeo"),
     ("Media verification: unexpected video stream in an audio-only output", "Verificación de medios: flujo de vídeo inesperado en una salida solo de audio"),
     ("Media workspace ownership could not be verified; artifacts were kept", "No se pudo verificar la propiedad de la carpeta de trabajo multimedia; se conservaron los artefactos"),
@@ -2082,6 +2092,7 @@ static ES: &[(&str, &str)] = &[
     ("Pin", "Anclar"),
     ("Play a sound when a download completes", "Reproducir un sonido cuando termine una descarga"),
     ("Play the video on the page and try again", "Reproducir el vídeo de la página y volver a intentarlo"),
+    ("Playlist items", "Elementos de la lista de reproducción"),
     ("Playlist items must be in the form 1-10,15", "Los elementos de la lista de reproducción deben tener el formato 1-10,15"),
     ("Playlist items must look like 1-10,15.", "Los elementos de la lista de reproducción deben tener el formato 1-10,15."),
     ("Preparing resolutions...", "Preparando resoluciones..."),
@@ -2491,6 +2502,7 @@ static ES: &[(&str, &str)] = &[
     ("The file name is too long", "El nombre de archivo es demasiado largo"),
     ("The file size is unknown", "El tamaño del archivo es desconocido"),
     ("The file system capabilities could not be read", "No se pudieron leer las capacidades del sistema de archivos"),
+    ("The file was saved, but it does not match the SHA-256 digest its source publishes; the source refused a second download to check it", "El archivo se guardó, pero no coincide con el resumen SHA-256 que publica su origen; el origen rechazó una segunda descarga para comprobarlo"),
     ("The final file could not be moved", "No se pudo mover el archivo final"),
     ("The final file has changed; it was not deleted", "El archivo final ha cambiado; no se eliminó"),
     ("The folder contains other files; it was kept", "La carpeta contiene otros archivos; se conservó"),
@@ -2786,6 +2798,7 @@ static ES: &[(&str, &str)] = &[
     ("The source identity changed; the verified parts cannot be reused and the next attempt restarts the download from the beginning", "La identidad del origen ha cambiado; las partes verificadas no se pueden reutilizar y el siguiente intento reiniciará la descarga desde el principio"),
     ("The source identity could not be proven; restarting from the beginning", "No se ha podido verificar la identidad del origen; se empieza desde el principio"),
     ("The source identity record could not be backed up", "No se ha podido hacer una copia de seguridad del registro de identidad del origen"),
+    ("The source lists parts of this quality as missing; choose another quality", "El origen indica que faltan partes de esta calidad; elija otra calidad"),
     ("The source of an active, completed, or removed job cannot be refreshed.", "El origen de una tarea en curso, completada o quitada no se puede actualizar."),
     ("The source or selection changed; the previous transfer was kept. An explicit restart is required.", "El origen o la selección han cambiado; se ha conservado la transferencia anterior. Es necesario reiniciarla de forma explícita."),
     ("The source page context contains an invalid line character", "El contexto de la página de origen contiene un carácter de línea no válido"),
@@ -2808,6 +2821,7 @@ static ES: &[(&str, &str)] = &[
     ("The source selection changed. Select the source again.", "La selección del origen ha cambiado. Se debe seleccionar de nuevo el origen."),
     ("The source was refreshed; the download was rescheduled.", "El origen se ha actualizado; la descarga ha sido reprogramada."),
     ("The source was refreshed; the previous parts were archived and the download will start over", "El origen se ha actualizado; las partes anteriores se han archivado y la descarga empezará de nuevo"),
+    ("The source's playlist uses variables in its addresses (EXT-X-DEFINE), which is not supported", "La lista del origen usa variables en sus direcciones (EXT-X-DEFINE), lo que no es compatible"),
     ("The source-refresh grant is invalid or expired.", "La clave de actualización del origen no es válida o ha caducado."),
     ("The source-refresh preparation is no longer valid; work data was not modified.", "La preparación de la actualización del origen ya no es válida; los datos de trabajo no se han modificado."),
     ("The source-refresh work folder does not belong to this job; artifacts were kept", "La carpeta de trabajo de la actualización del origen no pertenece a esta tarea; se han conservado los archivos generados"),
@@ -3153,6 +3167,7 @@ static PT: &[(&str, &str)] = &[
     ("Add subtitle", "Adicionar legenda"),
     ("Add the clipboard's link from anywhere with Ctrl+Shift+D", "Adicione o link da área de transferência de qualquer lugar com Ctrl+Shift+D"),
     ("Add the clipboard's link with Ctrl+Shift+D (another program uses the key now)", "Adicionar o link da área de transferência com Ctrl+Shift+D (em uso por outro programa)"),
+    ("Adding...", "Adicionando..."),
     ("Address copied to the clipboard.", "Endereço copiado para a área de transferência."),
     ("Advanced", "Avançado"),
     ("Advanced - queues, rules, crawler, sync, logs", "Avançado - filas, regras, rastreador, sincronização, logs"),
@@ -3349,6 +3364,7 @@ static PT: &[(&str, &str)] = &[
     ("Extension identity could not be verified; request rejected", "A identidade da extensão não pôde ser verificada; solicitação rejeitada"),
     ("External subtitle URL (VTT/SRT):", "URL da legenda externa (VTT/SRT):"),
     ("External subtitle language", "Idioma da legenda externa"),
+    ("External subtitles", "Legendas externas"),
     ("External subtitles cannot be used together with extractor subtitle selections", "Legendas externas não podem ser usadas junto com as seleções de legenda do extrator"),
     ("F&older", "Pa&sta"),
     ("FTP exceeded the limit of two concurrent sockets", "O FTP excedeu o limite de dois soquetes simultâneos"),
@@ -3486,6 +3502,7 @@ static PT: &[(&str, &str)] = &[
     ("Media verification: the selected video height does not match in the output", "Verificação de mídia: a altura de vídeo selecionada não corresponde na saída"),
     ("Media verification: the selected video stream is not in the output", "Verificação de mídia: o fluxo de vídeo selecionado não está na saída"),
     ("Media verification: the source duration is known but the output timestamps could not be read", "Verificação de mídia: a duração da fonte é conhecida, mas os carimbos de tempo da saída não puderam ser lidos"),
+    ("Media verification: the source gives its segment lengths in whole seconds and the file is shorter than their sum; a missing part could not be ruled out", "Verificação de mídia: a origem informa a duração dos segmentos em segundos inteiros e o arquivo é mais curto que a soma; não foi possível descartar a falta de uma parte"),
     ("Media verification: the video stream is missing", "Verificação de mídia: o fluxo de vídeo está ausente"),
     ("Media verification: unexpected video stream in an audio-only output", "Verificação de mídia: fluxo de vídeo inesperado em uma saída somente de áudio"),
     ("Media workspace ownership could not be verified; artifacts were kept", "A propriedade do espaço de trabalho de mídia não pôde ser verificada; os arquivos de trabalho foram mantidos"),
@@ -3603,6 +3620,7 @@ static PT: &[(&str, &str)] = &[
     ("Pin", "Fixar"),
     ("Play a sound when a download completes", "Tocar um som quando um download for concluído"),
     ("Play the video on the page and try again", "Reproduza o vídeo na página e tente novamente"),
+    ("Playlist items", "Itens da playlist"),
     ("Playlist items must be in the form 1-10,15", "Os itens da playlist devem estar no formato 1-10,15"),
     ("Playlist items must look like 1-10,15.", "Os itens da playlist devem ter a forma 1-10,15."),
     ("Preparing resolutions...", "Preparando resoluções..."),
@@ -4012,6 +4030,7 @@ static PT: &[(&str, &str)] = &[
     ("The file name is too long", "O nome do arquivo é muito longo"),
     ("The file size is unknown", "O tamanho do arquivo é desconhecido"),
     ("The file system capabilities could not be read", "Não foi possível ler os recursos do sistema de arquivos"),
+    ("The file was saved, but it does not match the SHA-256 digest its source publishes; the source refused a second download to check it", "O arquivo foi salvo, mas não corresponde ao resumo SHA-256 publicado pela origem; a origem recusou um segundo download para verificá-lo"),
     ("The final file could not be moved", "Não foi possível mover o arquivo final"),
     ("The final file has changed; it was not deleted", "O arquivo final foi alterado; ele não foi excluído"),
     ("The folder contains other files; it was kept", "A pasta contém outros arquivos; ela foi mantida"),
@@ -4307,6 +4326,7 @@ static PT: &[(&str, &str)] = &[
     ("The source identity changed; the verified parts cannot be reused and the next attempt restarts the download from the beginning", "A identidade da fonte mudou; as partes verificadas não podem ser reutilizadas e a próxima tentativa reinicia o download desde o início"),
     ("The source identity could not be proven; restarting from the beginning", "Não foi possível comprovar a identidade da fonte; reiniciando desde o início"),
     ("The source identity record could not be backed up", "Não foi possível fazer backup do registro de identidade da fonte"),
+    ("The source lists parts of this quality as missing; choose another quality", "A origem informa que faltam partes desta qualidade; escolha outra qualidade"),
     ("The source of an active, completed, or removed job cannot be refreshed.", "A fonte de uma tarefa ativa, concluída ou removida não pode ser atualizada."),
     ("The source or selection changed; the previous transfer was kept. An explicit restart is required.", "A fonte ou a seleção mudou; a transferência anterior foi mantida. É necessário um reinício explícito."),
     ("The source page context contains an invalid line character", "O contexto da página de origem contém um caractere de quebra de linha inválido"),
@@ -4329,6 +4349,7 @@ static PT: &[(&str, &str)] = &[
     ("The source selection changed. Select the source again.", "A seleção da fonte mudou. Selecione a fonte novamente."),
     ("The source was refreshed; the download was rescheduled.", "A fonte foi atualizada; o download foi reagendado."),
     ("The source was refreshed; the previous parts were archived and the download will start over", "A fonte foi atualizada; as partes anteriores foram arquivadas e o download começará do zero"),
+    ("The source's playlist uses variables in its addresses (EXT-X-DEFINE), which is not supported", "A playlist da origem usa variáveis nos endereços (EXT-X-DEFINE), o que não é suportado"),
     ("The source-refresh grant is invalid or expired.", "A permissão de atualização da fonte é inválida ou expirou."),
     ("The source-refresh preparation is no longer valid; work data was not modified.", "A preparação da atualização da fonte não é mais válida; os dados de trabalho não foram alterados."),
     ("The source-refresh work folder does not belong to this job; artifacts were kept", "A pasta de trabalho da atualização da fonte não pertence a esta tarefa; os arquivos de trabalho foram mantidos"),
@@ -4674,6 +4695,7 @@ static FR: &[(&str, &str)] = &[
     ("Add subtitle", "Ajouter un sous-titre"),
     ("Add the clipboard's link from anywhere with Ctrl+Shift+D", "Ajoutez le lien du presse-papiers depuis n'importe où avec Ctrl+Shift+D"),
     ("Add the clipboard's link with Ctrl+Shift+D (another program uses the key now)", "Ajouter le lien du presse-papiers avec Ctrl+Shift+D (utilisé par un autre programme)"),
+    ("Adding...", "Ajout en cours..."),
     ("Address copied to the clipboard.", "Adresse copiée dans le presse-papiers."),
     ("Advanced", "Avancé"),
     ("Advanced - queues, rules, crawler, sync, logs", "Avancé - files d'attente, règles, exploration, synchro, journaux"),
@@ -4870,6 +4892,7 @@ static FR: &[(&str, &str)] = &[
     ("Extension identity could not be verified; request rejected", "L'identité de l'extension n'a pas pu être vérifiée ; requête rejetée"),
     ("External subtitle URL (VTT/SRT):", "URL du sous-titre externe (VTT/SRT) :"),
     ("External subtitle language", "Langue du sous-titre externe"),
+    ("External subtitles", "Sous-titres externes"),
     ("External subtitles cannot be used together with extractor subtitle selections", "Les sous-titres externes ne peuvent pas être utilisés avec les sélections de sous-titres de l'extracteur"),
     ("F&older", "&Dossier"),
     ("FTP exceeded the limit of two concurrent sockets", "FTP a dépassé la limite de deux sockets simultanés"),
@@ -5007,6 +5030,7 @@ static FR: &[(&str, &str)] = &[
     ("Media verification: the selected video height does not match in the output", "Vérification du média : la hauteur vidéo sélectionnée ne correspond pas dans la sortie"),
     ("Media verification: the selected video stream is not in the output", "Vérification du média : le flux vidéo sélectionné ne figure pas dans la sortie"),
     ("Media verification: the source duration is known but the output timestamps could not be read", "Vérification du média : la durée de la source est connue mais les horodatages de la sortie n'ont pas pu être lus"),
+    ("Media verification: the source gives its segment lengths in whole seconds and the file is shorter than their sum; a missing part could not be ruled out", "Vérification du média : la source indique la durée de ses segments en secondes entières et le fichier est plus court que leur somme ; l'absence d'une partie n'a pas pu être exclue"),
     ("Media verification: the video stream is missing", "Vérification du média : le flux vidéo est absent"),
     ("Media verification: unexpected video stream in an audio-only output", "Vérification du média : flux vidéo inattendu dans une sortie audio uniquement"),
     ("Media workspace ownership could not be verified; artifacts were kept", "La propriété de l'espace de travail média n'a pas pu être vérifiée ; les fichiers ont été conservés"),
@@ -5124,6 +5148,7 @@ static FR: &[(&str, &str)] = &[
     ("Pin", "Épingler"),
     ("Play a sound when a download completes", "Jouer un son à la fin d'un téléchargement"),
     ("Play the video on the page and try again", "Lisez la vidéo sur la page et réessayez"),
+    ("Playlist items", "Éléments de la playlist"),
     ("Playlist items must be in the form 1-10,15", "Les éléments de la liste de lecture doivent être au format 1-10,15"),
     ("Playlist items must look like 1-10,15.", "Les éléments de la liste de lecture doivent ressembler à 1-10,15."),
     ("Preparing resolutions...", "Préparation des résolutions..."),
@@ -5533,6 +5558,7 @@ static FR: &[(&str, &str)] = &[
     ("The file name is too long", "Le nom de fichier est trop long"),
     ("The file size is unknown", "La taille du fichier est inconnue"),
     ("The file system capabilities could not be read", "Les capacités du système de fichiers n'ont pas pu être lues"),
+    ("The file was saved, but it does not match the SHA-256 digest its source publishes; the source refused a second download to check it", "Le fichier a été enregistré, mais il ne correspond pas à l’empreinte SHA-256 publiée par sa source ; la source a refusé un second téléchargement pour le vérifier"),
     ("The final file could not be moved", "Le fichier final n'a pas pu être déplacé"),
     ("The final file has changed; it was not deleted", "Le fichier final a changé ; il n'a pas été supprimé"),
     ("The folder contains other files; it was kept", "Le dossier contient d'autres fichiers ; il a été conservé"),
@@ -5828,6 +5854,7 @@ static FR: &[(&str, &str)] = &[
     ("The source identity changed; the verified parts cannot be reused and the next attempt restarts the download from the beginning", "L'identité de la source a changé ; les fragments vérifiés ne peuvent pas être réutilisés et la prochaine tentative recommence le téléchargement depuis le début"),
     ("The source identity could not be proven; restarting from the beginning", "L'identité de la source n'a pas pu être prouvée ; redémarrage depuis le début"),
     ("The source identity record could not be backed up", "L'enregistrement d'identité de la source n'a pas pu être sauvegardé"),
+    ("The source lists parts of this quality as missing; choose another quality", "La source signale que des parties de cette qualité sont manquantes ; choisissez une autre qualité"),
     ("The source of an active, completed, or removed job cannot be refreshed.", "La source d'une tâche en cours, terminée ou supprimée ne peut pas être actualisée."),
     ("The source or selection changed; the previous transfer was kept. An explicit restart is required.", "La source ou la sélection a changé ; le transfert précédent a été conservé. Un redémarrage explicite est nécessaire."),
     ("The source page context contains an invalid line character", "Le contexte de la page source contient un caractère de saut de ligne invalide"),
@@ -5850,6 +5877,7 @@ static FR: &[(&str, &str)] = &[
     ("The source selection changed. Select the source again.", "La sélection de la source a changé. Sélectionnez à nouveau la source."),
     ("The source was refreshed; the download was rescheduled.", "La source a été actualisée ; le téléchargement a été replanifié."),
     ("The source was refreshed; the previous parts were archived and the download will start over", "La source a été actualisée ; les fragments précédents ont été archivés et le téléchargement va recommencer"),
+    ("The source's playlist uses variables in its addresses (EXT-X-DEFINE), which is not supported", "La liste de lecture de la source utilise des variables dans ses adresses (EXT-X-DEFINE), ce qui n'est pas pris en charge"),
     ("The source-refresh grant is invalid or expired.", "L'autorisation d'actualisation de la source est invalide ou a expiré."),
     ("The source-refresh preparation is no longer valid; work data was not modified.", "La préparation de l'actualisation de la source n'est plus valide ; les données de travail n'ont pas été modifiées."),
     ("The source-refresh work folder does not belong to this job; artifacts were kept", "Le dossier de travail de l'actualisation de la source n'appartient pas à cette tâche ; les fichiers ont été conservés"),
@@ -6195,6 +6223,7 @@ static DE: &[(&str, &str)] = &[
     ("Add subtitle", "Untertitel hinzufügen"),
     ("Add the clipboard's link from anywhere with Ctrl+Shift+D", "Link aus der Zwischenablage von überall mit Ctrl+Shift+D hinzufügen"),
     ("Add the clipboard's link with Ctrl+Shift+D (another program uses the key now)", "Zwischenablage-Link mit Ctrl+Shift+D hinzufügen (von anderem Programm belegt)"),
+    ("Adding...", "Wird hinzugefügt..."),
     ("Address copied to the clipboard.", "Adresse in die Zwischenablage kopiert."),
     ("Advanced", "Erweitert"),
     ("Advanced - queues, rules, crawler, sync, logs", "Erweitert - Warteschlangen, Regeln, Crawler, Sync, Protokolle"),
@@ -6391,6 +6420,7 @@ static DE: &[(&str, &str)] = &[
     ("Extension identity could not be verified; request rejected", "Die Identität der Erweiterung konnte nicht geprüft werden; Anfrage abgelehnt"),
     ("External subtitle URL (VTT/SRT):", "URL des externen Untertitels (VTT/SRT):"),
     ("External subtitle language", "Sprache des externen Untertitels"),
+    ("External subtitles", "Externe Untertitel"),
     ("External subtitles cannot be used together with extractor subtitle selections", "Externe Untertitel können nicht zusammen mit den Untertitelauswahlen des Extraktors verwendet werden"),
     ("F&older", "&Ordner"),
     ("FTP exceeded the limit of two concurrent sockets", "FTP hat das Limit von zwei gleichzeitigen Sockets überschritten"),
@@ -6528,6 +6558,7 @@ static DE: &[(&str, &str)] = &[
     ("Media verification: the selected video height does not match in the output", "Medienprüfung: Die ausgewählte Videohöhe stimmt in der Ausgabe nicht überein"),
     ("Media verification: the selected video stream is not in the output", "Medienprüfung: Der ausgewählte Videostream ist nicht in der Ausgabe enthalten"),
     ("Media verification: the source duration is known but the output timestamps could not be read", "Medienprüfung: Die Quelldauer ist bekannt, aber die Zeitstempel der Ausgabe konnten nicht gelesen werden"),
+    ("Media verification: the source gives its segment lengths in whole seconds and the file is shorter than their sum; a missing part could not be ruled out", "Medienprüfung: Die Quelle gibt ihre Segmentlängen in ganzen Sekunden an und die Datei ist kürzer als deren Summe; ein fehlender Teil konnte nicht ausgeschlossen werden"),
     ("Media verification: the video stream is missing", "Medienprüfung: Der Videostream fehlt"),
     ("Media verification: unexpected video stream in an audio-only output", "Medienprüfung: Unerwarteter Videostream in einer reinen Audioausgabe"),
     ("Media workspace ownership could not be verified; artifacts were kept", "Die Zugehörigkeit des Medien-Arbeitsbereichs konnte nicht geprüft werden; Artefakte wurden behalten"),
@@ -6645,6 +6676,7 @@ static DE: &[(&str, &str)] = &[
     ("Pin", "Anheften"),
     ("Play a sound when a download completes", "Ton abspielen, wenn ein Download abgeschlossen ist"),
     ("Play the video on the page and try again", "Spielen Sie das Video auf der Seite ab und versuchen Sie es erneut"),
+    ("Playlist items", "Playlist-Einträge"),
     ("Playlist items must be in the form 1-10,15", "Playlist-Elemente müssen im Format 1-10,15 angegeben werden"),
     ("Playlist items must look like 1-10,15.", "Playlist-Elemente müssen im Format 1-10,15 angegeben werden."),
     ("Preparing resolutions...", "Auflösungen werden vorbereitet..."),
@@ -7054,6 +7086,7 @@ static DE: &[(&str, &str)] = &[
     ("The file name is too long", "Der Dateiname ist zu lang"),
     ("The file size is unknown", "Die Dateigröße ist unbekannt"),
     ("The file system capabilities could not be read", "Die Fähigkeiten des Dateisystems konnten nicht gelesen werden"),
+    ("The file was saved, but it does not match the SHA-256 digest its source publishes; the source refused a second download to check it", "Die Datei wurde gespeichert, stimmt aber nicht mit dem SHA-256-Hash überein, den ihre Quelle veröffentlicht; die Quelle hat einen zweiten Download zur Überprüfung abgelehnt"),
     ("The final file could not be moved", "Die endgültige Datei konnte nicht verschoben werden"),
     ("The final file has changed; it was not deleted", "Die endgültige Datei wurde geändert; sie wurde nicht gelöscht"),
     ("The folder contains other files; it was kept", "Der Ordner enthält andere Dateien; er wurde behalten"),
@@ -7349,6 +7382,7 @@ static DE: &[(&str, &str)] = &[
     ("The source identity changed; the verified parts cannot be reused and the next attempt restarts the download from the beginning", "Die Quellidentität hat sich geändert; die geprüften Teile können nicht wiederverwendet werden, und der nächste Versuch startet den Download von vorn"),
     ("The source identity could not be proven; restarting from the beginning", "Die Quellidentität konnte nicht nachgewiesen werden; der Download wird von vorn gestartet"),
     ("The source identity record could not be backed up", "Der Datensatz zur Quellidentität konnte nicht gesichert werden"),
+    ("The source lists parts of this quality as missing; choose another quality", "Die Quelle führt Teile dieser Qualität als fehlend auf; wählen Sie eine andere Qualität"),
     ("The source of an active, completed, or removed job cannot be refreshed.", "Die Quelle eines aktiven, abgeschlossenen oder entfernten Auftrags kann nicht aktualisiert werden."),
     ("The source or selection changed; the previous transfer was kept. An explicit restart is required.", "Die Quelle oder Auswahl hat sich geändert; die vorherige Übertragung wurde behalten. Ein ausdrücklicher Neustart ist erforderlich."),
     ("The source page context contains an invalid line character", "Der Kontext der Quellseite enthält ein ungültiges Zeilenzeichen"),
@@ -7371,6 +7405,7 @@ static DE: &[(&str, &str)] = &[
     ("The source selection changed. Select the source again.", "Die Quellauswahl hat sich geändert. Wählen Sie die Quelle erneut aus."),
     ("The source was refreshed; the download was rescheduled.", "Die Quelle wurde aktualisiert; der Download wurde neu geplant."),
     ("The source was refreshed; the previous parts were archived and the download will start over", "Die Quelle wurde aktualisiert; die vorherigen Teile wurden archiviert und der Download startet neu"),
+    ("The source's playlist uses variables in its addresses (EXT-X-DEFINE), which is not supported", "Die Playlist der Quelle verwendet Variablen in ihren Adressen (EXT-X-DEFINE); das wird nicht unterstützt"),
     ("The source-refresh grant is invalid or expired.", "Die Berechtigung zur Quellaktualisierung ist ungültig oder abgelaufen."),
     ("The source-refresh preparation is no longer valid; work data was not modified.", "Die Vorbereitung der Quellaktualisierung ist nicht mehr gültig; Arbeitsdaten wurden nicht geändert."),
     ("The source-refresh work folder does not belong to this job; artifacts were kept", "Der Arbeitsordner der Quellaktualisierung gehört nicht zu diesem Auftrag; Artefakte wurden behalten"),
@@ -7716,6 +7751,7 @@ static ID: &[(&str, &str)] = &[
     ("Add subtitle", "Tambah subjudul"),
     ("Add the clipboard's link from anywhere with Ctrl+Shift+D", "Tambahkan tautan papan klip dari mana saja dengan Ctrl+Shift+D"),
     ("Add the clipboard's link with Ctrl+Shift+D (another program uses the key now)", "Tambahkan tautan dari papan klip dengan Ctrl+Shift+D (sedang dipakai program lain)"),
+    ("Adding...", "Menambahkan..."),
     ("Address copied to the clipboard.", "Alamat disalin ke papan klip."),
     ("Advanced", "Lanjutan"),
     ("Advanced - queues, rules, crawler, sync, logs", "Lanjutan - antrean, aturan, crawler, sinkronisasi, log"),
@@ -7912,6 +7948,7 @@ static ID: &[(&str, &str)] = &[
     ("Extension identity could not be verified; request rejected", "Identitas ekstensi tidak dapat diverifikasi; permintaan ditolak"),
     ("External subtitle URL (VTT/SRT):", "URL subjudul eksternal (VTT/SRT):"),
     ("External subtitle language", "Bahasa subjudul eksternal"),
+    ("External subtitles", "Subtitel eksternal"),
     ("External subtitles cannot be used together with extractor subtitle selections", "Subjudul eksternal tidak dapat digunakan bersama pilihan subjudul extractor"),
     ("F&older", "F&older"),
     ("FTP exceeded the limit of two concurrent sockets", "FTP melebihi batas dua soket bersamaan"),
@@ -8049,6 +8086,7 @@ static ID: &[(&str, &str)] = &[
     ("Media verification: the selected video height does not match in the output", "Verifikasi media: tinggi video yang dipilih tidak cocok di keluaran"),
     ("Media verification: the selected video stream is not in the output", "Verifikasi media: aliran video yang dipilih tidak ada di keluaran"),
     ("Media verification: the source duration is known but the output timestamps could not be read", "Verifikasi media: durasi sumber diketahui tetapi stempel waktu keluaran tidak dapat dibaca"),
+    ("Media verification: the source gives its segment lengths in whole seconds and the file is shorter than their sum; a missing part could not be ruled out", "Verifikasi media: sumber memberikan panjang segmen dalam detik bulat dan berkas lebih pendek dari jumlahnya; kemungkinan ada bagian yang hilang tidak dapat disingkirkan"),
     ("Media verification: the video stream is missing", "Verifikasi media: aliran video tidak ada"),
     ("Media verification: unexpected video stream in an audio-only output", "Verifikasi media: aliran video tak terduga pada keluaran hanya audio"),
     ("Media workspace ownership could not be verified; artifacts were kept", "Kepemilikan ruang kerja media tidak dapat diverifikasi; artefak dipertahankan"),
@@ -8166,6 +8204,7 @@ static ID: &[(&str, &str)] = &[
     ("Pin", "Sematkan"),
     ("Play a sound when a download completes", "Mainkan suara saat unduhan selesai"),
     ("Play the video on the page and try again", "Putar video di halaman lalu coba lagi"),
+    ("Playlist items", "Item playlist"),
     ("Playlist items must be in the form 1-10,15", "Item daftar putar harus dalam bentuk 1-10,15"),
     ("Playlist items must look like 1-10,15.", "Item daftar putar harus berbentuk seperti 1-10,15."),
     ("Preparing resolutions...", "Menyiapkan resolusi..."),
@@ -8575,6 +8614,7 @@ static ID: &[(&str, &str)] = &[
     ("The file name is too long", "Nama file terlalu panjang"),
     ("The file size is unknown", "Ukuran file tidak diketahui"),
     ("The file system capabilities could not be read", "Kemampuan sistem file tidak dapat dibaca"),
+    ("The file was saved, but it does not match the SHA-256 digest its source publishes; the source refused a second download to check it", "Berkas telah disimpan, tetapi tidak cocok dengan digest SHA-256 yang diterbitkan sumbernya; sumber menolak unduhan kedua untuk memeriksanya"),
     ("The final file could not be moved", "File akhir tidak dapat dipindahkan"),
     ("The final file has changed; it was not deleted", "File akhir telah berubah; file tidak dihapus"),
     ("The folder contains other files; it was kept", "Folder berisi file lain; folder dipertahankan"),
@@ -8870,6 +8910,7 @@ static ID: &[(&str, &str)] = &[
     ("The source identity changed; the verified parts cannot be reused and the next attempt restarts the download from the beginning", "Identitas sumber berubah; bagian terverifikasi tidak dapat digunakan kembali dan percobaan berikutnya memulai ulang unduhan dari awal"),
     ("The source identity could not be proven; restarting from the beginning", "Identitas sumber tidak dapat dibuktikan; memulai ulang dari awal"),
     ("The source identity record could not be backed up", "Catatan identitas sumber tidak dapat dicadangkan"),
+    ("The source lists parts of this quality as missing; choose another quality", "Sumber mencantumkan sebagian dari kualitas ini sebagai hilang; pilih kualitas lain"),
     ("The source of an active, completed, or removed job cannot be refreshed.", "Sumber tugas yang aktif, selesai, atau dihapus tidak dapat disegarkan."),
     ("The source or selection changed; the previous transfer was kept. An explicit restart is required.", "Sumber atau pilihan berubah; transfer sebelumnya dipertahankan. Perlu mulai ulang secara eksplisit."),
     ("The source page context contains an invalid line character", "Konteks halaman sumber berisi karakter baris yang tidak valid"),
@@ -8892,6 +8933,7 @@ static ID: &[(&str, &str)] = &[
     ("The source selection changed. Select the source again.", "Pilihan sumber berubah. Pilih sumber lagi."),
     ("The source was refreshed; the download was rescheduled.", "Sumber telah disegarkan; unduhan dijadwalkan ulang."),
     ("The source was refreshed; the previous parts were archived and the download will start over", "Sumber telah disegarkan; bagian sebelumnya diarsipkan dan unduhan akan dimulai ulang"),
+    ("The source's playlist uses variables in its addresses (EXT-X-DEFINE), which is not supported", "Daftar putar sumber memakai variabel dalam alamatnya (EXT-X-DEFINE), yang tidak didukung"),
     ("The source-refresh grant is invalid or expired.", "Hibah penyegaran sumber tidak valid atau kedaluwarsa."),
     ("The source-refresh preparation is no longer valid; work data was not modified.", "Persiapan penyegaran sumber tidak lagi valid; data kerja tidak diubah."),
     ("The source-refresh work folder does not belong to this job; artifacts were kept", "Folder kerja penyegaran sumber bukan milik tugas ini; artefak dipertahankan"),
@@ -9237,6 +9279,7 @@ static RO: &[(&str, &str)] = &[
     ("Add subtitle", "Adăugați subtitrare"),
     ("Add the clipboard's link from anywhere with Ctrl+Shift+D", "Adăugați linkul din clipboard de oriunde cu Ctrl+Shift+D"),
     ("Add the clipboard's link with Ctrl+Shift+D (another program uses the key now)", "Adăugați linkul din clipboard cu Ctrl+Shift+D (folosit acum de alt program)"),
+    ("Adding...", "Se adaugă..."),
     ("Address copied to the clipboard.", "Adresă copiată în clipboard."),
     ("Advanced", "Avansat"),
     ("Advanced - queues, rules, crawler, sync, logs", "Avansat - cozi, reguli, crawler, sincronizare, jurnale"),
@@ -9433,6 +9476,7 @@ static RO: &[(&str, &str)] = &[
     ("Extension identity could not be verified; request rejected", "Identitatea extensiei nu a putut fi verificată; cererea a fost respinsă"),
     ("External subtitle URL (VTT/SRT):", "URL subtitrare externă (VTT/SRT):"),
     ("External subtitle language", "Limba subtitrării externe"),
+    ("External subtitles", "Subtitrări externe"),
     ("External subtitles cannot be used together with extractor subtitle selections", "Subtitrările externe nu pot fi folosite împreună cu selecțiile de subtitrări ale extractorului"),
     ("F&older", "D&osar"),
     ("FTP exceeded the limit of two concurrent sockets", "FTP a depășit limita de două socketuri simultane"),
@@ -9570,6 +9614,7 @@ static RO: &[(&str, &str)] = &[
     ("Media verification: the selected video height does not match in the output", "Verificare media: înălțimea video selectată nu corespunde în ieșire"),
     ("Media verification: the selected video stream is not in the output", "Verificare media: fluxul video selectat nu este în ieșire"),
     ("Media verification: the source duration is known but the output timestamps could not be read", "Verificare media: durata sursei este cunoscută, dar marcajele de timp ale ieșirii nu au putut fi citite"),
+    ("Media verification: the source gives its segment lengths in whole seconds and the file is shorter than their sum; a missing part could not be ruled out", "Verificare media: sursa dă lungimea segmentelor în secunde întregi, iar fișierul este mai scurt decât suma lor; lipsa unei părți nu a putut fi exclusă"),
     ("Media verification: the video stream is missing", "Verificare media: fluxul video lipsește"),
     ("Media verification: unexpected video stream in an audio-only output", "Verificare media: flux video neașteptat într-o ieșire doar audio"),
     ("Media workspace ownership could not be verified; artifacts were kept", "Proprietatea spațiului de lucru media nu a putut fi verificată; artefactele au fost păstrate"),
@@ -9687,6 +9732,7 @@ static RO: &[(&str, &str)] = &[
     ("Pin", "Fixați"),
     ("Play a sound when a download completes", "Redați un sunet la finalizarea unei descărcări"),
     ("Play the video on the page and try again", "Redați videoclipul în pagină și încercați din nou"),
+    ("Playlist items", "Elementele playlistului"),
     ("Playlist items must be in the form 1-10,15", "Elementele listei de redare trebuie să aibă forma 1-10,15"),
     ("Playlist items must look like 1-10,15.", "Elementele listei de redare trebuie să arate ca 1-10,15."),
     ("Preparing resolutions...", "Se pregătesc rezoluțiile..."),
@@ -10096,6 +10142,7 @@ static RO: &[(&str, &str)] = &[
     ("The file name is too long", "Numele fișierului este prea lung"),
     ("The file size is unknown", "Dimensiunea fișierului este necunoscută"),
     ("The file system capabilities could not be read", "Capabilitățile sistemului de fișiere nu au putut fi citite"),
+    ("The file was saved, but it does not match the SHA-256 digest its source publishes; the source refused a second download to check it", "Fișierul a fost salvat, dar nu corespunde rezumatului SHA-256 publicat de sursă; sursa a refuzat o a doua descărcare pentru verificare"),
     ("The final file could not be moved", "Fișierul final nu a putut fi mutat"),
     ("The final file has changed; it was not deleted", "Fișierul final s-a schimbat; nu a fost șters"),
     ("The folder contains other files; it was kept", "Dosarul conține alte fișiere; a fost păstrat"),
@@ -10391,6 +10438,7 @@ static RO: &[(&str, &str)] = &[
     ("The source identity changed; the verified parts cannot be reused and the next attempt restarts the download from the beginning", "Identitatea sursei s-a schimbat; părțile verificate nu pot fi reutilizate, iar următoarea încercare repornește descărcarea de la început"),
     ("The source identity could not be proven; restarting from the beginning", "Identitatea sursei nu a putut fi dovedită; se repornește de la început"),
     ("The source identity record could not be backed up", "Înregistrarea identității sursei nu a putut fi salvată ca rezervă"),
+    ("The source lists parts of this quality as missing; choose another quality", "Sursa indică lipsa unor părți din această calitate; alegeți altă calitate"),
     ("The source of an active, completed, or removed job cannot be refreshed.", "Sursa unei activități active, finalizate sau eliminate nu poate fi reîmprospătată."),
     ("The source or selection changed; the previous transfer was kept. An explicit restart is required.", "Sursa sau selecția s-a schimbat; transferul anterior a fost păstrat. Este necesară o repornire explicită."),
     ("The source page context contains an invalid line character", "Contextul paginii sursă conține un caracter de linie invalid"),
@@ -10413,6 +10461,7 @@ static RO: &[(&str, &str)] = &[
     ("The source selection changed. Select the source again.", "Selecția sursei s-a schimbat. Selectați din nou sursa."),
     ("The source was refreshed; the download was rescheduled.", "Sursa a fost reîmprospătată; descărcarea a fost reprogramată."),
     ("The source was refreshed; the previous parts were archived and the download will start over", "Sursa a fost reîmprospătată; părțile anterioare au fost arhivate și descărcarea va începe de la zero"),
+    ("The source's playlist uses variables in its addresses (EXT-X-DEFINE), which is not supported", "Lista de redare a sursei folosește variabile în adresele sale (EXT-X-DEFINE), ceea ce nu este acceptat"),
     ("The source-refresh grant is invalid or expired.", "Permisiunea de reîmprospătare a sursei este invalidă sau a expirat."),
     ("The source-refresh preparation is no longer valid; work data was not modified.", "Pregătirea reîmprospătării sursei nu mai este validă; datele de lucru nu au fost modificate."),
     ("The source-refresh work folder does not belong to this job; artifacts were kept", "Dosarul de lucru al reîmprospătării sursei nu aparține acestei activități; artefactele au fost păstrate"),
@@ -10758,6 +10807,7 @@ static ZH: &[(&str, &str)] = &[
     ("Add subtitle", "添加字幕"),
     ("Add the clipboard's link from anywhere with Ctrl+Shift+D", "在任意位置用 Ctrl+Shift+D 添加剪贴板中的链接"),
     ("Add the clipboard's link with Ctrl+Shift+D (another program uses the key now)", "使用 Ctrl+Shift+D 添加剪贴板中的链接（该快捷键正被其他程序使用）"),
+    ("Adding...", "正在添加..."),
     ("Address copied to the clipboard.", "地址已复制到剪贴板。"),
     ("Advanced", "高级"),
     ("Advanced - queues, rules, crawler, sync, logs", "高级 - 队列、规则、爬虫、同步、日志"),
@@ -10954,6 +11004,7 @@ static ZH: &[(&str, &str)] = &[
     ("Extension identity could not be verified; request rejected", "无法验证扩展身份；请求已拒绝"),
     ("External subtitle URL (VTT/SRT):", "外部字幕 URL (VTT/SRT):"),
     ("External subtitle language", "外部字幕语言"),
+    ("External subtitles", "外部字幕"),
     ("External subtitles cannot be used together with extractor subtitle selections", "外部字幕不能与提取器字幕选择同时使用"),
     ("F&older", "文件夹(&O)"),
     ("FTP exceeded the limit of two concurrent sockets", "FTP 超出两个并发套接字的限制"),
@@ -11091,6 +11142,7 @@ static ZH: &[(&str, &str)] = &[
     ("Media verification: the selected video height does not match in the output", "媒体校验：所选视频高度与输出不匹配"),
     ("Media verification: the selected video stream is not in the output", "媒体校验：输出中不含所选视频流"),
     ("Media verification: the source duration is known but the output timestamps could not be read", "媒体校验：已知源时长，但无法读取输出时间戳"),
+    ("Media verification: the source gives its segment lengths in whole seconds and the file is shorter than their sum; a missing part could not be ruled out", "媒体校验：源以整秒给出分片长度，而文件短于其总和；无法排除有部分缺失"),
     ("Media verification: the video stream is missing", "媒体校验：视频流缺失"),
     ("Media verification: unexpected video stream in an audio-only output", "媒体校验：纯音频输出中出现意外的视频流"),
     ("Media workspace ownership could not be verified; artifacts were kept", "媒体工作区所有权无法校验；产物已保留"),
@@ -11208,6 +11260,7 @@ static ZH: &[(&str, &str)] = &[
     ("Pin", "固定"),
     ("Play a sound when a download completes", "下载完成时播放声音"),
     ("Play the video on the page and try again", "在页面中播放该视频后重试"),
+    ("Playlist items", "播放列表项目"),
     ("Playlist items must be in the form 1-10,15", "播放列表项必须为 1-10,15 形式"),
     ("Playlist items must look like 1-10,15.", "播放列表项格式应类似 1-10,15。"),
     ("Preparing resolutions...", "正在准备分辨率..."),
@@ -11617,6 +11670,7 @@ static ZH: &[(&str, &str)] = &[
     ("The file name is too long", "文件名过长"),
     ("The file size is unknown", "文件大小未知"),
     ("The file system capabilities could not be read", "无法读取文件系统能力"),
+    ("The file was saved, but it does not match the SHA-256 digest its source publishes; the source refused a second download to check it", "文件已保存，但与其来源发布的 SHA-256 摘要不符；来源拒绝了用于核对的第二次下载"),
     ("The final file could not be moved", "无法移动最终文件"),
     ("The final file has changed; it was not deleted", "最终文件已更改；未删除"),
     ("The folder contains other files; it was kept", "文件夹包含其他文件；已保留"),
@@ -11912,6 +11966,7 @@ static ZH: &[(&str, &str)] = &[
     ("The source identity changed; the verified parts cannot be reused and the next attempt restarts the download from the beginning", "源标识已更改；已校验的部分无法复用，下次尝试将从头开始下载"),
     ("The source identity could not be proven; restarting from the beginning", "无法确认源标识；正在从头重新开始"),
     ("The source identity record could not be backed up", "无法备份源标识记录"),
+    ("The source lists parts of this quality as missing; choose another quality", "源将此质量的部分分片列为缺失；请选择其他质量"),
     ("The source of an active, completed, or removed job cannot be refreshed.", "活动、已完成或已移除的任务的源无法刷新。"),
     ("The source or selection changed; the previous transfer was kept. An explicit restart is required.", "源或选择已更改；已保留之前的传输。需要显式重启。"),
     ("The source page context contains an invalid line character", "源页面上下文包含无效的换行字符"),
@@ -11934,6 +11989,7 @@ static ZH: &[(&str, &str)] = &[
     ("The source selection changed. Select the source again.", "源选择已更改。请重新选择源。"),
     ("The source was refreshed; the download was rescheduled.", "源已刷新；下载已重新安排。"),
     ("The source was refreshed; the previous parts were archived and the download will start over", "源已刷新；之前的部分已归档，下载将重新开始"),
+    ("The source's playlist uses variables in its addresses (EXT-X-DEFINE), which is not supported", "源的播放列表在地址中使用了变量（EXT-X-DEFINE），不受支持"),
     ("The source-refresh grant is invalid or expired.", "源刷新授权无效或已过期。"),
     ("The source-refresh preparation is no longer valid; work data was not modified.", "源刷新准备已失效；工作数据未被修改。"),
     ("The source-refresh work folder does not belong to this job; artifacts were kept", "源刷新工作文件夹不属于此任务；已保留产物"),
@@ -12248,6 +12304,9 @@ macro_rules! __ui_template_ar {
     ("A redirect to another site was not followed: {host}") => {
         "لم يتم اتباع إعادة التوجيه إلى موقع آخر: {host}"
     };
+    ("Adding {0} of {1}...") => {
+        "جارٍ إضافة {0} من {1}..."
+    };
     ("An unreadable job record was quarantined: {id}. Other downloads were kept.") => {
         "تم عزل سجل مهمة غير قابل للقراءة: {id}. تم الاحتفاظ بالتنزيلات الأخرى."
     };
@@ -12256,9 +12315,6 @@ macro_rules! __ui_template_ar {
     };
     ("Browser setup could not be opened: {e:#}") => {
         "تعذّر فتح إعداد المتصفح: {e:#}"
-    };
-    ("Byte range incomplete: {0}/{1}") => {
-        "نطاق البايتات غير مكتمل: {0}/{1}"
     };
     ("Cancel the download \"{name}\"?\n\nFragment files are deleted; finished output is kept.") => {
         "هل تريد إلغاء تنزيل «{name}»؟\n\nستُحذف ملفات المقاطع، ويُحتفظ بالمخرجات المكتملة."
@@ -12386,8 +12442,20 @@ macro_rules! __ui_template_ar {
     ("Media verification: the selected subtitle is not in the output: {language}") => {
         "التحقق من الوسائط: الترجمة المحددة غير موجودة في المخرجات: {language}"
     };
+    ("Media verification: the video has {0:.2} frames per second, the source announced {1:.2}") => {
+        "التحقق من الوسائط: معدل الفيديو {0:.2} إطار في الثانية، بينما أعلن المصدر {1:.2}"
+    };
+    ("Media verification: the video is {0} pixels high, the source announced {1}") => {
+        "التحقق من الوسائط: ارتفاع الفيديو {0} بكسل، بينما أعلن المصدر {1}"
+    };
     ("Media verification: the video is {height} pixels high, above the requested limit of {max}") => {
         "التحقق من الوسائط: ارتفاع الفيديو {height} بكسل، وهو أعلى من الحد المطلوب {max}"
+    };
+    ("Media verification: the {0} stream has nothing from {1} to {2}, although the source lists segments for that time (missing fragment).") => {
+        "التحقق من الوسائط: لا يوجد شيء في بث {0} من {1} إلى {2}، مع أن المصدر يدرج مقاطع لهذه الفترة (مقطع مفقود)."
+    };
+    ("Media verification: the {0} stream has nothing from {1} to {2}; the source may lack that part too") => {
+        "التحقق من الوسائط: لا يوجد شيء في بث {0} من {1} إلى {2}؛ قد يكون هذا الجزء مفقودًا في المصدر أيضًا"
     };
     ("Media verification: the {stream} stream lasts {length:.1} s, its source playlist declares {declared} s (missing or duplicated fragment).") => {
         "التحقق من الوسائط: بث {stream} مدته {length:.1} ث، وقائمة مصدره تعلن {declared} ث (مقطع مفقود أو مكرر)."
@@ -12500,8 +12568,8 @@ macro_rules! __ui_template_ar {
     ("Scanned {0} pages, {1} candidates, {2} bytes{truncated_note}{failed_note}; only the selected candidates are added.") => {
         "تم فحص {0} صفحة و{1} من المرشحين و{2} بايت{truncated_note}{failed_note}؛ تتم إضافة المرشحين المحددين فقط."
     };
-    ("Segment {0} of the {1} stream failed after {attempts} attempts: {reason}") => {
-        "فشل المقطع {0} من بث {1} بعد {attempts} محاولة: {reason}"
+    ("Segment {0} of the {1} stream failed (attempts: {2})") => {
+        "فشل المقطع {0} من بث {1} (عدد المحاولات: {2})"
     };
     ("Settings could not be saved: {e:#}") => {
         "تعذّر حفظ الإعدادات: {e:#}"
@@ -12878,6 +12946,9 @@ macro_rules! __ui_template_ar {
     ("The {0} queue has finished.") => {
         "انتهت قائمة الانتظار {0}."
     };
+    ("These lines hold no link and are skipped:\n\n{lines}\n\nContinue with the rest?") => {
+        "لا تحتوي هذه الأسطر على رابط وسيتم تخطيها:\n\n{lines}\n\nهل تريد المتابعة بالباقي؟"
+    };
     ("This SSDownload app is older than the browser extension (the extension speaks protocol {version}, the app {supported}). Update the app: Help → Check for updates.") => {
         "تطبيق SSDownload هذا أقدم من إضافة المتصفح (بروتوكول الإضافة: {version}، وبروتوكول التطبيق: {supported}). حدّث التطبيق: المساعدة ← التحقق من التحديثات."
     };
@@ -12907,6 +12978,9 @@ macro_rules! __ui_template_ar {
     };
     ("Unsupported audio output: {other}. Available options: original, MP3, M4A, Opus, FLAC") => {
         "مخرجات صوت غير مدعومة: {other}. الخيارات المتاحة: original وMP3 وM4A وOpus وFLAC"
+    };
+    ("Verifying: {0}%") => {
+        "جارٍ التحقق: {0}%"
     };
     ("Version output is empty: {name}") => {
         "مخرجات الإصدار فارغة: {name}"
@@ -13144,6 +13218,9 @@ macro_rules! __ui_template_es {
     ("A redirect to another site was not followed: {host}") => {
         "No se siguió una redirección a otro sitio: {host}"
     };
+    ("Adding {0} of {1}...") => {
+        "Añadiendo {0} de {1}..."
+    };
     ("An unreadable job record was quarantined: {id}. Other downloads were kept.") => {
         "Se ha puesto en cuarentena un registro de tarea ilegible: {id}. Las demás descargas se han conservado."
     };
@@ -13152,9 +13229,6 @@ macro_rules! __ui_template_es {
     };
     ("Browser setup could not be opened: {e:#}") => {
         "No se pudo abrir la instalación del navegador: {e:#}"
-    };
-    ("Byte range incomplete: {0}/{1}") => {
-        "Intervalo de bytes incompleto: {0}/{1}"
     };
     ("Cancel the download \"{name}\"?\n\nFragment files are deleted; finished output is kept.") => {
         "¿Cancelar la descarga «{name}»?\n\nSe eliminan los archivos de fragmentos; el resultado terminado se conserva."
@@ -13282,8 +13356,20 @@ macro_rules! __ui_template_es {
     ("Media verification: the selected subtitle is not in the output: {language}") => {
         "Verificación de medios: el subtítulo seleccionado no está en la salida: {language}"
     };
+    ("Media verification: the video has {0:.2} frames per second, the source announced {1:.2}") => {
+        "Verificación de medios: el vídeo tiene {0:.2} fotogramas por segundo; el origen anunciaba {1:.2}"
+    };
+    ("Media verification: the video is {0} pixels high, the source announced {1}") => {
+        "Verificación de medios: el vídeo tiene {0} píxeles de alto; el origen anunciaba {1}"
+    };
     ("Media verification: the video is {height} pixels high, above the requested limit of {max}") => {
         "Verificación de medios: el vídeo mide {height} píxeles de alto, por encima del límite solicitado de {max}"
+    };
+    ("Media verification: the {0} stream has nothing from {1} to {2}, although the source lists segments for that time (missing fragment).") => {
+        "Verificación de medios: el flujo de {0} no tiene nada de {1} a {2}, aunque el origen incluye segmentos para ese tiempo (fragmento que falta)."
+    };
+    ("Media verification: the {0} stream has nothing from {1} to {2}; the source may lack that part too") => {
+        "Verificación de medios: el flujo de {0} no tiene nada de {1} a {2}; es posible que esa parte también falte en el origen"
     };
     ("Media verification: the {stream} stream lasts {length:.1} s, its source playlist declares {declared} s (missing or duplicated fragment).") => {
         "Verificación de medios: el flujo {stream} dura {length:.1} s, pero su lista de origen declara {declared} s (fragmento que falta o duplicado)."
@@ -13396,8 +13482,8 @@ macro_rules! __ui_template_es {
     ("Scanned {0} pages, {1} candidates, {2} bytes{truncated_note}{failed_note}; only the selected candidates are added.") => {
         "Se analizaron {0} páginas, {1} candidatos y {2} bytes{truncated_note}{failed_note}; solo se añaden los candidatos seleccionados."
     };
-    ("Segment {0} of the {1} stream failed after {attempts} attempts: {reason}") => {
-        "No se pudo descargar el segmento {0} del flujo {1} tras {attempts} intentos: {reason}"
+    ("Segment {0} of the {1} stream failed (attempts: {2})") => {
+        "No se pudo descargar el segmento {0} del flujo {1} (intentos: {2})"
     };
     ("Settings could not be saved: {e:#}") => {
         "No se pudo guardar la configuración: {e:#}"
@@ -13774,6 +13860,9 @@ macro_rules! __ui_template_es {
     ("The {0} queue has finished.") => {
         "La cola {0} ha terminado."
     };
+    ("These lines hold no link and are skipped:\n\n{lines}\n\nContinue with the rest?") => {
+        "Estas líneas no contienen ningún enlace y se omiten:\n\n{lines}\n\n¿Continuar con el resto?"
+    };
     ("This SSDownload app is older than the browser extension (the extension speaks protocol {version}, the app {supported}). Update the app: Help → Check for updates.") => {
         "Esta aplicación SSDownload es más antigua que la extensión del navegador (la extensión usa el protocolo {version}, la aplicación {supported}). Actualizar la aplicación: Ayuda → Buscar actualizaciones."
     };
@@ -13803,6 +13892,9 @@ macro_rules! __ui_template_es {
     };
     ("Unsupported audio output: {other}. Available options: original, MP3, M4A, Opus, FLAC") => {
         "Salida de audio no admitida: {other}. Opciones disponibles: original, MP3, M4A, Opus, FLAC"
+    };
+    ("Verifying: {0}%") => {
+        "Verificando: {0}%"
     };
     ("Version output is empty: {name}") => {
         "La salida de la versión está vacía: {name}"
@@ -14040,6 +14132,9 @@ macro_rules! __ui_template_pt {
     ("A redirect to another site was not followed: {host}") => {
         "Um redirecionamento para outro site não foi seguido: {host}"
     };
+    ("Adding {0} of {1}...") => {
+        "Adicionando {0} de {1}..."
+    };
     ("An unreadable job record was quarantined: {id}. Other downloads were kept.") => {
         "Um registro de tarefa ilegível foi colocado em quarentena: {id}. Os outros downloads foram mantidos."
     };
@@ -14048,9 +14143,6 @@ macro_rules! __ui_template_pt {
     };
     ("Browser setup could not be opened: {e:#}") => {
         "Não foi possível abrir a configuração do navegador: {e:#}"
-    };
-    ("Byte range incomplete: {0}/{1}") => {
-        "Intervalo de bytes incompleto: {0}/{1}"
     };
     ("Cancel the download \"{name}\"?\n\nFragment files are deleted; finished output is kept.") => {
         "Cancelar o download \"{name}\"?\n\nOs arquivos de segmento são excluídos; a saída concluída é mantida."
@@ -14178,8 +14270,20 @@ macro_rules! __ui_template_pt {
     ("Media verification: the selected subtitle is not in the output: {language}") => {
         "Verificação de mídia: a legenda selecionada não está na saída: {language}"
     };
+    ("Media verification: the video has {0:.2} frames per second, the source announced {1:.2}") => {
+        "Verificação de mídia: o vídeo tem {0:.2} quadros por segundo; a origem anunciava {1:.2}"
+    };
+    ("Media verification: the video is {0} pixels high, the source announced {1}") => {
+        "Verificação de mídia: o vídeo tem {0} pixels de altura; a origem anunciava {1}"
+    };
     ("Media verification: the video is {height} pixels high, above the requested limit of {max}") => {
         "Verificação de mídia: o vídeo tem {height} pixels de altura, acima do limite solicitado de {max}"
+    };
+    ("Media verification: the {0} stream has nothing from {1} to {2}, although the source lists segments for that time (missing fragment).") => {
+        "Verificação de mídia: o fluxo de {0} não tem nada de {1} a {2}, embora a origem liste segmentos para esse período (segmento ausente)."
+    };
+    ("Media verification: the {0} stream has nothing from {1} to {2}; the source may lack that part too") => {
+        "Verificação de mídia: o fluxo de {0} não tem nada de {1} a {2}; essa parte também pode faltar na origem"
     };
     ("Media verification: the {stream} stream lasts {length:.1} s, its source playlist declares {declared} s (missing or duplicated fragment).") => {
         "Verificação de mídia: o fluxo {stream} dura {length:.1} s, mas sua playlist de origem declara {declared} s (segmento ausente ou duplicado)."
@@ -14292,8 +14396,8 @@ macro_rules! __ui_template_pt {
     ("Scanned {0} pages, {1} candidates, {2} bytes{truncated_note}{failed_note}; only the selected candidates are added.") => {
         "{0} páginas varridas, {1} candidatos, {2} bytes{truncated_note}{failed_note}; somente os candidatos selecionados são adicionados."
     };
-    ("Segment {0} of the {1} stream failed after {attempts} attempts: {reason}") => {
-        "O segmento {0} do fluxo {1} falhou após {attempts} tentativas: {reason}"
+    ("Segment {0} of the {1} stream failed (attempts: {2})") => {
+        "O segmento {0} do fluxo {1} falhou (tentativas: {2})"
     };
     ("Settings could not be saved: {e:#}") => {
         "Não foi possível salvar as configurações: {e:#}"
@@ -14670,6 +14774,9 @@ macro_rules! __ui_template_pt {
     ("The {0} queue has finished.") => {
         "A fila {0} foi concluída."
     };
+    ("These lines hold no link and are skipped:\n\n{lines}\n\nContinue with the rest?") => {
+        "Estas linhas não contêm nenhum link e serão ignoradas:\n\n{lines}\n\nContinuar com o restante?"
+    };
     ("This SSDownload app is older than the browser extension (the extension speaks protocol {version}, the app {supported}). Update the app: Help → Check for updates.") => {
         "Este aplicativo SSDownload é mais antigo que a extensão do navegador (a extensão usa o protocolo {version}; o aplicativo, o {supported}). Atualize o aplicativo: Ajuda → Verificar atualizações."
     };
@@ -14699,6 +14806,9 @@ macro_rules! __ui_template_pt {
     };
     ("Unsupported audio output: {other}. Available options: original, MP3, M4A, Opus, FLAC") => {
         "Saída de áudio não suportada: {other}. Opções disponíveis: original, MP3, M4A, Opus, FLAC"
+    };
+    ("Verifying: {0}%") => {
+        "Verificando: {0}%"
     };
     ("Version output is empty: {name}") => {
         "A saída da versão está vazia: {name}"
@@ -14936,6 +15046,9 @@ macro_rules! __ui_template_fr {
     ("A redirect to another site was not followed: {host}") => {
         "Une redirection vers un autre site n'a pas été suivie : {host}"
     };
+    ("Adding {0} of {1}...") => {
+        "Ajout de {0} sur {1}..."
+    };
     ("An unreadable job record was quarantined: {id}. Other downloads were kept.") => {
         "Un enregistrement de tâche illisible a été mis en quarantaine : {id}. Les autres téléchargements ont été conservés."
     };
@@ -14944,9 +15057,6 @@ macro_rules! __ui_template_fr {
     };
     ("Browser setup could not be opened: {e:#}") => {
         "La configuration du navigateur n'a pas pu être ouverte : {e:#}"
-    };
-    ("Byte range incomplete: {0}/{1}") => {
-        "Plage d'octets incomplète : {0}/{1}"
     };
     ("Cancel the download \"{name}\"?\n\nFragment files are deleted; finished output is kept.") => {
         "Annuler le téléchargement « {name} » ?\n\nLes fichiers de fragments sont supprimés ; la sortie terminée est conservée."
@@ -15074,8 +15184,20 @@ macro_rules! __ui_template_fr {
     ("Media verification: the selected subtitle is not in the output: {language}") => {
         "Vérification du média : le sous-titre sélectionné ne figure pas dans la sortie : {language}"
     };
+    ("Media verification: the video has {0:.2} frames per second, the source announced {1:.2}") => {
+        "Vérification du média : la vidéo a {0:.2} images par seconde, la source annonçait {1:.2}"
+    };
+    ("Media verification: the video is {0} pixels high, the source announced {1}") => {
+        "Vérification du média : la vidéo fait {0} pixels de haut, la source annonçait {1}"
+    };
     ("Media verification: the video is {height} pixels high, above the requested limit of {max}") => {
         "Vérification du média : la vidéo fait {height} pixels de haut, au-dessus de la limite demandée de {max}"
+    };
+    ("Media verification: the {0} stream has nothing from {1} to {2}, although the source lists segments for that time (missing fragment).") => {
+        "Vérification du média : le flux {0} ne contient rien de {1} à {2}, alors que la source indique des segments pour cette période (fragment manquant)."
+    };
+    ("Media verification: the {0} stream has nothing from {1} to {2}; the source may lack that part too") => {
+        "Vérification du média : le flux {0} ne contient rien de {1} à {2} ; cette partie manque peut-être aussi dans la source"
     };
     ("Media verification: the {stream} stream lasts {length:.1} s, its source playlist declares {declared} s (missing or duplicated fragment).") => {
         "Vérification du média : le flux {stream} dure {length:.1} s, sa liste de lecture source indique {declared} s (fragment manquant ou dupliqué)."
@@ -15188,8 +15310,8 @@ macro_rules! __ui_template_fr {
     ("Scanned {0} pages, {1} candidates, {2} bytes{truncated_note}{failed_note}; only the selected candidates are added.") => {
         "{0} pages analysées, {1} candidats, {2} octets{truncated_note}{failed_note} ; seuls les candidats sélectionnés sont ajoutés."
     };
-    ("Segment {0} of the {1} stream failed after {attempts} attempts: {reason}") => {
-        "Le segment {0} du flux {1} a échoué après {attempts} tentatives : {reason}"
+    ("Segment {0} of the {1} stream failed (attempts: {2})") => {
+        "Le segment {0} du flux {1} a échoué (tentatives : {2})"
     };
     ("Settings could not be saved: {e:#}") => {
         "Les paramètres n'ont pas pu être enregistrés : {e:#}"
@@ -15566,6 +15688,9 @@ macro_rules! __ui_template_fr {
     ("The {0} queue has finished.") => {
         "La file d'attente {0} est terminée."
     };
+    ("These lines hold no link and are skipped:\n\n{lines}\n\nContinue with the rest?") => {
+        "Ces lignes ne contiennent aucun lien et sont ignorées :\n\n{lines}\n\nContinuer avec le reste ?"
+    };
     ("This SSDownload app is older than the browser extension (the extension speaks protocol {version}, the app {supported}). Update the app: Help → Check for updates.") => {
         "Cette application SSDownload est plus ancienne que l’extension du navigateur (l’extension utilise le protocole {version}, l’application le protocole {supported}). Mettez à jour l’application : Aide → Rechercher les mises à jour."
     };
@@ -15595,6 +15720,9 @@ macro_rules! __ui_template_fr {
     };
     ("Unsupported audio output: {other}. Available options: original, MP3, M4A, Opus, FLAC") => {
         "Sortie audio non prise en charge : {other}. Options disponibles : original, MP3, M4A, Opus, FLAC"
+    };
+    ("Verifying: {0}%") => {
+        "Vérification : {0} %"
     };
     ("Version output is empty: {name}") => {
         "La sortie de version est vide : {name}"
@@ -15832,6 +15960,9 @@ macro_rules! __ui_template_de {
     ("A redirect to another site was not followed: {host}") => {
         "Eine Weiterleitung auf eine andere Website wurde nicht verfolgt: {host}"
     };
+    ("Adding {0} of {1}...") => {
+        "{0} von {1} wird hinzugefügt..."
+    };
     ("An unreadable job record was quarantined: {id}. Other downloads were kept.") => {
         "Ein nicht lesbarer Auftragsdatensatz wurde unter Quarantäne gestellt: {id}. Andere Downloads blieben erhalten."
     };
@@ -15840,9 +15971,6 @@ macro_rules! __ui_template_de {
     };
     ("Browser setup could not be opened: {e:#}") => {
         "Browser-Einrichtung konnte nicht geöffnet werden: {e:#}"
-    };
-    ("Byte range incomplete: {0}/{1}") => {
-        "Bytebereich unvollständig: {0}/{1}"
     };
     ("Cancel the download \"{name}\"?\n\nFragment files are deleted; finished output is kept.") => {
         "Download „{name}“ abbrechen?\n\nFragmentdateien werden gelöscht; die fertige Ausgabe bleibt erhalten."
@@ -15970,8 +16098,20 @@ macro_rules! __ui_template_de {
     ("Media verification: the selected subtitle is not in the output: {language}") => {
         "Medienprüfung: Der ausgewählte Untertitel ist nicht in der Ausgabe enthalten: {language}"
     };
+    ("Media verification: the video has {0:.2} frames per second, the source announced {1:.2}") => {
+        "Medienprüfung: Das Video hat {0:.2} Bilder pro Sekunde, die Quelle hatte {1:.2} angegeben"
+    };
+    ("Media verification: the video is {0} pixels high, the source announced {1}") => {
+        "Medienprüfung: Das Video ist {0} Pixel hoch, die Quelle hatte {1} angegeben"
+    };
     ("Media verification: the video is {height} pixels high, above the requested limit of {max}") => {
         "Medienprüfung: Das Video ist {height} Pixel hoch und liegt über dem gewünschten Limit von {max}"
+    };
+    ("Media verification: the {0} stream has nothing from {1} to {2}, although the source lists segments for that time (missing fragment).") => {
+        "Medienprüfung: Der Stream {0} enthält von {1} bis {2} nichts, obwohl die Quelle für diese Zeit Segmente aufführt (fehlendes Fragment)."
+    };
+    ("Media verification: the {0} stream has nothing from {1} to {2}; the source may lack that part too") => {
+        "Medienprüfung: Der Stream {0} enthält von {1} bis {2} nichts; dieser Teil fehlt möglicherweise auch in der Quelle"
     };
     ("Media verification: the {stream} stream lasts {length:.1} s, its source playlist declares {declared} s (missing or duplicated fragment).") => {
         "Medienprüfung: Der Stream {stream} dauert {length:.1} s, seine Quell-Playlist gibt {declared} s an (fehlendes oder doppeltes Fragment)."
@@ -16084,8 +16224,8 @@ macro_rules! __ui_template_de {
     ("Scanned {0} pages, {1} candidates, {2} bytes{truncated_note}{failed_note}; only the selected candidates are added.") => {
         "{0} Seiten, {1} Kandidaten, {2} Byte durchsucht{truncated_note}{failed_note}; nur die ausgewählten Kandidaten werden hinzugefügt."
     };
-    ("Segment {0} of the {1} stream failed after {attempts} attempts: {reason}") => {
-        "Segment {0} des Streams {1} ist nach {attempts} Versuchen fehlgeschlagen: {reason}"
+    ("Segment {0} of the {1} stream failed (attempts: {2})") => {
+        "Segment {0} des Streams {1} ist fehlgeschlagen (Versuche: {2})"
     };
     ("Settings could not be saved: {e:#}") => {
         "Einstellungen konnten nicht gespeichert werden: {e:#}"
@@ -16462,6 +16602,9 @@ macro_rules! __ui_template_de {
     ("The {0} queue has finished.") => {
         "Die Warteschlange {0} ist abgeschlossen."
     };
+    ("These lines hold no link and are skipped:\n\n{lines}\n\nContinue with the rest?") => {
+        "Diese Zeilen enthalten keinen Link und werden übersprungen:\n\n{lines}\n\nMit dem Rest fortfahren?"
+    };
     ("This SSDownload app is older than the browser extension (the extension speaks protocol {version}, the app {supported}). Update the app: Help → Check for updates.") => {
         "Diese SSDownload-App ist älter als die Browser-Erweiterung (die Erweiterung nutzt Protokoll {version}, die App {supported}). Aktualisieren Sie die App: Hilfe → Nach Updates suchen."
     };
@@ -16491,6 +16634,9 @@ macro_rules! __ui_template_de {
     };
     ("Unsupported audio output: {other}. Available options: original, MP3, M4A, Opus, FLAC") => {
         "Nicht unterstützte Audioausgabe: {other}. Verfügbare Optionen: original, MP3, M4A, Opus, FLAC"
+    };
+    ("Verifying: {0}%") => {
+        "Wird überprüft: {0} %"
     };
     ("Version output is empty: {name}") => {
         "Die Versionsausgabe ist leer: {name}"
@@ -16728,6 +16874,9 @@ macro_rules! __ui_template_id {
     ("A redirect to another site was not followed: {host}") => {
         "Pengalihan ke situs lain tidak diikuti: {host}"
     };
+    ("Adding {0} of {1}...") => {
+        "Menambahkan {0} dari {1}..."
+    };
     ("An unreadable job record was quarantined: {id}. Other downloads were kept.") => {
         "Catatan tugas yang tidak terbaca dikarantina: {id}. Unduhan lain dipertahankan."
     };
@@ -16736,9 +16885,6 @@ macro_rules! __ui_template_id {
     };
     ("Browser setup could not be opened: {e:#}") => {
         "Penyiapan browser tidak dapat dibuka: {e:#}"
-    };
-    ("Byte range incomplete: {0}/{1}") => {
-        "Rentang byte tidak lengkap: {0}/{1}"
     };
     ("Cancel the download \"{name}\"?\n\nFragment files are deleted; finished output is kept.") => {
         "Batalkan unduhan \"{name}\"?\n\nFile fragmen dihapus; keluaran yang selesai dipertahankan."
@@ -16866,8 +17012,20 @@ macro_rules! __ui_template_id {
     ("Media verification: the selected subtitle is not in the output: {language}") => {
         "Verifikasi media: subjudul yang dipilih tidak ada di keluaran: {language}"
     };
+    ("Media verification: the video has {0:.2} frames per second, the source announced {1:.2}") => {
+        "Verifikasi media: video memiliki {0:.2} frame per detik, sumber menyebutkan {1:.2}"
+    };
+    ("Media verification: the video is {0} pixels high, the source announced {1}") => {
+        "Verifikasi media: tinggi video {0} piksel, sumber menyebutkan {1}"
+    };
     ("Media verification: the video is {height} pixels high, above the requested limit of {max}") => {
         "Verifikasi media: tinggi video {height} piksel, melebihi batas yang diminta {max}"
+    };
+    ("Media verification: the {0} stream has nothing from {1} to {2}, although the source lists segments for that time (missing fragment).") => {
+        "Verifikasi media: aliran {0} kosong dari {1} hingga {2}, padahal sumber mencantumkan segmen untuk waktu itu (fragmen hilang)."
+    };
+    ("Media verification: the {0} stream has nothing from {1} to {2}; the source may lack that part too") => {
+        "Verifikasi media: aliran {0} kosong dari {1} hingga {2}; bagian itu mungkin juga tidak ada di sumber"
     };
     ("Media verification: the {stream} stream lasts {length:.1} s, its source playlist declares {declared} s (missing or duplicated fragment).") => {
         "Verifikasi media: aliran {stream} berdurasi {length:.1} s, daftar putar sumbernya menyatakan {declared} s (fragmen hilang atau ganda)."
@@ -16980,8 +17138,8 @@ macro_rules! __ui_template_id {
     ("Scanned {0} pages, {1} candidates, {2} bytes{truncated_note}{failed_note}; only the selected candidates are added.") => {
         "Dipindai {0} halaman, {1} kandidat, {2} byte{truncated_note}{failed_note}; hanya kandidat yang dipilih yang ditambahkan."
     };
-    ("Segment {0} of the {1} stream failed after {attempts} attempts: {reason}") => {
-        "Segmen {0} dari aliran {1} gagal setelah {attempts} percobaan: {reason}"
+    ("Segment {0} of the {1} stream failed (attempts: {2})") => {
+        "Segmen {0} dari aliran {1} gagal (percobaan: {2})"
     };
     ("Settings could not be saved: {e:#}") => {
         "Pengaturan tidak dapat disimpan: {e:#}"
@@ -17358,6 +17516,9 @@ macro_rules! __ui_template_id {
     ("The {0} queue has finished.") => {
         "Antrean {0} telah selesai."
     };
+    ("These lines hold no link and are skipped:\n\n{lines}\n\nContinue with the rest?") => {
+        "Baris berikut tidak berisi tautan dan dilewati:\n\n{lines}\n\nLanjutkan dengan sisanya?"
+    };
     ("This SSDownload app is older than the browser extension (the extension speaks protocol {version}, the app {supported}). Update the app: Help → Check for updates.") => {
         "Aplikasi SSDownload ini lebih lama daripada ekstensi browser (ekstensi menggunakan protokol {version}, aplikasi {supported}). Perbarui aplikasi: Bantuan → Periksa pembaruan."
     };
@@ -17387,6 +17548,9 @@ macro_rules! __ui_template_id {
     };
     ("Unsupported audio output: {other}. Available options: original, MP3, M4A, Opus, FLAC") => {
         "Keluaran audio tidak didukung: {other}. Opsi yang tersedia: asli, MP3, M4A, Opus, FLAC"
+    };
+    ("Verifying: {0}%") => {
+        "Memverifikasi: {0}%"
     };
     ("Version output is empty: {name}") => {
         "Keluaran versi kosong: {name}"
@@ -17624,6 +17788,9 @@ macro_rules! __ui_template_ro {
     ("A redirect to another site was not followed: {host}") => {
         "O redirecționare către alt site nu a fost urmată: {host}"
     };
+    ("Adding {0} of {1}...") => {
+        "Se adaugă {0} din {1}..."
+    };
     ("An unreadable job record was quarantined: {id}. Other downloads were kept.") => {
         "O înregistrare de activitate necitibilă a fost pusă în carantină: {id}. Celelalte descărcări au fost păstrate."
     };
@@ -17632,9 +17799,6 @@ macro_rules! __ui_template_ro {
     };
     ("Browser setup could not be opened: {e:#}") => {
         "Configurarea browserului nu a putut fi deschisă: {e:#}"
-    };
-    ("Byte range incomplete: {0}/{1}") => {
-        "Interval de octeți incomplet: {0}/{1}"
     };
     ("Cancel the download \"{name}\"?\n\nFragment files are deleted; finished output is kept.") => {
         "Anulați descărcarea „{name}”?\n\nFișierele fragment sunt șterse; rezultatul finalizat este păstrat."
@@ -17762,8 +17926,20 @@ macro_rules! __ui_template_ro {
     ("Media verification: the selected subtitle is not in the output: {language}") => {
         "Verificare media: subtitrarea selectată nu este în ieșire: {language}"
     };
+    ("Media verification: the video has {0:.2} frames per second, the source announced {1:.2}") => {
+        "Verificare media: videoclipul are {0:.2} cadre pe secundă, sursa anunța {1:.2}"
+    };
+    ("Media verification: the video is {0} pixels high, the source announced {1}") => {
+        "Verificare media: videoclipul are înălțimea de {0} pixeli, sursa anunța {1}"
+    };
     ("Media verification: the video is {height} pixels high, above the requested limit of {max}") => {
         "Verificare media: videoclipul are {height} pixeli înălțime, peste limita solicitată de {max}"
+    };
+    ("Media verification: the {0} stream has nothing from {1} to {2}, although the source lists segments for that time (missing fragment).") => {
+        "Verificare media: fluxul {0} nu conține nimic de la {1} la {2}, deși sursa enumeră segmente pentru acel interval (fragment lipsă)."
+    };
+    ("Media verification: the {0} stream has nothing from {1} to {2}; the source may lack that part too") => {
+        "Verificare media: fluxul {0} nu conține nimic de la {1} la {2}; este posibil ca partea aceea să lipsească și din sursă"
     };
     ("Media verification: the {stream} stream lasts {length:.1} s, its source playlist declares {declared} s (missing or duplicated fragment).") => {
         "Verificare media: fluxul {stream} durează {length:.1} s, iar lista de redare sursă declară {declared} s (fragment lipsă sau duplicat)."
@@ -17876,8 +18052,8 @@ macro_rules! __ui_template_ro {
     ("Scanned {0} pages, {1} candidates, {2} bytes{truncated_note}{failed_note}; only the selected candidates are added.") => {
         "Scanate {0} pagini, {1} candidați, {2} octeți{truncated_note}{failed_note}; se adaugă doar candidații selectați."
     };
-    ("Segment {0} of the {1} stream failed after {attempts} attempts: {reason}") => {
-        "Segmentul {0} al fluxului {1} a eșuat după {attempts} încercări: {reason}"
+    ("Segment {0} of the {1} stream failed (attempts: {2})") => {
+        "Segmentul {0} al fluxului {1} a eșuat (încercări: {2})"
     };
     ("Settings could not be saved: {e:#}") => {
         "Setările nu au putut fi salvate: {e:#}"
@@ -18254,6 +18430,9 @@ macro_rules! __ui_template_ro {
     ("The {0} queue has finished.") => {
         "Coada {0} s-a încheiat."
     };
+    ("These lines hold no link and are skipped:\n\n{lines}\n\nContinue with the rest?") => {
+        "Aceste rânduri nu conțin niciun link și sunt omise:\n\n{lines}\n\nContinuați cu restul?"
+    };
     ("This SSDownload app is older than the browser extension (the extension speaks protocol {version}, the app {supported}). Update the app: Help → Check for updates.") => {
         "Această aplicație SSDownload este mai veche decât extensia de browser (extensia folosește protocolul {version}, aplicația {supported}). Actualizați aplicația: Ajutor → Verificați actualizările."
     };
@@ -18283,6 +18462,9 @@ macro_rules! __ui_template_ro {
     };
     ("Unsupported audio output: {other}. Available options: original, MP3, M4A, Opus, FLAC") => {
         "Ieșire audio neacceptată: {other}. Opțiuni disponibile: original, MP3, M4A, Opus, FLAC"
+    };
+    ("Verifying: {0}%") => {
+        "Se verifică: {0}%"
     };
     ("Version output is empty: {name}") => {
         "Ieșirea versiunii este goală: {name}"
@@ -18520,6 +18702,9 @@ macro_rules! __ui_template_zh {
     ("A redirect to another site was not followed: {host}") => {
         "未跟随到其他网站的跳转：{host}"
     };
+    ("Adding {0} of {1}...") => {
+        "正在添加第 {0} 个，共 {1} 个..."
+    };
     ("An unreadable job record was quarantined: {id}. Other downloads were kept.") => {
         "无法读取的任务记录已隔离：{id}。其他下载已保留。"
     };
@@ -18528,9 +18713,6 @@ macro_rules! __ui_template_zh {
     };
     ("Browser setup could not be opened: {e:#}") => {
         "无法打开浏览器设置：{e:#}"
-    };
-    ("Byte range incomplete: {0}/{1}") => {
-        "字节范围不完整：{0}/{1}"
     };
     ("Cancel the download \"{name}\"?\n\nFragment files are deleted; finished output is kept.") => {
         "取消下载“{name}”？\n\n分片文件将被删除；已完成的输出会保留。"
@@ -18658,8 +18840,20 @@ macro_rules! __ui_template_zh {
     ("Media verification: the selected subtitle is not in the output: {language}") => {
         "媒体校验：输出中不含所选字幕：{language}"
     };
+    ("Media verification: the video has {0:.2} frames per second, the source announced {1:.2}") => {
+        "媒体校验：视频为每秒 {0:.2} 帧，而源声明为 {1:.2}"
+    };
+    ("Media verification: the video is {0} pixels high, the source announced {1}") => {
+        "媒体校验：视频高度为 {0} 像素，而源声明为 {1}"
+    };
     ("Media verification: the video is {height} pixels high, above the requested limit of {max}") => {
         "媒体校验：视频高度为 {height} 像素，超过请求上限 {max}"
+    };
+    ("Media verification: the {0} stream has nothing from {1} to {2}, although the source lists segments for that time (missing fragment).") => {
+        "媒体校验：{0} 流在 {1} 至 {2} 之间没有内容，但源列出了该时段的分片（分片缺失）。"
+    };
+    ("Media verification: the {0} stream has nothing from {1} to {2}; the source may lack that part too") => {
+        "媒体校验：{0} 流在 {1} 至 {2} 之间没有内容；源中可能也缺少该部分"
     };
     ("Media verification: the {stream} stream lasts {length:.1} s, its source playlist declares {declared} s (missing or duplicated fragment).") => {
         "媒体校验：{stream} 流持续 {length:.1} 秒，其源播放列表声明 {declared} 秒（分片缺失或重复）。"
@@ -18772,8 +18966,8 @@ macro_rules! __ui_template_zh {
     ("Scanned {0} pages, {1} candidates, {2} bytes{truncated_note}{failed_note}; only the selected candidates are added.") => {
         "已扫描 {0} 个页面、{1} 个候选项、{2} 字节{truncated_note}{failed_note}；仅添加选中的候选项。"
     };
-    ("Segment {0} of the {1} stream failed after {attempts} attempts: {reason}") => {
-        "{1} 流的第 {0} 段在 {attempts} 次尝试后失败：{reason}"
+    ("Segment {0} of the {1} stream failed (attempts: {2})") => {
+        "{1} 流的第 {0} 段失败（尝试次数：{2}）"
     };
     ("Settings could not be saved: {e:#}") => {
         "设置无法保存：{e:#}"
@@ -19150,6 +19344,9 @@ macro_rules! __ui_template_zh {
     ("The {0} queue has finished.") => {
         "{0} 队列已完成。"
     };
+    ("These lines hold no link and are skipped:\n\n{lines}\n\nContinue with the rest?") => {
+        "以下各行不含链接，将被跳过：\n\n{lines}\n\n是否继续处理其余链接？"
+    };
     ("This SSDownload app is older than the browser extension (the extension speaks protocol {version}, the app {supported}). Update the app: Help → Check for updates.") => {
         "此 SSDownload 应用低于浏览器扩展的版本（扩展使用的协议为 {version}，应用为 {supported}）。请更新应用：帮助 → 检查更新。"
     };
@@ -19179,6 +19376,9 @@ macro_rules! __ui_template_zh {
     };
     ("Unsupported audio output: {other}. Available options: original, MP3, M4A, Opus, FLAC") => {
         "不支持的音频输出：{other}。可用选项：原始、MP3、M4A、Opus、FLAC"
+    };
+    ("Verifying: {0}%") => {
+        "正在校验：{0}%"
     };
     ("Version output is empty: {name}") => {
         "版本输出为空: {name}"

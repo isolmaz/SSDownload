@@ -8,7 +8,6 @@
 
 use super::*;
 use crate::model::CompletionCountdown;
-use windows_sys::Win32::UI::Accessibility::NotifyWinEvent;
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetCapture, ReleaseCapture, SetActiveWindow, SetCapture,
@@ -117,6 +116,10 @@ struct Colours {
     face_text: u32,
     /// The glyphs that mark something on: a held pin, pause and resume.
     mark: u32,
+    /// The bars of a completed, a paused and a failed download.
+    done: u32,
+    paused: u32,
+    failed: u32,
     contrast: bool,
     /// Modern's palette; `None` in Classic.
     modern: Option<CardColours>,
@@ -205,12 +208,55 @@ pub(super) unsafe fn open_card(owner: HWND, app: App, kind: CardKind) {
         }
         if shows(&(*raw).kind, &kind) {
             (*raw).opened = Instant::now();
-            ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            SetWindowPos(
+                hwnd,
+                HWND_TOP,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            );
             InvalidateRect(hwnd, null(), 1);
             return;
         }
     }
-    create_card(owner, app, kind, primary_dpi());
+    // Nobody asked for a completion card, so a screen reader has to be told of it.
+    let announced = matches!(kind, CardKind::Done(_));
+    let hwnd = create_card(owner, app, kind, primary_dpi());
+    if announced && !hwnd.is_null() {
+        announce(hwnd);
+    }
+}
+
+/// Has screen readers read a card out as an alert.
+unsafe fn announce(hwnd: HWND) {
+    set_alert_role(hwnd);
+    // The painting gives the window the text the alert is read out with.
+    UpdateWindow(hwnd);
+    NotifyWinEvent(EVENT_SYSTEM_ALERT, hwnd, OBJID_CLIENT, CHILDID_SELF as i32);
+}
+
+#[cfg(test)]
+thread_local! {
+    /// What Windows says of notices in a test, whatever runs on the computer meanwhile.
+    pub(super) static NOTIFICATION_STATE: std::cell::Cell<QUERY_USER_NOTIFICATION_STATE> =
+        const { std::cell::Cell::new(QUNS_ACCEPTS_NOTIFICATIONS) };
+}
+
+/// Whether Windows wants no notices on the screen now: a full-screen program or a presentation
+/// runs, or it is quiet time.
+pub(super) unsafe fn notices_held() -> bool {
+    let mut state = QUNS_ACCEPTS_NOTIFICATIONS;
+    SHQueryUserNotificationState(&mut state);
+    #[cfg(test)]
+    {
+        state = NOTIFICATION_STATE.get();
+    }
+    matches!(
+        state,
+        QUNS_BUSY | QUNS_RUNNING_D3D_FULL_SCREEN | QUNS_PRESENTATION_MODE | QUNS_QUIET_TIME
+    )
 }
 
 /// Shows the countdown to a completion action, in one card for as long as it runs. The program
@@ -227,10 +273,7 @@ pub(super) unsafe fn show_countdown(owner: HWND, app: &App) {
     }
     let hwnd = create_card(owner, app.clone(), CardKind::Countdown, primary_dpi());
     if !hwnd.is_null() {
-        set_alert_role(hwnd);
-        // The painting gives the window the text the alert is read out with.
-        UpdateWindow(hwnd);
-        NotifyWinEvent(EVENT_SYSTEM_ALERT, hwnd, OBJID_CLIENT, CHILDID_SELF as i32);
+        announce(hwnd);
     }
 }
 
@@ -351,12 +394,17 @@ fn card_jobs<'a>(kind: &CardKind, snapshot: &'a AppSnapshot) -> Vec<&'a Job> {
             .filter_map(|id| snapshot.jobs.iter().find(|job| &job.id == id))
             .collect(),
         CardKind::Done(id) => snapshot.jobs.iter().filter(|job| &job.id == id).collect(),
-        CardKind::Panel => snapshot
-            .jobs
-            .iter()
-            .filter(|job| in_panel(job))
-            .take(PANEL_ROWS)
-            .collect(),
+        CardKind::Panel => {
+            let mut jobs: Vec<&Job> = snapshot.jobs.iter().filter(|job| in_panel(job)).collect();
+            // What runs comes first, then what waits for its turn.
+            jobs.sort_by_key(|job| match job.state {
+                JobState::Paused => 2,
+                JobState::Queued => 1,
+                _ => 0,
+            });
+            jobs.truncate(PANEL_ROWS);
+            jobs
+        }
         CardKind::Countdown => Vec::new(),
     }
 }
@@ -465,6 +513,9 @@ unsafe fn colours(dark: bool, contrast: bool) -> Colours {
             face: GetSysColor(COLOR_BTNFACE),
             face_text: GetSysColor(COLOR_BTNTEXT),
             mark: text,
+            done: GetSysColor(COLOR_HIGHLIGHT),
+            paused: text,
+            failed: text,
             contrast,
             modern,
         };
@@ -473,6 +524,11 @@ unsafe fn colours(dark: bool, contrast: bool) -> Colours {
         (0x1e1c1c, 0xf7f5f5, 0xa6a1a1, 0x3c3a3a, 0xff9729, 0x3a3838)
     } else {
         (0xffffff, 0x1f1d1d, 0x736e6e, 0xeae5e5, 0xe37100, 0xe0dddd)
+    };
+    let (done, paused, failed) = if dark {
+        (0x59c734, 0x938e8e, 0x303bff)
+    } else {
+        (0x3d8a24, 0x736e6e, 0x1500d7)
     };
     Colours {
         surface,
@@ -484,27 +540,19 @@ unsafe fn colours(dark: bool, contrast: bool) -> Colours {
         face: track,
         face_text: text,
         mark: accent,
+        done,
+        paused,
+        failed,
         contrast,
         modern,
     }
 }
 
 fn state_colour(job: &Job, colours: &Colours) -> u32 {
-    let stopped = matches!(
-        job.state,
-        JobState::Paused | JobState::AwaitingSource | JobState::Failed | JobState::Cancelled
-    );
-    if colours.contrast {
-        return if stopped {
-            colours.text
-        } else {
-            colours.accent
-        };
-    }
     match job.state {
-        JobState::Completed => 0x59c734,
-        JobState::Failed | JobState::Cancelled => 0x303bff,
-        JobState::Paused | JobState::AwaitingSource => 0x938e8e,
+        JobState::Completed => colours.done,
+        JobState::Failed | JobState::Cancelled => colours.failed,
+        JobState::Paused | JobState::AwaitingSource => colours.paused,
         _ => colours.accent,
     }
 }
@@ -1307,8 +1355,9 @@ unsafe fn paint_card(card: &CardUi, dc: HDC, snapshot: &AppSnapshot, colours: &C
     let button_h = scale(28, d);
     let buttons = card_buttons(&card.kind, &jobs);
     let mut bx = pad;
+    let previous = SelectObject(dc, card.font as HGDIOBJ);
     for (label, action) in buttons {
-        let width = scale(14, d) + scale(7, d) * label.chars().count() as i32;
+        let width = label_width(dc, &label) + scale(20, d);
         let rect = RECT {
             left: bx,
             top: footer_top,
@@ -1323,6 +1372,7 @@ unsafe fn paint_card(card: &CardUi, dc: HDC, snapshot: &AppSnapshot, colours: &C
             look: Look::Label(label),
         });
     }
+    SelectObject(dc, previous);
     Painted { title, controls }
 }
 
@@ -1825,6 +1875,15 @@ unsafe extern "system" fn card_proc(
         }
         WM_DPICHANGED => {
             card_dpi_changed(card, loword(wparam) as u32);
+            0
+        }
+        // The cards stand on the edges of the work area.
+        WM_DISPLAYCHANGE => {
+            stack_cards();
+            0
+        }
+        WM_SETTINGCHANGE if wparam == SPI_SETWORKAREA as usize => {
+            stack_cards();
             0
         }
         WM_TIMER if wparam == TIMER_CARD => {
@@ -2867,8 +2926,20 @@ mod tests {
         (pointer, press): Pointer,
     ) -> Shot {
         unsafe {
-            let snapshot = snapshot_of(jobs);
-            let rows = card_jobs(kind, &snapshot).len().max(1) as i32;
+            let mut snapshot = snapshot_of(jobs);
+            let rows = if matches!(kind, CardKind::Countdown) {
+                snapshot.completion_countdown = Some(CompletionCountdown {
+                    queue_id: String::new(),
+                    deadline: 0,
+                    remaining_seconds: 60,
+                    action: CompletionAction::ShutdownComputer {
+                        countdown_seconds: 60,
+                    },
+                });
+                0
+            } else {
+                card_jobs(kind, &snapshot).len().max(1) as i32
+            };
             let (width, height) = (scale(MODERN_WIDTH, dpi), modern_height(rows, dpi));
             let client = RECT {
                 left: 0,
@@ -2938,6 +3009,7 @@ mod tests {
             CardAction::Expand => "expand",
             CardAction::Pin => "pin",
             CardAction::Close => "close",
+            CardAction::CancelCountdown => "cancel",
         }
     }
 
@@ -2974,6 +3046,7 @@ mod tests {
                 vec![job("c.bin", JobState::Completed, 10, Some(10))],
                 vec!["expand", "pin", "close", "open file", "open folder"],
             ),
+            (CardKind::Countdown, Vec::new(), vec!["cancel"]),
         ]
     }
 
@@ -3520,5 +3593,131 @@ mod tests {
                 assert_eq!(top(), modern.palette.flyout, "no focus, no ring");
             });
         });
+    }
+
+    #[test]
+    fn the_mini_panel_command_brings_a_covered_panel_forward() {
+        with_card(
+            |_| CardKind::Panel,
+            |card| unsafe {
+                let other = control(null_mut(), "STATIC", "other", WS_POPUP | WS_VISIBLE, 0, 0);
+                let covers = |upper: HWND, lower: HWND| {
+                    let mut window = GetWindow(upper, GW_HWNDNEXT);
+                    while !window.is_null() && window != lower {
+                        window = GetWindow(window, GW_HWNDNEXT);
+                    }
+                    window == lower
+                };
+                SetWindowPos(
+                    other,
+                    HWND_TOP,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                );
+                assert!(covers(other, card.hwnd), "another window covers the panel");
+                open_card(null_mut(), card.app.clone(), CardKind::Panel);
+                assert!(covers(card.hwnd, other), "the panel is on top again");
+                DestroyWindow(other);
+            },
+        );
+    }
+
+    #[test]
+    fn the_mini_panel_lists_running_downloads_before_waiting_and_paused_ones() {
+        let mut jobs: Vec<Job> = (0..PANEL_ROWS)
+            .map(|index| job(&format!("paused {index}"), JobState::Paused, 1, Some(10)))
+            .collect();
+        jobs.push(job("queued", JobState::Queued, 0, Some(10)));
+        jobs.push(running("running"));
+        let snapshot = snapshot_of(jobs);
+        let names: Vec<_> = card_jobs(&CardKind::Panel, &snapshot)
+            .iter()
+            .map(|job| job.name.as_str())
+            .collect();
+        assert_eq!(names.len(), PANEL_ROWS);
+        assert_eq!(names[..3], ["running", "queued", "paused 0"]);
+    }
+
+    #[test]
+    fn a_classic_card_shows_the_whole_label_of_its_buttons_in_every_language() {
+        let kinds: [fn(&str) -> CardKind; 3] = [jobs, done, |_| CardKind::Panel];
+        for info in crate::i18n::LANGUAGES {
+            for kind in kinds {
+                with_card_in(info.code, kind, 96, false, |card| unsafe {
+                    let state = &*card.card();
+                    if state.colours.is_none_or(|colours| colours.modern.is_some()) {
+                        return;
+                    }
+                    let mut client: RECT = zeroed();
+                    GetClientRect(card.hwnd, &mut client);
+                    let dc = GetDC(card.hwnd);
+                    let previous = SelectObject(dc, state.font as HGDIOBJ);
+                    for shown in &state.controls {
+                        let Look::Label(label) = &shown.control.look else {
+                            continue;
+                        };
+                        let rect = shown.control.rect;
+                        let (width, needed) = (rect.right - rect.left, label_width(dc, label));
+                        assert!(
+                            width >= needed && rect.right <= client.right,
+                            "{} {label}: {width} px of {needed}, up to {} of {}",
+                            info.code,
+                            rect.right,
+                            client.right
+                        );
+                    }
+                    SelectObject(dc, previous);
+                    ReleaseDC(card.hwnd, dc);
+                });
+            }
+        }
+    }
+
+    #[test]
+    fn the_cards_go_back_to_the_corner_when_the_work_area_changes() {
+        for (message, wparam) in [
+            (WM_SETTINGCHANGE, SPI_SETWORKAREA as usize),
+            (WM_DISPLAYCHANGE, 32),
+        ] {
+            with_card(done, |card| unsafe {
+                let place = || {
+                    let mut rect: RECT = zeroed();
+                    GetWindowRect(card.hwnd, &mut rect);
+                    (rect.left, rect.top)
+                };
+                let corner = place();
+                SetWindowPos(
+                    card.hwnd,
+                    null_mut(),
+                    5,
+                    5,
+                    0,
+                    0,
+                    SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+                SendMessageW(card.hwnd, message, wparam, 0);
+                assert_eq!(place(), corner, "message {message:#x}");
+            });
+        }
+    }
+
+    #[test]
+    fn a_classic_card_s_bar_stands_out_from_its_track_in_every_state() {
+        for dark in [false, true] {
+            let colours = unsafe { colours(dark, false) };
+            for state in [
+                JobState::Downloading,
+                JobState::Completed,
+                JobState::Paused,
+                JobState::Failed,
+            ] {
+                let bar = state_colour(&job("a.bin", state, 1, Some(2)), &colours);
+                let ratio = contrast(bar, colours.track);
+                assert!(ratio >= 3.0, "dark {dark}, {state:?}: {ratio:.2}:1");
+            }
+        }
     }
 }

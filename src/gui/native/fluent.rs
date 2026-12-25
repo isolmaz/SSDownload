@@ -1760,7 +1760,7 @@ pub(super) unsafe fn place_modern(control: HWND, show: bool, face: RECT, dpi: u3
     if control.is_null() {
         return;
     }
-    ShowWindow(control, if show { SW_SHOW } else { SW_HIDE });
+    show_control(control, show);
     let ring = scale(FOCUS_MARGIN, dpi);
     let class = window_class(control).to_ascii_lowercase();
     let rect = match class.as_str() {
