@@ -204,7 +204,6 @@
   "Continue": "Lanjutkan",
   "Continue / Download": "Lanjutkan / Unduh",
   "Continues from the previous session": "Melanjutkan dari sesi sebelumnya",
-  "Continuing with the new speed limit": "Melanjutkan dengan batas kecepatan baru",
   "Converting the audio to {0}: {1}%": "Mengonversi audio ke {0}: {1}%",
   "Cookie permission was not granted": "Izin cookie tidak diberikan",
   "Cookies from different browser cookie stores cannot be combined in one media request": "Cookie dari penyimpanan cookie browser yang berbeda tidak dapat digabungkan dalam satu permintaan media",
@@ -1814,5 +1813,11 @@
   "Media verification: the video has {0:.2} frames per second, the source announced {1:.2}": "Verifikasi media: video memiliki {0:.2} frame per detik, sumber menyebutkan {1:.2}",
   "Media verification: the {0} stream has nothing from {1} to {2}, although the source lists segments for that time (missing fragment).": "Verifikasi media: aliran {0} kosong dari {1} hingga {2}, padahal sumber mencantumkan segmen untuk waktu itu (fragmen hilang).",
   "Media verification: the {0} stream has nothing from {1} to {2}; the source may lack that part too": "Verifikasi media: aliran {0} kosong dari {1} hingga {2}; bagian itu mungkin juga tidak ada di sumber",
-  "Media verification: the source gives its segment lengths in whole seconds and the file is shorter than their sum; a missing part could not be ruled out": "Verifikasi media: sumber memberikan panjang segmen dalam detik bulat dan berkas lebih pendek dari jumlahnya; kemungkinan ada bagian yang hilang tidak dapat disingkirkan"
+  "Media verification: the source gives its segment lengths in whole seconds and the file is shorter than their sum; a missing part could not be ruled out": "Verifikasi media: sumber memberikan panjang segmen dalam detik bulat dan berkas lebih pendek dari jumlahnya; kemungkinan ada bagian yang hilang tidak dapat disingkirkan",
+  "Segments the source no longer had are missing in the recording: {0}": "Segmen yang sudah tidak ada di sumber hilang dari rekaman: {0}",
+  "The live source did not come back; the file holds what was recorded until then": "Sumber siaran langsung tidak kembali; file berisi rekaman hingga saat itu",
+  "The recording was interrupted; at these points a part of the stream can be missing or repeated: {0}": "Rekaman terputus; pada titik-titik ini sebagian siaran mungkin hilang atau berulang: {0}",
+  "These playlist items are missing: {0}": "Item playlist ini tidak ada: {0}",
+  "These playlist items do not have all chosen subtitles: {0}": "Item playlist ini tidak memiliki semua subtitle yang dipilih: {0}",
+  "The source also has manual subtitles in {0}, so the automatic ones cannot be downloaded together with another manual subtitle. Choose the manual subtitles for {0}.": "Sumber juga memiliki subtitle manual dalam {0}, jadi subtitle otomatis tidak dapat diunduh bersama subtitle manual lain. Pilih subtitle manual untuk {0}."
 }
