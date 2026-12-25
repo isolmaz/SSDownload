@@ -7236,6 +7236,24 @@ fn a_server_error_on_one_range_is_retried_without_ending_the_other_ranges() {
 }
 
 #[test]
+fn a_server_that_answers_every_range_with_an_error_ends_the_attempt_soon() {
+    // The HEAD and the range probe are answered and every later request fails. The file has more
+    // ranges than an attempt may try before it gives up.
+    let server = Server::start(Config {
+        size: 64 * MIB,
+        statuses: (2..100).map(|index| (index, 502)).collect(),
+        ..Config::default()
+    });
+    let (result, _directory) = fetch_payload(&server, 2);
+    let error = result.unwrap_err();
+    assert_eq!(http_status(&error), Some(502), "{error:#}");
+    assert!(crate::engine::retryable_error(&error), "{error:#}");
+    let log = server.log();
+    let failed = log.iter().filter(|entry| entry.status == 502).count();
+    assert_eq!(failed, usize::from(MAX_RANGE_ATTEMPTS), "{log:?}");
+}
+
+#[test]
 fn a_partial_answer_without_a_length_that_is_cut_off_is_retried() {
     let size = 24 * MIB;
     let server = Server::start(Config {

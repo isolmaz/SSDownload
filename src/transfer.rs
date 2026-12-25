@@ -3426,6 +3426,9 @@ fn download_segmented(
     let mut retry_not_before = Instant::now();
     // The status of the latest answer that asked to wait.
     let mut postponed_by = 0u32;
+    // Server errors in a row without a byte in between, and the bytes that were in at the last.
+    let mut server_errors = 0u8;
+    let mut downloaded_at_error = baseline;
     let mut last_split: Option<Instant> = None;
     let mut successful_since_failure = 0usize;
     // Since when another download has been waiting for a connection to the server.
@@ -3556,6 +3559,23 @@ fn download_segmented(
                 } else {
                     work.attempts + 1
                 };
+                // A server that is down fails every range alike, and the next range handed out is
+                // seldom the one that failed. Its errors count together, so that the attempt does
+                // not go through all the ranges before it ends.
+                let failures = match &result {
+                    Err(RangeFailure::Attempt(AttemptFailure::RetryableStatus { status, .. }))
+                        if !matches!(status, 429 | 503) =>
+                    {
+                        let downloaded = ledger.downloaded();
+                        if downloaded > downloaded_at_error {
+                            downloaded_at_error = downloaded;
+                            server_errors = 0;
+                        }
+                        server_errors += 1;
+                        attempts.max(server_errors)
+                    }
+                    _ => attempts,
+                };
                 match result {
                     Ok(()) => {
                         let now = Instant::now();
@@ -3610,9 +3630,9 @@ fn download_segmented(
                     Err(RangeFailure::Attempt(AttemptFailure::RetryableStatus {
                         status,
                         retry_after,
-                    })) if attempts < MAX_RANGE_ATTEMPTS => {
+                    })) if failures < MAX_RANGE_ATTEMPTS => {
                         let retry_after =
-                            retry_after.unwrap_or_else(|| range_retry_delay(attempts - 1));
+                            retry_after.unwrap_or_else(|| range_retry_delay(failures - 1));
                         let Some(not_before) = Instant::now().checked_add(retry_after) else {
                             break 'scheduler Err(AttemptFailure::Other(anyhow!(
                                 "{}",
