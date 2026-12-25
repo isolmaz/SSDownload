@@ -11,7 +11,10 @@
 //! record of a point or the files that prove it.
 
 use super::*;
-use std::collections::BTreeMap;
+use std::{
+    collections::BTreeMap,
+    io::{Seek, SeekFrom},
+};
 
 const RECORD_FILE: &str = ".fragments";
 /// How often a running tool's fragments are looked at. The fragment files of this time are what
@@ -35,8 +38,6 @@ pub(super) struct FragmentRecord {
     streams: BTreeMap<String, Appended>,
     /// Whether the tool may leave out a fragment the source no longer has.
     skips_allowed: bool,
-    /// Whether the fragments can be encrypted with AES-128.
-    pub(super) encrypted: bool,
     /// The playlist entries none of whose streams comes in fragments.
     pub(super) in_one_piece: BTreeSet<String>,
     /// The fragments the tool left out of the streams it finished.
@@ -64,13 +65,13 @@ fn fragment_files(workspace: &Path) -> Result<BTreeMap<String, BTreeMap<u64, u64
 }
 
 /// The last of `files` that a `.part` of `length` bytes holds, counted on from `start`. `None`
-/// where none of them ends there or more than one could.
+/// where none of them ends there or more than one could. Where the `.part` is shorter than the files
+/// together, `ends_inside` tells whether the last one is whole.
 fn appended_until(
     start: &Appended,
     files: &BTreeMap<u64, u64>,
     length: u64,
     skips_allowed: bool,
-    encrypted: bool,
 ) -> Option<Appended> {
     let mut reached = None;
     let mut next = start.clone();
@@ -86,7 +87,7 @@ fn appended_until(
         }
         next.index = number;
         most += size;
-        if encrypted && size % 16 == 0 {
+        if size % 16 == 0 {
             padding += 16;
         }
         if most.saturating_sub(padding) > length {
@@ -101,6 +102,30 @@ fn appended_until(
         }
     }
     reached
+}
+
+/// Whether `part` breaks off inside the fragment in `file`, 1 to `short` bytes before its end. A
+/// fragment that is not encrypted has the same bytes in both. Those of an encrypted one are not
+/// found in the `.part`, which holds them decrypted.
+fn ends_inside(part: &Path, file: &Path, short: u64) -> std::io::Result<bool> {
+    const COMPARED: u64 = 4096;
+    if short == 0 {
+        return Ok(false);
+    }
+    let tail = |path: &Path, bytes: u64| {
+        let mut file = fs::File::open(path)?;
+        let start = file.metadata()?.len().saturating_sub(bytes);
+        file.seek(SeekFrom::Start(start))?;
+        let mut tail = Vec::new();
+        file.read_to_end(&mut tail).map(|_| tail)
+    };
+    let written = tail(part, COMPARED)?;
+    let fragment = tail(file, COMPARED + short)?;
+    Ok((1..=short as usize).any(|missing| {
+        let begun = &fragment[..fragment.len().saturating_sub(missing)];
+        let compared = begun.len().min(written.len());
+        written[written.len() - compared..] == begun[begun.len() - compared..]
+    }))
 }
 
 /// Whether the tool's own downloader writes `stream`: beside the file it keeps an index and the
@@ -154,7 +179,6 @@ impl FragmentRecord {
             workspace: workspace.to_path_buf(),
             streams,
             skips_allowed,
-            encrypted: true,
             in_one_piece: BTreeSet::new(),
             skipped: BTreeSet::new(),
             checked_at: Instant::now(),
@@ -232,9 +256,15 @@ impl FragmentRecord {
             let reached = if stream.ends_with(".vtt") {
                 None
             } else {
-                appended_until(&start, &files, length, self.skips_allowed, self.encrypted)
+                appended_until(&start, &files, length, self.skips_allowed)
             };
-            if let Some(reached) = reached {
+            let whole = |reached: &Appended| {
+                let counted = files.range(start.index + 1..=reached.index);
+                let bytes = start.bytes + counted.map(|(_, size)| size).sum::<u64>();
+                let broken_off = ends_inside(&part, &file_of(&reached.index), bytes - length);
+                broken_off.is_ok_and(|broken_off| !broken_off)
+            };
+            if let Some(reached) = reached.filter(whole) {
                 OpenOptions::new().write(true).open(&part)?.sync_data()?;
                 let held = files.keys().take_while(|number| **number <= reached.index);
                 unneeded.extend(held.map(file_of));
@@ -386,7 +416,7 @@ mod tests {
     fn the_sizes_of_the_fragment_files_say_which_fragment_was_appended_last() {
         let start = point(2, 5_000);
         let files = sizes(&[(2, 900), (3, 1_001), (4, 2_003), (5, 777)]);
-        let until = |length| appended_until(&start, &files, length, false, true);
+        let until = |length| appended_until(&start, &files, length, false);
 
         assert_eq!(until(6_001), Some(point(3, 6_001)));
         assert_eq!(until(8_004), Some(point(4, 8_004)));
@@ -397,14 +427,14 @@ mod tests {
         }
         // The third fragment is still being downloaded: the fourth cannot have been appended.
         let without_third = sizes(&[(4, 2_003), (5, 777)]);
-        let reached = appended_until(&start, &without_third, 7_003, false, true);
+        let reached = appended_until(&start, &without_third, 7_003, false);
         assert_eq!(reached, None);
     }
 
     #[test]
     fn the_padding_of_encrypted_fragments_is_not_in_the_file() {
         let files = sizes(&[(1, 1_600), (2, 3_200), (3, 160)]);
-        let until = |length| appended_until(&Appended::default(), &files, length, false, true);
+        let until = |length| appended_until(&Appended::default(), &files, length, false);
 
         assert_eq!(until(1_599), Some(point(1, 1_599)));
         assert_eq!(until(4_800 - 17), Some(point(2, 4_783)));
@@ -412,25 +442,79 @@ mod tests {
         assert_eq!(until(3_000), None);
         // Fragments as small as the padding do not tell where the file ends.
         let tiny = sizes(&[(1, 16), (2, 16)]);
-        let reached = appended_until(&Appended::default(), &tiny, 16, false, true);
+        let reached = appended_until(&Appended::default(), &tiny, 16, false);
         assert_eq!(reached, None);
     }
 
-    /// The end of the second fragment did not reach the disk.
-    #[test]
-    fn a_part_that_ends_shortly_before_a_fragment_that_is_not_encrypted_does_not_hold_it() {
-        let files = sizes(&[(1, 1_600), (2, 3_200)]);
-        let until = |length| appended_until(&Appended::default(), &files, length, false, false);
+    /// A fragment of 1600 bytes as the tool downloads it and as it appends it.
+    fn fragment(number: u8, encrypted: bool) -> (Vec<u8>, Vec<u8>) {
+        let bytes = (0..1_600u32).map(|at| (at * at % 251) as u8 ^ number);
+        let bytes = bytes.collect::<Vec<_>>();
+        match encrypted {
+            true => {
+                let decrypted = bytes[..1_600 - usize::from(number)].iter();
+                let decrypted = decrypted.map(|byte| byte ^ 0xa5).collect();
+                (bytes, decrypted)
+            }
+            false => (bytes.clone(), bytes),
+        }
+    }
 
-        assert_eq!(until(4_790), None);
-        assert_eq!(until(4_800), Some(point(2, 4_800)));
+    /// A source of several streams, or a stream whose playlist leaves out the key in the middle, is
+    /// only partly encrypted. The end of the last fragment is not in the `.part` yet.
+    #[test]
+    fn a_fragment_that_is_not_encrypted_counts_only_once_all_of_it_is_there() {
+        // Whether each fragment of the stream is encrypted.
+        let streams: [(&str, &[bool]); 3] = [
+            ("media.f1.mp4", &[true, true, true]),
+            ("media.f2.m4a", &[false, false, false]),
+            ("media.f3.mp4", &[true, true, false]),
+        ];
+        let folder = TempDir::new("fragments");
+        let path = |name: &str| folder.0.join(name);
+        let appended = |encrypted: &[bool]| {
+            let fragments = (1..).zip(encrypted);
+            let fragments = fragments.map(|(number, encrypted)| fragment(number, *encrypted).1);
+            fragments.collect::<Vec<_>>().concat()
+        };
+        for (stream, encrypted) in streams {
+            for (number, encrypted) in (1..).zip(encrypted) {
+                let file = path(&format!("{stream}{FRAGMENT_MARK}{number}"));
+                fs::write(file, fragment(number, *encrypted).0).unwrap();
+            }
+            let part = appended(encrypted);
+            let missing = if encrypted[2] { 0 } else { 5 };
+            let part = &part[..part.len() - missing];
+            fs::write(path(&format!("{stream}.part")), part).unwrap();
+        }
+        let unrecorded = |stream: &str| path(&format!("{stream}{FRAGMENT_MARK}3")).exists();
+
+        let mut record = FragmentRecord::open(&folder.0, false);
+        record.check().unwrap();
+
+        let left = streams.map(|(stream, _)| unrecorded(stream));
+        assert_eq!(left, [false, true, true]);
+
+        for (stream, encrypted) in streams {
+            fs::write(path(&format!("{stream}.part")), appended(encrypted)).unwrap();
+        }
+        record.check().unwrap();
+
+        assert_eq!(streams.map(|(stream, _)| unrecorded(stream)), [false; 3]);
+        FragmentRecord::open(&folder.0, false)
+            .settle(true, true)
+            .unwrap();
+        for (stream, encrypted) in streams {
+            let part = fs::read(path(&format!("{stream}.part"))).unwrap();
+            assert!(part == appended(encrypted), "{stream}");
+        }
     }
 
     #[test]
     fn a_fragment_the_source_lost_is_remembered_where_the_tool_may_leave_it_out() {
         let files = sizes(&[(1, 1_001), (3, 2_003), (4, 777)]);
 
-        let reached = appended_until(&Appended::default(), &files, 3_781, true, true).unwrap();
+        let reached = appended_until(&Appended::default(), &files, 3_781, true).unwrap();
 
         assert_eq!((reached.index, reached.bytes), (4, 3_781));
         assert_eq!(reached.skipped, [2]);
