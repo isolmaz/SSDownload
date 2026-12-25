@@ -883,15 +883,7 @@ pub(super) unsafe fn create_kind_controls(dlg: &mut DialogUi) {
                 S_BATTERY_SAVER,
             );
             set_check(f.battery_saver, f.value.pause_on_battery_saver);
-            f.hotkey = dialog_check(
-                dlg.hwnd,
-                dlg.font,
-                crate::i18n::ui(
-                    "Ctrl+Shift+D ile panodaki bağlantıyı her yerden ekle",
-                    "Add the clipboard's link from anywhere with Ctrl+Shift+D",
-                ),
-                S_HOTKEY,
-            );
+            f.hotkey = dialog_check(dlg.hwnd, dlg.font, hotkey_label(), S_HOTKEY);
             set_check(f.hotkey, f.value.global_hotkey);
             dialog_label(
                 dlg.hwnd,

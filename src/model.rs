@@ -719,6 +719,9 @@ pub struct Settings {
     pub hidden_columns: Vec<String>,
     /// Main list sort: column key and ascending; None keeps the queue order.
     pub list_sort: Option<(String, bool)>,
+    /// Main list column widths in 96-dpi pixels, in the order name, state, progress, speed,
+    /// remaining, location; 0 or a missing entry keeps the default.
+    pub column_widths: Vec<i32>,
 }
 
 /// Remembered media selection for one host. With `auto`, a handoff from this host
@@ -829,6 +832,7 @@ impl Default for Settings {
             details_height: None,
             hidden_columns: Vec::new(),
             list_sort: None,
+            column_widths: Vec::new(),
         }
     }
 }
@@ -864,12 +868,14 @@ impl Settings {
     }
 
     /// The settings of a profile that has none stored yet: the defaults, in the Windows display
-    /// language and following Windows' light or dark mode. `Default` stays Turkish and light, so
-    /// a stored value that predates `ui_language` or `color_mode` reads as it always did.
+    /// language, following Windows' light or dark mode and without the global Ctrl+Shift+D, which
+    /// browsers use themselves. `Default` stays Turkish, light and with the key, so a stored value
+    /// that predates `ui_language`, `color_mode` or `global_hotkey` reads as it always did.
     pub(crate) fn first_run() -> Self {
         Self {
             ui_language: crate::i18n::system_language().into(),
             color_mode: ColorMode::System.as_str().into(),
+            global_hotkey: false,
             ..Self::default()
         }
     }
