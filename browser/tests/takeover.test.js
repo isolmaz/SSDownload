@@ -175,6 +175,7 @@ for (const [label, tabs, download, expected] of [
   ["with another tab of its site", ["https://account.site.example/"], { url: "https://files.site.example/a.zip", referrer: "https://www.site.example/files" }, ["lax", "strict"]],
   ["whose tab is gone", ["https://news.example/"], { url: "https://files.site.example/a.zip", referrer: "https://www.site.example/files" }, ["lax"]],
   ["at another customer of a hosting domain", ["https://alice.pages.example/"], { url: "https://bob.pages.example/a.zip", referrer: "https://alice.pages.example/" }, ["lax"]],
+  ["at another customer of a hosting domain whose own page is open", ["https://pages.example/", "https://pages.example:8443/"], { url: "https://bob.pages.example/a.zip", referrer: "https://alice.pages.example/" }, ["lax"]],
   ["with another scheme", ["http://www.site.example/files"], { url: "https://files.site.example/a.zip", referrer: "http://www.site.example/files" }, ["lax"]]
 ]) test(`in Chrome a page ${label} ${expected.includes("strict") ? "proves" : "does not prove"} that a sibling host is its site`, async () => {
   const { origin } = new URL(download.referrer), domain = new URL(download.url).hostname;

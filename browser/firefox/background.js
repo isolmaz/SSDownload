@@ -2397,12 +2397,14 @@ async function sameSiteDownload(target, page, jar, storeId) {
   const from = new URL(page);
   if (inSite(target, page) || inSite(page, target) || (from.protocol === new URL(target).protocol
     && jar.some(cookie => cookie?.hostOnly === false && cookieMatchesTarget(cookie, target) && sameOrParentHost(from.hostname, String(cookie.domain).replace(/^\./, "").toLowerCase())))) return true;
-  // Chrome names a site only for a tab: any that is on a site of both hosts proves it.
+  // Chrome names a site only for a tab: any that is on a site of both hosts proves it. The tab has to be
+  // on a host below the site's own, because a hosting domain (a public suffix) is the site of its own
+  // page and of none below it.
   if (typeof api.cookies.getPartitionKey !== "function") return false;
   for (const tab of await invoke(api.tabs, "query", {})) {
     const answer = await invoke(api.cookies, "getPartitionKey", { tabId: tab.id, frameId: 0 }).catch(() => null);
     const site = partitionSite(answer?.partitionKey);
-    if (inSite(page, site) && inSite(target, site)) return true;
+    if (inSite(tab.url, site) && new URL(tab.url).hostname !== new URL(site).hostname && inSite(page, site) && inSite(target, site)) return true;
   }
   return false;
 }
