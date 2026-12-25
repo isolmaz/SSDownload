@@ -2812,7 +2812,10 @@ impl Actor {
                 crate::i18n::ui("İş bulunamadı", "Job not found")
             );
         };
+        // The file of the browser would take the place of what a recording or a playlist has.
         if job.state == JobState::Completed
+            || job.live
+            || job.request.playlist
             || job.remove_requested.is_some()
             || self.active.contains_key(id)
             || self.moving.contains_key(id)
@@ -4563,7 +4566,7 @@ impl Actor {
         #[cfg(test)]
         if tests::pretends_live(id) {
             control.mark_live();
-            tests::note_start(id, control.finish_requested_by_user());
+            tests::note_start(id, &control);
         }
         job.state = JobState::Connecting;
         job.phase = crate::i18n::ui("Bağlanıyor", "Connecting").into();
@@ -5030,8 +5033,13 @@ impl Actor {
         let now = Utc::now().timestamp();
         let mut changed = Vec::new();
         for (id, active) in &mut self.active {
-            let live = keepable_recording(active);
-            if live {
+            // Until its first report a run may still be analysing its source. Finishing it then
+            // would complete a playlist without the items that are still to come.
+            let reported = self
+                .jobs
+                .get(id)
+                .is_some_and(|job| job.state != JobState::Connecting);
+            if reported && keepable_recording(active) {
                 active.control.finish_recording();
             } else {
                 active.control.cancel();

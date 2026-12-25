@@ -16,17 +16,20 @@ pub(super) fn pretends_live(id: &str) -> bool {
     LIVE_JOBS.lock().unwrap().contains(id)
 }
 
-/// Whether each start of a job that pretends to be live was to finish its recording.
-static LIVE_STARTS: Mutex<Vec<(String, bool)>> = Mutex::new(Vec::new());
+/// Whether each start of a job that pretends to be live was to finish its recording, and the
+/// control of that run.
+static LIVE_STARTS: Mutex<Vec<(String, bool, TransferControl)>> = Mutex::new(Vec::new());
 
-pub(super) fn note_start(id: &str, finishing: bool) {
-    LIVE_STARTS.lock().unwrap().push((id.to_owned(), finishing));
+pub(super) fn note_start(id: &str, control: &TransferControl) {
+    let finishing = control.finish_requested_by_user();
+    let start = (id.to_owned(), finishing, control.clone());
+    LIVE_STARTS.lock().unwrap().push(start);
 }
 
 fn live_starts(id: &str) -> Vec<bool> {
     let starts = LIVE_STARTS.lock().unwrap();
-    let of_job = starts.iter().filter(|(job, _)| job == id);
-    of_job.map(|(_, finishing)| *finishing).collect()
+    let of_job = starts.iter().filter(|(job, ..)| job == id);
+    of_job.map(|(_, finishing, _)| *finishing).collect()
 }
 
 const NEVER_MATCHING_CHECKSUM: &str =
@@ -4967,6 +4970,75 @@ fn a_recording_is_finished_without_asking_its_address_what_it_is() {
     assert_eq!(asked(), before);
     engine.shutdown();
     fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn closing_the_app_finishes_only_a_recording_that_has_begun() {
+    for begun in [true, false] {
+        let root =
+            std::env::temp_dir().join(format!("ssdownload-engine-closing-{}", Uuid::new_v4()));
+        let server = FileServer::start(vec![("/live.bin".into(), vec![4; 4096], true)]);
+        let engine = Engine::open(AppPaths::new(root.clone()).unwrap()).unwrap();
+        let request = AddRequest {
+            start_at: Some(Utc::now().timestamp() + 3600),
+            ..file_request(server.url("/live.bin"), &root.join("out"))
+        };
+        let id = engine.add(request).unwrap().remove(0);
+        mark_as_live_recording(&id);
+        engine.start_now(&id).unwrap();
+        wait_until("the job to run", || {
+            !server.hits.lock().unwrap().is_empty()
+                && job_state(&engine, &id) == JobState::Connecting
+        });
+        if begun {
+            report_downloaded(&engine, &id, &[1000]);
+        }
+
+        engine.shutdown();
+
+        let starts = LIVE_STARTS.lock().unwrap();
+        let (.., control) = starts.iter().find(|(job, ..)| *job == id).unwrap();
+        assert_eq!(control.finish_requested(), begun);
+        drop(starts);
+        fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[test]
+fn a_recording_or_a_playlist_is_not_replaced_by_a_file_of_the_browser() {
+    let set_ups: [fn(&mut Job); 2] = [
+        |job| {
+            job.browser_transfer_authorized = true;
+            job.live = true;
+        },
+        |job| {
+            job.browser_transfer_authorized = true;
+            job.request.kind = DownloadKind::Video;
+            job.request.playlist = true;
+        },
+    ];
+    for (index, set_up) in set_ups.into_iter().enumerate() {
+        let name = format!("browser-kept-{index}");
+        let url = format!("https://example.test/{name}.bin");
+        let (root, paths, id) = browser_quota_job(&name, url, set_up);
+        let engine = Engine::open(paths).unwrap();
+        let started_at = process_started_at(unsafe {
+            windows_sys::Win32::System::Threading::GetCurrentProcess()
+        })
+        .unwrap();
+        for restart in [false, true] {
+            let refused = engine
+                .begin_browser_transfer(&id, std::process::id(), started_at, restart)
+                .unwrap_err();
+            assert!(
+                format!("{refused:#}").contains("SSD-TRF-014"),
+                "{refused:#}"
+            );
+        }
+        assert_eq!(job_state(&engine, &id), JobState::Paused);
+        engine.shutdown();
+        fs::remove_dir_all(root).unwrap();
+    }
 }
 
 #[test]
