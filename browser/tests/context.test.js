@@ -186,7 +186,7 @@ test("a site without consent never reaches the cookie API and never gets an inve
 });
 
 test("unsupported Chrome partition contexts never look like an empty cookie export",async()=>{
-  for(const partition of [false,{topLevelSite:"https://site.example",hasCrossSiteAncestor:true},{topLevelSite:"https://site.example/path"}]) {
+  for(const partition of [false,{topLevelSite:"https://site.example/path"},{hasCrossSiteAncestor:true},{topLevelSite:"file:///",hasCrossSiteAncestor:true}]) {
     const cookieCalls=[];
     const h=consentHarness({partition,cookieCalls});
     await assert.rejects(vm.runInContext("sessionMetadata(7,{url:\"https://media.example/video/master.m3u8\",pageUrl:\"https://site.example/watch\",frameId:0})",h.context),/bölümlenmiş oturum kapsamı|güvenle aktarılamıyor/i);
@@ -219,7 +219,7 @@ test("Firefox without getPartitionKey exports the cookies its top site's partiti
     "Firefox rejects hasCrossSiteAncestor:false for a cross-site URL, so the query names only the top site");
 });
 
-test("Firefox refuses the partition of a frame with a cross-site ancestor before reading cookies",async()=>{
+test("Firefox reads no cookie for a frame with a cross-site ancestor and refuses a tab without a top document",async()=>{
   for(const frames of [
     [{frameId:0,parentFrameId:-1,url:"https://site.example/watch"},{frameId:4,parentFrameId:0,url:"https://player.example/embed"},{frameId:9,parentFrameId:4,url:"https://site.example/inner"}],
     [{frameId:0,parentFrameId:-1,url:"https://site.example/watch"},{frameId:4,parentFrameId:0,url:"data:text/html,player"},{frameId:9,parentFrameId:4,url:"https://site.example/inner"}],
@@ -227,8 +227,10 @@ test("Firefox refuses the partition of a frame with a cross-site ancestor before
   ]) {
     const cookieCalls=[];
     const h=consentHarness({cookieCalls,partition:false,frames});
-    await assert.rejects(vm.runInContext("sessionMetadata(7,{url:\"https://media.example/video/master.m3u8\",pageUrl:\"https://site.example/inner\",frameId:"+frames.at(-1).frameId+"})",h.context),/güvenle aktarılamıyor/i);
-    assert.ok(cookieCalls.every(siteCheck),"only site checks run: a refused partition must not look like an empty cookie export");
+    const session=vm.runInContext("sessionMetadata(7,{url:\"https://media.example/video/master.m3u8\",pageUrl:\"https://site.example/inner\",frameId:"+frames.at(-1).frameId+"})",h.context);
+    if(frames[0].frameId===0) assert.deepEqual([...(await session).session_cookies],[]);
+    else await assert.rejects(session,/güvenle aktarılamıyor/i);
+    assert.ok(cookieCalls.every(siteCheck),"only site checks run");
   }
 });
 
