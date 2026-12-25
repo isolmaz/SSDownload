@@ -923,7 +923,10 @@ fn log_panics(logs: PathBuf) {
                 .copied()
                 .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
                 .unwrap_or_default();
-            let place = panic.location().map(ToString::to_string).unwrap_or_default();
+            let place = panic
+                .location()
+                .map(ToString::to_string)
+                .unwrap_or_default();
             let thread = std::thread::current();
             let line = panic_line(thread.name().unwrap_or("unnamed"), &place, message);
             let _ = append_panic(&logs, &line);
@@ -937,7 +940,13 @@ fn log_panics(logs: PathBuf) {
 fn panic_line(thread: &str, place: &str, message: &str) -> String {
     let message = logging::sanitize(message)
         .split(' ')
-        .map(|word| if word.contains("://") { "[address]" } else { word })
+        .map(|word| {
+            if word.contains("://") {
+                "[address]"
+            } else {
+                word
+            }
+        })
         .collect::<Vec<_>>()
         .join(" ");
     format!(

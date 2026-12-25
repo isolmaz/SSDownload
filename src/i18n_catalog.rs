@@ -110,6 +110,7 @@ static AR: &[(&str, &str)] = &[
     ("Add only the selected candidates", "إضافة المرشحين المحددين فقط"),
     ("Add subtitle", "إضافة ترجمة"),
     ("Add the clipboard's link from anywhere with Ctrl+Shift+D", "أضِف رابط الحافظة من أي مكان باستخدام Ctrl+Shift+D"),
+    ("Add the clipboard's link with Ctrl+Shift+D (another program uses the key now)", "أضِف رابط الحافظة باستخدام Ctrl+Shift+D (يستخدمه برنامج آخر الآن)"),
     ("Address copied to the clipboard.", "تم نسخ العنوان إلى الحافظة."),
     ("Advanced", "متقدّم"),
     ("Advanced - queues, rules, crawler, sync, logs", "متقدّم - قوائم الانتظار، والقواعد، والزاحف، والمزامنة، والسجلات"),
@@ -122,6 +123,7 @@ static AR: &[(&str, &str)] = &[
     ("An event batch must contain 1–50 events", "يجب أن تحتوي دفعة الأحداث على 1–50 حدثًا"),
     ("An explicit restart is required for a cancelled transfer", "يلزم إعادة تشغيل صريحة للنقل الذي أُلغي"),
     ("An update check is already running.", "فحص التحديثات يعمل بالفعل."),
+    ("Another program uses Ctrl+Shift+D, so it does not add the clipboard's link.", "يستخدم برنامج آخر Ctrl+Shift+D، لذا لا يضيف رابط الحافظة."),
     ("App and extension bridge protocol or capability versions differ", "يختلف بروتوكول الجسر أو إصدار الإمكانات بين التطبيق والإضافة"),
     ("Apply", "تطبيق"),
     ("Archives", "الأرشيفات"),
@@ -228,7 +230,7 @@ static AR: &[(&str, &str)] = &[
     ("Create a diagnostic package", "إنشاء حزمة تشخيص"),
     ("Create a diagnostic package and report this error", "أنشئ حزمة تشخيص وأبلغ عن هذا الخطأ"),
     ("Credentials in HTTP addresses are not supported; use the authorization header", "بيانات الاعتماد في عناوين HTTP غير مدعومة؛ استخدم ترويسة Authorization"),
-    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom\nCtrl+Shift+D  Add the clipboard link from anywhere", "Ctrl+N  تنزيل جديد\nCtrl+Shift+N  تنزيل فيديو\nCtrl+V  إضافة عناوين URL من الحافظة\nCtrl+F  بحث\nCtrl+A  تحديد الكل\nDelete  إزالة المحدد\nF5  تحديث\nEnter  فتح الملف\nمسافة  إيقاف مؤقت / استئناف\nAlt+Home / Alt+End  نقل إلى الأعلى / الأسفل\nCtrl+Shift+D  إضافة رابط الحافظة من أي مكان"),
+    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+C  Copy address\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF2  Rename\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom", "Ctrl+N  تنزيل جديد\nCtrl+Shift+N  تنزيل فيديو\nCtrl+V  إضافة عناوين URL من الحافظة\nCtrl+C  نسخ العنوان\nCtrl+F  بحث\nCtrl+A  تحديد الكل\nDelete  إزالة المحدد\nF2  إعادة تسمية\nF5  تحديث\nEnter  فتح الملف\nمسافة  إيقاف مؤقت / استئناف\nAlt+Home / Alt+End  نقل إلى الأعلى / الأسفل"),
     ("Custom...", "مخصّص..."),
     ("DRM-protected content is not supported.", "المحتوى المحمي بتقنية DRM غير مدعوم."),
     ("Dark", "داكن"),
@@ -563,7 +565,7 @@ static AR: &[(&str, &str)] = &[
     ("Playlist items must look like 1-10,15.", "يجب أن تكون عناصر قائمة التشغيل بالصيغة 1-10,15."),
     ("Preparing resolutions...", "جارٍ تحضير الدقات..."),
     ("Preparing the download...", "جارٍ تحضير التنزيل..."),
-    ("Press Ctrl+N for a new download or drop a link on the window. Even in the background, Ctrl+Shift+D adds the clipboard's link. In the browser, the SSDownload button over a video lets you pick the quality.", "اضغط Ctrl+N لبدء تنزيل جديد، أو أفلِت رابطًا على النافذة. حتى والتطبيق في الخلفية، يضيف Ctrl+Shift+D رابط الحافظة. وفي المتصفح، يتيح لك زر SSDownload فوق الفيديو اختيار الجودة."),
+    ("Press Ctrl+N for a new download or drop a link on the window. In the browser, the SSDownload button over a video lets you pick the quality.", "اضغط Ctrl+N لبدء تنزيل جديد، أو أفلِت رابطًا على النافذة. في المتصفح، يتيح لك زر SSDownload فوق الفيديو اختيار الجودة."),
     ("Press Ctrl+N for a new download.", "اضغط Ctrl+N لبدء تنزيل جديد."),
     ("Priority", "الأولوية"),
     ("Priority:", "الأولوية:"),
@@ -666,6 +668,7 @@ static AR: &[(&str, &str)] = &[
     ("Safely extracting the verified archive", "جارٍ فك ضغط الأرشيف المتحقَّق منه بأمان"),
     ("Save", "حفظ"),
     ("Save policy", "حفظ السياسة"),
+    ("Saving the downloads.", "جارٍ حفظ التنزيلات."),
     ("Scan site links", "فحص روابط الموقع"),
     ("Scan within limits", "فحص ضمن الحدود"),
     ("Schedule", "الجدولة"),
@@ -796,6 +799,7 @@ static AR: &[(&str, &str)] = &[
     ("The active tool manifest could not be replaced atomically", "تعذّر استبدال manifest الأداة النشط بشكل ذرّي"),
     ("The active-job limit for this server is reached.", "تم الوصول إلى حد المهام النشطة لهذا الخادم."),
     ("The active-job or queue concurrency limit is reached.", "تم الوصول إلى حد المهام النشطة أو التزامن في قائمة الانتظار."),
+    ("The address could not be copied to the clipboard.", "تعذّر نسخ العنوان إلى الحافظة."),
     ("The address is invalid or unsupported", "العنوان غير صالح أو غير مدعوم"),
     ("The alert window class could not be registered", "تعذّر تسجيل فئة نافذة التنبيه"),
     ("The analysis has no resolution information.", "لا تتضمن نتيجة التحليل معلومات عن الدقة."),
@@ -923,7 +927,6 @@ static AR: &[(&str, &str)] = &[
     ("The downloaded installer is not a valid Windows installer package.", "ملف المثبّت المُنزَّل ليس حزمة مثبّت صالحة لـ Windows."),
     ("The downloaded installer's SHA-256 does not match", "لا يتطابق SHA-256 لملف المثبّت المُنزَّل"),
     ("The downloaded stream has no readable audio", "لا يحتوي البث الذي تم تنزيله على صوت قابل للقراءة"),
-    ("The dropped text files exceed the combined 1 MiB limit.", "تتجاوز ملفات النص المُفلتة الحد الإجمالي البالغ 1 MiB."),
     ("The embedded public key is invalid", "المفتاح العام المضمَّن غير صالح"),
     ("The embedded public key is not 32 bytes", "المفتاح العام المضمَّن ليس 32 بايت"),
     ("The embedded public key is not an Ed25519 key", "المفتاح العام المضمَّن ليس مفتاح Ed25519"),
@@ -1626,6 +1629,7 @@ static ES: &[(&str, &str)] = &[
     ("Add only the selected candidates", "Añadir solo candidatos seleccionados"),
     ("Add subtitle", "Añadir subtítulo"),
     ("Add the clipboard's link from anywhere with Ctrl+Shift+D", "Añadir el enlace del portapapeles desde cualquier lugar con Ctrl+Shift+D"),
+    ("Add the clipboard's link with Ctrl+Shift+D (another program uses the key now)", "Añadir el enlace del portapapeles con Ctrl+Shift+D (ahora lo usa otro programa)"),
     ("Address copied to the clipboard.", "Dirección copiada al portapapeles."),
     ("Advanced", "Avanzado"),
     ("Advanced - queues, rules, crawler, sync, logs", "Avanzado - colas, reglas, rastreador, sincronización, registros"),
@@ -1638,6 +1642,7 @@ static ES: &[(&str, &str)] = &[
     ("An event batch must contain 1–50 events", "Un lote de eventos debe contener entre 1 y 50 eventos"),
     ("An explicit restart is required for a cancelled transfer", "Se requiere un reinicio explícito para una transferencia cancelada"),
     ("An update check is already running.", "Ya hay una búsqueda de actualizaciones en curso."),
+    ("Another program uses Ctrl+Shift+D, so it does not add the clipboard's link.", "Otro programa usa Ctrl+Shift+D, por lo que no añade el enlace del portapapeles."),
     ("App and extension bridge protocol or capability versions differ", "El protocolo del puente o la versión de capacidades de la aplicación y de la extensión no coinciden"),
     ("Apply", "Aplicar"),
     ("Archives", "Archivos"),
@@ -1744,7 +1749,7 @@ static ES: &[(&str, &str)] = &[
     ("Create a diagnostic package", "Crear un paquete de diagnóstico"),
     ("Create a diagnostic package and report this error", "Crear un paquete de diagnóstico e informar de este error"),
     ("Credentials in HTTP addresses are not supported; use the authorization header", "No se admiten credenciales en direcciones HTTP; hay que usar el encabezado de autorización"),
-    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom\nCtrl+Shift+D  Add the clipboard link from anywhere", "Ctrl+N  Nueva descarga\nCtrl+Shift+N  Descargar vídeo\nCtrl+V  Añadir URL desde el portapapeles\nCtrl+F  Buscar\nCtrl+A  Seleccionar todo\nDelete  Quitar lo seleccionado\nF5  Actualizar\nEnter  Abrir archivo\nSpace  Pausar / reanudar\nAlt+Home / Alt+End  Mover al principio / al final\nCtrl+Shift+D  Añadir el enlace del portapapeles desde cualquier lugar"),
+    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+C  Copy address\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF2  Rename\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom", "Ctrl+N  Nueva descarga\nCtrl+Shift+N  Descargar vídeo\nCtrl+V  Añadir URL desde el portapapeles\nCtrl+C  Copiar dirección\nCtrl+F  Buscar\nCtrl+A  Seleccionar todo\nDelete  Quitar lo seleccionado\nF2  Cambiar nombre\nF5  Actualizar\nEnter  Abrir archivo\nSpace  Pausar / reanudar\nAlt+Home / Alt+End  Mover al principio / al final"),
     ("Custom...", "Personalizado..."),
     ("DRM-protected content is not supported.", "El contenido protegido por DRM no es compatible."),
     ("Dark", "Oscuro"),
@@ -2079,7 +2084,7 @@ static ES: &[(&str, &str)] = &[
     ("Playlist items must look like 1-10,15.", "Los elementos de la lista de reproducción deben tener el formato 1-10,15."),
     ("Preparing resolutions...", "Preparando resoluciones..."),
     ("Preparing the download...", "Preparando la descarga..."),
-    ("Press Ctrl+N for a new download or drop a link on the window. Even in the background, Ctrl+Shift+D adds the clipboard's link. In the browser, the SSDownload button over a video lets you pick the quality.", "Con Ctrl+N se inicia una nueva descarga o se puede soltar un enlace en la ventana. Incluso en segundo plano, Ctrl+Shift+D añade el enlace del portapapeles. En el navegador, el botón de SSDownload sobre un vídeo permite elegir la calidad."),
+    ("Press Ctrl+N for a new download or drop a link on the window. In the browser, the SSDownload button over a video lets you pick the quality.", "Con Ctrl+N se inicia una nueva descarga o se puede soltar un enlace en la ventana. En el navegador, el botón de SSDownload sobre un vídeo permite elegir la calidad."),
     ("Press Ctrl+N for a new download.", "Con Ctrl+N se inicia una nueva descarga."),
     ("Priority", "Prioridad"),
     ("Priority:", "Prioridad:"),
@@ -2182,6 +2187,7 @@ static ES: &[(&str, &str)] = &[
     ("Safely extracting the verified archive", "Extrayendo de forma segura el archivo verificado"),
     ("Save", "Guardar"),
     ("Save policy", "Guardar política"),
+    ("Saving the downloads.", "Guardando las descargas."),
     ("Scan site links", "Analizar enlaces del sitio"),
     ("Scan within limits", "Analizar dentro de límites"),
     ("Schedule", "Programación"),
@@ -2312,6 +2318,7 @@ static ES: &[(&str, &str)] = &[
     ("The active tool manifest could not be replaced atomically", "No se pudo reemplazar de forma atómica el manifiesto de herramientas activo"),
     ("The active-job limit for this server is reached.", "Se alcanzó el límite de tareas activas para este servidor."),
     ("The active-job or queue concurrency limit is reached.", "Se alcanzó el límite de simultaneidad de tareas activas o de la cola."),
+    ("The address could not be copied to the clipboard.", "No se pudo copiar la dirección al portapapeles."),
     ("The address is invalid or unsupported", "La dirección no es válida o no es compatible"),
     ("The alert window class could not be registered", "No se pudo registrar la clase de la ventana de alerta"),
     ("The analysis has no resolution information.", "El análisis no tiene información de resolución."),
@@ -2439,7 +2446,6 @@ static ES: &[(&str, &str)] = &[
     ("The downloaded installer is not a valid Windows installer package.", "El instalador descargado no es un paquete de instalación de Windows válido."),
     ("The downloaded installer's SHA-256 does not match", "El SHA-256 del instalador descargado no coincide"),
     ("The downloaded stream has no readable audio", "El flujo descargado no tiene audio legible"),
-    ("The dropped text files exceed the combined 1 MiB limit.", "Los archivos de texto arrastrados superan el límite combinado de 1 MiB."),
     ("The embedded public key is invalid", "La clave pública incrustada no es válida"),
     ("The embedded public key is not 32 bytes", "La clave pública incrustada no tiene 32 bytes"),
     ("The embedded public key is not an Ed25519 key", "La clave pública incrustada no es una clave Ed25519"),
@@ -3142,6 +3148,7 @@ static PT: &[(&str, &str)] = &[
     ("Add only the selected candidates", "Adicionar apenas os selecionados"),
     ("Add subtitle", "Adicionar legenda"),
     ("Add the clipboard's link from anywhere with Ctrl+Shift+D", "Adicione o link da área de transferência de qualquer lugar com Ctrl+Shift+D"),
+    ("Add the clipboard's link with Ctrl+Shift+D (another program uses the key now)", "Adicionar o link da área de transferência com Ctrl+Shift+D (em uso por outro programa)"),
     ("Address copied to the clipboard.", "Endereço copiado para a área de transferência."),
     ("Advanced", "Avançado"),
     ("Advanced - queues, rules, crawler, sync, logs", "Avançado - filas, regras, rastreador, sincronização, logs"),
@@ -3154,6 +3161,7 @@ static PT: &[(&str, &str)] = &[
     ("An event batch must contain 1–50 events", "Um lote de eventos deve conter de 1 a 50 eventos"),
     ("An explicit restart is required for a cancelled transfer", "É necessário um reinício explícito para uma transferência cancelada"),
     ("An update check is already running.", "Uma verificação de atualização já está em andamento."),
+    ("Another program uses Ctrl+Shift+D, so it does not add the clipboard's link.", "Outro programa usa Ctrl+Shift+D, por isso ele não adiciona o link da área de transferência."),
     ("App and extension bridge protocol or capability versions differ", "O protocolo da ponte ou a versão de recursos do aplicativo e da extensão são diferentes"),
     ("Apply", "Aplicar"),
     ("Archives", "Arquivos compactados"),
@@ -3260,7 +3268,7 @@ static PT: &[(&str, &str)] = &[
     ("Create a diagnostic package", "Criar um pacote de diagnóstico"),
     ("Create a diagnostic package and report this error", "Crie um pacote de diagnóstico e informe este erro"),
     ("Credentials in HTTP addresses are not supported; use the authorization header", "Credenciais em endereços HTTP não são suportadas; use o cabeçalho de autorização"),
-    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom\nCtrl+Shift+D  Add the clipboard link from anywhere", "Ctrl+N  Novo download\nCtrl+Shift+N  Download de vídeo\nCtrl+V  Adicionar URLs da área de transferência\nCtrl+F  Pesquisar\nCtrl+A  Selecionar tudo\nDelete  Remover selecionados\nF5  Atualizar\nEnter  Abrir arquivo\nSpace  Pausar / retomar\nAlt+Home / Alt+End  Mover para o início / para o fim\nCtrl+Shift+D  Adicionar o link da área de transferência de qualquer lugar"),
+    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+C  Copy address\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF2  Rename\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom", "Ctrl+N  Novo download\nCtrl+Shift+N  Download de vídeo\nCtrl+V  Adicionar URLs da área de transferência\nCtrl+C  Copiar endereço\nCtrl+F  Pesquisar\nCtrl+A  Selecionar tudo\nDelete  Remover selecionados\nF2  Renomear\nF5  Atualizar\nEnter  Abrir arquivo\nSpace  Pausar / retomar\nAlt+Home / Alt+End  Mover para o início / para o fim"),
     ("Custom...", "Personalizado..."),
     ("DRM-protected content is not supported.", "Conteúdo protegido por DRM não é suportado."),
     ("Dark", "Escuro"),
@@ -3595,7 +3603,7 @@ static PT: &[(&str, &str)] = &[
     ("Playlist items must look like 1-10,15.", "Os itens da playlist devem ter a forma 1-10,15."),
     ("Preparing resolutions...", "Preparando resoluções..."),
     ("Preparing the download...", "Preparando o download..."),
-    ("Press Ctrl+N for a new download or drop a link on the window. Even in the background, Ctrl+Shift+D adds the clipboard's link. In the browser, the SSDownload button over a video lets you pick the quality.", "Pressione Ctrl+N para um novo download ou solte um link na janela. Mesmo em segundo plano, Ctrl+Shift+D adiciona o link da área de transferência. No navegador, o botão do SSDownload sobre um vídeo permite escolher a qualidade."),
+    ("Press Ctrl+N for a new download or drop a link on the window. In the browser, the SSDownload button over a video lets you pick the quality.", "Pressione Ctrl+N para um novo download ou solte um link na janela. No navegador, o botão do SSDownload sobre um vídeo permite escolher a qualidade."),
     ("Press Ctrl+N for a new download.", "Pressione Ctrl+N para um novo download."),
     ("Priority", "Prioridade"),
     ("Priority:", "Prioridade:"),
@@ -3698,6 +3706,7 @@ static PT: &[(&str, &str)] = &[
     ("Safely extracting the verified archive", "Extraindo com segurança o arquivo verificado"),
     ("Save", "Salvar"),
     ("Save policy", "Salvar política"),
+    ("Saving the downloads.", "Salvando os downloads."),
     ("Scan site links", "Varrer links do site"),
     ("Scan within limits", "Varrer dentro dos limites"),
     ("Schedule", "Agendamento"),
@@ -3828,6 +3837,7 @@ static PT: &[(&str, &str)] = &[
     ("The active tool manifest could not be replaced atomically", "Não foi possível substituir o manifesto de ferramentas ativo de forma atômica"),
     ("The active-job limit for this server is reached.", "O limite de tarefas ativas deste servidor foi atingido."),
     ("The active-job or queue concurrency limit is reached.", "O limite de tarefas ativas ou de concorrência da fila foi atingido."),
+    ("The address could not be copied to the clipboard.", "Não foi possível copiar o endereço para a área de transferência."),
     ("The address is invalid or unsupported", "O endereço é inválido ou não suportado"),
     ("The alert window class could not be registered", "Não foi possível registrar a classe da janela de alerta"),
     ("The analysis has no resolution information.", "A análise não tem informações de resolução."),
@@ -3955,7 +3965,6 @@ static PT: &[(&str, &str)] = &[
     ("The downloaded installer is not a valid Windows installer package.", "O instalador baixado não é um pacote de instalação do Windows válido."),
     ("The downloaded installer's SHA-256 does not match", "O SHA-256 do instalador baixado não corresponde"),
     ("The downloaded stream has no readable audio", "O fluxo baixado não tem áudio legível"),
-    ("The dropped text files exceed the combined 1 MiB limit.", "Os arquivos de texto soltos excedem o limite combinado de 1 MiB."),
     ("The embedded public key is invalid", "A chave pública incorporada é inválida"),
     ("The embedded public key is not 32 bytes", "A chave pública incorporada não tem 32 bytes"),
     ("The embedded public key is not an Ed25519 key", "A chave pública incorporada não é uma chave Ed25519"),
@@ -4658,6 +4667,7 @@ static FR: &[(&str, &str)] = &[
     ("Add only the selected candidates", "Ajouter uniquement la sélection"),
     ("Add subtitle", "Ajouter un sous-titre"),
     ("Add the clipboard's link from anywhere with Ctrl+Shift+D", "Ajoutez le lien du presse-papiers depuis n'importe où avec Ctrl+Shift+D"),
+    ("Add the clipboard's link with Ctrl+Shift+D (another program uses the key now)", "Ajouter le lien du presse-papiers avec Ctrl+Shift+D (utilisé par un autre programme)"),
     ("Address copied to the clipboard.", "Adresse copiée dans le presse-papiers."),
     ("Advanced", "Avancé"),
     ("Advanced - queues, rules, crawler, sync, logs", "Avancé - files d'attente, règles, exploration, synchro, journaux"),
@@ -4670,6 +4680,7 @@ static FR: &[(&str, &str)] = &[
     ("An event batch must contain 1–50 events", "Un lot d'événements doit contenir de 1 à 50 événements"),
     ("An explicit restart is required for a cancelled transfer", "Un redémarrage explicite est nécessaire pour un transfert annulé"),
     ("An update check is already running.", "Une recherche de mise à jour est déjà en cours."),
+    ("Another program uses Ctrl+Shift+D, so it does not add the clipboard's link.", "Un autre programme utilise Ctrl+Shift+D, qui n'ajoute donc pas le lien du presse-papiers."),
     ("App and extension bridge protocol or capability versions differ", "Le protocole de relais ou la version des fonctions de l'application et de l'extension diffèrent"),
     ("Apply", "Appliquer"),
     ("Archives", "Archives"),
@@ -4776,7 +4787,7 @@ static FR: &[(&str, &str)] = &[
     ("Create a diagnostic package", "Créer une archive de diagnostic"),
     ("Create a diagnostic package and report this error", "Créez une archive de diagnostic et signalez cette erreur"),
     ("Credentials in HTTP addresses are not supported; use the authorization header", "Les identifiants dans les adresses HTTP ne sont pas pris en charge ; utilisez l'en-tête d'autorisation"),
-    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom\nCtrl+Shift+D  Add the clipboard link from anywhere", "Ctrl+N  Nouveau téléchargement\nCtrl+Shift+N  Télécharger une vidéo\nCtrl+V  Ajouter des URL depuis le presse-papiers\nCtrl+F  Rechercher\nCtrl+A  Tout sélectionner\nDelete  Supprimer la sélection\nF5  Actualiser\nEnter  Ouvrir le fichier\nSpace  Mettre en pause / reprendre\nAlt+Home / Alt+End  Déplacer en haut / en bas\nCtrl+Shift+D  Ajouter le lien du presse-papiers depuis n'importe où"),
+    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+C  Copy address\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF2  Rename\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom", "Ctrl+N  Nouveau téléchargement\nCtrl+Shift+N  Télécharger une vidéo\nCtrl+V  Ajouter des URL depuis le presse-papiers\nCtrl+C  Copier l'adresse\nCtrl+F  Rechercher\nCtrl+A  Tout sélectionner\nDelete  Supprimer la sélection\nF2  Renommer\nF5  Actualiser\nEnter  Ouvrir le fichier\nSpace  Mettre en pause / reprendre\nAlt+Home / Alt+End  Déplacer en haut / en bas"),
     ("Custom...", "Personnalisé..."),
     ("DRM-protected content is not supported.", "Les contenus protégés par DRM ne sont pas pris en charge."),
     ("Dark", "Sombre"),
@@ -5111,7 +5122,7 @@ static FR: &[(&str, &str)] = &[
     ("Playlist items must look like 1-10,15.", "Les éléments de la liste de lecture doivent ressembler à 1-10,15."),
     ("Preparing resolutions...", "Préparation des résolutions..."),
     ("Preparing the download...", "Préparation du téléchargement..."),
-    ("Press Ctrl+N for a new download or drop a link on the window. Even in the background, Ctrl+Shift+D adds the clipboard's link. In the browser, the SSDownload button over a video lets you pick the quality.", "Appuyez sur Ctrl+N pour un nouveau téléchargement ou déposez un lien sur la fenêtre. Même en arrière-plan, Ctrl+Shift+D ajoute le lien du presse-papiers. Dans le navigateur, le bouton SSDownload situé sur une vidéo permet de choisir la qualité."),
+    ("Press Ctrl+N for a new download or drop a link on the window. In the browser, the SSDownload button over a video lets you pick the quality.", "Appuyez sur Ctrl+N pour un nouveau téléchargement ou déposez un lien sur la fenêtre. Dans le navigateur, le bouton SSDownload situé sur une vidéo permet de choisir la qualité."),
     ("Press Ctrl+N for a new download.", "Appuyez sur Ctrl+N pour un nouveau téléchargement."),
     ("Priority", "Priorité"),
     ("Priority:", "Priorité :"),
@@ -5214,6 +5225,7 @@ static FR: &[(&str, &str)] = &[
     ("Safely extracting the verified archive", "Extraction sécurisée de l'archive vérifiée"),
     ("Save", "Enregistrer"),
     ("Save policy", "Enregistrer"),
+    ("Saving the downloads.", "Enregistrement des téléchargements."),
     ("Scan site links", "Analyser les liens du site"),
     ("Scan within limits", "Analyser dans les limites"),
     ("Schedule", "Planification"),
@@ -5344,6 +5356,7 @@ static FR: &[(&str, &str)] = &[
     ("The active tool manifest could not be replaced atomically", "Le manifeste d'outils actif n'a pas pu être remplacé de manière atomique"),
     ("The active-job limit for this server is reached.", "La limite de tâches actives pour ce serveur est atteinte."),
     ("The active-job or queue concurrency limit is reached.", "La limite de tâches actives ou de concurrence de la file d'attente est atteinte."),
+    ("The address could not be copied to the clipboard.", "L'adresse n'a pas pu être copiée dans le presse-papiers."),
     ("The address is invalid or unsupported", "L'adresse est invalide ou non prise en charge"),
     ("The alert window class could not be registered", "La classe de la fenêtre d'alerte n'a pas pu être enregistrée"),
     ("The analysis has no resolution information.", "L'analyse ne contient aucune information de résolution."),
@@ -5471,7 +5484,6 @@ static FR: &[(&str, &str)] = &[
     ("The downloaded installer is not a valid Windows installer package.", "Le programme d'installation téléchargé n'est pas un paquet d'installation Windows valide."),
     ("The downloaded installer's SHA-256 does not match", "Le SHA-256 du programme d'installation téléchargé ne correspond pas"),
     ("The downloaded stream has no readable audio", "Le flux téléchargé ne contient pas d'audio lisible"),
-    ("The dropped text files exceed the combined 1 MiB limit.", "Les fichiers texte déposés dépassent la limite combinée de 1 MiB."),
     ("The embedded public key is invalid", "La clé publique intégrée est invalide"),
     ("The embedded public key is not 32 bytes", "La clé publique intégrée ne fait pas 32 octets"),
     ("The embedded public key is not an Ed25519 key", "La clé publique intégrée n'est pas une clé Ed25519"),
@@ -6174,6 +6186,7 @@ static DE: &[(&str, &str)] = &[
     ("Add only the selected candidates", "Nur gewählte Kandidaten hinzufügen"),
     ("Add subtitle", "Untertitel hinzufügen"),
     ("Add the clipboard's link from anywhere with Ctrl+Shift+D", "Link aus der Zwischenablage von überall mit Ctrl+Shift+D hinzufügen"),
+    ("Add the clipboard's link with Ctrl+Shift+D (another program uses the key now)", "Zwischenablage-Link mit Ctrl+Shift+D hinzufügen (von anderem Programm belegt)"),
     ("Address copied to the clipboard.", "Adresse in die Zwischenablage kopiert."),
     ("Advanced", "Erweitert"),
     ("Advanced - queues, rules, crawler, sync, logs", "Erweitert - Warteschlangen, Regeln, Crawler, Sync, Protokolle"),
@@ -6186,6 +6199,7 @@ static DE: &[(&str, &str)] = &[
     ("An event batch must contain 1–50 events", "Ein Ereignisstapel muss 1–50 Ereignisse enthalten"),
     ("An explicit restart is required for a cancelled transfer", "Für eine abgebrochene Übertragung ist ein ausdrücklicher Neustart erforderlich"),
     ("An update check is already running.", "Die Update-Prüfung läuft bereits."),
+    ("Another program uses Ctrl+Shift+D, so it does not add the clipboard's link.", "Ein anderes Programm verwendet Ctrl+Shift+D, daher wird der Link aus der Zwischenablage damit nicht hinzugefügt."),
     ("App and extension bridge protocol or capability versions differ", "Bridge-Protokoll oder Funktionsversion von App und Erweiterung weichen voneinander ab"),
     ("Apply", "Übernehmen"),
     ("Archives", "Archive"),
@@ -6292,7 +6306,7 @@ static DE: &[(&str, &str)] = &[
     ("Create a diagnostic package", "Diagnosepaket erstellen"),
     ("Create a diagnostic package and report this error", "Diagnosepaket erstellen und diesen Fehler melden"),
     ("Credentials in HTTP addresses are not supported; use the authorization header", "Anmeldedaten in HTTP-Adressen werden nicht unterstützt; verwenden Sie den Autorisierungs-Header"),
-    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom\nCtrl+Shift+D  Add the clipboard link from anywhere", "Ctrl+N  Neuer Download\nCtrl+Shift+N  Video herunterladen\nCtrl+V  URLs aus der Zwischenablage hinzufügen\nCtrl+F  Suchen\nCtrl+A  Alle auswählen\nDelete  Ausgewählte entfernen\nF5  Aktualisieren\nEnter  Datei öffnen\nSpace  Pausieren / fortsetzen\nAlt+Home / Alt+End  Ganz nach oben / unten verschieben\nCtrl+Shift+D  Link aus der Zwischenablage von überall hinzufügen"),
+    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+C  Copy address\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF2  Rename\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom", "Ctrl+N  Neuer Download\nCtrl+Shift+N  Video herunterladen\nCtrl+V  URLs aus der Zwischenablage hinzufügen\nCtrl+C  Adresse kopieren\nCtrl+F  Suchen\nCtrl+A  Alle auswählen\nDelete  Ausgewählte entfernen\nF2  Umbenennen\nF5  Aktualisieren\nEnter  Datei öffnen\nSpace  Pausieren / fortsetzen\nAlt+Home / Alt+End  Ganz nach oben / unten verschieben"),
     ("Custom...", "Benutzerdefiniert..."),
     ("DRM-protected content is not supported.", "DRM-geschützte Inhalte werden nicht unterstützt."),
     ("Dark", "Dunkel"),
@@ -6627,7 +6641,7 @@ static DE: &[(&str, &str)] = &[
     ("Playlist items must look like 1-10,15.", "Playlist-Elemente müssen im Format 1-10,15 angegeben werden."),
     ("Preparing resolutions...", "Auflösungen werden vorbereitet..."),
     ("Preparing the download...", "Download wird vorbereitet..."),
-    ("Press Ctrl+N for a new download or drop a link on the window. Even in the background, Ctrl+Shift+D adds the clipboard's link. In the browser, the SSDownload button over a video lets you pick the quality.", "Drücken Sie Ctrl+N für einen neuen Download oder ziehen Sie einen Link auf das Fenster. Auch im Hintergrund fügt Ctrl+Shift+D den Link aus der Zwischenablage hinzu. Im Browser können Sie über die SSDownload-Schaltfläche auf einem Video die Qualität auswählen."),
+    ("Press Ctrl+N for a new download or drop a link on the window. In the browser, the SSDownload button over a video lets you pick the quality.", "Drücken Sie Ctrl+N für einen neuen Download oder ziehen Sie einen Link auf das Fenster. Im Browser können Sie über die SSDownload-Schaltfläche auf einem Video die Qualität auswählen."),
     ("Press Ctrl+N for a new download.", "Drücken Sie Ctrl+N für einen neuen Download."),
     ("Priority", "Priorität"),
     ("Priority:", "Priorität:"),
@@ -6730,6 +6744,7 @@ static DE: &[(&str, &str)] = &[
     ("Safely extracting the verified archive", "Das geprüfte Archiv wird sicher entpackt"),
     ("Save", "Speichern"),
     ("Save policy", "Richtlinie speichern"),
+    ("Saving the downloads.", "Die Downloads werden gespeichert."),
     ("Scan site links", "Website-Links durchsuchen"),
     ("Scan within limits", "Im Limit durchsuchen"),
     ("Schedule", "Zeitplan"),
@@ -6860,6 +6875,7 @@ static DE: &[(&str, &str)] = &[
     ("The active tool manifest could not be replaced atomically", "Das aktive Werkzeugmanifest konnte nicht atomar ersetzt werden"),
     ("The active-job limit for this server is reached.", "Das Limit aktiver Aufträge für diesen Server ist erreicht."),
     ("The active-job or queue concurrency limit is reached.", "Das Limit für aktive Aufträge oder die Gleichzeitigkeit der Warteschlange ist erreicht."),
+    ("The address could not be copied to the clipboard.", "Die Adresse konnte nicht in die Zwischenablage kopiert werden."),
     ("The address is invalid or unsupported", "Die Adresse ist ungültig oder wird nicht unterstützt"),
     ("The alert window class could not be registered", "Die Fensterklasse für Hinweise konnte nicht registriert werden"),
     ("The analysis has no resolution information.", "Die Analyse enthält keine Auflösungsinformationen."),
@@ -6987,7 +7003,6 @@ static DE: &[(&str, &str)] = &[
     ("The downloaded installer is not a valid Windows installer package.", "Die heruntergeladene Installationsdatei ist kein gültiges Windows-Installationspaket."),
     ("The downloaded installer's SHA-256 does not match", "Die SHA-256-Prüfsumme der heruntergeladenen Installationsdatei stimmt nicht überein"),
     ("The downloaded stream has no readable audio", "Der heruntergeladene Stream enthält kein lesbares Audio"),
-    ("The dropped text files exceed the combined 1 MiB limit.", "Die abgelegten Textdateien überschreiten das gemeinsame Limit von 1 MiB."),
     ("The embedded public key is invalid", "Der eingebettete öffentliche Schlüssel ist ungültig"),
     ("The embedded public key is not 32 bytes", "Der eingebettete öffentliche Schlüssel ist nicht 32 Byte lang"),
     ("The embedded public key is not an Ed25519 key", "Der eingebettete öffentliche Schlüssel ist kein Ed25519-Schlüssel"),
@@ -7690,6 +7705,7 @@ static ID: &[(&str, &str)] = &[
     ("Add only the selected candidates", "Tambahkan hanya kandidat yang dipilih"),
     ("Add subtitle", "Tambah subjudul"),
     ("Add the clipboard's link from anywhere with Ctrl+Shift+D", "Tambahkan tautan papan klip dari mana saja dengan Ctrl+Shift+D"),
+    ("Add the clipboard's link with Ctrl+Shift+D (another program uses the key now)", "Tambahkan tautan dari papan klip dengan Ctrl+Shift+D (sedang dipakai program lain)"),
     ("Address copied to the clipboard.", "Alamat disalin ke papan klip."),
     ("Advanced", "Lanjutan"),
     ("Advanced - queues, rules, crawler, sync, logs", "Lanjutan - antrean, aturan, crawler, sinkronisasi, log"),
@@ -7702,6 +7718,7 @@ static ID: &[(&str, &str)] = &[
     ("An event batch must contain 1–50 events", "Batch peristiwa harus berisi 1–50 peristiwa"),
     ("An explicit restart is required for a cancelled transfer", "Perlu mulai ulang secara eksplisit untuk transfer yang dibatalkan"),
     ("An update check is already running.", "Pemeriksaan pembaruan sudah berjalan."),
+    ("Another program uses Ctrl+Shift+D, so it does not add the clipboard's link.", "Program lain memakai Ctrl+Shift+D, jadi tautan dari papan klip tidak ditambahkan."),
     ("App and extension bridge protocol or capability versions differ", "Protokol atau versi kemampuan jembatan aplikasi dan ekstensi berbeda"),
     ("Apply", "Terapkan"),
     ("Archives", "Arsip"),
@@ -7808,7 +7825,7 @@ static ID: &[(&str, &str)] = &[
     ("Create a diagnostic package", "Buat paket diagnostik"),
     ("Create a diagnostic package and report this error", "Buat paket diagnostik dan laporkan kesalahan ini"),
     ("Credentials in HTTP addresses are not supported; use the authorization header", "Kredensial dalam alamat HTTP tidak didukung; gunakan header otorisasi"),
-    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom\nCtrl+Shift+D  Add the clipboard link from anywhere", "Ctrl+N  Unduhan baru\nCtrl+Shift+N  Unduh video\nCtrl+V  Tambahkan URL dari papan klip\nCtrl+F  Cari\nCtrl+A  Pilih semua\nDelete  Hapus yang dipilih\nF5  Segarkan\nEnter  Buka file\nSpace  Jeda / lanjutkan\nAlt+Home / Alt+End  Pindah ke atas / bawah\nCtrl+Shift+D  Tambahkan tautan papan klip dari mana saja"),
+    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+C  Copy address\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF2  Rename\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom", "Ctrl+N  Unduhan baru\nCtrl+Shift+N  Unduh video\nCtrl+V  Tambahkan URL dari papan klip\nCtrl+C  Salin alamat\nCtrl+F  Cari\nCtrl+A  Pilih semua\nDelete  Hapus yang dipilih\nF2  Ganti nama\nF5  Segarkan\nEnter  Buka file\nSpace  Jeda / lanjutkan\nAlt+Home / Alt+End  Pindah ke atas / bawah"),
     ("Custom...", "Kustom..."),
     ("DRM-protected content is not supported.", "Konten yang dilindungi DRM tidak didukung."),
     ("Dark", "Gelap"),
@@ -8143,7 +8160,7 @@ static ID: &[(&str, &str)] = &[
     ("Playlist items must look like 1-10,15.", "Item daftar putar harus berbentuk seperti 1-10,15."),
     ("Preparing resolutions...", "Menyiapkan resolusi..."),
     ("Preparing the download...", "Menyiapkan unduhan..."),
-    ("Press Ctrl+N for a new download or drop a link on the window. Even in the background, Ctrl+Shift+D adds the clipboard's link. In the browser, the SSDownload button over a video lets you pick the quality.", "Tekan Ctrl+N untuk unduhan baru atau lepaskan tautan ke jendela. Bahkan saat berjalan di latar belakang, Ctrl+Shift+D menambahkan tautan dari papan klip. Di browser, tombol SSDownload di atas video memungkinkan Anda memilih kualitas."),
+    ("Press Ctrl+N for a new download or drop a link on the window. In the browser, the SSDownload button over a video lets you pick the quality.", "Tekan Ctrl+N untuk unduhan baru atau lepaskan tautan ke jendela. Di browser, tombol SSDownload di atas video memungkinkan Anda memilih kualitas."),
     ("Press Ctrl+N for a new download.", "Tekan Ctrl+N untuk unduhan baru."),
     ("Priority", "Prioritas"),
     ("Priority:", "Prioritas:"),
@@ -8246,6 +8263,7 @@ static ID: &[(&str, &str)] = &[
     ("Safely extracting the verified archive", "Mengekstrak arsip terverifikasi dengan aman"),
     ("Save", "Simpan"),
     ("Save policy", "Simpan"),
+    ("Saving the downloads.", "Menyimpan unduhan."),
     ("Scan site links", "Pindai tautan situs"),
     ("Scan within limits", "Pindai dalam batas"),
     ("Schedule", "Jadwal"),
@@ -8376,6 +8394,7 @@ static ID: &[(&str, &str)] = &[
     ("The active tool manifest could not be replaced atomically", "Manifest alat aktif tidak dapat diganti secara atomik"),
     ("The active-job limit for this server is reached.", "Batas tugas aktif untuk server ini tercapai."),
     ("The active-job or queue concurrency limit is reached.", "Batas tugas aktif atau konkurensi antrean tercapai."),
+    ("The address could not be copied to the clipboard.", "Alamat tidak dapat disalin ke papan klip."),
     ("The address is invalid or unsupported", "Alamat tidak valid atau tidak didukung"),
     ("The alert window class could not be registered", "Kelas jendela peringatan tidak dapat didaftarkan"),
     ("The analysis has no resolution information.", "Analisis tidak memiliki informasi resolusi."),
@@ -8503,7 +8522,6 @@ static ID: &[(&str, &str)] = &[
     ("The downloaded installer is not a valid Windows installer package.", "Penginstal yang diunduh bukan paket penginstal Windows yang valid."),
     ("The downloaded installer's SHA-256 does not match", "SHA-256 penginstal yang diunduh tidak cocok"),
     ("The downloaded stream has no readable audio", "Aliran yang diunduh tidak memiliki audio yang dapat dibaca"),
-    ("The dropped text files exceed the combined 1 MiB limit.", "File teks yang dilepas melebihi batas gabungan 1 MiB."),
     ("The embedded public key is invalid", "Kunci publik tertanam tidak valid"),
     ("The embedded public key is not 32 bytes", "Kunci publik tertanam bukan 32 byte"),
     ("The embedded public key is not an Ed25519 key", "Kunci publik tertanam bukan kunci Ed25519"),
@@ -9206,6 +9224,7 @@ static RO: &[(&str, &str)] = &[
     ("Add only the selected candidates", "Adăugați doar candidații selectați"),
     ("Add subtitle", "Adăugați subtitrare"),
     ("Add the clipboard's link from anywhere with Ctrl+Shift+D", "Adăugați linkul din clipboard de oriunde cu Ctrl+Shift+D"),
+    ("Add the clipboard's link with Ctrl+Shift+D (another program uses the key now)", "Adăugați linkul din clipboard cu Ctrl+Shift+D (folosit acum de alt program)"),
     ("Address copied to the clipboard.", "Adresă copiată în clipboard."),
     ("Advanced", "Avansat"),
     ("Advanced - queues, rules, crawler, sync, logs", "Avansat - cozi, reguli, crawler, sincronizare, jurnale"),
@@ -9218,6 +9237,7 @@ static RO: &[(&str, &str)] = &[
     ("An event batch must contain 1–50 events", "Un lot de evenimente trebuie să conțină 1-50 de evenimente"),
     ("An explicit restart is required for a cancelled transfer", "Pentru un transfer anulat este necesară o repornire explicită"),
     ("An update check is already running.", "Rulează deja o verificare de actualizări."),
+    ("Another program uses Ctrl+Shift+D, so it does not add the clipboard's link.", "Alt program folosește Ctrl+Shift+D, așa că nu adaugă linkul din clipboard."),
     ("App and extension bridge protocol or capability versions differ", "Versiunile de protocol sau de capabilități ale punții aplicație-extensie diferă"),
     ("Apply", "Aplicați"),
     ("Archives", "Arhive"),
@@ -9324,7 +9344,7 @@ static RO: &[(&str, &str)] = &[
     ("Create a diagnostic package", "Creați un pachet de diagnostic"),
     ("Create a diagnostic package and report this error", "Creați un pachet de diagnostic și raportați această eroare"),
     ("Credentials in HTTP addresses are not supported; use the authorization header", "Datele de autentificare din adresele HTTP nu sunt acceptate; folosiți antetul de autorizare"),
-    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom\nCtrl+Shift+D  Add the clipboard link from anywhere", "Ctrl+N  Descărcare nouă\nCtrl+Shift+N  Descărcați video\nCtrl+V  Adăugați URL-uri din clipboard\nCtrl+F  Căutare\nCtrl+A  Selectați tot\nDelete  Eliminați selecția\nF5  Reîmprospătați\nEnter  Deschideți fișierul\nSpace  Pauză / reluare\nAlt+Home / Alt+End  În sus / în jos\nCtrl+Shift+D  Adăugați linkul din clipboard de oriunde"),
+    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+C  Copy address\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF2  Rename\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom", "Ctrl+N  Descărcare nouă\nCtrl+Shift+N  Descărcați video\nCtrl+V  Adăugați URL-uri din clipboard\nCtrl+C  Copiați adresa\nCtrl+F  Căutare\nCtrl+A  Selectați tot\nDelete  Eliminați selecția\nF2  Redenumiți\nF5  Reîmprospătați\nEnter  Deschideți fișierul\nSpace  Pauză / reluare\nAlt+Home / Alt+End  În sus / în jos"),
     ("Custom...", "Personalizat..."),
     ("DRM-protected content is not supported.", "Conținutul protejat prin DRM nu este acceptat."),
     ("Dark", "Întunecat"),
@@ -9659,7 +9679,7 @@ static RO: &[(&str, &str)] = &[
     ("Playlist items must look like 1-10,15.", "Elementele listei de redare trebuie să arate ca 1-10,15."),
     ("Preparing resolutions...", "Se pregătesc rezoluțiile..."),
     ("Preparing the download...", "Se pregătește descărcarea..."),
-    ("Press Ctrl+N for a new download or drop a link on the window. Even in the background, Ctrl+Shift+D adds the clipboard's link. In the browser, the SSDownload button over a video lets you pick the quality.", "Apăsați Ctrl+N pentru o descărcare nouă sau trageți un link pe fereastră. Chiar și în fundal, Ctrl+Shift+D adaugă linkul din clipboard. În browser, butonul SSDownload de pe un videoclip vă permite să alegeți calitatea."),
+    ("Press Ctrl+N for a new download or drop a link on the window. In the browser, the SSDownload button over a video lets you pick the quality.", "Apăsați Ctrl+N pentru o descărcare nouă sau trageți un link pe fereastră. În browser, butonul SSDownload de pe un videoclip vă permite să alegeți calitatea."),
     ("Press Ctrl+N for a new download.", "Apăsați Ctrl+N pentru o descărcare nouă."),
     ("Priority", "Prioritate"),
     ("Priority:", "Prioritate:"),
@@ -9762,6 +9782,7 @@ static RO: &[(&str, &str)] = &[
     ("Safely extracting the verified archive", "Se extrage în siguranță arhiva verificată"),
     ("Save", "Salvați"),
     ("Save policy", "Salvați"),
+    ("Saving the downloads.", "Se salvează descărcările."),
     ("Scan site links", "Scanați linkurile site-ului"),
     ("Scan within limits", "Scanați în limitele stabilite"),
     ("Schedule", "Programați"),
@@ -9892,6 +9913,7 @@ static RO: &[(&str, &str)] = &[
     ("The active tool manifest could not be replaced atomically", "Manifestul uneltelor active nu a putut fi înlocuit atomic"),
     ("The active-job limit for this server is reached.", "S-a atins limita de activități active pentru acest server."),
     ("The active-job or queue concurrency limit is reached.", "S-a atins limita de activități active sau de concurență a cozii."),
+    ("The address could not be copied to the clipboard.", "Adresa nu a putut fi copiată în clipboard."),
     ("The address is invalid or unsupported", "Adresa este invalidă sau neacceptată"),
     ("The alert window class could not be registered", "Clasa ferestrei de alertă nu a putut fi înregistrată"),
     ("The analysis has no resolution information.", "Analiza nu conține informații despre rezoluție."),
@@ -10019,7 +10041,6 @@ static RO: &[(&str, &str)] = &[
     ("The downloaded installer is not a valid Windows installer package.", "Fișierul de instalare descărcat nu este un pachet de instalare Windows valid."),
     ("The downloaded installer's SHA-256 does not match", "SHA-256 al fișierului de instalare descărcat nu corespunde"),
     ("The downloaded stream has no readable audio", "Fluxul descărcat nu are audio lizibil"),
-    ("The dropped text files exceed the combined 1 MiB limit.", "Fișierele text trase depășesc limita totală de 1 MiB."),
     ("The embedded public key is invalid", "Cheia publică încorporată este invalidă"),
     ("The embedded public key is not 32 bytes", "Cheia publică încorporată nu are 32 de octeți"),
     ("The embedded public key is not an Ed25519 key", "Cheia publică încorporată nu este o cheie Ed25519"),
@@ -10722,6 +10743,7 @@ static ZH: &[(&str, &str)] = &[
     ("Add only the selected candidates", "仅添加选定的候选项"),
     ("Add subtitle", "添加字幕"),
     ("Add the clipboard's link from anywhere with Ctrl+Shift+D", "在任意位置用 Ctrl+Shift+D 添加剪贴板中的链接"),
+    ("Add the clipboard's link with Ctrl+Shift+D (another program uses the key now)", "使用 Ctrl+Shift+D 添加剪贴板中的链接（该快捷键正被其他程序使用）"),
     ("Address copied to the clipboard.", "地址已复制到剪贴板。"),
     ("Advanced", "高级"),
     ("Advanced - queues, rules, crawler, sync, logs", "高级 - 队列、规则、爬虫、同步、日志"),
@@ -10734,6 +10756,7 @@ static ZH: &[(&str, &str)] = &[
     ("An event batch must contain 1–50 events", "事件批次必须包含 1–50 个事件"),
     ("An explicit restart is required for a cancelled transfer", "已取消的传输需要显式重新开始"),
     ("An update check is already running.", "更新检查已在进行中。"),
+    ("Another program uses Ctrl+Shift+D, so it does not add the clipboard's link.", "Ctrl+Shift+D 正被其他程序使用，因此不会添加剪贴板中的链接。"),
     ("App and extension bridge protocol or capability versions differ", "应用与扩展的桥接协议或能力版本不一致"),
     ("Apply", "应用"),
     ("Archives", "压缩包"),
@@ -10840,7 +10863,7 @@ static ZH: &[(&str, &str)] = &[
     ("Create a diagnostic package", "创建诊断包"),
     ("Create a diagnostic package and report this error", "创建诊断包并报告此错误"),
     ("Credentials in HTTP addresses are not supported; use the authorization header", "不支持在 HTTP 地址中使用凭据；请使用授权请求头"),
-    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom\nCtrl+Shift+D  Add the clipboard link from anywhere", "Ctrl+N  新建下载\nCtrl+Shift+N  下载视频\nCtrl+V  从剪贴板添加 URL\nCtrl+F  搜索\nCtrl+A  全选\nDelete  移除所选项\nF5  刷新\nEnter  打开文件\nSpace  暂停 / 继续\nAlt+Home / Alt+End  移到顶部 / 底部\nCtrl+Shift+D  在任意位置添加剪贴板链接"),
+    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+C  Copy address\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF2  Rename\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom", "Ctrl+N  新建下载\nCtrl+Shift+N  下载视频\nCtrl+V  从剪贴板添加 URL\nCtrl+C  复制地址\nCtrl+F  搜索\nCtrl+A  全选\nDelete  移除所选项\nF2  重命名\nF5  刷新\nEnter  打开文件\nSpace  暂停 / 继续\nAlt+Home / Alt+End  移到顶部 / 底部"),
     ("Custom...", "自定义..."),
     ("DRM-protected content is not supported.", "不支持受 DRM 保护的内容。"),
     ("Dark", "深色"),
@@ -11175,7 +11198,7 @@ static ZH: &[(&str, &str)] = &[
     ("Playlist items must look like 1-10,15.", "播放列表项格式应类似 1-10,15。"),
     ("Preparing resolutions...", "正在准备分辨率..."),
     ("Preparing the download...", "正在准备下载..."),
-    ("Press Ctrl+N for a new download or drop a link on the window. Even in the background, Ctrl+Shift+D adds the clipboard's link. In the browser, the SSDownload button over a video lets you pick the quality.", "按 Ctrl+N 新建下载，或将链接拖到窗口。即使处于后台，Ctrl+Shift+D 也可添加剪贴板中的链接。在浏览器中，视频上的 SSDownload 按钮可选择画质。"),
+    ("Press Ctrl+N for a new download or drop a link on the window. In the browser, the SSDownload button over a video lets you pick the quality.", "按 Ctrl+N 新建下载，或将链接拖到窗口。在浏览器中，视频上的 SSDownload 按钮可选择画质。"),
     ("Press Ctrl+N for a new download.", "按 Ctrl+N 新建下载。"),
     ("Priority", "优先级"),
     ("Priority:", "优先级："),
@@ -11278,6 +11301,7 @@ static ZH: &[(&str, &str)] = &[
     ("Safely extracting the verified archive", "正在安全解压已验证的压缩包"),
     ("Save", "保存"),
     ("Save policy", "保存策略"),
+    ("Saving the downloads.", "正在保存下载。"),
     ("Scan site links", "扫描网站链接"),
     ("Scan within limits", "在限制范围内扫描"),
     ("Schedule", "计划"),
@@ -11408,6 +11432,7 @@ static ZH: &[(&str, &str)] = &[
     ("The active tool manifest could not be replaced atomically", "无法原子替换活动工具清单"),
     ("The active-job limit for this server is reached.", "已达此服务器的活动任务上限。"),
     ("The active-job or queue concurrency limit is reached.", "已达活动任务或队列并发上限。"),
+    ("The address could not be copied to the clipboard.", "无法将地址复制到剪贴板。"),
     ("The address is invalid or unsupported", "地址无效或不受支持"),
     ("The alert window class could not be registered", "无法注册警报窗口类"),
     ("The analysis has no resolution information.", "分析结果没有分辨率信息。"),
@@ -11535,7 +11560,6 @@ static ZH: &[(&str, &str)] = &[
     ("The downloaded installer is not a valid Windows installer package.", "下载的安装程序不是有效的 Windows 安装程序包。"),
     ("The downloaded installer's SHA-256 does not match", "下载的安装程序的 SHA-256 不匹配"),
     ("The downloaded stream has no readable audio", "下载的流没有可读取的音频"),
-    ("The dropped text files exceed the combined 1 MiB limit.", "拖入的文本文件超过合计 1 MiB 限制。"),
     ("The embedded public key is invalid", "内嵌的公钥无效"),
     ("The embedded public key is not 32 bytes", "内嵌的公钥不是 32 字节"),
     ("The embedded public key is not an Ed25519 key", "内嵌的公钥不是 Ed25519 密钥"),
@@ -12436,6 +12460,9 @@ macro_rules! __ui_template_ar {
     ("SSDownload is up to date; version {0} is in use.") => {
         "SSDownload محدَّث؛ الإصدار {0} قيد الاستخدام."
     };
+    ("SSDownload shuts down the computer in {time}") => {
+        "يوقف SSDownload تشغيل الكمبيوتر بعد {time}"
+    };
     ("SSDownload started but local communication did not become ready: {first_error}") => {
         "بدأ SSDownload لكن الاتصال المحلي لم يصبح جاهزًا: {first_error}"
     };
@@ -12477,6 +12504,9 @@ macro_rules! __ui_template_ar {
     };
     ("Speed limit for the {0} selected downloads (KiB/s, 0 = global limit):") => {
         "حد السرعة للتنزيلات المحددة: {0} (KiB/s، 0 = الحد العام):"
+    };
+    ("Starting in {time}: {program}") => {
+        "البدء بعد {time}: {program}"
     };
     ("Startup setting could not be applied: {error}") => {
         "تعذّر تطبيق إعداد بدء التشغيل: {error}"
@@ -12925,6 +12955,9 @@ macro_rules! __ui_template_ar {
     ("{0} was modified or corrupted") => {
         "تم تعديل {0} أو إتلافه"
     };
+    ("{0}%") => {
+        "{0}%"
+    };
     ("{0}{1}{2}\r\nSource: {3}{live_note}{playlist_note}{status}") => {
         "{0}{1}{2}\r\nالمصدر: {3}{live_note}{playlist_note}{status}"
     };
@@ -13314,6 +13347,9 @@ macro_rules! __ui_template_es {
     ("SSDownload is up to date; version {0} is in use.") => {
         "SSDownload está actualizado; la versión {0} está en uso."
     };
+    ("SSDownload shuts down the computer in {time}") => {
+        "SSDownload apagará el equipo en {time}"
+    };
     ("SSDownload started but local communication did not become ready: {first_error}") => {
         "SSDownload se inició, pero la comunicación local no estuvo lista: {first_error}"
     };
@@ -13355,6 +13391,9 @@ macro_rules! __ui_template_es {
     };
     ("Speed limit for the {0} selected downloads (KiB/s, 0 = global limit):") => {
         "Límite de velocidad para las {0} descargas seleccionadas (KiB/s, 0 = límite global):"
+    };
+    ("Starting in {time}: {program}") => {
+        "Se iniciará en {time}: {program}"
     };
     ("Startup setting could not be applied: {error}") => {
         "No se pudo aplicar la configuración de inicio: {error}"
@@ -13803,6 +13842,9 @@ macro_rules! __ui_template_es {
     ("{0} was modified or corrupted") => {
         "{0} se ha modificado o está dañado"
     };
+    ("{0}%") => {
+        "{0} %"
+    };
     ("{0}{1}{2}\r\nSource: {3}{live_note}{playlist_note}{status}") => {
         "{0}{1}{2}\r\nOrigen: {3}{live_note}{playlist_note}{status}"
     };
@@ -14192,6 +14234,9 @@ macro_rules! __ui_template_pt {
     ("SSDownload is up to date; version {0} is in use.") => {
         "O SSDownload está atualizado; a versão {0} está em uso."
     };
+    ("SSDownload shuts down the computer in {time}") => {
+        "O computador será desligado em {time}"
+    };
     ("SSDownload started but local communication did not become ready: {first_error}") => {
         "O SSDownload foi iniciado, mas a comunicação local não ficou pronta: {first_error}"
     };
@@ -14233,6 +14278,9 @@ macro_rules! __ui_template_pt {
     };
     ("Speed limit for the {0} selected downloads (KiB/s, 0 = global limit):") => {
         "Limite de velocidade para os {0} downloads selecionados (KiB/s, 0 = limite geral):"
+    };
+    ("Starting in {time}: {program}") => {
+        "Iniciando em {time}: {program}"
     };
     ("Startup setting could not be applied: {error}") => {
         "A configuração de inicialização não pôde ser aplicada: {error}"
@@ -14681,6 +14729,9 @@ macro_rules! __ui_template_pt {
     ("{0} was modified or corrupted") => {
         "{0} foi modificado ou corrompido"
     };
+    ("{0}%") => {
+        "{0}%"
+    };
     ("{0}{1}{2}\r\nSource: {3}{live_note}{playlist_note}{status}") => {
         "{0}{1}{2}\r\nFonte: {3}{live_note}{playlist_note}{status}"
     };
@@ -15070,6 +15121,9 @@ macro_rules! __ui_template_fr {
     ("SSDownload is up to date; version {0} is in use.") => {
         "SSDownload est à jour ; la version {0} est utilisée."
     };
+    ("SSDownload shuts down the computer in {time}") => {
+        "L'ordinateur sera éteint dans {time}"
+    };
     ("SSDownload started but local communication did not become ready: {first_error}") => {
         "SSDownload a démarré mais la communication locale n'a pas été établie : {first_error}"
     };
@@ -15111,6 +15165,9 @@ macro_rules! __ui_template_fr {
     };
     ("Speed limit for the {0} selected downloads (KiB/s, 0 = global limit):") => {
         "Limite de vitesse pour les {0} téléchargements sélectionnés (KiB/s, 0 = limite globale) :"
+    };
+    ("Starting in {time}: {program}") => {
+        "Démarrage dans {time} : {program}"
     };
     ("Startup setting could not be applied: {error}") => {
         "Le paramètre de démarrage n'a pas pu être appliqué : {error}"
@@ -15559,6 +15616,9 @@ macro_rules! __ui_template_fr {
     ("{0} was modified or corrupted") => {
         "{0} a été modifié ou corrompu"
     };
+    ("{0}%") => {
+        "{0} %"
+    };
     ("{0}{1}{2}\r\nSource: {3}{live_note}{playlist_note}{status}") => {
         "{0}{1}{2}\r\nSource : {3}{live_note}{playlist_note}{status}"
     };
@@ -15948,6 +16008,9 @@ macro_rules! __ui_template_de {
     ("SSDownload is up to date; version {0} is in use.") => {
         "SSDownload ist aktuell; Version {0} wird verwendet."
     };
+    ("SSDownload shuts down the computer in {time}") => {
+        "Der Computer wird in {time} ausgeschaltet"
+    };
     ("SSDownload started but local communication did not become ready: {first_error}") => {
         "SSDownload wurde gestartet, die lokale Kommunikation ist aber nicht bereit: {first_error}"
     };
@@ -15989,6 +16052,9 @@ macro_rules! __ui_template_de {
     };
     ("Speed limit for the {0} selected downloads (KiB/s, 0 = global limit):") => {
         "Geschwindigkeitslimit für die {0} ausgewählten Downloads (KiB/s, 0 = globales Limit):"
+    };
+    ("Starting in {time}: {program}") => {
+        "Start in {time}: {program}"
     };
     ("Startup setting could not be applied: {error}") => {
         "Die Starteinstellung konnte nicht angewendet werden: {error}"
@@ -16437,6 +16503,9 @@ macro_rules! __ui_template_de {
     ("{0} was modified or corrupted") => {
         "{0} wurde verändert oder ist beschädigt"
     };
+    ("{0}%") => {
+        "{0} %"
+    };
     ("{0}{1}{2}\r\nSource: {3}{live_note}{playlist_note}{status}") => {
         "{0}{1}{2}\r\nQuelle: {3}{live_note}{playlist_note}{status}"
     };
@@ -16826,6 +16895,9 @@ macro_rules! __ui_template_id {
     ("SSDownload is up to date; version {0} is in use.") => {
         "SSDownload sudah mutakhir; versi {0} sedang digunakan."
     };
+    ("SSDownload shuts down the computer in {time}") => {
+        "Komputer dimatikan dalam {time}"
+    };
     ("SSDownload started but local communication did not become ready: {first_error}") => {
         "SSDownload dimulai tetapi komunikasi lokal tidak menjadi siap: {first_error}"
     };
@@ -16867,6 +16939,9 @@ macro_rules! __ui_template_id {
     };
     ("Speed limit for the {0} selected downloads (KiB/s, 0 = global limit):") => {
         "Batas kecepatan untuk {0} unduhan yang dipilih (KiB/s, 0 = batas global):"
+    };
+    ("Starting in {time}: {program}") => {
+        "Mulai dalam {time}: {program}"
     };
     ("Startup setting could not be applied: {error}") => {
         "Pengaturan startup tidak dapat diterapkan: {error}"
@@ -17315,6 +17390,9 @@ macro_rules! __ui_template_id {
     ("{0} was modified or corrupted") => {
         "{0} dimodifikasi atau rusak"
     };
+    ("{0}%") => {
+        "{0}%"
+    };
     ("{0}{1}{2}\r\nSource: {3}{live_note}{playlist_note}{status}") => {
         "{0}{1}{2}\r\nSumber: {3}{live_note}{playlist_note}{status}"
     };
@@ -17704,6 +17782,9 @@ macro_rules! __ui_template_ro {
     ("SSDownload is up to date; version {0} is in use.") => {
         "SSDownload este actualizat; versiunea {0} este în uz."
     };
+    ("SSDownload shuts down the computer in {time}") => {
+        "SSDownload oprește computerul în {time}"
+    };
     ("SSDownload started but local communication did not become ready: {first_error}") => {
         "SSDownload a pornit, dar comunicația locală nu a devenit disponibilă: {first_error}"
     };
@@ -17745,6 +17826,9 @@ macro_rules! __ui_template_ro {
     };
     ("Speed limit for the {0} selected downloads (KiB/s, 0 = global limit):") => {
         "Limită de viteză pentru cele {0} descărcări selectate (KiB/s, 0 = limita globală):"
+    };
+    ("Starting in {time}: {program}") => {
+        "Pornește în {time}: {program}"
     };
     ("Startup setting could not be applied: {error}") => {
         "Setarea de pornire nu a putut fi aplicată: {error}"
@@ -18193,6 +18277,9 @@ macro_rules! __ui_template_ro {
     ("{0} was modified or corrupted") => {
         "{0} a fost modificat sau corupt"
     };
+    ("{0}%") => {
+        "{0} %"
+    };
     ("{0}{1}{2}\r\nSource: {3}{live_note}{playlist_note}{status}") => {
         "{0}{1}{2}\r\nSursă: {3}{live_note}{playlist_note}{status}"
     };
@@ -18582,6 +18669,9 @@ macro_rules! __ui_template_zh {
     ("SSDownload is up to date; version {0} is in use.") => {
         "SSDownload 已是最新版本；当前使用 {0} 版。"
     };
+    ("SSDownload shuts down the computer in {time}") => {
+        "SSDownload 将在 {time} 后关闭计算机"
+    };
     ("SSDownload started but local communication did not become ready: {first_error}") => {
         "SSDownload 已启动，但本地通信未就绪：{first_error}"
     };
@@ -18623,6 +18713,9 @@ macro_rules! __ui_template_zh {
     };
     ("Speed limit for the {0} selected downloads (KiB/s, 0 = global limit):") => {
         "{0} 个所选下载的速度限制 (KiB/s，0 = 全局限制)："
+    };
+    ("Starting in {time}: {program}") => {
+        "{time} 后启动：{program}"
     };
     ("Startup setting could not be applied: {error}") => {
         "无法应用启动设置：{error}"
@@ -19070,6 +19163,9 @@ macro_rules! __ui_template_zh {
     };
     ("{0} was modified or corrupted") => {
         "{0} 已被修改或损坏"
+    };
+    ("{0}%") => {
+        "{0}%"
     };
     ("{0}{1}{2}\r\nSource: {3}{live_note}{playlist_note}{status}") => {
         "{0}{1}{2}\r\n来源：{3}{live_note}{playlist_note}{status}"

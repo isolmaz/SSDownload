@@ -7641,8 +7641,8 @@ unsafe fn handle_tray(ui: &mut MainUi, event: u32, anchor: POINT) {
         WM_RBUTTONUP | WM_CONTEXTMENU => {
             let quiet = ui.quiet_until.is_some_and(|until| until > Instant::now());
             let snapshot = ui.app.snapshot();
-            let shutdown = snapshot.shutdown_when_done
-                || queue_that_shuts_down(&snapshot.settings).is_some();
+            let shutdown =
+                snapshot.shutdown_when_done || queue_that_shuts_down(&snapshot.settings).is_some();
             let menu = tray_menu(&ui.snapshot.settings, shutdown, quiet);
             // The menu opens on the monitor of the taskbar, which is not the window's.
             let glyphs = tray_menu_glyphs(menu, ui.hwnd, dpi_at(anchor));
