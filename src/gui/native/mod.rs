@@ -66,6 +66,7 @@ mod dialog_controls;
 mod dialog_layout;
 mod dialog_refresh;
 mod fluent;
+mod links;
 mod theme;
 use alert::*;
 use card::*;
@@ -74,6 +75,7 @@ use dialog_controls::*;
 use dialog_layout::*;
 use dialog_refresh::*;
 use fluent::*;
+use links::*;
 use theme::*;
 
 const CLASS_MAIN: &str = crate::bridge::MAIN_WINDOW_CLASS;
@@ -1186,26 +1188,6 @@ fn normalized_job_url(value: &str) -> String {
     url::Url::parse(value.trim())
         .map(|url| url.to_string())
         .unwrap_or_else(|_| value.trim().to_string())
-}
-fn extract_urls(value: &str) -> Vec<String> {
-    let mut result = Vec::new();
-    for raw in value.split(|c: char| {
-        c.is_whitespace() || matches!(c, '<' | '>' | '"' | '\'' | '(' | ')' | '[' | ']')
-    }) {
-        let candidate = raw.trim_matches(|c: char| matches!(c, ',' | ';' | '.'));
-        // An Internet Shortcut (.url) keeps its address on a `URL=...` line.
-        let candidate = match candidate.find("=http") {
-            Some(at) if !candidate.starts_with("http") => &candidate[at + 1..],
-            _ => candidate,
-        };
-        if (candidate.starts_with("http://") || candidate.starts_with("https://"))
-            && url::Url::parse(candidate).is_ok()
-            && !result.iter().any(|u| u == candidate)
-        {
-            result.push(candidate.to_string());
-        }
-    }
-    result
 }
 
 /// `ex_style` plus the mirroring of this session's windows. The process default layout
@@ -4908,9 +4890,6 @@ unsafe fn show_about(ui: &MainUi) {
     }
 }
 
-/// Largest URL list read by "Listeyi içe aktar".
-const MAX_IMPORT_BYTES: u64 = 8 * 1024 * 1024;
-
 /// The common open/save file dialog for plain-text URL lists.
 unsafe fn text_file_dialog(owner: HWND, save: bool, default_name: &str) -> Option<PathBuf> {
     use windows_sys::Win32::UI::Controls::Dialogs::{
@@ -4963,22 +4942,8 @@ unsafe fn import_url_list(ui: &MainUi) {
     let Some(path) = text_file_dialog(ui.hwnd, false, "") else {
         return;
     };
-    let read = std::fs::metadata(&path)
-        .map_err(anyhow::Error::from)
-        .and_then(|meta| {
-            if meta.len() > MAX_IMPORT_BYTES {
-                bail!(
-                    "{}",
-                    crate::i18n::ui(
-                        "Liste dosyası 8 MiB sınırını aşıyor.",
-                        "The list file exceeds the 8 MiB limit.",
-                    )
-                );
-            }
-            Ok(std::fs::read(&path)?)
-        });
-    let bytes = match read {
-        Ok(bytes) => bytes,
+    let text = match read_list_file(&path) {
+        Ok(text) => text,
         Err(error) => {
             message(
                 ui.hwnd,
@@ -4989,10 +4954,9 @@ unsafe fn import_url_list(ui: &MainUi) {
             return;
         }
     };
-    let text = String::from_utf8_lossy(&bytes);
     let lines = text
         .lines()
-        .map(|line| line.trim().trim_start_matches('\u{feff}'))
+        .map(str::trim)
         .filter(|line| {
             let lower = line.to_ascii_lowercase();
             lower.starts_with("http://")
@@ -7492,8 +7456,22 @@ fn tray_command_runs_under_modal(id: i32) -> bool {
     )
 }
 
+/// Opens the clipboard, which another program can have open for a moment.
+unsafe fn open_clipboard() -> bool {
+    works_shortly(|| OpenClipboard(null_mut()) != 0)
+}
+/// Whether one of five attempts, 20 ms apart, works.
+fn works_shortly(mut attempt: impl FnMut() -> bool) -> bool {
+    for _ in 0..4 {
+        if attempt() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    attempt()
+}
 unsafe fn clipboard_text() -> String {
-    if IsClipboardFormatAvailable(CF_UNICODETEXT_) == 0 || OpenClipboard(null_mut()) == 0 {
+    if IsClipboardFormatAvailable(CF_UNICODETEXT_) == 0 || !open_clipboard() {
         return String::new();
     }
     let handle = GetClipboardData(CF_UNICODETEXT_);
@@ -7576,10 +7554,10 @@ unsafe fn handle_drop(ui: &MainUi, drop: HDROP) {
     handle_dropped_paths(ui, paths);
 }
 unsafe fn handle_dropped_paths(ui: &MainUi, paths: Vec<PathBuf>) {
-    use std::io::Read;
-    const INPUT_LIMIT: usize = 1024 * 1024;
-    let mut remaining = INPUT_LIMIT;
-    let mut too_large = false;
+    if IsWindowEnabled(ui.hwnd) == 0 {
+        // A modal dialog opened between the drop and this message.
+        return;
+    }
     let mut collected = Vec::new();
     for path in paths {
         if path.extension().and_then(|v| v.to_str()).is_some_and(|e| {
@@ -7588,33 +7566,21 @@ unsafe fn handle_dropped_paths(ui: &MainUi, paths: Vec<PathBuf>) {
                 "url" | "txt" | "m3u" | "m3u8"
             )
         }) {
-            let mut content = String::new();
-            if std::fs::File::open(&path)
-                .and_then(|file| file.take(remaining as u64 + 1).read_to_string(&mut content))
-                .is_ok()
-            {
-                if content.len() > remaining {
-                    too_large = true;
-                    break;
+            match read_list_file(&path) {
+                Ok(text) => collected.extend(extract_urls(&text)),
+                Err(error) => {
+                    message(
+                        ui.hwnd,
+                        &format!("{}\n{error:#}", path.display()),
+                        crate::i18n::ui("Sürükle ve bırak", "Drag and drop"),
+                        MB_OK | MB_ICONERROR,
+                    );
+                    return;
                 }
-                remaining -= content.len();
-                collected.extend(extract_urls(&content));
             }
         } else if let Some(s) = path.to_str() {
             collected.extend(extract_urls(s));
         }
-    }
-    if too_large {
-        message(
-            ui.hwnd,
-            crate::i18n::ui(
-                "Bırakılan metin dosyaları toplam 1 MiB sınırını aşıyor.",
-                "The dropped text files exceed the combined 1 MiB limit.",
-            ),
-            crate::i18n::ui("Sürükle ve bırak", "Drag and drop"),
-            MB_OK | MB_ICONINFORMATION,
-        );
-        return;
     }
     if !collected.is_empty() {
         show_add_dialog(ui.hwnd, ui.app.clone(), collected.join("\r\n"), false);
@@ -10134,7 +10100,7 @@ unsafe fn refresh_job_log(f: &mut JobLogFields) {
 
 /// Puts text on the clipboard as CF_UNICODETEXT, so a log can be pasted into a report.
 unsafe fn set_clipboard_text(value: &str) -> bool {
-    if OpenClipboard(null_mut()) == 0 {
+    if !open_clipboard() {
         return false;
     }
     let mut ok = false;
