@@ -133,7 +133,6 @@
   "Browser transfer progress cannot go backwards or exceed the total.": "O progresso da transferência pelo navegador não pode retroceder nem ultrapassar o total.",
   "Browser transfer sender process is invalid": "O processo remetente da transferência pelo navegador é inválido",
   "Browser transfer stopped at the queue quota, time, or concurrency limit": "A transferência pelo navegador foi interrompida no limite de cota, tempo ou concorrência da fila",
-  "Byte range incomplete: {0}/{1}": "Intervalo de bytes incompleto: {0}/{1}",
   "Cancel": "Cancelar",
   "Cancel countdown": "Cancelar contagem",
   "Cancel refresh and pause": "Cancelar atualização e pausar",
@@ -1801,5 +1800,7 @@
   "The download database was damaged; the records that could be read were kept and the damaged file was saved as {0}. Check the list and the settings.": "O banco de dados de downloads estava danificado; os registros que puderam ser lidos foram mantidos e o arquivo danificado foi salvo como {0}. Verifique a lista e as configurações.",
   "The Windows proxy setting names no HTTP proxy that can be used": "A configuração de proxy do Windows não indica nenhum proxy HTTP utilizável",
   "A batch pattern can hold at most {limit} ranges. Write square brackets that belong to a file name as %5B and %5D.": "Um padrão de lote pode conter no máximo {limit} intervalos. Escreva os colchetes que pertencem ao nome de um arquivo como %5B e %5D.",
-  "The password of these site logins could not be decrypted: {hosts}. Enter it again under Site logins.": "Não foi possível descriptografar a senha destes logins de sites: {hosts}. Digite-a novamente em Logins de sites."
+  "The password of these site logins could not be decrypted: {hosts}. Enter it again under Site logins.": "Não foi possível descriptografar a senha destes logins de sites: {hosts}. Digite-a novamente em Logins de sites.",
+  "Verifying: {0}%": "Verificando: {0}%",
+  "The file was saved, but it does not match the SHA-256 digest its source publishes; the source refused a second download to check it": "O arquivo foi salvo, mas não corresponde ao resumo SHA-256 publicado pela origem; a origem recusou um segundo download para verificá-lo"
 }

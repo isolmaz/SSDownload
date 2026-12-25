@@ -133,7 +133,6 @@
   "Browser transfer progress cannot go backwards or exceed the total.": "El progreso de la transferencia desde el navegador no puede retroceder ni superar el total.",
   "Browser transfer sender process is invalid": "El proceso emisor de la transferencia desde el navegador no es válido",
   "Browser transfer stopped at the queue quota, time, or concurrency limit": "La transferencia desde el navegador se detuvo al alcanzar el límite de cuota de la cola, de tiempo o de concurrencia",
-  "Byte range incomplete: {0}/{1}": "Intervalo de bytes incompleto: {0}/{1}",
   "Cancel": "Cancelar",
   "Cancel countdown": "Cancelar cuenta atrás",
   "Cancel refresh and pause": "Cancelar actualización y pausar",
@@ -1801,5 +1800,7 @@
   "The download database was damaged; the records that could be read were kept and the damaged file was saved as {0}. Check the list and the settings.": "La base de datos de descargas estaba dañada; se conservaron los registros que se pudieron leer y el archivo dañado se guardó como {0}. Revise la lista y la configuración.",
   "The Windows proxy setting names no HTTP proxy that can be used": "La configuración de proxy de Windows no indica ningún proxy HTTP utilizable",
   "A batch pattern can hold at most {limit} ranges. Write square brackets that belong to a file name as %5B and %5D.": "Un patrón por lotes puede contener como máximo {limit} intervalos. Escriba los corchetes que pertenecen al nombre de un archivo como %5B y %5D.",
-  "The password of these site logins could not be decrypted: {hosts}. Enter it again under Site logins.": "No se pudo descifrar la contraseña de estos inicios de sesión de sitios: {hosts}. Introdúzcala de nuevo en Inicios de sesión en sitios."
+  "The password of these site logins could not be decrypted: {hosts}. Enter it again under Site logins.": "No se pudo descifrar la contraseña de estos inicios de sesión de sitios: {hosts}. Introdúzcala de nuevo en Inicios de sesión en sitios.",
+  "Verifying: {0}%": "Verificando: {0}%",
+  "The file was saved, but it does not match the SHA-256 digest its source publishes; the source refused a second download to check it": "El archivo se guardó, pero no coincide con el resumen SHA-256 que publica su origen; el origen rechazó una segunda descarga para comprobarlo"
 }

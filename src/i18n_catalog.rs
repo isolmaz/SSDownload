@@ -967,6 +967,7 @@ static AR: &[(&str, &str)] = &[
     ("The file name is too long", "اسم الملف طويل جدًا"),
     ("The file size is unknown", "حجم الملف غير معروف"),
     ("The file system capabilities could not be read", "تعذّرت قراءة إمكانات نظام الملفات"),
+    ("The file was saved, but it does not match the SHA-256 digest its source publishes; the source refused a second download to check it", "تم حفظ الملف، لكنه لا يطابق ملخص SHA-256 الذي ينشره مصدره؛ ورفض المصدر تنزيلًا ثانيًا للتحقق منه"),
     ("The final file could not be moved", "تعذّر نقل الملف النهائي"),
     ("The final file has changed; it was not deleted", "تغيّر الملف النهائي؛ لم يُحذف"),
     ("The folder contains other files; it was kept", "يحتوي المجلد على ملفات أخرى؛ تم الاحتفاظ به"),
@@ -2483,6 +2484,7 @@ static ES: &[(&str, &str)] = &[
     ("The file name is too long", "El nombre de archivo es demasiado largo"),
     ("The file size is unknown", "El tamaño del archivo es desconocido"),
     ("The file system capabilities could not be read", "No se pudieron leer las capacidades del sistema de archivos"),
+    ("The file was saved, but it does not match the SHA-256 digest its source publishes; the source refused a second download to check it", "El archivo se guardó, pero no coincide con el resumen SHA-256 que publica su origen; el origen rechazó una segunda descarga para comprobarlo"),
     ("The final file could not be moved", "No se pudo mover el archivo final"),
     ("The final file has changed; it was not deleted", "El archivo final ha cambiado; no se eliminó"),
     ("The folder contains other files; it was kept", "La carpeta contiene otros archivos; se conservó"),
@@ -3999,6 +4001,7 @@ static PT: &[(&str, &str)] = &[
     ("The file name is too long", "O nome do arquivo é muito longo"),
     ("The file size is unknown", "O tamanho do arquivo é desconhecido"),
     ("The file system capabilities could not be read", "Não foi possível ler os recursos do sistema de arquivos"),
+    ("The file was saved, but it does not match the SHA-256 digest its source publishes; the source refused a second download to check it", "O arquivo foi salvo, mas não corresponde ao resumo SHA-256 publicado pela origem; a origem recusou um segundo download para verificá-lo"),
     ("The final file could not be moved", "Não foi possível mover o arquivo final"),
     ("The final file has changed; it was not deleted", "O arquivo final foi alterado; ele não foi excluído"),
     ("The folder contains other files; it was kept", "A pasta contém outros arquivos; ela foi mantida"),
@@ -5515,6 +5518,7 @@ static FR: &[(&str, &str)] = &[
     ("The file name is too long", "Le nom de fichier est trop long"),
     ("The file size is unknown", "La taille du fichier est inconnue"),
     ("The file system capabilities could not be read", "Les capacités du système de fichiers n'ont pas pu être lues"),
+    ("The file was saved, but it does not match the SHA-256 digest its source publishes; the source refused a second download to check it", "Le fichier a été enregistré, mais il ne correspond pas à l’empreinte SHA-256 publiée par sa source ; la source a refusé un second téléchargement pour le vérifier"),
     ("The final file could not be moved", "Le fichier final n'a pas pu être déplacé"),
     ("The final file has changed; it was not deleted", "Le fichier final a changé ; il n'a pas été supprimé"),
     ("The folder contains other files; it was kept", "Le dossier contient d'autres fichiers ; il a été conservé"),
@@ -7031,6 +7035,7 @@ static DE: &[(&str, &str)] = &[
     ("The file name is too long", "Der Dateiname ist zu lang"),
     ("The file size is unknown", "Die Dateigröße ist unbekannt"),
     ("The file system capabilities could not be read", "Die Fähigkeiten des Dateisystems konnten nicht gelesen werden"),
+    ("The file was saved, but it does not match the SHA-256 digest its source publishes; the source refused a second download to check it", "Die Datei wurde gespeichert, stimmt aber nicht mit dem SHA-256-Hash überein, den ihre Quelle veröffentlicht; die Quelle hat einen zweiten Download zur Überprüfung abgelehnt"),
     ("The final file could not be moved", "Die endgültige Datei konnte nicht verschoben werden"),
     ("The final file has changed; it was not deleted", "Die endgültige Datei wurde geändert; sie wurde nicht gelöscht"),
     ("The folder contains other files; it was kept", "Der Ordner enthält andere Dateien; er wurde behalten"),
@@ -8547,6 +8552,7 @@ static ID: &[(&str, &str)] = &[
     ("The file name is too long", "Nama file terlalu panjang"),
     ("The file size is unknown", "Ukuran file tidak diketahui"),
     ("The file system capabilities could not be read", "Kemampuan sistem file tidak dapat dibaca"),
+    ("The file was saved, but it does not match the SHA-256 digest its source publishes; the source refused a second download to check it", "Berkas telah disimpan, tetapi tidak cocok dengan digest SHA-256 yang diterbitkan sumbernya; sumber menolak unduhan kedua untuk memeriksanya"),
     ("The final file could not be moved", "File akhir tidak dapat dipindahkan"),
     ("The final file has changed; it was not deleted", "File akhir telah berubah; file tidak dihapus"),
     ("The folder contains other files; it was kept", "Folder berisi file lain; folder dipertahankan"),
@@ -10063,6 +10069,7 @@ static RO: &[(&str, &str)] = &[
     ("The file name is too long", "Numele fișierului este prea lung"),
     ("The file size is unknown", "Dimensiunea fișierului este necunoscută"),
     ("The file system capabilities could not be read", "Capabilitățile sistemului de fișiere nu au putut fi citite"),
+    ("The file was saved, but it does not match the SHA-256 digest its source publishes; the source refused a second download to check it", "Fișierul a fost salvat, dar nu corespunde rezumatului SHA-256 publicat de sursă; sursa a refuzat o a doua descărcare pentru verificare"),
     ("The final file could not be moved", "Fișierul final nu a putut fi mutat"),
     ("The final file has changed; it was not deleted", "Fișierul final s-a schimbat; nu a fost șters"),
     ("The folder contains other files; it was kept", "Dosarul conține alte fișiere; a fost păstrat"),
@@ -11579,6 +11586,7 @@ static ZH: &[(&str, &str)] = &[
     ("The file name is too long", "文件名过长"),
     ("The file size is unknown", "文件大小未知"),
     ("The file system capabilities could not be read", "无法读取文件系统能力"),
+    ("The file was saved, but it does not match the SHA-256 digest its source publishes; the source refused a second download to check it", "文件已保存，但与其来源发布的 SHA-256 摘要不符；来源拒绝了用于核对的第二次下载"),
     ("The final file could not be moved", "无法移动最终文件"),
     ("The final file has changed; it was not deleted", "最终文件已更改；未删除"),
     ("The folder contains other files; it was kept", "文件夹包含其他文件；已保留"),
@@ -12216,9 +12224,6 @@ macro_rules! __ui_template_ar {
     };
     ("Browser setup could not be opened: {e:#}") => {
         "تعذّر فتح إعداد المتصفح: {e:#}"
-    };
-    ("Byte range incomplete: {0}/{1}") => {
-        "نطاق البايتات غير مكتمل: {0}/{1}"
     };
     ("Cancel the download \"{name}\"?\n\nFragment files are deleted; finished output is kept.") => {
         "هل تريد إلغاء تنزيل «{name}»؟\n\nستُحذف ملفات المقاطع، ويُحتفظ بالمخرجات المكتملة."
@@ -12859,6 +12864,9 @@ macro_rules! __ui_template_ar {
     ("Unsupported audio output: {other}. Available options: original, MP3, M4A, Opus, FLAC") => {
         "مخرجات صوت غير مدعومة: {other}. الخيارات المتاحة: original وMP3 وM4A وOpus وFLAC"
     };
+    ("Verifying: {0}%") => {
+        "جارٍ التحقق: {0}%"
+    };
     ("Version output is empty: {name}") => {
         "مخرجات الإصدار فارغة: {name}"
     };
@@ -13094,9 +13102,6 @@ macro_rules! __ui_template_es {
     };
     ("Browser setup could not be opened: {e:#}") => {
         "No se pudo abrir la instalación del navegador: {e:#}"
-    };
-    ("Byte range incomplete: {0}/{1}") => {
-        "Intervalo de bytes incompleto: {0}/{1}"
     };
     ("Cancel the download \"{name}\"?\n\nFragment files are deleted; finished output is kept.") => {
         "¿Cancelar la descarga «{name}»?\n\nSe eliminan los archivos de fragmentos; el resultado terminado se conserva."
@@ -13737,6 +13742,9 @@ macro_rules! __ui_template_es {
     ("Unsupported audio output: {other}. Available options: original, MP3, M4A, Opus, FLAC") => {
         "Salida de audio no admitida: {other}. Opciones disponibles: original, MP3, M4A, Opus, FLAC"
     };
+    ("Verifying: {0}%") => {
+        "Verificando: {0}%"
+    };
     ("Version output is empty: {name}") => {
         "La salida de la versión está vacía: {name}"
     };
@@ -13972,9 +13980,6 @@ macro_rules! __ui_template_pt {
     };
     ("Browser setup could not be opened: {e:#}") => {
         "Não foi possível abrir a configuração do navegador: {e:#}"
-    };
-    ("Byte range incomplete: {0}/{1}") => {
-        "Intervalo de bytes incompleto: {0}/{1}"
     };
     ("Cancel the download \"{name}\"?\n\nFragment files are deleted; finished output is kept.") => {
         "Cancelar o download \"{name}\"?\n\nOs arquivos de segmento são excluídos; a saída concluída é mantida."
@@ -14615,6 +14620,9 @@ macro_rules! __ui_template_pt {
     ("Unsupported audio output: {other}. Available options: original, MP3, M4A, Opus, FLAC") => {
         "Saída de áudio não suportada: {other}. Opções disponíveis: original, MP3, M4A, Opus, FLAC"
     };
+    ("Verifying: {0}%") => {
+        "Verificando: {0}%"
+    };
     ("Version output is empty: {name}") => {
         "A saída da versão está vazia: {name}"
     };
@@ -14850,9 +14858,6 @@ macro_rules! __ui_template_fr {
     };
     ("Browser setup could not be opened: {e:#}") => {
         "La configuration du navigateur n'a pas pu être ouverte : {e:#}"
-    };
-    ("Byte range incomplete: {0}/{1}") => {
-        "Plage d'octets incomplète : {0}/{1}"
     };
     ("Cancel the download \"{name}\"?\n\nFragment files are deleted; finished output is kept.") => {
         "Annuler le téléchargement « {name} » ?\n\nLes fichiers de fragments sont supprimés ; la sortie terminée est conservée."
@@ -15493,6 +15498,9 @@ macro_rules! __ui_template_fr {
     ("Unsupported audio output: {other}. Available options: original, MP3, M4A, Opus, FLAC") => {
         "Sortie audio non prise en charge : {other}. Options disponibles : original, MP3, M4A, Opus, FLAC"
     };
+    ("Verifying: {0}%") => {
+        "Vérification : {0} %"
+    };
     ("Version output is empty: {name}") => {
         "La sortie de version est vide : {name}"
     };
@@ -15728,9 +15736,6 @@ macro_rules! __ui_template_de {
     };
     ("Browser setup could not be opened: {e:#}") => {
         "Browser-Einrichtung konnte nicht geöffnet werden: {e:#}"
-    };
-    ("Byte range incomplete: {0}/{1}") => {
-        "Bytebereich unvollständig: {0}/{1}"
     };
     ("Cancel the download \"{name}\"?\n\nFragment files are deleted; finished output is kept.") => {
         "Download „{name}“ abbrechen?\n\nFragmentdateien werden gelöscht; die fertige Ausgabe bleibt erhalten."
@@ -16371,6 +16376,9 @@ macro_rules! __ui_template_de {
     ("Unsupported audio output: {other}. Available options: original, MP3, M4A, Opus, FLAC") => {
         "Nicht unterstützte Audioausgabe: {other}. Verfügbare Optionen: original, MP3, M4A, Opus, FLAC"
     };
+    ("Verifying: {0}%") => {
+        "Wird überprüft: {0} %"
+    };
     ("Version output is empty: {name}") => {
         "Die Versionsausgabe ist leer: {name}"
     };
@@ -16606,9 +16614,6 @@ macro_rules! __ui_template_id {
     };
     ("Browser setup could not be opened: {e:#}") => {
         "Penyiapan browser tidak dapat dibuka: {e:#}"
-    };
-    ("Byte range incomplete: {0}/{1}") => {
-        "Rentang byte tidak lengkap: {0}/{1}"
     };
     ("Cancel the download \"{name}\"?\n\nFragment files are deleted; finished output is kept.") => {
         "Batalkan unduhan \"{name}\"?\n\nFile fragmen dihapus; keluaran yang selesai dipertahankan."
@@ -17249,6 +17254,9 @@ macro_rules! __ui_template_id {
     ("Unsupported audio output: {other}. Available options: original, MP3, M4A, Opus, FLAC") => {
         "Keluaran audio tidak didukung: {other}. Opsi yang tersedia: asli, MP3, M4A, Opus, FLAC"
     };
+    ("Verifying: {0}%") => {
+        "Memverifikasi: {0}%"
+    };
     ("Version output is empty: {name}") => {
         "Keluaran versi kosong: {name}"
     };
@@ -17484,9 +17492,6 @@ macro_rules! __ui_template_ro {
     };
     ("Browser setup could not be opened: {e:#}") => {
         "Configurarea browserului nu a putut fi deschisă: {e:#}"
-    };
-    ("Byte range incomplete: {0}/{1}") => {
-        "Interval de octeți incomplet: {0}/{1}"
     };
     ("Cancel the download \"{name}\"?\n\nFragment files are deleted; finished output is kept.") => {
         "Anulați descărcarea „{name}”?\n\nFișierele fragment sunt șterse; rezultatul finalizat este păstrat."
@@ -18127,6 +18132,9 @@ macro_rules! __ui_template_ro {
     ("Unsupported audio output: {other}. Available options: original, MP3, M4A, Opus, FLAC") => {
         "Ieșire audio neacceptată: {other}. Opțiuni disponibile: original, MP3, M4A, Opus, FLAC"
     };
+    ("Verifying: {0}%") => {
+        "Se verifică: {0}%"
+    };
     ("Version output is empty: {name}") => {
         "Ieșirea versiunii este goală: {name}"
     };
@@ -18362,9 +18370,6 @@ macro_rules! __ui_template_zh {
     };
     ("Browser setup could not be opened: {e:#}") => {
         "无法打开浏览器设置：{e:#}"
-    };
-    ("Byte range incomplete: {0}/{1}") => {
-        "字节范围不完整：{0}/{1}"
     };
     ("Cancel the download \"{name}\"?\n\nFragment files are deleted; finished output is kept.") => {
         "取消下载“{name}”？\n\n分片文件将被删除；已完成的输出会保留。"
@@ -19004,6 +19009,9 @@ macro_rules! __ui_template_zh {
     };
     ("Unsupported audio output: {other}. Available options: original, MP3, M4A, Opus, FLAC") => {
         "不支持的音频输出：{other}。可用选项：原始、MP3、M4A、Opus、FLAC"
+    };
+    ("Verifying: {0}%") => {
+        "正在校验：{0}%"
     };
     ("Version output is empty: {name}") => {
         "版本输出为空: {name}"

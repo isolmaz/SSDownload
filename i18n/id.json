@@ -153,7 +153,6 @@
   "Browser transfer progress cannot go backwards or exceed the total.": "Kemajuan transfer browser tidak dapat mundur atau melebihi total.",
   "Browser transfer sender process is invalid": "Proses pengirim transfer browser tidak valid",
   "Browser transfer stopped at the queue quota, time, or concurrency limit": "Transfer browser berhenti pada kuota antrean, waktu, atau batas konkurensi",
-  "Byte range incomplete: {0}/{1}": "Rentang byte tidak lengkap: {0}/{1}",
   "Cancel": "Batal",
   "Cancel countdown": "Batal mundur",
   "Cancel refresh and pause": "Batalkan penyegaran dan jeda",
@@ -1801,5 +1800,7 @@
   "The download database was damaged; the records that could be read were kept and the damaged file was saved as {0}. Check the list and the settings.": "Basis data unduhan rusak; catatan yang masih dapat dibaca dipertahankan dan file yang rusak disimpan sebagai {0}. Periksa daftar dan pengaturannya.",
   "The Windows proxy setting names no HTTP proxy that can be used": "Setelan proxy Windows tidak menyebutkan proxy HTTP yang dapat digunakan",
   "A batch pattern can hold at most {limit} ranges. Write square brackets that belong to a file name as %5B and %5D.": "Pola massal dapat memuat paling banyak {limit} rentang. Tulis tanda kurung siku yang merupakan bagian dari nama file sebagai %5B dan %5D.",
-  "The password of these site logins could not be decrypted: {hosts}. Enter it again under Site logins.": "Kata sandi login situs berikut tidak dapat didekripsi: {hosts}. Masukkan lagi di Login situs."
+  "The password of these site logins could not be decrypted: {hosts}. Enter it again under Site logins.": "Kata sandi login situs berikut tidak dapat didekripsi: {hosts}. Masukkan lagi di Login situs.",
+  "Verifying: {0}%": "Memverifikasi: {0}%",
+  "The file was saved, but it does not match the SHA-256 digest its source publishes; the source refused a second download to check it": "Berkas telah disimpan, tetapi tidak cocok dengan digest SHA-256 yang diterbitkan sumbernya; sumber menolak unduhan kedua untuk memeriksanya"
 }

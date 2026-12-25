@@ -153,7 +153,6 @@
   "Browser transfer progress cannot go backwards or exceed the total.": "Progresul transferului din browser nu poate scădea sau depăși totalul.",
   "Browser transfer sender process is invalid": "Procesul expeditor al transferului din browser este invalid",
   "Browser transfer stopped at the queue quota, time, or concurrency limit": "Transferul din browser s-a oprit la cota cozii, la limita de timp sau la limita de concurență",
-  "Byte range incomplete: {0}/{1}": "Interval de octeți incomplet: {0}/{1}",
   "Cancel": "Anulați",
   "Cancel countdown": "Anulați",
   "Cancel refresh and pause": "Anulați reîmprospătarea și puneți pe pauză",
@@ -1801,5 +1800,7 @@
   "The download database was damaged; the records that could be read were kept and the damaged file was saved as {0}. Check the list and the settings.": "Baza de date a descărcărilor era deteriorată; înregistrările care au putut fi citite au fost păstrate, iar fișierul deteriorat a fost salvat ca {0}. Verificați lista și setările.",
   "The Windows proxy setting names no HTTP proxy that can be used": "Setarea de proxy din Windows nu indică niciun proxy HTTP utilizabil",
   "A batch pattern can hold at most {limit} ranges. Write square brackets that belong to a file name as %5B and %5D.": "Un model de lot poate conține cel mult {limit} intervale. Scrieți parantezele drepte care fac parte dintr-un nume de fișier ca %5B și %5D.",
-  "The password of these site logins could not be decrypted: {hosts}. Enter it again under Site logins.": "Parola acestor autentificări pe site-uri nu a putut fi decriptată: {hosts}. Introduceți-o din nou în Autentificări pe site."
+  "The password of these site logins could not be decrypted: {hosts}. Enter it again under Site logins.": "Parola acestor autentificări pe site-uri nu a putut fi decriptată: {hosts}. Introduceți-o din nou în Autentificări pe site.",
+  "Verifying: {0}%": "Se verifică: {0}%",
+  "The file was saved, but it does not match the SHA-256 digest its source publishes; the source refused a second download to check it": "Fișierul a fost salvat, dar nu corespunde rezumatului SHA-256 publicat de sursă; sursa a refuzat o a doua descărcare pentru verificare"
 }

@@ -133,7 +133,6 @@
   "Browser transfer progress cannot go backwards or exceed the total.": "La progression du transfert par le navigateur ne peut pas reculer ni dépasser le total.",
   "Browser transfer sender process is invalid": "Le processus émetteur du transfert par le navigateur est invalide",
   "Browser transfer stopped at the queue quota, time, or concurrency limit": "Le transfert par le navigateur s'est arrêté à la limite de quota, de durée ou de concurrence de la file d'attente",
-  "Byte range incomplete: {0}/{1}": "Plage d'octets incomplète : {0}/{1}",
   "Cancel": "Annuler",
   "Cancel countdown": "Annuler le décompte",
   "Cancel refresh and pause": "Annuler l'actualisation et mettre en pause",
@@ -1801,5 +1800,7 @@
   "The download database was damaged; the records that could be read were kept and the damaged file was saved as {0}. Check the list and the settings.": "La base de données des téléchargements était endommagée ; les enregistrements lisibles ont été conservés et le fichier endommagé a été enregistré sous le nom {0}. Vérifiez la liste et les paramètres.",
   "The Windows proxy setting names no HTTP proxy that can be used": "Le réglage de proxy de Windows n'indique aucun proxy HTTP utilisable",
   "A batch pattern can hold at most {limit} ranges. Write square brackets that belong to a file name as %5B and %5D.": "Un motif de lot peut contenir au plus {limit} plages. Écrivez les crochets qui font partie d'un nom de fichier sous la forme %5B et %5D.",
-  "The password of these site logins could not be decrypted: {hosts}. Enter it again under Site logins.": "Le mot de passe de ces identifiants de sites n'a pas pu être déchiffré : {hosts}. Saisissez-le à nouveau dans Identifiants de connexion aux sites."
+  "The password of these site logins could not be decrypted: {hosts}. Enter it again under Site logins.": "Le mot de passe de ces identifiants de sites n'a pas pu être déchiffré : {hosts}. Saisissez-le à nouveau dans Identifiants de connexion aux sites.",
+  "Verifying: {0}%": "Vérification : {0} %",
+  "The file was saved, but it does not match the SHA-256 digest its source publishes; the source refused a second download to check it": "Le fichier a été enregistré, mais il ne correspond pas à l’empreinte SHA-256 publiée par sa source ; la source a refusé un second téléchargement pour le vérifier"
 }

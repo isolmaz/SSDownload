@@ -7886,7 +7886,11 @@ fn a_file_downloaded_over_several_connections_is_not_left_sparse() {
     let attributes = fs::metadata(result.unwrap().path)
         .unwrap()
         .file_attributes();
-    assert_eq!(attributes & FILE_ATTRIBUTE_SPARSE_FILE, 0, "{attributes:#x}");
+    assert_eq!(
+        attributes & FILE_ATTRIBUTE_SPARSE_FILE,
+        0,
+        "{attributes:#x}"
+    );
 }
 
 const BENCH_SIZE: u64 = 128 * MIB;

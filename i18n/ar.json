@@ -133,7 +133,6 @@
   "Browser transfer progress cannot go backwards or exceed the total.": "لا يمكن أن يتراجع تقدّم النقل عبر المتصفح أو يتجاوز الإجمالي.",
   "Browser transfer sender process is invalid": "عملية مرسِل النقل عبر المتصفح غير صالحة",
   "Browser transfer stopped at the queue quota, time, or concurrency limit": "توقّف النقل عبر المتصفح عند حد حصة قائمة الانتظار أو الوقت أو التزامن",
-  "Byte range incomplete: {0}/{1}": "نطاق البايتات غير مكتمل: {0}/{1}",
   "Cancel": "إلغاء",
   "Cancel countdown": "إلغاء العد التنازلي",
   "Cancel refresh and pause": "إلغاء التحديث والإيقاف المؤقت",
@@ -1801,5 +1800,7 @@
   "The download database was damaged; the records that could be read were kept and the damaged file was saved as {0}. Check the list and the settings.": "كانت قاعدة بيانات التنزيلات تالفة؛ تم الاحتفاظ بالسجلات التي أمكنت قراءتها وحفظ الملف التالف باسم {0}. تحقق من القائمة والإعدادات.",
   "The Windows proxy setting names no HTTP proxy that can be used": "لا يحدد إعداد الوكيل في Windows خادم وكيل HTTP يمكن استخدامه",
   "A batch pattern can hold at most {limit} ranges. Write square brackets that belong to a file name as %5B and %5D.": "يمكن أن يحتوي النمط الدفعي على {limit} نطاقات كحد أقصى. اكتب الأقواس المربعة التي تنتمي إلى اسم الملف على شكل %5B و%5D.",
-  "The password of these site logins could not be decrypted: {hosts}. Enter it again under Site logins.": "تعذّر فك تشفير كلمة مرور تسجيلات الدخول إلى هذه المواقع: {hosts}. أدخلها مجددًا ضمن تسجيلات دخول المواقع."
+  "The password of these site logins could not be decrypted: {hosts}. Enter it again under Site logins.": "تعذّر فك تشفير كلمة مرور تسجيلات الدخول إلى هذه المواقع: {hosts}. أدخلها مجددًا ضمن تسجيلات دخول المواقع.",
+  "Verifying: {0}%": "جارٍ التحقق: {0}%",
+  "The file was saved, but it does not match the SHA-256 digest its source publishes; the source refused a second download to check it": "تم حفظ الملف، لكنه لا يطابق ملخص SHA-256 الذي ينشره مصدره؛ ورفض المصدر تنزيلًا ثانيًا للتحقق منه"
 }

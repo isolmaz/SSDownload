@@ -3239,6 +3239,7 @@ fn write_all_at(file: &File, mut data: &[u8], mut offset: u64) -> std::io::Resul
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn download_segmented(
     request: &AddRequest,
     output: &Path,
@@ -7247,6 +7248,8 @@ mod tests {
             synced: None,
             repr_digest: None,
             name: None,
+            finishable: false,
+            mismatched: false,
         };
         assert!(!state_matches(
             &state,
@@ -7936,6 +7939,8 @@ mod tests {
             synced: None,
             repr_digest: None,
             name: None,
+            finishable: false,
+            mismatched: false,
         };
         write_state(&state_path(&output), &old_state).unwrap();
         let before = fs::read(state_path(&output)).unwrap();
@@ -9109,6 +9114,8 @@ mod tests {
             synced: None,
             repr_digest: None,
             name: None,
+            finishable: false,
+            mismatched: false,
         }
     }
 

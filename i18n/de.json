@@ -133,7 +133,6 @@
   "Browser transfer progress cannot go backwards or exceed the total.": "Der Fortschritt der Browser-Übertragung kann nicht rückwärts laufen oder die Gesamtmenge überschreiten.",
   "Browser transfer sender process is invalid": "Der Sendeprozess der Browser-Übertragung ist ungültig",
   "Browser transfer stopped at the queue quota, time, or concurrency limit": "Browser-Übertragung wegen Warteschlangenkontingent, Zeitlimit oder Gleichzeitigkeitsgrenze gestoppt",
-  "Byte range incomplete: {0}/{1}": "Bytebereich unvollständig: {0}/{1}",
   "Cancel": "Abbrechen",
   "Cancel countdown": "Countdown stoppen",
   "Cancel refresh and pause": "Aktualisierung abbrechen und pausieren",
@@ -1801,5 +1800,7 @@
   "The download database was damaged; the records that could be read were kept and the damaged file was saved as {0}. Check the list and the settings.": "Die Download-Datenbank war beschädigt; die lesbaren Einträge wurden behalten und die beschädigte Datei wurde als {0} gespeichert. Prüfen Sie die Liste und die Einstellungen.",
   "The Windows proxy setting names no HTTP proxy that can be used": "Die Windows-Proxyeinstellung nennt keinen verwendbaren HTTP-Proxy",
   "A batch pattern can hold at most {limit} ranges. Write square brackets that belong to a file name as %5B and %5D.": "Ein Stapel-Muster kann höchstens {limit} Bereiche enthalten. Schreiben Sie eckige Klammern, die zu einem Dateinamen gehören, als %5B und %5D.",
-  "The password of these site logins could not be decrypted: {hosts}. Enter it again under Site logins.": "Das Passwort dieser Website-Anmeldungen konnte nicht entschlüsselt werden: {hosts}. Geben Sie es unter Website-Anmeldungen erneut ein."
+  "The password of these site logins could not be decrypted: {hosts}. Enter it again under Site logins.": "Das Passwort dieser Website-Anmeldungen konnte nicht entschlüsselt werden: {hosts}. Geben Sie es unter Website-Anmeldungen erneut ein.",
+  "Verifying: {0}%": "Wird überprüft: {0} %",
+  "The file was saved, but it does not match the SHA-256 digest its source publishes; the source refused a second download to check it": "Die Datei wurde gespeichert, stimmt aber nicht mit dem SHA-256-Hash überein, den ihre Quelle veröffentlicht; die Quelle hat einen zweiten Download zur Überprüfung abgelehnt"
 }
