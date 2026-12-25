@@ -482,7 +482,7 @@
   "Media verification: the selected video height does not match in the output": "Verificare media: înălțimea video selectată nu corespunde în ieșire",
   "Media verification: the selected video stream is not in the output": "Verificare media: fluxul video selectat nu este în ieșire",
   "Media verification: the source duration is known but the output timestamps could not be read": "Verificare media: durata sursei este cunoscută, dar marcajele de timp ale ieșirii nu au putut fi citite",
-  "Media verification: the video is {height} pixels high, above the requested limit of {max}": "Verificare media: videoclipul are {height} pixeli înălțime, peste limita solicitată de {max}",
+  "Media verification: the shorter side of the video is {side} pixels, above the requested limit of {max}": "Verificare media: latura mai scurtă a videoclipului are {side} pixeli, peste limita solicitată de {max}",
   "Media verification: the video stream is missing": "Verificare media: fluxul video lipsește",
   "Media verification: the {stream} stream lasts {length:.1} s, its source playlist declares {declared} s (missing or duplicated fragment).": "Verificare media: fluxul {stream} durează {length:.1} s, iar lista de redare sursă declară {declared} s (fragment lipsă sau duplicat).",
   "Media verification: unexpected video stream in an audio-only output": "Verificare media: flux video neașteptat într-o ieșire doar audio",

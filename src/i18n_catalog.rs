@@ -14283,14 +14283,14 @@ macro_rules! __ui_template_ar {
     ("Media verification: the selected subtitle is not in the output: {language}") => {
         "التحقق من الوسائط: الترجمة المحددة غير موجودة في المخرجات: {language}"
     };
+    ("Media verification: the shorter side of the video is {side} pixels, above the requested limit of {max}") => {
+        "التحقق من الوسائط: الضلع الأقصر للفيديو {side} بكسل، وهو أعلى من الحد المطلوب {max}"
+    };
     ("Media verification: the video has {0:.2} frames per second, the source announced {1:.2}") => {
         "التحقق من الوسائط: معدل الفيديو {0:.2} إطار في الثانية، بينما أعلن المصدر {1:.2}"
     };
     ("Media verification: the video is {0} pixels high, the source announced {1}") => {
         "التحقق من الوسائط: ارتفاع الفيديو {0} بكسل، بينما أعلن المصدر {1}"
-    };
-    ("Media verification: the video is {height} pixels high, above the requested limit of {max}") => {
-        "التحقق من الوسائط: ارتفاع الفيديو {height} بكسل، وهو أعلى من الحد المطلوب {max}"
     };
     ("Media verification: the {0} stream has nothing from {1} to {2}, although the source lists segments for that time (missing fragment).") => {
         "التحقق من الوسائط: لا يوجد شيء في بث {0} من {1} إلى {2}، مع أن المصدر يدرج مقاطع لهذه الفترة (مقطع مفقود)."
@@ -15248,14 +15248,14 @@ macro_rules! __ui_template_es {
     ("Media verification: the selected subtitle is not in the output: {language}") => {
         "Verificación de medios: el subtítulo seleccionado no está en la salida: {language}"
     };
+    ("Media verification: the shorter side of the video is {side} pixels, above the requested limit of {max}") => {
+        "Verificación de medios: el lado más corto del vídeo mide {side} píxeles, por encima del límite solicitado de {max}"
+    };
     ("Media verification: the video has {0:.2} frames per second, the source announced {1:.2}") => {
         "Verificación de medios: el vídeo tiene {0:.2} fotogramas por segundo; el origen anunciaba {1:.2}"
     };
     ("Media verification: the video is {0} pixels high, the source announced {1}") => {
         "Verificación de medios: el vídeo tiene {0} píxeles de alto; el origen anunciaba {1}"
-    };
-    ("Media verification: the video is {height} pixels high, above the requested limit of {max}") => {
-        "Verificación de medios: el vídeo mide {height} píxeles de alto, por encima del límite solicitado de {max}"
     };
     ("Media verification: the {0} stream has nothing from {1} to {2}, although the source lists segments for that time (missing fragment).") => {
         "Verificación de medios: el flujo de {0} no tiene nada de {1} a {2}, aunque el origen incluye segmentos para ese tiempo (fragmento que falta)."
@@ -16213,14 +16213,14 @@ macro_rules! __ui_template_pt {
     ("Media verification: the selected subtitle is not in the output: {language}") => {
         "Verificação de mídia: a legenda selecionada não está na saída: {language}"
     };
+    ("Media verification: the shorter side of the video is {side} pixels, above the requested limit of {max}") => {
+        "Verificação de mídia: o lado mais curto do vídeo tem {side} pixels, acima do limite solicitado de {max}"
+    };
     ("Media verification: the video has {0:.2} frames per second, the source announced {1:.2}") => {
         "Verificação de mídia: o vídeo tem {0:.2} quadros por segundo; a origem anunciava {1:.2}"
     };
     ("Media verification: the video is {0} pixels high, the source announced {1}") => {
         "Verificação de mídia: o vídeo tem {0} pixels de altura; a origem anunciava {1}"
-    };
-    ("Media verification: the video is {height} pixels high, above the requested limit of {max}") => {
-        "Verificação de mídia: o vídeo tem {height} pixels de altura, acima do limite solicitado de {max}"
     };
     ("Media verification: the {0} stream has nothing from {1} to {2}, although the source lists segments for that time (missing fragment).") => {
         "Verificação de mídia: o fluxo de {0} não tem nada de {1} a {2}, embora a origem liste segmentos para esse período (segmento ausente)."
@@ -17178,14 +17178,14 @@ macro_rules! __ui_template_fr {
     ("Media verification: the selected subtitle is not in the output: {language}") => {
         "Vérification du média : le sous-titre sélectionné ne figure pas dans la sortie : {language}"
     };
+    ("Media verification: the shorter side of the video is {side} pixels, above the requested limit of {max}") => {
+        "Vérification du média : le côté le plus court de la vidéo fait {side} pixels, au-dessus de la limite demandée de {max}"
+    };
     ("Media verification: the video has {0:.2} frames per second, the source announced {1:.2}") => {
         "Vérification du média : la vidéo a {0:.2} images par seconde, la source annonçait {1:.2}"
     };
     ("Media verification: the video is {0} pixels high, the source announced {1}") => {
         "Vérification du média : la vidéo fait {0} pixels de haut, la source annonçait {1}"
-    };
-    ("Media verification: the video is {height} pixels high, above the requested limit of {max}") => {
-        "Vérification du média : la vidéo fait {height} pixels de haut, au-dessus de la limite demandée de {max}"
     };
     ("Media verification: the {0} stream has nothing from {1} to {2}, although the source lists segments for that time (missing fragment).") => {
         "Vérification du média : le flux {0} ne contient rien de {1} à {2}, alors que la source indique des segments pour cette période (fragment manquant)."
@@ -18143,14 +18143,14 @@ macro_rules! __ui_template_de {
     ("Media verification: the selected subtitle is not in the output: {language}") => {
         "Medienprüfung: Der ausgewählte Untertitel ist nicht in der Ausgabe enthalten: {language}"
     };
+    ("Media verification: the shorter side of the video is {side} pixels, above the requested limit of {max}") => {
+        "Medienprüfung: Die kürzere Seite des Videos ist {side} Pixel lang und liegt über dem gewünschten Limit von {max}"
+    };
     ("Media verification: the video has {0:.2} frames per second, the source announced {1:.2}") => {
         "Medienprüfung: Das Video hat {0:.2} Bilder pro Sekunde, die Quelle hatte {1:.2} angegeben"
     };
     ("Media verification: the video is {0} pixels high, the source announced {1}") => {
         "Medienprüfung: Das Video ist {0} Pixel hoch, die Quelle hatte {1} angegeben"
-    };
-    ("Media verification: the video is {height} pixels high, above the requested limit of {max}") => {
-        "Medienprüfung: Das Video ist {height} Pixel hoch und liegt über dem gewünschten Limit von {max}"
     };
     ("Media verification: the {0} stream has nothing from {1} to {2}, although the source lists segments for that time (missing fragment).") => {
         "Medienprüfung: Der Stream {0} enthält von {1} bis {2} nichts, obwohl die Quelle für diese Zeit Segmente aufführt (fehlendes Fragment)."
@@ -19108,14 +19108,14 @@ macro_rules! __ui_template_id {
     ("Media verification: the selected subtitle is not in the output: {language}") => {
         "Verifikasi media: subjudul yang dipilih tidak ada di keluaran: {language}"
     };
+    ("Media verification: the shorter side of the video is {side} pixels, above the requested limit of {max}") => {
+        "Verifikasi media: sisi terpendek video {side} piksel, melebihi batas yang diminta {max}"
+    };
     ("Media verification: the video has {0:.2} frames per second, the source announced {1:.2}") => {
         "Verifikasi media: video memiliki {0:.2} frame per detik, sumber menyebutkan {1:.2}"
     };
     ("Media verification: the video is {0} pixels high, the source announced {1}") => {
         "Verifikasi media: tinggi video {0} piksel, sumber menyebutkan {1}"
-    };
-    ("Media verification: the video is {height} pixels high, above the requested limit of {max}") => {
-        "Verifikasi media: tinggi video {height} piksel, melebihi batas yang diminta {max}"
     };
     ("Media verification: the {0} stream has nothing from {1} to {2}, although the source lists segments for that time (missing fragment).") => {
         "Verifikasi media: aliran {0} kosong dari {1} hingga {2}, padahal sumber mencantumkan segmen untuk waktu itu (fragmen hilang)."
@@ -20073,14 +20073,14 @@ macro_rules! __ui_template_ro {
     ("Media verification: the selected subtitle is not in the output: {language}") => {
         "Verificare media: subtitrarea selectată nu este în ieșire: {language}"
     };
+    ("Media verification: the shorter side of the video is {side} pixels, above the requested limit of {max}") => {
+        "Verificare media: latura mai scurtă a videoclipului are {side} pixeli, peste limita solicitată de {max}"
+    };
     ("Media verification: the video has {0:.2} frames per second, the source announced {1:.2}") => {
         "Verificare media: videoclipul are {0:.2} cadre pe secundă, sursa anunța {1:.2}"
     };
     ("Media verification: the video is {0} pixels high, the source announced {1}") => {
         "Verificare media: videoclipul are înălțimea de {0} pixeli, sursa anunța {1}"
-    };
-    ("Media verification: the video is {height} pixels high, above the requested limit of {max}") => {
-        "Verificare media: videoclipul are {height} pixeli înălțime, peste limita solicitată de {max}"
     };
     ("Media verification: the {0} stream has nothing from {1} to {2}, although the source lists segments for that time (missing fragment).") => {
         "Verificare media: fluxul {0} nu conține nimic de la {1} la {2}, deși sursa enumeră segmente pentru acel interval (fragment lipsă)."
@@ -21038,14 +21038,14 @@ macro_rules! __ui_template_zh {
     ("Media verification: the selected subtitle is not in the output: {language}") => {
         "媒体校验：输出中不含所选字幕：{language}"
     };
+    ("Media verification: the shorter side of the video is {side} pixels, above the requested limit of {max}") => {
+        "媒体校验：视频短边为 {side} 像素，超过请求上限 {max}"
+    };
     ("Media verification: the video has {0:.2} frames per second, the source announced {1:.2}") => {
         "媒体校验：视频为每秒 {0:.2} 帧，而源声明为 {1:.2}"
     };
     ("Media verification: the video is {0} pixels high, the source announced {1}") => {
         "媒体校验：视频高度为 {0} 像素，而源声明为 {1}"
-    };
-    ("Media verification: the video is {height} pixels high, above the requested limit of {max}") => {
-        "媒体校验：视频高度为 {height} 像素，超过请求上限 {max}"
     };
     ("Media verification: the {0} stream has nothing from {1} to {2}, although the source lists segments for that time (missing fragment).") => {
         "媒体校验：{0} 流在 {1} 至 {2} 之间没有内容，但源列出了该时段的分片（分片缺失）。"
@@ -22003,14 +22003,14 @@ macro_rules! __ui_template_pl {
     ("Media verification: the selected subtitle is not in the output: {language}") => {
         "Weryfikacja multimediów: wybranych napisów nie ma w pliku wynikowym: {language}"
     };
+    ("Media verification: the shorter side of the video is {side} pixels, above the requested limit of {max}") => {
+        "Weryfikacja multimediów: krótszy bok wideo ({side} px) przekracza żądany limit ({max} px)"
+    };
     ("Media verification: the video has {0:.2} frames per second, the source announced {1:.2}") => {
         "Weryfikacja multimediów: wideo ma {0:.2} kl./s, a źródło zapowiadało {1:.2} kl./s"
     };
     ("Media verification: the video is {0} pixels high, the source announced {1}") => {
         "Weryfikacja multimediów: wideo ma wysokość {0} px, a źródło zapowiadało {1} px"
-    };
-    ("Media verification: the video is {height} pixels high, above the requested limit of {max}") => {
-        "Weryfikacja multimediów: wysokość wideo ({height} px) przekracza żądany limit ({max} px)"
     };
     ("Media verification: the {0} stream has nothing from {1} to {2}, although the source lists segments for that time (missing fragment).") => {
         "Weryfikacja multimediów: w strumieniu {0} nie ma nic od {1} do {2}, choć źródło podaje segmenty dla tego czasu (brakujący fragment)."

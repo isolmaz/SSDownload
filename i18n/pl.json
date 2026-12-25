@@ -419,7 +419,7 @@
   "Media verification: the external subtitle language/order does not match the selected track": "Weryfikacja multimediów: język/kolejność napisów zewnętrznych nie odpowiada wybranej ścieżce",
   "Media verification: the output could not be read": "Weryfikacja multimediów: nie udało się odczytać pliku wyjściowego",
   "Media verification: the output duration does not match the source (early-end tolerance {tolerance:.3} s; late end {0:.3} s)": "Weryfikacja multimediów: czas trwania pliku wynikowego nie pasuje do źródła (tolerancja wcześniejszego zakończenia {tolerance:.3} s; późniejsze zakończenie {0:.3} s)",
-  "Media verification: the video is {height} pixels high, above the requested limit of {max}": "Weryfikacja multimediów: wysokość wideo ({height} px) przekracza żądany limit ({max} px)",
+  "Media verification: the shorter side of the video is {side} pixels, above the requested limit of {max}": "Weryfikacja multimediów: krótszy bok wideo ({side} px) przekracza żądany limit ({max} px)",
   "Media verification: the sampled start/middle/end section could not be decoded": "Weryfikacja multimediów: nie udało się zdekodować próbkowanego fragmentu początkowego/środkowego/końcowego",
   "Media verification: the file's content ({0}) does not match its .{1} extension": "Weryfikacja multimediów: zawartość pliku ({0}) nie pasuje do jego rozszerzenia .{1}",
   "Media verification: the selected HDR/dynamic range could not be verified in the output": "Weryfikacja multimediów: nie udało się zweryfikować wybranego HDR/zakresu dynamicznego w pliku wyjściowym",

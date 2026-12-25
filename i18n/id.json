@@ -482,7 +482,7 @@
   "Media verification: the selected video height does not match in the output": "Verifikasi media: tinggi video yang dipilih tidak cocok di keluaran",
   "Media verification: the selected video stream is not in the output": "Verifikasi media: aliran video yang dipilih tidak ada di keluaran",
   "Media verification: the source duration is known but the output timestamps could not be read": "Verifikasi media: durasi sumber diketahui tetapi stempel waktu keluaran tidak dapat dibaca",
-  "Media verification: the video is {height} pixels high, above the requested limit of {max}": "Verifikasi media: tinggi video {height} piksel, melebihi batas yang diminta {max}",
+  "Media verification: the shorter side of the video is {side} pixels, above the requested limit of {max}": "Verifikasi media: sisi terpendek video {side} piksel, melebihi batas yang diminta {max}",
   "Media verification: the video stream is missing": "Verifikasi media: aliran video tidak ada",
   "Media verification: the {stream} stream lasts {length:.1} s, its source playlist declares {declared} s (missing or duplicated fragment).": "Verifikasi media: aliran {stream} berdurasi {length:.1} s, daftar putar sumbernya menyatakan {declared} s (fragmen hilang atau ganda).",
   "Media verification: unexpected video stream in an audio-only output": "Verifikasi media: aliran video tak terduga pada keluaran hanya audio",

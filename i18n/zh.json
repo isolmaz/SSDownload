@@ -482,7 +482,7 @@
   "Media verification: the selected video height does not match in the output": "媒体校验：所选视频高度与输出不匹配",
   "Media verification: the selected video stream is not in the output": "媒体校验：输出中不含所选视频流",
   "Media verification: the source duration is known but the output timestamps could not be read": "媒体校验：已知源时长，但无法读取输出时间戳",
-  "Media verification: the video is {height} pixels high, above the requested limit of {max}": "媒体校验：视频高度为 {height} 像素，超过请求上限 {max}",
+  "Media verification: the shorter side of the video is {side} pixels, above the requested limit of {max}": "媒体校验：视频短边为 {side} 像素，超过请求上限 {max}",
   "Media verification: the video stream is missing": "媒体校验：视频流缺失",
   "Media verification: the {stream} stream lasts {length:.1} s, its source playlist declares {declared} s (missing or duplicated fragment).": "媒体校验：{stream} 流持续 {length:.1} 秒，其源播放列表声明 {declared} 秒（分片缺失或重复）。",
   "Media verification: unexpected video stream in an audio-only output": "媒体校验：纯音频输出中出现意外的视频流",
