@@ -830,13 +830,11 @@ fn attempt(
         &request.session_cookies,
         source_info.is_none(),
     )?;
-    let plugins = plugin_lease();
-    let mut base_args = common_args(
-        deno,
-        ffmpeg,
-        plugin_folder(plugins.as_ref()),
-        request.playlist,
-    );
+    let plugins = PluginLease::create().context(crate::i18n::ui(
+        "Medya bileşenleri klasörü oluşturulamadı",
+        "The media components folder could not be created",
+    ))?;
+    let mut base_args = common_args(deno, ffmpeg, Some(plugins.folder()?), request.playlist);
     if let Some(items) = items {
         base_args.extend(["--playlist-items".into(), items]);
     }
@@ -1094,7 +1092,7 @@ fn attempt(
                 )),
             );
         }
-        recheck_plugin_dirs(&mut args, plugins.as_ref());
+        plugins.folder()?;
         let mut running = RunningDownload::spawn_ytdlp(
             yt_dlp,
             &args,

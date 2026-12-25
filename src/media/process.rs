@@ -106,21 +106,16 @@ pub(super) const MEDIA_FORMATS: &str =
     jpeg_pipe,png_pipe,webp_pipe,webp_anim,gif,gif_pipe,apng,bmp_pipe,tiff_pipe,jpegxl_pipe,\
     jpegxl_anim";
 
-/// The options that hold yt-dlp's own FFmpeg to `MEDIA_FORMATS` in each step where it is the first
-/// to read a downloaded file, a subtitle file too. In the other steps yt-dlp's ffprobe is, which
-/// takes no options.
-pub(super) fn tool_format_options() -> impl Iterator<Item = String> {
-    let readers = [
-        "Merger",
-        "VideoRemuxer",
-        "FixupM4a",
-        "FixupStretched",
-        "FixupDuplicateMoov",
-        "EmbedSubtitle",
-    ];
-    let option = |reader| format!("{reader}+ffmpeg_i:-format_whitelist {MEDIA_FORMATS}");
-    let options = readers.into_iter().map(option);
-    options.flat_map(|option| ["--postprocessor-args".into(), option])
+/// The options that hold every FFmpeg and ffprobe that yt-dlp starts to `MEDIA_FORMATS`, except
+/// for the manifests the app pinned. They name a plugin of the app, and yt-dlp does not start
+/// without it.
+pub(super) fn tool_format_options() -> [String; 2] {
+    let options = format!("manifests={PINNED_LEASE_PREFIX};formats={MEDIA_FORMATS}");
+    [
+        "--use-postprocessor".into(),
+        // It acts from its creation on; its own turn comes where it does nothing.
+        format!("SSDownloadFormats:when=playlist;{options}"),
+    ]
 }
 
 /// `args` with the formats every input may have where `executable` is FFmpeg or ffprobe. A format

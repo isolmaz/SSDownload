@@ -3268,6 +3268,87 @@ fn the_media_tools_open_no_file_that_a_download_only_names() {
     assert_eq!(unknown.collect::<Vec<_>>(), [""; 0]);
 }
 
+/// yt-dlp starts FFmpeg and ffprobe on what it has downloaded, and neither opens a file that the
+/// download only names. A manifest of the app names the files of the source.
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn the_tool_opens_no_file_that_a_download_only_names() {
+    let fixture = muxed_fixture();
+    let control = TransferControl::default();
+    let tools = tools::verified_toolchain(&fixture.paths, &control).unwrap();
+    let named = fixture.folder.join("named.ts");
+    fs::write(&named, recorded_segments(&fixture, 0..1)).unwrap();
+    let text = format!(
+        r#"<?xml version="1.0"?>
+        <MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT4S"
+            profiles="urn:mpeg:dash:profile:isoff-main:2011"><Period><AdaptationSet
+            mimeType="video/mp2t"><Representation id="1" bandwidth="1000"><BaseURL>{}</BaseURL>
+        </Representation></AdaptationSet></Period></MPD>"#,
+        named.to_str().unwrap().replace('\\', "/")
+    );
+    let site = &fixture.server.site;
+    fs::write(site.join("text.mp4"), &text).unwrap();
+    fs::write(site.join("text.vtt"), &text).unwrap();
+    fs::write(site.join("film.mp4"), recorded_segments(&fixture, 0..2)).unwrap();
+    let address = |name: &str| {
+        let master = Url::parse(&fixture.master).unwrap();
+        master.join(name).unwrap().to_string()
+    };
+    let manifests = fixture.folder.join(format!("{PINNED_LEASE_PREFIX}1"));
+    fs::create_dir(&manifests).unwrap();
+    let manifest = manifests.join("manifest-0.m3u8");
+    let segment = address("m0.ts");
+    let playlist =
+        format!("#EXTM3U\n#EXT-X-TARGETDURATION:9\n#EXTINF:4,\n{segment}\n#EXT-X-ENDLIST\n");
+    fs::write(&manifest, playlist).unwrap();
+    let manifest = Url::from_file_path(&manifest).unwrap().to_string();
+
+    let lease = PluginLease::create_in(&fixture.folder).unwrap();
+    let plugins = Some(lease.folder().unwrap());
+    let download = |plugins: Option<&Path>, url: &str, protocol: &str, options: &[&str]| {
+        let output = fixture.folder.join("out");
+        let _ = fs::remove_dir_all(&output);
+        let info = fixture.folder.join("info.json");
+        let document = serde_json::json!({
+            "id": "film", "title": "Film", "extractor": "generic", "extractor_key": "Generic",
+            "formats": [{"format_id": "1", "url": url, "ext": "mp4", "protocol": protocol,
+                "vcodec": "h264", "acodec": "aac"}],
+            "subtitles": {"en": [{"url": address("text.vtt"), "ext": "vtt"}]}
+        });
+        fs::write(&info, document.to_string()).unwrap();
+        let mut args = common_args(&tools.deno, &tools.ffmpeg, plugins, false);
+        args.extend(tool_format_options());
+        args.extend(load_info_args(&info, protocol == "m3u8"));
+        args.extend(options.iter().map(|option| option.to_string()));
+        let template = output.join("out.%(ext)s").to_string_lossy().into_owned();
+        args.extend(["--output".into(), template]);
+        let limit = Duration::from_secs(60);
+        let run = run_capture(&tools.yt_dlp, &args, b"", limit, &control).unwrap();
+        let files = file_names(&output).unwrap_or_default();
+        (run.status.success(), files)
+    };
+
+    let audio = ["--extract-audio", "--audio-format", "mp3"];
+    let film = address("film.mp4");
+    let files = |names: &[&str]| names.iter().map(|name| name.to_string()).collect();
+    assert_eq!(
+        download(plugins, &film, "http", &audio),
+        (true, files(&["out.mp3"]))
+    );
+    assert_eq!(
+        download(plugins, &manifest, "m3u8", &[]),
+        (true, files(&["out.mp4"]))
+    );
+    assert_eq!(
+        download(plugins, &address("text.mp4"), "http", &audio),
+        (false, files(&["out.mp4"]))
+    );
+    let (embedded, _) = download(plugins, &film, "http", &["--write-subs", "--embed-subs"]);
+    assert!(!embedded);
+    // Without the plugin that holds them to the list, nothing is downloaded.
+    assert_eq!(download(None, &film, "http", &audio), (false, files(&[])));
+}
+
 /// Version 1.12.1 was stopped in a recording, and the stream has ended since then.
 #[test]
 #[ignore = "needs the installed media tools; run explicitly"]
