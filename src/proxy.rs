@@ -187,7 +187,8 @@ fn system_entry() -> Option<(String, String)> {
 }
 
 /// `host:port`, or the `https=` (then `http=`) entry of a per-protocol list. An entry without a
-/// port means port 80.
+/// port means port 80. One with another scheme than `http://` names no HTTP proxy: Windows
+/// connects to an `https://` one with TLS.
 fn parse_system_server(value: &str) -> Option<(String, u16)> {
     let value = value.trim();
     let entry = if value.contains('=') {
@@ -212,6 +213,9 @@ fn parse_system_server(value: &str) -> Option<(String, u16)> {
         .strip_prefix("http://")
         .unwrap_or(&entry)
         .trim_end_matches('/');
+    if entry.contains("://") {
+        return None;
+    }
     let (host, port) = match entry.rsplit_once(':') {
         // The colon before `]` belongs to an IPv6 address.
         Some((host, port)) if !port.ends_with(']') => (host, port.parse().ok()?),
@@ -786,6 +790,8 @@ mod tests {
         );
         assert_eq!(parse_system_server("socks=s.example:1080"), None);
         assert_eq!(parse_system_server("proxy.example:web"), None);
+        assert_eq!(parse_system_server("https://proxy.example:8080"), None);
+        assert_eq!(parse_system_server("https=https://s.example"), None);
         // An entry without a port means port 80.
         for (entry, host, port) in [
             ("proxy.example", "proxy.example", 80),
