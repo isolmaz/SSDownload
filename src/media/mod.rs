@@ -1865,8 +1865,7 @@ fn complete_finished_files(job: &MediaJob, plan: &OutputPlan) -> Result<()> {
     for name in finished {
         let path = plan.workspace.join(name);
         let extension = name.rsplit_once('.').map_or("", |(_, extension)| extension);
-        let repair =
-            || remux_into_container(job.toolchain, &path, &path, extension, job.control);
+        let repair = || remux_into_container(job.toolchain, &path, &path, extension, job.control);
         let refused = |error: &anyhow::Error| {
             !job.control.stop_requested()
                 && crate::error_codes::code_of(error) == Some(crate::error_codes::TRF_002)

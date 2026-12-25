@@ -1197,6 +1197,12 @@ struct Hole {
     between_segments: bool,
 }
 
+impl Hole {
+    fn seconds(&self) -> f64 {
+        self.to - self.from
+    }
+}
+
 /// When the packets of an audio or video stream are shown.
 struct StreamTimes {
     video: bool,
@@ -1277,15 +1283,39 @@ fn stream_times(listing: &str) -> Vec<StreamTimes> {
 }
 
 /// Whether `hole` is a run of whole segments of `timeline`, which lasts as long as `stream`.
+///
+/// A list says nothing of a gap in its own source: the segments go on behind it, and the stream
+/// lasts longer than they do together. Only a hole that the listed segments leave no other way to
+/// explain is a run of them.
 fn is_run_of_segments(hole: &Hole, stream: &StreamTimes, timeline: &SegmentTimeline) -> bool {
     let listed = timeline.segments.iter().sum::<f64>();
     // Nominal lengths drift from the stream evenly.
+    let even = 0.95..1.05;
     let scale = (stream.end - stream.start) / listed;
-    if !(0.95..1.05).contains(&scale) {
+    if !even.contains(&scale) {
+        return false;
+    }
+    let missing = stream.holes.iter().map(Hole::seconds).sum::<f64>();
+    let held = stream.end - stream.start - missing;
+    // What the listed segments last beyond what the stream holds.
+    let lost = listed - held;
+    if lost < hole.seconds() / 2.0 {
         return false;
     }
     let average = listed / timeline.segments.len() as f64;
     let near = SEGMENT_EDGE * average.min(1.0);
+    // Whole seconds, and lengths that explain more than what is missing, are not exact enough to
+    // tell a lost segment from a gap: the hole can also follow a segment as they are without one.
+    let exact = !timeline.whole_seconds && lost <= missing + hole.seconds() / 2.0;
+    if !exact && even.contains(&(held / listed)) {
+        let mut edge = stream.start;
+        for segment in &timeline.segments {
+            edge += segment * held / listed;
+            if (edge - hole.from).abs() <= near {
+                return false;
+            }
+        }
+    }
     let mut edge = stream.start;
     let mut opened = false;
     for segment in &timeline.segments {
