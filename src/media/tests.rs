@@ -190,6 +190,54 @@ fn only_a_merge_that_asks_for_the_repair_gets_the_filters_and_only_for_mpeg_ts_v
     fs::remove_dir_all(root).unwrap();
 }
 
+#[test]
+fn a_copy_stops_at_a_corrupt_packet_except_where_joined_segments_only_look_like_one() {
+    let root = crate::test_http::TempDir::new("copy-strictness");
+    let mut packets = vec![0u8; 188 * 3];
+    for packet in packets.chunks_mut(188) {
+        packet[0] = 0x47;
+    }
+    let (transport, other) = (root.0.join("segments.part"), root.0.join("other.part"));
+    fs::write(&transport, &packets).unwrap();
+    fs::write(&other, vec![0x1a; 188 * 3]).unwrap();
+    let request = AddRequest {
+        kind: DownloadKind::Video,
+        container: Some("mkv".into()),
+        ..AddRequest::default()
+    };
+    let merge_stops = |video: &Path, audio: &Path| {
+        let streams = [(video, "video"), (audio, "audio")].map(|(path, role)| {
+            crate::browser_transfer::StreamFile {
+                path: path.to_path_buf(),
+                role: role.into(),
+                format_id: None,
+                language: None,
+            }
+        });
+        browser_mux_args(&request, &streams, Path::new("out.tmp"), false)
+            .contains(&"-xerror".to_owned())
+    };
+    assert!(merge_stops(&other, &other));
+    assert!(!merge_stops(&transport, &other));
+    assert!(!merge_stops(&other, &transport));
+    let tagging_stops = |input: &Path| {
+        selected_output_args(input, &[], Path::new("out.mkv"), &request, 0)
+            .contains(&"-xerror".to_owned())
+    };
+    assert!(tagging_stops(&other));
+    assert!(!tagging_stops(&transport));
+}
+
+#[test]
+fn a_copy_gets_the_time_a_slow_disk_needs_for_the_size_of_the_file() {
+    let hours = |bytes: u64| copy_timeout(bytes).as_secs_f64() / 3600.0;
+    assert_eq!(copy_timeout(0), Duration::from_secs(600));
+    // 30 GB take thirteen minutes on a disk that copies 40 MB a second, and more than an hour on
+    // one that copies 8 MB.
+    assert!(hours(30_000_000_000) > 1.5);
+    assert!(hours(100_000_000_000) > 5.0);
+}
+
 /// What `ffprobe -show_entries packet=pts,dts,size,flags -of csv=p=0` listed for the video of
 /// MPEG-TS segments that end with a parameter set, and a keyframe whose pictures follow it in
 /// decoding order and are shown before it (an open group of pictures): the fifteen packets the two

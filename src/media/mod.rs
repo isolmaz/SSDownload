@@ -1249,11 +1249,16 @@ pub(crate) fn mux_browser_streams(
         }
     }
     let staged = parent.join(format!(".browser-mux-{}.tmp", uuid::Uuid::new_v4()));
+    let bytes = streams
+        .iter()
+        .filter_map(|stream| fs::metadata(&stream.path).ok())
+        .map(|meta| meta.len())
+        .sum();
     if let Some(reason) = merge_streams(
         request,
         streams,
         &staged,
-        Duration::from_secs(10 * 60),
+        copy_timeout(bytes),
         &tools,
         control,
     )? {
@@ -1339,6 +1344,7 @@ fn remux_into_container(
     ))?;
     // The extension picks the muxer.
     let staged = parent.join(format!(".browser-mux-{}.{extension}", uuid::Uuid::new_v4()));
+    let timeout = copy_timeout(fs::metadata(source)?.len());
     // No `-xerror`: segments muxed one by one restart the transport stream's continuity counters,
     // FFmpeg flags the packets at each join as corrupt, and `-xerror` stops at the first.
     let result = match run_capture(
@@ -1360,13 +1366,13 @@ fn remux_into_container(
             staged.to_string_lossy().into_owned(),
         ],
         b"",
-        Duration::from_secs(10 * 60),
+        timeout,
         control,
     ) {
         Ok(result) => result,
         Err(error) => {
             let _ = fs::remove_file(&staged);
-            return Err(error);
+            return Err(unfinished_merge(error, timeout));
         }
     };
     if !result.status.success() || !result.stderr.trim().is_empty() {
@@ -1744,12 +1750,13 @@ fn browser_mux_args(
         .iter()
         .filter(|stream| stream.role == "subtitle")
         .count();
-    let mut args = vec![
-        "-v".into(),
-        "error".into(),
-        "-xerror".into(),
-        "-nostdin".into(),
-    ];
+    let mut args = vec!["-v".into(), "error".into(), "-nostdin".into()];
+    // Segments muxed one by one restart the continuity counters of MPEG-TS, and FFmpeg flags the
+    // packets at each join as corrupt, where `-xerror` would stop. Damage inside a segment is
+    // left to the verification of the output.
+    if !streams.iter().any(|stream| is_mpeg_ts(&stream.path)) {
+        args.push("-xerror".into());
+    }
     // The whitelist is an input option: every input needs its own.
     for stream in streams {
         args.extend([

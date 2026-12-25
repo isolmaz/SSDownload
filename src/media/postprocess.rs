@@ -124,14 +124,13 @@ pub(super) fn postprocess_selected_streams(
         fs::remove_file(&staged)?;
     }
     let args = selected_output_args(path, &subtitles, &staged, request, audio_count);
-    let muxed = run_capture(
-        &tools.ffmpeg,
-        &args,
-        b"",
-        Duration::from_secs(10 * 60),
-        control,
-    )?;
+    let timeout = copy_timeout(fs::metadata(path)?.len());
+    let muxed = run_capture(&tools.ffmpeg, &args, b"", timeout, control).map_err(|error| {
+        let _ = fs::remove_file(&staged);
+        unfinished_merge(error, timeout)
+    })?;
     if !muxed.status.success() || !muxed.stderr.trim().is_empty() {
+        let _ = fs::remove_file(&staged);
         crate::bail_code!(
             crate::error_codes::TRF_002,
             "{}",
@@ -142,7 +141,11 @@ pub(super) fn postprocess_selected_streams(
             )
         );
     }
-    let warnings = verify_media_output(&staged, request, info, tools, control)?;
+    let verified = verify_media_output(&staged, request, info, tools, control);
+    if verified.is_err() {
+        let _ = fs::remove_file(&staged);
+    }
+    let warnings = verified?;
     let backup = parent.join(format!("downloaded-before-selection.{extension}"));
     if backup.exists() {
         fs::remove_file(&backup)?;
@@ -184,12 +187,11 @@ pub(super) fn selected_output_args(
     request: &AddRequest,
     audio_count: usize,
 ) -> Vec<String> {
-    let mut args = vec![
-        "-v".into(),
-        "error".into(),
-        "-xerror".into(),
-        "-nostdin".into(),
-    ];
+    let mut args = vec!["-v".into(), "error".into(), "-nostdin".into()];
+    // As in `browser_mux_args`: joined MPEG-TS segments are no damage.
+    if !is_mpeg_ts(path) {
+        args.push("-xerror".into());
+    }
     // The whitelist is an input option: every input needs its own.
     for input in std::iter::once(path).chain(subtitles.iter().map(PathBuf::as_path)) {
         args.extend([
@@ -700,4 +702,57 @@ pub(crate) fn validate_options(request: &AddRequest) -> Result<()> {
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Tagging fails half-way: the copy FFmpeg was writing goes, and the download stays.
+    #[test]
+    fn a_copy_that_fails_leaves_the_download_and_no_half_written_file() {
+        let folder = crate::test_http::TempDir::new("tagging-fails");
+        let (ffprobe, ffmpeg) = (folder.0.join("ffprobe.cmd"), folder.0.join("ffmpeg.cmd"));
+        fs::write(
+            &ffprobe,
+            "@echo {\"streams\":[{\"codec_type\":\"audio\"}]}\r\n",
+        )
+        .unwrap();
+        let copy = folder.0.join("selected-output.mp4");
+        fs::write(
+            &ffmpeg,
+            format!(
+                "@echo half> \"{}\"\r\n@echo broken packet 1>&2\r\n@exit /b 1\r\n",
+                copy.display()
+            ),
+        )
+        .unwrap();
+        let tools = tools::VerifiedTools::staged("yt-dlp".into(), "deno".into(), ffmpeg, ffprobe);
+        let download = folder.0.join("media.mp4");
+        fs::write(&download, b"downloaded").unwrap();
+        let request = AddRequest {
+            kind: DownloadKind::Video,
+            audio_language: Some("tr".into()),
+            ..AddRequest::default()
+        };
+
+        let error = postprocess_selected_streams(
+            &download,
+            &request,
+            &MediaInfo::default(),
+            &tools,
+            &TransferControl::default(),
+            &NetworkGovernor::new(1),
+        )
+        .unwrap_err();
+
+        assert_eq!(
+            crate::error_codes::code_of(&error),
+            Some(crate::error_codes::TRF_002),
+            "{error:#}"
+        );
+        assert!(error.to_string().contains("broken packet"), "{error:#}");
+        assert!(!copy.exists());
+        assert_eq!(fs::read(&download).unwrap(), b"downloaded");
+    }
 }

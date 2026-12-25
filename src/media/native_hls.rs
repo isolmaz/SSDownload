@@ -369,13 +369,12 @@ fn merge(
     let output = workspace.join(format!("media.{container}"));
     let staged = workspace.join(format!("media.native.temp.{container}"));
     let _ = fs::remove_file(&staged);
-    // At least ten minutes, and enough for a slow disk to copy a large film at 20 MB/s.
-    let bytes = joins.iter().map(Join::stored_bytes).sum::<u64>();
+    let bytes = joins.iter().map(Join::stored_bytes).sum();
     if let Some(reason) = merge_streams(
         request,
         &files,
         &staged,
-        Duration::from_secs((bytes / (20 << 20)).max(10 * 60)),
+        copy_timeout(bytes),
         tools,
         control,
     )? {
