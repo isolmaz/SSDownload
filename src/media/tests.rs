@@ -6787,3 +6787,86 @@ fn a_playlist_of_an_earlier_version_is_finished_with_all_that_can_be_a_recording
     let error = format!("{:#}", nothing.unwrap_err());
     assert!(error.contains("henüz kaydedilmiş bir bölüm yok"), "{error}");
 }
+
+/// Two runs, of which FFmpeg cannot copy the first one for a `reason` that can pass and can last.
+#[test]
+fn a_run_that_cannot_be_joined_does_not_keep_the_user_from_the_recording() {
+    let start = |reason: &str, finish: fn(&TransferControl)| {
+        let scripted = scripted_recorder("nothing of note", "1000");
+        let ffmpeg = scripted.root.join("ffmpeg.cmd");
+        let script = fs::read_to_string(&ffmpeg).unwrap();
+        let refuse = format!(
+            "@echo off\r\necho %* | findstr recording-001 > nul && \
+             (>&2 echo Error: {reason}& exit /b 1)\r\n"
+        );
+        fs::write(&ffmpeg, script.replacen("@echo off\r\n", &refuse, 1)).unwrap();
+        let request = hls_request();
+        let output = scripted.root.join("channel");
+        let workspace = OutputPlan::new(&output, &request, None).unwrap().workspace;
+        LiveRun::new(&MediaInfo::default(), false, &Value::Null, false)
+            .start(&workspace, false)
+            .unwrap();
+        let runs =
+            [1, 2].map(|run| workspace.join(format!("recording-00{run}-now-media.mp4.part")));
+        for run in &runs {
+            fs::write(run, "recorded").unwrap();
+        }
+        let control = TransferControl::default();
+        control.mark_live();
+        finish(&control);
+        let result = download_with(
+            |_| Ok(scripted.tools.clone()),
+            &request,
+            &output,
+            &control,
+            &NetworkGovernor::new(2),
+            &mut |_| {},
+            "job-1",
+        );
+        let kept = runs.iter().all(|run| run.exists());
+        (result, kept, scripted)
+    };
+    let by_user: fn(&TransferControl) = TransferControl::finish_recording_for_user;
+
+    let (result, _, _scripted) = start("Cannot allocate memory", by_user);
+    let result = result.unwrap_or_else(|error| panic!("{error:#}"));
+    let text = |name: &str| fs::read_to_string(result.path.join(name)).unwrap();
+    assert_eq!(
+        file_names(&result.path).unwrap(),
+        ["channel - part 1.mp4", "channel - part 2.mp4"]
+    );
+    assert_eq!(text("channel - part 1.mp4"), "recorded");
+    assert_eq!(text("channel - part 2.mp4"), "copy\r\n");
+    assert!(result.warning.is_some());
+
+    // The user can make room, and an app that closes leaves its recording to the next start.
+    let by_app: fn(&TransferControl) = TransferControl::finish_recording;
+    for (reason, finish) in [
+        ("No space left on device", by_user),
+        ("Cannot allocate memory", by_app),
+    ] {
+        let (result, kept, _scripted) = start(reason, finish);
+        let error = format!("{:#}", result.expect_err(reason));
+        assert!(error.contains(reason), "{error}");
+        assert!(kept, "{reason}: the recording is gone");
+    }
+}
+
+/// This computer does not let ffprobe look at the finished files, which can last.
+#[test]
+fn what_cannot_be_checked_is_saved_for_a_user_who_finishes() {
+    let job = recorded_playlist(&[]);
+    let (scripted, request, output) = &job;
+    fs::write(
+        scripted.root.join("ffprobe.cmd"),
+        "@>&2 echo Permission denied\r\n@exit /b 1\r\n",
+    )
+    .unwrap();
+    let workspace = OutputPlan::new(output, request, None).unwrap().workspace;
+    fs::write(workspace.join("001 - Entry.mp4"), "finished").unwrap();
+
+    let result = finish_scripted(&job).unwrap_or_else(|error| panic!("{error:#}"));
+
+    let names = file_names(&result.path).unwrap();
+    assert_eq!(names, ["001 - Entry.mp4", "002 - Entry.mp4"]);
+}

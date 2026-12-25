@@ -791,7 +791,7 @@ pub(super) fn join_recording(
     }
     if to_join > 0 {
         fs::create_dir_all(&joined)?;
-        crate::output::require_space(&joined, to_join)?;
+        require_space(&joined, to_join)?;
         for runs in entries.into_values().filter(|runs| !runs.is_empty()) {
             let stem = runs[0].stem().to_owned();
             let parts = join_runs(job, &workspace, &joined, runs, run, &mut recording.warnings)?;
@@ -883,8 +883,7 @@ type NamedFile = (PathBuf, String);
 
 /// Puts the runs of one stream, of which `last` was the last one, into as few parts as can hold
 /// them. A part is one file, or the files of a run that is left as it was recorded. There is none
-/// when the runs hold no sound or picture. Where this computer kept a tool from its work, the runs
-/// can still be joined, and the error leaves them to the next attempt.
+/// when the runs hold no sound or picture.
 fn join_runs(
     job: &MediaJob,
     workspace: &Path,
@@ -911,12 +910,10 @@ fn join_runs(
                 }
                 _ => sections.push(Section::Joined(vec![piece])),
             },
-            Err(error) if job.control.stop_requested() || !judges_the_content(&error) => {
-                return Err(error)
-            }
+            Err(error) if left_to_the_next_attempt(job, &error) => return Err(error),
             Err(error) => {
                 log_unjoined(job, &error);
-                if run.bytes() < EMPTY_RUN_BYTES {
+                if run.bytes() < EMPTY_RUN_BYTES && judges_the_content(&error) {
                     unreadable.push(run);
                 } else {
                     sections.push(Section::AsRecorded(run));
@@ -961,9 +958,7 @@ fn join_runs(
                 let end = format!(".{end}");
                 parts.push(vec![(file, end)]);
             }
-            Err(error) if job.control.stop_requested() || !judges_the_content(&error) => {
-                return Err(error)
-            }
+            Err(error) if left_to_the_next_attempt(job, &error) => return Err(error),
             Err(error) => {
                 log_unjoined(job, &error);
                 let copies = pieces.into_iter().map(|piece| piece.path);
@@ -972,6 +967,15 @@ fn join_runs(
         }
     }
     Ok(parts)
+}
+
+/// Whether `error` leaves a recording as it is to the next attempt: the job was stopped, the disk is
+/// full, or this computer kept a tool from its work. That last one can last for ever, so a recording
+/// that the user finishes is saved in spite of it.
+pub(super) fn left_to_the_next_attempt(job: &MediaJob, error: &anyhow::Error) -> bool {
+    job.control.stop_requested()
+        || disk_is_full(error)
+        || !(judges_the_content(error) || job.control.finish_requested_by_user())
 }
 
 /// Leaves the reason why a recording is not one file in the log; the user sees that it is not.
@@ -1114,8 +1118,7 @@ fn copy_run(job: &MediaJob, workspace: &Path, joined: &Path, run: &Run) -> Resul
     if let Some(shorter) = shorter_stream(ends).filter(|_| forced) {
         let trimmed = joined.join("trimmed.mkv");
         // For the time of this step the run is on the disk three times.
-        crate::output::require_space(&trimmed, path_bytes(&staged)?)
-            .map_err(std::io::Error::other)?;
+        require_space(&trimmed, path_bytes(&staged)?)?;
         let kind = ["v", "a"][shorter];
         let keep = (ends[shorter] - 1.0).max(0.0);
         let trim = [
@@ -1323,8 +1326,8 @@ fn stream_ends(streams: &[Value]) -> [f64; 2] {
 
 /// The error of a tool that this computer kept from its work, which says nothing of the recording.
 fn kept_from_work(result: &Captured) -> Option<anyhow::Error> {
-    let error = unwritten_recording(&machine_failure(result)?);
-    Some(std::io::Error::other(error).into())
+    let reason = machine_failure(result)?;
+    Some(machine_error(&reason, unwritten_recording(&reason)))
 }
 
 fn unwritten_recording(reason: &str) -> anyhow::Error {

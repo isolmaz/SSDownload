@@ -1018,12 +1018,34 @@ pub(super) fn machine_failure(result: &Captured) -> Option<String> {
 /// The error of a check that this computer did not let a tool finish, which says nothing of the
 /// file.
 pub(super) fn unchecked(reason: &str) -> anyhow::Error {
-    std::io::Error::other(crate::i18n::ui_format!(
+    let error = anyhow!(crate::i18n::ui_format!(
         "Dosya bu bilgisayardaki bir sorun yüzünden denetlenemedi: {0}",
         "The file could not be checked because of a problem on this computer: {0}",
         reason
-    ))
-    .into()
+    ));
+    machine_error(reason, error)
+}
+
+/// `error` as one of this computer, for what `machine_failure` gave as the `reason`.
+pub(super) fn machine_error(reason: &str, error: anyhow::Error) -> anyhow::Error {
+    let kind = match reason.contains("No space left on device") {
+        true => std::io::ErrorKind::StorageFull,
+        false => std::io::ErrorKind::Other,
+    };
+    std::io::Error::new(kind, error).into()
+}
+
+/// `crate::output::require_space` with an error that `disk_is_full` knows.
+pub(super) fn require_space(output: &Path, required: u64) -> Result<()> {
+    crate::output::require_space(output, required)
+        .map_err(|error| std::io::Error::new(std::io::ErrorKind::StorageFull, error).into())
+}
+
+pub(super) fn disk_is_full(error: &anyhow::Error) -> bool {
+    let mut errors = error
+        .chain()
+        .filter_map(|cause| cause.downcast_ref::<std::io::Error>());
+    errors.any(|error| error.kind() == std::io::ErrorKind::StorageFull)
 }
 
 /// Reads `path` from its start to its end. A tool that is refused a part of a file can call the

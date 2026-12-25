@@ -1492,8 +1492,15 @@ fn publish_files(
             let code = crate::error_codes::code_of(error);
             judges_the_content(error) || code == Some(crate::error_codes::TRF_002)
         };
+        let finishing = job.control.finish_requested_by_user();
+        let mut doubted = unknown;
         let checked = match checked {
-            Err(error) if recorded && of_the_file(&error) && !job.control.stop_requested() => {
+            Err(error)
+                if (finishing || recorded && of_the_file(&error))
+                    && !disk_is_full(&error)
+                    && !job.control.stop_requested() =>
+            {
+                doubted |= request.playlist;
                 Check::Rejected(error)
             }
             checked => checked?,
@@ -1515,7 +1522,7 @@ fn publish_files(
                 ));
                 passed.insert(path);
             }
-            Check::Rejected(error) if unknown => {
+            Check::Rejected(error) if doubted => {
                 doubtful.push(format!("{} ({error})", number.trim_start_matches('0')));
                 passed.insert(path);
             }
@@ -2076,7 +2083,7 @@ fn remux_into_container(
         return Ok(());
     }
     let bytes = fs::metadata(source)?.len();
-    crate::output::require_space(output, bytes)?;
+    require_space(output, bytes)?;
     let parent = output.parent().context(crate::i18n::ui(
         "Tarayıcı medya hedef klasörü eksik",
         "The browser media target folder is missing",
