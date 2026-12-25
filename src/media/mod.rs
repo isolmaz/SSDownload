@@ -528,6 +528,7 @@ fn download_with(
     if let Some(pinned) = source_capture.pinned.as_ref().filter(|_| !request.playlist) {
         (info.declared_video_durations, info.declared_audio_durations) =
             pinned_hls_declared_durations(pinned);
+        info.declared_rounding = pinned_hls_rounding(pinned);
     }
     validate_track_selection(request, &info)?;
     validate_container_selection(request, &info)?;
@@ -757,6 +758,7 @@ fn download_with(
         .as_ref()
         .filter(|_| !live)
         .and_then(|pinned| native_hls::native_streams(pinned, request));
+    let joined_here = native.is_some();
     let mut native_output = match native {
         Some(streams) => {
             crate::logging::record_job(
@@ -1032,10 +1034,26 @@ fn download_with(
         }
     }
 
+    let mut warnings = Vec::new();
     for path in &completed_files {
         let checked = output_plan.checked_output(path)?;
-        if !postprocess_selected_streams(&checked, request, &info, &toolchain, control, network)? {
-            verify_media_output(&checked, request, &info, &toolchain, control)?;
+        let processed =
+            postprocess_selected_streams(&checked, request, &info, &toolchain, control, network)?;
+        let mut found = match processed {
+            Some(found) => found,
+            None => verify_media_output(&checked, request, &info, &toolchain, control)?,
+        };
+        // The app's own downloader has every listed segment, so a hole there is the source's.
+        if failure_stages.fragmented && !live && !joined_here {
+            let pinned = source_capture.pinned.as_ref().filter(|_| !request.playlist);
+            found.extend(verify_segments_present(
+                &checked, pinned, &toolchain, control,
+            )?);
+        }
+        for warning in found {
+            if !warnings.contains(&warning) {
+                warnings.push(warning);
+            }
         }
     }
     let result_path = output_plan.publish(
@@ -1048,7 +1066,7 @@ fn download_with(
     Ok(TransferResult {
         path: result_path,
         bytes,
-        warning: None,
+        warning: (!warnings.is_empty()).then(|| warnings.join("; ")),
     })
 }
 
@@ -1231,11 +1249,16 @@ pub(crate) fn mux_browser_streams(
         }
     }
     let staged = parent.join(format!(".browser-mux-{}.tmp", uuid::Uuid::new_v4()));
+    let bytes = streams
+        .iter()
+        .filter_map(|stream| fs::metadata(&stream.path).ok())
+        .map(|meta| meta.len())
+        .sum();
     if let Some(reason) = merge_streams(
         request,
         streams,
         &staged,
-        Duration::from_secs(10 * 60),
+        copy_timeout(bytes),
         &tools,
         control,
     )? {
@@ -1321,6 +1344,7 @@ fn remux_into_container(
     ))?;
     // The extension picks the muxer.
     let staged = parent.join(format!(".browser-mux-{}.{extension}", uuid::Uuid::new_v4()));
+    let timeout = copy_timeout(fs::metadata(source)?.len());
     // No `-xerror`: segments muxed one by one restart the transport stream's continuity counters,
     // FFmpeg flags the packets at each join as corrupt, and `-xerror` stops at the first.
     let result = match run_capture(
@@ -1342,13 +1366,13 @@ fn remux_into_container(
             staged.to_string_lossy().into_owned(),
         ],
         b"",
-        Duration::from_secs(10 * 60),
+        timeout,
         control,
     ) {
         Ok(result) => result,
         Err(error) => {
             let _ = fs::remove_file(&staged);
-            return Err(error);
+            return Err(unfinished_merge(error, timeout));
         }
     };
     if !result.status.success() || !result.stderr.trim().is_empty() {
@@ -1591,6 +1615,12 @@ fn merge_streams(
     })
 }
 
+/// How long reading or copying a file of `bytes` may take: at least ten minutes, and enough for a
+/// disk or a network share that moves 5 MB a second.
+fn copy_timeout(bytes: u64) -> Duration {
+    Duration::from_secs((bytes / (5 << 20)).max(10 * 60))
+}
+
 /// The error of a merge tool that did not finish within `timeout`, which names the merge and not
 /// a media analysis. Any other error, such as a stop, is kept.
 fn unfinished_merge(error: anyhow::Error, timeout: Duration) -> anyhow::Error {
@@ -1720,12 +1750,13 @@ fn browser_mux_args(
         .iter()
         .filter(|stream| stream.role == "subtitle")
         .count();
-    let mut args = vec![
-        "-v".into(),
-        "error".into(),
-        "-xerror".into(),
-        "-nostdin".into(),
-    ];
+    let mut args = vec!["-v".into(), "error".into(), "-nostdin".into()];
+    // Segments muxed one by one restart the continuity counters of MPEG-TS, and FFmpeg flags the
+    // packets at each join as corrupt, where `-xerror` would stop. Damage inside a segment is
+    // left to the verification of the output.
+    if !streams.iter().any(|stream| is_mpeg_ts(&stream.path)) {
+        args.push("-xerror".into());
+    }
     // The whitelist is an input option: every input needs its own.
     for stream in streams {
         args.extend([
@@ -3475,6 +3506,8 @@ fn validate_subtitle_languages(values: &[String]) -> Result<String> {
 mod hls_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod verify_tests;
 #[cfg(test)]
 mod output_validation_tests {
     use super::*;
