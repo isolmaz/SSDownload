@@ -2347,11 +2347,19 @@ async function regularCookieStore() {
 // Whether the page that started a download is on the site of its address.
 async function sameSiteDownload(target, page, jar, storeId) {
   if (isFirefoxRuntime) return firefoxSameSite(target, page, storeId);
-  // Chrome tells an address's site only for a tab. Two hosts share one when one is below the other
-  // or when a cookie of the download's host covers the page's too: no cookie covers a public suffix.
+  // Two hosts share a site when one is below the other or when a cookie of the download's host
+  // covers the page's too: no cookie covers a public suffix.
   const from = new URL(page);
-  return inSite(target, page) || inSite(page, target) || (from.protocol === new URL(target).protocol
-    && jar.some(cookie => cookie?.hostOnly === false && cookieMatchesTarget(cookie, target) && sameOrParentHost(from.hostname, String(cookie.domain).replace(/^\./, "").toLowerCase())));
+  if (inSite(target, page) || inSite(page, target) || (from.protocol === new URL(target).protocol
+    && jar.some(cookie => cookie?.hostOnly === false && cookieMatchesTarget(cookie, target) && sameOrParentHost(from.hostname, String(cookie.domain).replace(/^\./, "").toLowerCase())))) return true;
+  // Chrome names a site only for a tab: any that is on a site of both hosts proves it.
+  if (typeof api.cookies.getPartitionKey !== "function") return false;
+  for (const tab of await invoke(api.tabs, "query", {})) {
+    const answer = await invoke(api.cookies, "getPartitionKey", { tabId: tab.id, frameId: 0 }).catch(() => null);
+    const site = partitionSite(answer?.partitionKey);
+    if (inSite(page, site) && inSite(target, site)) return true;
+  }
+  return false;
 }
 // The cookies a takeover hands over, or null when the download's page has no recorded consent.
 // The page is the download's referrer and only its site counts: a download without a referrer
@@ -2376,9 +2384,10 @@ async function takeoverCookies(item, address) {
   const cookies = new Map();
   for (const target of cookieTargets({ url: address, requestChain: chain })) {
     const jar = await invoke(api.cookies, "getAll", { url: target, storeId });
-    const own = await sameSiteDownload(target, site, jar, storeId);
+    let own;
     for (const cookie of jar) {
-      if (cookie?.storeId !== storeId || cookie.partitionKey || !cookieMatchesTarget(cookie, target) || (cookie.sameSite === "strict" && !own)) continue;
+      if (cookie?.storeId !== storeId || cookie.partitionKey || !cookieMatchesTarget(cookie, target)) continue;
+      if (cookie.sameSite === "strict" && !(own ??= await sameSiteDownload(target, site, jar, storeId))) continue;
       const value = scopedCookie(cookie, storeId, null);
       cookies.set(cookieKey(value), value);
       if (cookies.size > 500) throw consentError(t("cookieLimit"));

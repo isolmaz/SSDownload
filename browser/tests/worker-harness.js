@@ -132,8 +132,9 @@ function downloadsDouble({ firefox, clock, onCreated }) {
 }
 
 const originOf = url => { try { return new URL(url).origin; } catch (_) { return "null"; } };
-// The site of a fixture address: its last two labels, as the public suffix list gives for *.example.
-const siteName = url => { const { protocol, hostname } = new URL(url); return `${protocol}//${hostname.split(".").slice(-2).join(".")}`; };
+// The site of a fixture address: its last two labels, as the public suffix list gives for *.example,
+// or three below pages.example, which gives every customer a site.
+const siteName = url => { const { protocol, hostname } = new URL(url); return `${protocol}//${hostname.split(".").slice(hostname.endsWith(".pages.example") ? -3 : -2).join(".")}`; };
 
 async function openBrowser({ firefox = false, running = true, language = "en", fetch: answer,
   tabs = [{ id: 7, url: "https://site.example/watch", title: "Film" }] } = {}) {
