@@ -7741,17 +7741,12 @@ fn english_offer(
 
 /// Presses Tab on the offer until the link has the focus, and returns the link.
 fn tab_to_the_link(alert: usize) -> usize {
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_TAB;
-
     let link = alert_children(alert)
         .into_iter()
         .find(|child| child.1 == "SysLink")
         .expect("the offer has a link")
         .0;
-    post_key(alert, VK_TAB);
-    wait_until("Tab reaches the link first", || {
-        focused_window(alert) == link
-    });
+    tab_until_focused(alert, link);
     link
 }
 

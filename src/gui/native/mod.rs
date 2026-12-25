@@ -8523,6 +8523,23 @@ unsafe fn create_dialog(
     Some((raw, hwnd))
 }
 
+/// Shows a new window with its picture complete. The screen would otherwise get the bare surface
+/// first and then the controls one by one, as each of them paints.
+unsafe fn show_painted(hwnd: HWND) {
+    let cloak = |on: BOOL| {
+        DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAK as u32,
+            (&on as *const BOOL).cast(),
+            size_of::<BOOL>() as u32,
+        )
+    };
+    cloak(1);
+    ShowWindow(hwnd, SW_SHOW);
+    RedrawWindow(hwnd, null(), null_mut(), RDW_UPDATENOW | RDW_ALLCHILDREN);
+    cloak(0);
+}
+
 /// Opens a window that stays modeless: the owner is never disabled, the window
 /// drives itself from its own timer, and it lives exactly until it is
 /// destroyed. Used by the media picker, whose window has to outlive a long
@@ -8530,7 +8547,7 @@ unsafe fn create_dialog(
 unsafe fn show_modeless(owner: HWND, app: App, request: DialogRequest<'_>) -> HWND {
     match create_dialog(owner, app, request) {
         Some((_raw, hwnd)) => {
-            ShowWindow(hwnd, SW_SHOW);
+            show_painted(hwnd);
             activate_window(hwnd);
             hwnd
         }
@@ -8715,7 +8732,7 @@ unsafe fn run_modal_at(
     };
     // Another dialog can have the owner disabled already, and then keeps it.
     let owner_enabled = EnableWindow(owner, 0) == 0;
-    ShowWindow(hwnd, SW_SHOW);
+    show_painted(hwnd);
     SetForegroundWindow(hwnd);
     let mut msg: MSG = zeroed();
     let mut repost_quit = false;
