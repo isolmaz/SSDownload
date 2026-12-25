@@ -6139,6 +6139,28 @@ fn the_files_of_an_item_follow_it_to_its_new_number() {
     );
 }
 
+/// YouTube calls a stream `post_live` from its end until the site has processed it.
+#[test]
+fn a_stream_that_has_ended_is_downloaded_like_any_other_video() {
+    let video = |status: &str| {
+        serde_json::json!({
+            "id": "1", "title": "Match", "duration": 7200.0, "live_status": status,
+            "formats": [{"format_id": "18", "url": "https://site.example/v", "ext": "mp4",
+                "vcodec": "avc1", "acodec": "mp4a"}]
+        })
+    };
+    for (status, live) in [("is_live", true), ("is_upcoming", true), ("post_live", false)] {
+        let info = media_info_from_json(&video(status)).unwrap();
+        assert_eq!(info.is_live, live, "{status}");
+    }
+    // What the site offers until then can be shorter than the stream was.
+    let ended = media_info_from_json(&video("post_live")).unwrap();
+    assert_eq!(ended.duration, None);
+    let list = serde_json::json!({"entries": [video("is_live"), video("post_live")]});
+    let run = LiveRun::new(&MediaInfo::default(), false, &list, true);
+    assert_eq!(run.entries, BTreeSet::from(["001".to_owned()]));
+}
+
 /// Version 1.12.1 left what it had recorded without a record of it. By now the address gives a
 /// finished playlist.
 #[test]

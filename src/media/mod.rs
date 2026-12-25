@@ -656,6 +656,7 @@ fn attempt(
                     Err(error) => stream_is_over(error),
                 };
                 if over {
+                    reconnects.ended_unseen = !reconnects.recorded;
                     return publish_recording(job, run, reconnects, progress).map(Some);
                 }
                 if alone.is_some() && inspected.is_err() && !control.stop_requested() {
@@ -1051,6 +1052,7 @@ fn attempt(
         verify_workspace(&output_plan.workspace, &output_plan.owner)?;
         if let Some(run) = &live_run {
             run.start(&output_plan.workspace, request.playlist)?;
+            reconnects.recorded = true;
         }
         let mut fragments = FragmentRecord::open(&output_plan.workspace, live);
         let discarded =

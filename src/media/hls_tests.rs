@@ -2961,6 +2961,8 @@ fn a_recording_an_earlier_version_left_is_published() {
 
     let seconds = fixture.stream_seconds(&result.path, "video");
     assert!((27.0..=30.5).contains(&seconds), "{seconds}");
+    let warning = result.warning.expect("the stream went on without a recording");
+    assert!(warning.contains("ended while"), "{warning}");
 }
 
 /// The first item is a video and the second one a channel that is off the air when the paused job

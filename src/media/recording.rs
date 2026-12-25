@@ -391,6 +391,10 @@ pub(super) struct Reconnects {
     pub(super) as_browser: bool,
     /// The fragments the source no longer had.
     pub(super) skipped: BTreeSet<u64>,
+    /// A run has begun since the job was started.
+    pub(super) recorded: bool,
+    /// The stream ended while nothing recorded it.
+    pub(super) ended_unseen: bool,
 }
 
 impl Reconnects {
@@ -452,6 +456,15 @@ impl Reconnects {
         }
         if self.given_up {
             warnings.push(source_gone());
+        }
+        if self.ended_unseen {
+            warnings.push(
+                crate::i18n::ui(
+                    "Yayın, bu indirme durmuşken bitti; dosya o ana kadar kaydedileni içeriyor",
+                    "The stream ended while this download was stopped; the file holds what was recorded until then",
+                )
+                .into(),
+            );
         }
         warnings
     }
