@@ -679,12 +679,13 @@ fn the_folder_new_download_offers_wins_over_the_rules_once_the_user_puts_it_in()
         let folder = || collect_add(f, false).unwrap()[0].directory.clone();
         assert_eq!(folder(), None, "modern {in_modern}: the rules decide");
         let offered = text(f.dir);
+        let chosen = Some(PathBuf::from(&offered));
         type_over(f.dir, &offered);
-        assert_eq!(
-            folder(),
-            Some(PathBuf::from(offered)),
-            "modern {in_modern}: the user has decided"
-        );
+        assert_eq!(folder(), chosen, "modern {in_modern}: typed");
+        set_text(f.dir, &offered);
+        assert_eq!(folder(), None, "modern {in_modern}: offered anew");
+        put_folder(f.dir, Path::new(&offered));
+        assert_eq!(folder(), chosen, "modern {in_modern}: picked with Browse");
     });
 }
 

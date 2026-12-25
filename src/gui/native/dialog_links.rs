@@ -325,7 +325,7 @@ pub(super) unsafe fn page_links_command(
         }
         D_BROWSE => {
             if let Some(folder) = browse_folder(dlg.hwnd, &text(f.dir)) {
-                set_text(f.dir, &folder.to_string_lossy());
+                put_folder(f.dir, &folder);
             }
         }
         K_ADD if f.adding.is_none() => {

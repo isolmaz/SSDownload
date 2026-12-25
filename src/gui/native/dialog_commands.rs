@@ -677,8 +677,8 @@ pub(super) unsafe fn dialog_command(dlg: &mut DialogUi, id: i32, _code: u16) {
         },
         DialogKind::Add(f) => match id {
             D_BROWSE => {
-                if let Some(p) = browse_folder(dlg.hwnd, &text(f.dir)) {
-                    set_text(f.dir, &p.to_string_lossy());
+                if let Some(folder) = browse_folder(dlg.hwnd, &text(f.dir)) {
+                    put_folder(f.dir, &folder);
                 }
             }
             D_ADVANCED => {

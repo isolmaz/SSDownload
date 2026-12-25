@@ -11041,11 +11041,17 @@ fn add_urls(raw: &str) -> std::result::Result<Vec<String>, String> {
     }
     Ok(urls)
 }
-/// The folder typed in the field `dir`. `None` while it is the one the window offered: the folder
-/// rules decide then.
+/// The folder the user put into the field `dir`. `None` while it is the one the window offered and
+/// nobody touched it: the folder rules decide then.
 unsafe fn chosen_folder(dir: HWND, offered: &str) -> Option<PathBuf> {
-    let dir = text(dir).trim().to_owned();
-    (!dir.is_empty() && dir != offered).then(|| PathBuf::from(dir))
+    let touched = SendMessageW(dir, EM_GETMODIFY, 0, 0) != 0;
+    let folder = text(dir).trim().to_owned();
+    (!folder.is_empty() && (touched || folder != offered)).then(|| PathBuf::from(folder))
+}
+/// Puts the folder the user picked into the field `dir`, where it counts as typed.
+unsafe fn put_folder(dir: HWND, folder: &Path) {
+    set_text(dir, &folder.to_string_lossy());
+    SendMessageW(dir, EM_SETMODIFY, 1, 0);
 }
 unsafe fn collect_add(
     f: &AddFields,
