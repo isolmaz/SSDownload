@@ -14,7 +14,7 @@ use curl::easy::List;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
-    collections::{BTreeSet, HashSet, VecDeque},
+    collections::{BTreeMap, BTreeSet, HashSet, VecDeque},
     fs::{self, File, OpenOptions},
     io::{BufRead, BufReader, Read, Write},
     os::windows::process::CommandExt,
@@ -504,6 +504,8 @@ struct Finished<'a> {
     entries: Entries,
     /// The entries that were recorded live; the empty text stands for a job of one stream.
     recorded: BTreeSet<String>,
+    /// The names to publish files of a recording under whose own name is not the one.
+    names: BTreeMap<PathBuf, String>,
     /// Why the tool left entries out.
     errors: Vec<String>,
     /// What the source says of each file, to be written into it.
@@ -1291,15 +1293,16 @@ fn attempt(
         });
         completed_files.extend(lost);
     }
-    let mut warnings = Vec::new();
+    let mut recording = Recording::default();
     if let Some(run) = &live_run {
         let bytes = recorded_bytes(&output_plan.workspace, request.playlist);
+        control.mark_live();
         progress(processing_recording(bytes.saturating_sub(earlier_bytes)));
-        warnings = join_recording(job, &output_plan, run, &mut completed_files, &mut last_path)?;
-        warnings.extend(reconnects.warnings());
+        recording = join_recording(job, &output_plan, run, &mut completed_files, &mut last_path)?;
+        recording.warnings.extend(reconnects.warnings());
         let unknown = |number: &String| entries.get(number).is_none_or(Option::is_none);
         if ended.iter().any(unknown) {
-            warnings.push(source_gone());
+            recording.warnings.push(source_gone());
         }
     }
     // The app's own downloader has every listed segment, so a hole there is the source's.
@@ -1308,7 +1311,8 @@ fn attempt(
     let finished = Finished {
         files: completed_files,
         last: last_path,
-        warnings,
+        warnings: recording.warnings,
+        names: recording.names,
         fragments,
         entries,
         recorded: live_run.map_or_else(BTreeSet::new, |run| run.entries),
@@ -1355,7 +1359,10 @@ fn publish_recording(
         entries.extend(numbers.map(|number| (number, None)));
     }
     let mut last = None;
-    let mut warnings = join_recording(job, &plan, run, &mut files, &mut last)?;
+    let Recording {
+        names,
+        mut warnings,
+    } = join_recording(job, &plan, run, &mut files, &mut last)?;
     warnings.extend(reconnects.warnings());
     let tags = run.kept_tags().unwrap_or_else(|error| {
         warnings.push(tags_left_out(job, &error));
@@ -1365,6 +1372,7 @@ fn publish_recording(
         files,
         last,
         warnings,
+        names,
         entries,
         recorded: run.entries.clone(),
         tags,
@@ -1374,7 +1382,8 @@ fn publish_recording(
 }
 
 /// Checks the finished files and moves the ones that pass to the job's destination. An entry of a
-/// playlist that does not pass is left out as long as another one does.
+/// playlist that does not pass is left out as long as another one does. A recording is published in
+/// any case, because it cannot be downloaded again.
 fn publish_files(
     job: &MediaJob,
     plan: &OutputPlan,
@@ -1387,12 +1396,34 @@ fn publish_files(
     let mut missing = finished.entries;
     let mut rejected = Vec::new();
     let mut unsubtitled = Vec::new();
+    let mut unchecked = Vec::new();
+    let published = published_output(job.output, request, info);
+    let mut names = finished.names;
+    if !request.playlist {
+        let title = without_media_extension(&published);
+        let title = title.file_name().unwrap_or_default().to_string_lossy();
+        for name in names.values_mut() {
+            if let Some(end) = name.strip_prefix("media") {
+                *name = format!("{title}{end}");
+            }
+        }
+    }
     let mut files = finished.files.into_iter().collect::<Vec<_>>();
     files.sort();
     for path in files {
         let file = plan.checked_output(&path)?;
         let name = file.file_name().unwrap_or_default().to_string_lossy();
-        let number = entry_of(&name).to_owned();
+        // Only the names of playlist files start with the number of an entry.
+        let number = match request.playlist {
+            true => number_of(&name).to_owned(),
+            false => String::new(),
+        };
+        if is_set_aside(&file) {
+            missing.remove(&number);
+            unchecked.extend(names.get(&path).cloned());
+            passed.insert(path);
+            continue;
+        }
         let recorded = finished.recorded.contains(&number);
         // A recording is as long as it is, whatever the source offers by now.
         let as_recorded = |info: MediaInfo| MediaInfo {
@@ -1414,9 +1445,13 @@ fn publish_files(
                 if !complete {
                     unsubtitled.push(number.clone());
                 }
-                check_file(job, &asked, entry, tags, &file, finished.fragments)?
+                check_file(job, &asked, entry, tags, &file, finished.fragments)
             }
-            None => check_file(job, request, info, tags, &file, finished.fragments)?,
+            None => check_file(job, request, info, tags, &file, finished.fragments),
+        };
+        let checked = match checked {
+            Err(error) if recorded && !job.control.stop_requested() => Check::Rejected(error),
+            checked => checked?,
         };
         match checked {
             Check::Passed(found) => {
@@ -1427,8 +1462,14 @@ fn publish_files(
                 }
                 passed.insert(path);
             }
-            // What was recorded of a live stream cannot be downloaded again.
-            Check::Rejected(error) if recorded => return Err(error),
+            Check::Rejected(error) if recorded => {
+                warnings.push(crate::i18n::ui_format!(
+                    "Kayıt denetimi geçemedi; bazı bölümleri hasarlı veya eksik olabilir: {0}",
+                    "The recording did not pass the check; parts of it can be damaged or missing: {0}",
+                    error
+                ));
+                passed.insert(path);
+            }
             Check::Rejected(error) if request.playlist => {
                 fs::remove_file(&file)?;
                 rejected.push((number, error));
@@ -1455,6 +1496,13 @@ fn publish_files(
             left_out.join(", ")
         ));
     }
+    if !unchecked.is_empty() {
+        warnings.push(crate::i18n::ui_format!(
+            "İşlenemeyen kayıt parçaları denetlenmeden, kaydedildikleri gibi bırakıldı: {0}",
+            "Parts of the recording that could not be processed were saved as they were recorded, without a check: {0}",
+            unchecked.join(", ")
+        ));
+    }
     let kept = kept_parts(&plan.workspace);
     if !kept.is_empty() {
         warnings.push(crate::i18n::ui_format!(
@@ -1470,10 +1518,12 @@ fn publish_files(
             name_entries(unsubtitled.iter(), &[]).join(", ")
         ));
     }
+    let folder = request.playlist || names.len() > 1 || plan.has_ready_files();
     let result_path = plan.publish(
-        &published_output(job.output, request, info),
-        request.playlist,
+        &published,
+        folder,
         &passed,
+        &names,
         finished.last.as_deref(),
     )?;
     let bytes = path_bytes(&result_path)?;

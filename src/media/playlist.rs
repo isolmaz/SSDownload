@@ -49,7 +49,7 @@ pub(super) fn entry_ids(inspection: &Value) -> EntryIds {
 }
 
 /// The number of the entry a file of the work folder belongs to, one that is set aside too.
-fn number_of(name: &str) -> &str {
+pub(super) fn number_of(name: &str) -> &str {
     entry_of(set_aside_name(name).map_or(name, |(_, _, original)| original))
 }
 
