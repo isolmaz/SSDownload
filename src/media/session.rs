@@ -129,12 +129,12 @@ pub(super) fn validate_scoped_cookies(
     let mut store: Option<Option<&str>> = None;
     let mut partition: Option<&str> = None;
     let mut netscape_identities = std::collections::BTreeMap::new();
-    for cookie in cookies {
-        if cookie.name.is_empty()
-            || cookie
-                .name
-                .bytes()
-                .any(|byte| byte <= b' ' || matches!(byte, b';' | b',' | b'=' | 0x7f))
+    // A cookie without a name is sent nowhere and says nothing of the others.
+    for cookie in cookies.iter().filter(|cookie| !cookie.name.is_empty()) {
+        if cookie
+            .name
+            .bytes()
+            .any(|byte| byte <= b' ' || matches!(byte, b';' | b',' | b'=' | 0x7f))
             || cookie
                 .value
                 .bytes()
@@ -245,7 +245,12 @@ pub(super) fn validate_scoped_cookies(
     Ok(())
 }
 
+/// Whether `cookie` is sent to `target`. One without a name never is: neither the media tool nor
+/// its cookie file can carry it.
 pub(crate) fn scoped_cookie_applies(cookie: &ScopedCookie, target: &Url) -> bool {
+    if cookie.name.is_empty() {
+        return false;
+    }
     if cookie.secure && target.scheme() != "https" {
         return false;
     }
@@ -322,6 +327,12 @@ pub(super) fn write_cookie_jar<'a>(
         .open(&guard.0)?;
     writeln!(file, "# Netscape HTTP Cookie File")?;
     for cookie in cookies {
+        if cookie.name.is_empty() {
+            crate::logging::record(
+                crate::logging::Event::warn("media.nameless_cookie").host(cookie.domain.clone()),
+            );
+            continue;
+        }
         let domain = cookie.domain.trim_start_matches('.').to_ascii_lowercase();
         let domain = if cookie.host_only {
             domain

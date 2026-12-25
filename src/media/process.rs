@@ -226,6 +226,8 @@ pub(super) struct RunningDownload {
     /// How long the tool may stay silent while it transfers, and while a post-processor works.
     pub(super) stall_limit: Duration,
     pub(super) postprocess_stall_limit: Duration,
+    /// The record of what the tool's unfinished streams hold.
+    pub(super) fragments: Option<FragmentRecord>,
     // Drops after the owned process job and child so its loopback sockets remain
     // governed until every owned descendant has stopped.
     pub(super) _proxy: Option<ExternalProxy>,
@@ -347,6 +349,7 @@ impl RunningDownload {
             stderr_thread: Some(stderr_thread),
             stall_limit: STALL_LIMIT,
             postprocess_stall_limit: POSTPROCESS_STALL_LIMIT,
+            fragments: None,
             _proxy: proxy,
         })
     }
@@ -354,6 +357,15 @@ impl RunningDownload {
         self.job.terminate();
         let _ = self.child.wait();
         self.join_readers();
+        self.record_fragments();
+    }
+    /// Records what the streams of the ended tool hold.
+    fn record_fragments(&mut self) {
+        if let Some(Err(error)) = self.fragments.as_mut().map(FragmentRecord::check) {
+            crate::logging::record(
+                crate::logging::Event::warn("media.fragments").detail(format!("{error:#}")),
+            );
+        }
     }
     pub(super) fn join_readers(&mut self) {
         if let Some(thread) = self.stdin_thread.take() {
@@ -398,18 +410,25 @@ pub(super) struct ActivityWatch {
     pub(super) limit: Duration,
     pub(super) postprocess_limit: Duration,
     pub(super) pings: Vec<Arc<std::sync::atomic::AtomicU64>>,
+    /// The bytes per second the transfer keeps to; 0 is no limit.
+    speed_limit: u64,
     /// A yt-dlp post-processor (FFmpeg merge, remux or audio conversion) is running.
     pub(super) postprocessing: bool,
     pub(super) post_processing_started: bool,
 }
 
 impl ActivityWatch {
+    /// What the tool or FFmpeg can receive before it says so: they report by the block and write
+    /// by the buffer.
+    const UNREPORTED_BYTES: u64 = 1 << 20;
+
     pub(super) fn new(limit: Duration, pings: Vec<Arc<std::sync::atomic::AtomicU64>>) -> Self {
         Self {
             last: Instant::now(),
             limit,
             postprocess_limit: POSTPROCESS_STALL_LIMIT,
             pings,
+            speed_limit: 0,
             postprocessing: false,
             post_processing_started: false,
         }
@@ -417,6 +436,14 @@ impl ActivityWatch {
 
     pub(super) fn touch(&mut self) {
         self.last = Instant::now();
+    }
+
+    /// The time without a sign of life counts afresh from a change of the speed limit.
+    pub(super) fn follow_speed_limit(&mut self, speed_limit: u64) {
+        if speed_limit != self.speed_limit {
+            self.speed_limit = speed_limit;
+            self.touch();
+        }
     }
 
     /// yt-dlp reports a post-processor only at its start and end. FFmpeg runs silently and
@@ -433,7 +460,9 @@ impl ActivityWatch {
         let limit = if self.postprocessing {
             self.postprocess_limit
         } else {
-            self.limit
+            // Under a low speed limit the bytes of one report take longer than the usual time.
+            let seconds = Self::UNREPORTED_BYTES.checked_div(self.speed_limit);
+            self.limit.max(Duration::from_secs(seconds.unwrap_or(0)))
         };
         if self.last.elapsed() < limit {
             return false;
@@ -453,6 +482,8 @@ pub(super) struct LiveRecordingGauge {
     sampled_at: Option<Instant>,
     /// The size each time it changed, with when the change was first seen.
     steps: VecDeque<(u64, Instant)>,
+    /// When the recording was first and last seen to hold more.
+    growth: Option<(Instant, Instant)>,
 }
 
 impl LiveRecordingGauge {
@@ -465,7 +496,14 @@ impl LiveRecordingGauge {
             workspace: workspace.to_path_buf(),
             sampled_at: None,
             steps: VecDeque::new(),
+            growth: None,
         }
+    }
+
+    /// How long the recording kept growing.
+    pub(super) fn recorded_for(&self) -> Duration {
+        self.growth
+            .map_or(Duration::ZERO, |(first, last)| last.duration_since(first))
     }
 
     pub(super) fn is_recording(&self) -> bool {
@@ -487,6 +525,9 @@ impl LiveRecordingGauge {
         let bytes = part_file_bytes(&self.workspace);
         if self.steps.back().is_none_or(|(last, _)| *last != bytes) {
             self.steps.push_back((bytes, now));
+            if bytes > 0 {
+                self.growth = Some((self.growth.map_or(now, |(first, _)| first), now));
+            }
         }
         while self.steps.len() > 2 && now.duration_since(self.steps[1].1) >= Self::SPEED_WINDOW {
             self.steps.pop_front();
@@ -525,6 +566,7 @@ fn part_file_bytes(directory: &Path) -> u64 {
         .filter(|path| {
             path.extension()
                 .is_some_and(|extension| extension.eq_ignore_ascii_case("part"))
+                && !is_set_aside(path)
         })
         // fs::metadata opens the file; the directory entry (DirEntry::metadata) keeps the size
         // from when FFmpeg opened it until FFmpeg closes it.
@@ -713,7 +755,6 @@ fn remaining_seconds(total: Option<u64>, downloaded: u64, speed: u64) -> Option<
 }
 
 pub(super) enum MonitorOutcome {
-    RestartForSpeed,
     Stalled,
     Paused,
     Cancelled,
@@ -724,13 +765,11 @@ pub(super) enum MonitorOutcome {
 pub(super) fn monitor_download(
     running: &mut RunningDownload,
     control: &TransferControl,
-    launch_limit: u64,
     progress: &mut dyn FnMut(TransferProgress),
     completed_files: &mut HashSet<PathBuf>,
     last_path: &mut Option<PathBuf>,
     mut live: Option<&mut LiveRecordingGauge>,
 ) -> Result<MonitorOutcome> {
-    let mut pending_limit: Option<(u64, Instant)> = None;
     let mut gauge = DownloadGauge::new(completed_file_bytes(completed_files));
     let mut pings = vec![Arc::clone(&running.stderr_alive)];
     if let Some(proxy) = running._proxy.as_ref() {
@@ -766,6 +805,9 @@ pub(super) fn monitor_download(
         if let Some(update) = gauge.repeat(Instant::now()) {
             progress(update);
         }
+        if let Some(fragments) = running.fragments.as_mut() {
+            fragments.check_when_due();
+        }
         // Once the tool post-processes the recording it no longer grows, and the markers report it
         // as processing.
         if let Some(recording) = live.as_deref_mut().filter(|_| !activity.postprocessing) {
@@ -800,24 +842,8 @@ pub(super) fn monitor_download(
             running.terminate();
             return Ok(MonitorOutcome::Paused);
         }
-        let requested_limit = control.speed_limit();
-        // A live recording keeps the limit it started with: a restart for a new one would cut the
-        // capture and start it over from the present.
-        if live.is_some() || requested_limit == launch_limit {
-            pending_limit = None;
-        } else {
-            match pending_limit {
-                Some((value, since))
-                    if value == requested_limit
-                        && since.elapsed() >= Duration::from_millis(750) =>
-                {
-                    running.terminate();
-                    return Ok(MonitorOutcome::RestartForSpeed);
-                }
-                Some((value, _)) if value == requested_limit => {}
-                _ => pending_limit = Some((requested_limit, Instant::now())),
-            }
-        }
+        // The proxy of the tool keeps to the limit.
+        activity.follow_speed_limit(control.speed_limit());
         // A tunnel that died mid-stream leaves yt-dlp sleeping between retries with no bytes
         // moving for minutes; reconnect the transfer instead of waiting it out.
         if activity.stalled() {
@@ -840,6 +866,7 @@ pub(super) fn monitor_download(
             // The tool has exited: anything still alive is an orphan holding the output pipes.
             running.job.terminate();
             running.join_readers();
+            running.record_fragments();
             while let Ok(line) = running.lines.try_recv() {
                 if !ignored(&line) {
                     handle_machine_line(
