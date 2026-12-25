@@ -6246,3 +6246,58 @@ fn a_file_the_tools_could_not_check_is_not_called_bad() {
     assert!(checked(damaged, 1).is_err());
     drop(held);
 }
+
+/// The recording of one run is copied and then written to the finished file. What FFmpeg says and
+/// how much of the four seconds it writes decide whether the recording may be deleted.
+#[test]
+fn a_recording_is_deleted_only_for_a_copy_that_holds_all_of_it() {
+    let refused = "[in#0/mpegts] Error during demuxing: Permission denied";
+    for (said, copied, joined) in [
+        (refused, "1000", false),
+        ("nothing of note", "400", false),
+        ("nothing of note", "1000", true),
+    ] {
+        let mut scripted = ScriptedTools::new(&[]);
+        let [ffmpeg, ffprobe] =
+            ["ffmpeg.cmd", "ffprobe.cmd"].map(|name| scripted.root.join(name));
+        // The output is the last argument.
+        let write = format!(
+            "@echo off\r\n:next\r\nif not \"%~2\"==\"\" (shift & goto next)\r\n\
+             >\"%~1\" echo copy\r\n>&2 echo {said}\r\nexit /b 0\r\n"
+        );
+        fs::write(&ffmpeg, write).unwrap();
+        // Of the recording it counts 1000 packets.
+        let probe = format!(
+            "@echo off\r\n:next\r\nif not \"%~2\"==\"\" (shift & goto next)\r\n\
+             set count={copied}\r\nif \"%~x1\"==\".part\" set count=1000\r\n\
+             echo {{\"streams\":[{{\"codec_type\":\"video\",\"nb_read_packets\":\"%count%\",\
+             \"start_time\":\"0\",\"duration\":\"4\"}}]}}\r\n"
+        );
+        fs::write(&ffprobe, probe).unwrap();
+        scripted.tools = Arc::new(tools::VerifiedTools::staged(
+            "yt-dlp".into(),
+            "deno".into(),
+            ffmpeg,
+            ffprobe,
+        ));
+        let request = hls_request();
+        let output = scripted.root.join("channel");
+        let plan = OutputPlan::new(&output, &request, None).unwrap();
+        let recording = plan.workspace.join("recording-001-now-media.mp4.part");
+        fs::write(&recording, "recorded").unwrap();
+        let job = MediaJob {
+            request: &request,
+            output: &output,
+            toolchain: &scripted.tools,
+            control: &TransferControl::default(),
+            network: &NetworkGovernor::new(2),
+            id: "job-1",
+        };
+        let run = LiveRun::new(&MediaInfo::default(), false, &Value::Null, false);
+
+        let outcome = join_recording(&job, &plan, &run, &mut HashSet::new(), &mut None);
+
+        assert_eq!(outcome.is_ok(), joined, "{said}, {copied}: {outcome:?}");
+        assert_eq!(recording.exists(), !joined, "{said}, {copied}");
+    }
+}

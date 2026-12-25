@@ -595,6 +595,8 @@ struct Piece {
     /// How long it is without what is left out at its end.
     seconds: f64,
     cut: bool,
+    /// When its video and its audio end.
+    ends: [f64; 2],
 }
 
 /// Joins the runs of one stream. Returns the file and the times in it at which one run follows
@@ -618,10 +620,16 @@ fn join_runs(
         .sum::<Result<u64>>()?;
     let mut gaps = Vec::new();
     let mut seconds = 0.0;
+    let mut ends = [0.0; 2];
     for piece in &pieces {
         if seconds > 0.0 {
             let at = seconds as u64;
             gaps.push(format!("{}:{:02}:{:02}", at / 3600, at / 60 % 60, at % 60));
+        }
+        for (end, of_piece) in ends.iter_mut().zip(piece.ends) {
+            if of_piece > 0.0 {
+                *end = seconds + of_piece.min(piece.seconds);
+            }
         }
         seconds += piece.seconds;
     }
@@ -653,12 +661,23 @@ fn join_runs(
         let args = live_recording_remux_args(input, &output, container, keep_seconds);
         (output, args)
     };
+    if job.request.kind == DownloadKind::Audio {
+        ends[0] = 0.0;
+    }
     write_recording(job, &args, &output, timeout)?;
+    let written = stream_ends(&recorded_streams(job, &output)?);
+    // Where one run follows another, the time of a few packets can be lost.
+    let allowed = 1.0 + 0.5 * pieces.len() as f64;
+    if ends.iter().zip(written).any(|(end, written)| written + allowed < *end) {
+        fs::remove_file(&output)?;
+        return Err(unwritten_recording("FFmpeg"));
+    }
     Ok(Some((output, gaps)))
 }
 
 /// Copies what one run recorded into one file beside it and deletes the run's own files once that
-/// file is on the disk, so that joining takes no more than the size of the recording once over.
+/// file is on the disk and holds as many packets as they do, so that joining takes no more than the
+/// size of the recording once over.
 /// The files of a run end at different moments (video and audio are recorded apart), and their own
 /// durations are unreliable (fragmented files carry the stream's absolute timestamps), so the copy
 /// is what tells how long the run is.
@@ -699,11 +718,22 @@ fn copy_run(job: &MediaJob, workspace: &Path, joined: &Path, run: &Run) -> Resul
                 &staged,
                 copy_timeout(bytes),
             )?;
+            OpenOptions::new().write(true).open(&staged)?.sync_all()?;
             let streams = recorded_streams(job, &staged)?;
-            if streams.len() < expected {
+            let mut held = [0, 0];
+            for path in &readable {
+                for (sum, packets) in held.iter_mut().zip(packets(job, path)?) {
+                    *sum += packets;
+                }
+            }
+            // Pictures in front of the first keyframe are of no use and are not copied.
+            let short = |(held, copied): (&u64, u64)| copied + (held / 100).max(100) < *held;
+            if streams.len() < expected
+                || held.iter().zip(packets(job, &staged)?).any(short)
+                || (common_seconds(&streams).is_none() && bytes >= EMPTY_RUN_BYTES)
+            {
                 return Err(unwritten_recording("FFmpeg"));
             }
-            OpenOptions::new().write(true).open(&staged)?.sync_all()?;
             let cut = files.iter().any(|(name, _)| is_part(name));
             let end = if cut { CUT_SHORT } else { WHOLE };
             let name = format!("{}{end}", run.stem());
@@ -722,6 +752,7 @@ fn copy_run(job: &MediaJob, workspace: &Path, joined: &Path, run: &Run) -> Resul
         path: copy,
         seconds: if cut { seconds - 1.0 } else { seconds },
         cut,
+        ends: stream_ends(&streams),
     }))
 }
 
@@ -809,7 +840,7 @@ fn recording_audio_args(
     args
 }
 
-/// The audio and video streams of `file`; none where it cannot be read.
+/// The audio and video streams of `file`; none where it holds none.
 fn recorded_streams(job: &MediaJob, file: &Path) -> Result<Vec<Value>> {
     let mut args = ["-v", "error", "-show_streams", "-of", "json"]
         .map(str::to_string)
@@ -822,10 +853,58 @@ fn recorded_streams(job: &MediaJob, file: &Path) -> Result<Vec<Value>> {
         Duration::from_secs(60),
         job.control,
     )?;
+    if let Some(reason) = machine_failure(&result) {
+        return Err(unwritten_recording(&reason));
+    }
     let probe: Value = serde_json::from_slice(&result.stdout).unwrap_or_default();
     let mut streams = probe["streams"].as_array().cloned().unwrap_or_default();
     streams.retain(|stream| matches!(stream["codec_type"].as_str(), Some("audio" | "video")));
+    if streams.is_empty() {
+        read_through(file)?;
+    }
     Ok(streams)
+}
+
+/// How many packets of video and of audio `file` holds, counted by reading all of it.
+fn packets(job: &MediaJob, file: &Path) -> Result<[u64; 2]> {
+    let mut args = ["-v", "error", "-count_packets", "-show_entries"]
+        .map(str::to_string)
+        .to_vec();
+    args.extend(["stream=codec_type,nb_read_packets", "-of", "json"].map(str::to_string));
+    args.push(file.to_string_lossy().into_owned());
+    let timeout = copy_timeout(path_bytes(file)?);
+    let result = run_capture(&job.toolchain.ffprobe, &args, b"", timeout, job.control)?;
+    if !result.status.success() {
+        return Err(unwritten_recording(&bounded_tail(
+            result.stderr.trim(),
+            4096,
+        )));
+    }
+    let probe: Value = serde_json::from_slice(&result.stdout)?;
+    let streams = probe["streams"].as_array().into_iter().flatten();
+    let mut counts = [0, 0];
+    for stream in streams {
+        let kind = match stream["codec_type"].as_str() {
+            Some("video") => 0,
+            Some("audio") => 1,
+            _ => continue,
+        };
+        let count = stream["nb_read_packets"].as_str();
+        counts[kind] += count.and_then(|count| count.parse().ok()).unwrap_or(0);
+    }
+    Ok(counts)
+}
+
+/// When the last video and the last audio stream end, counted from the first packet of all; zero
+/// for a kind that is not there.
+fn stream_ends(streams: &[Value]) -> [f64; 2] {
+    let spans = streams.iter().filter_map(stream_time_span);
+    let start = spans.map(|span| span.0).reduce(f64::min).unwrap_or(0.0);
+    ["video", "audio"].map(|kind| {
+        let of_kind = streams.iter().filter(|stream| stream["codec_type"] == kind);
+        let spans = of_kind.filter_map(stream_time_span);
+        spans.map(|span| span.1 - start).fold(0.0, f64::max)
+    })
 }
 
 /// How long all of `streams` run, from the earliest start to the end of the shortest.
@@ -844,6 +923,8 @@ fn unwritten_recording(reason: &str) -> anyhow::Error {
     ))
 }
 
+/// Runs FFmpeg to write `output`. It ends without an error where an input could not be opened or
+/// read to its end, and only says so.
 fn write_recording(
     job: &MediaJob,
     args: &[String],
@@ -851,7 +932,15 @@ fn write_recording(
     timeout: Duration,
 ) -> Result<()> {
     let written = match run_capture(&job.toolchain.ffmpeg, args, b"", timeout, job.control) {
-        Ok(result) if result.status.success() && path_bytes(output).unwrap_or(0) > 0 => Ok(()),
+        Ok(result) if result.status.success() && path_bytes(output).unwrap_or(0) > 0 => {
+            let unread = |line: &&str| {
+                line.contains("Error during demuxing") || line.contains("Impossible to open")
+            };
+            match result.stderr.lines().rev().find(unread) {
+                Some(line) => Err(unwritten_recording(line.trim())),
+                None => Ok(()),
+            }
+        }
         Ok(result) => Err(unwritten_recording(&bounded_tail(
             result.stderr.trim(),
             4096,
@@ -1168,6 +1257,7 @@ mod tests {
             path: path.into(),
             seconds: 9.5,
             cut,
+            ends: [9.5; 2],
         };
         let list = join_list(&[
             piece(r"\\?\C:\it's\a.mkv", true),
