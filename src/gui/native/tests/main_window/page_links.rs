@@ -1,12 +1,13 @@
 //! The links of a page, from the browser's hand-over to the downloads.
 
+use super::super::dialogs::type_over;
 use super::*;
 use crate::model::{PageLink, PageLinks};
 
 const PAGE: &str = "https://site.example/list";
 
 /// The windows of `window` that list the links of a page.
-unsafe fn link_windows(window: &MainWindow) -> Vec<HWND> {
+pub(super) unsafe fn link_windows(window: &MainWindow) -> Vec<HWND> {
     owned_dialogs(window.hwnd)
         .into_iter()
         .filter(|&hwnd| {
@@ -213,14 +214,17 @@ fn the_folder_rules_place_the_links_until_the_user_chooses_a_folder() {
                 ..Default::default()
             }];
             window.app.update_settings_quiet(settings).unwrap();
-            for (path, typed, folder) in
-                [("/a.zip", None, &ruled), ("/b.zip", Some(&chosen), &chosen)]
-            {
+            let offered = window.app.snapshot().settings.download_dir;
+            for (path, typed, folder) in [
+                ("/a.zip", None, &ruled),
+                ("/b.zip", Some(&chosen), &chosen),
+                ("/c.zip", Some(&offered), &offered),
+            ] {
                 let address = server.url(path);
                 let dialog = hand_over(window, &[(address.as_str(), "")]);
                 mark(dialog, 0, true);
                 if let Some(typed) = typed {
-                    enter(dialog, D_DIR, &typed.to_string_lossy());
+                    type_over(GetDlgItem(dialog, D_DIR), &typed.to_string_lossy());
                 }
                 press(dialog, K_ADD);
                 run_until("the window closes", || IsWindow(dialog) == 0);
@@ -244,11 +248,50 @@ fn a_folder_that_cannot_be_used_leaves_the_window_and_its_choice() {
         enter(dialog, D_DIR, "not\\absolute");
         press(dialog, K_ADD);
         assert!(!can_add(dialog), "the first try is still running");
-        let error = GetDlgItem(dialog, D_ERROR);
-        run_until("the error shows", || !text(error).is_empty());
+        run_until("the first try is over", || can_add(dialog));
+        assert!(!text(GetDlgItem(dialog, D_ERROR)).is_empty());
         assert_eq!(rows(dialog), [("a.zip".to_string(), true)]);
-        assert!(can_add(dialog));
         assert!(window.app.snapshot().jobs.is_empty());
+    });
+}
+
+#[test]
+fn adding_many_links_says_how_far_it_is_and_cancel_stops_it() {
+    in_each_theme(|window| unsafe {
+        let addresses: Vec<String> = (0..300)
+            .map(|index| format!("http://127.0.0.1:9/{index}.bin"))
+            .collect();
+        let links: Vec<(&str, &str)> = addresses.iter().map(|url| (url.as_str(), "")).collect();
+        let dialog = hand_over(window, &links);
+        SetActiveWindow(dialog);
+        mark_all(dialog, true);
+        press(dialog, K_ADD);
+        dialog_timer(&mut *dialog_state(dialog));
+        let line = text(GetDlgItem(dialog, D_ERROR));
+        assert!(
+            line.starts_with("Adding ") && line.contains("300"),
+            "{line:?}"
+        );
+        assert_eq!(
+            GetDlgCtrlID(GetFocus()),
+            D_CANCEL,
+            "the keyboard is on Cancel"
+        );
+        press(dialog, D_CANCEL);
+        assert_eq!(IsWindow(dialog), 0, "Cancel closes the window at once");
+        let added = || window.app.snapshot().jobs.len();
+        let mut count = added();
+        loop {
+            std::thread::sleep(Duration::from_millis(400));
+            if added() == count {
+                break;
+            }
+            count = added();
+        }
+        assert!(
+            count < addresses.len(),
+            "the rest was not added, but {count}"
+        );
     });
 }
 

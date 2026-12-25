@@ -1,0 +1,359 @@
+//! What a window paints while its colours change or while it opens. Each paint is looked at when it
+//! is done and not only at the end, because the screen can show every one of them.
+
+use super::super::dialogs::{foreign_share, picture};
+use super::*;
+use crate::model::{PageLink, PageLinks};
+use std::collections::BTreeSet;
+
+/// What one `WM_PAINT` left of a window.
+struct Paint {
+    window: HWND,
+    class: String,
+    surface: Vec<u32>,
+    /// Whether the screen left the window out at that time.
+    unseen: bool,
+}
+
+thread_local! {
+    static PAINTS: RefCell<Vec<Paint>> = const { RefCell::new(Vec::new()) };
+}
+
+unsafe extern "system" fn note_paint(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code >= 0 {
+        let sent = &*(lparam as *const CWPRETSTRUCT);
+        if sent.message == WM_PAINT {
+            let paint = Paint {
+                window: sent.hwnd,
+                class: window_class(sent.hwnd),
+                surface: surface(sent.hwnd),
+                unseen: cloaked(GetAncestor(sent.hwnd, GA_ROOT)),
+            };
+            PAINTS.with_borrow_mut(|paints| paints.push(paint));
+        }
+    }
+    CallNextHookEx(null_mut(), code, wparam, lparam)
+}
+
+/// Every paint of this thread's windows until `act` returns.
+unsafe fn paints_during(act: impl FnOnce()) -> Vec<Paint> {
+    let hook = SetWindowsHookExW(
+        WH_CALLWNDPROCRET,
+        Some(note_paint),
+        null_mut(),
+        GetCurrentThreadId(),
+    );
+    assert!(!hook.is_null(), "the paints can be watched");
+    PAINTS.take();
+    act();
+    UnhookWindowsHookEx(hook);
+    PAINTS.take()
+}
+
+unsafe fn cloaked(window: HWND) -> bool {
+    let mut state = 0u32;
+    DwmGetWindowAttribute(
+        window,
+        DWMWA_CLOAKED as u32,
+        (&mut state as *mut u32).cast(),
+        size_of::<u32>() as u32,
+    );
+    state != 0
+}
+
+/// What `window` shows where no other control lies on it; the rest is 0.
+unsafe fn surface(window: HWND) -> Vec<u32> {
+    let mut client: RECT = zeroed();
+    GetClientRect(window, &mut client);
+    if client.right <= 0 || client.bottom <= 0 {
+        return Vec::new();
+    }
+    let mut pixels = picture(window);
+    let mut own: RECT = zeroed();
+    GetWindowRect(window, &mut own);
+    let mut cover = |other: HWND, around_counts: bool| {
+        let mut area: RECT = zeroed();
+        GetWindowRect(other, &mut area);
+        let around = area.left <= own.left
+            && area.top <= own.top
+            && area.right >= own.right
+            && area.bottom >= own.bottom;
+        if other == window || IsWindowVisible(other) == 0 || (around && !around_counts) {
+            return;
+        }
+        MapWindowPoints(null_mut(), window, (&mut area as *mut RECT).cast(), 2);
+        let left = area.left.clamp(0, client.right) as usize;
+        let right = area.right.clamp(0, client.right) as usize;
+        for y in area.top.max(0)..area.bottom.min(client.bottom) {
+            let row = (y * client.right) as usize;
+            pixels[row + left..row + right].fill(0);
+        }
+    };
+    let mut child = GetWindow(window, GW_CHILD);
+    while !child.is_null() {
+        cover(child, true);
+        child = GetWindow(child, GW_HWNDNEXT);
+    }
+    if window != GetAncestor(window, GA_ROOT) {
+        let mut sibling = GetWindow(window, GW_HWNDFIRST);
+        while !sibling.is_null() {
+            // A group box lies around its controls, not on them.
+            cover(sibling, false);
+            sibling = GetWindow(sibling, GW_HWNDNEXT);
+        }
+    }
+    pixels
+}
+
+/// The classes of the visible windows, `window` and the controls in it, that still wait to be
+/// painted.
+unsafe fn unpainted(window: HWND) -> Vec<String> {
+    unsafe extern "system" fn collect(hwnd: HWND, found: LPARAM) -> BOOL {
+        if IsWindowVisible(hwnd) != 0 && GetUpdateRect(hwnd, null_mut(), 0) != 0 {
+            (*(found as *mut Vec<String>)).push(window_class(hwnd));
+        }
+        1
+    }
+    let mut found: Vec<String> = Vec::new();
+    let to = &mut found as *mut _ as LPARAM;
+    collect(window, to);
+    EnumChildWindows(window, Some(collect), to);
+    found
+}
+
+/// What the screen could show wrong of the shown `window` while `change` gives it the colours of
+/// a scheme: a part in the colours it had before, or one that is not drawn to the end.
+unsafe fn wrong_frames(
+    window: HWND,
+    dark: bool,
+    change: impl FnOnce(),
+) -> (Vec<Paint>, Vec<String>) {
+    pump_messages();
+    let mut paints = paints_during(change);
+    paints.retain(|paint| GetAncestor(paint.window, GA_ROOT) == window);
+    let shown = picture(window);
+    pump_messages();
+    let mut wrong = Vec::new();
+    for paint in &paints {
+        let finished = surface(paint.window);
+        let open = paint
+            .surface
+            .iter()
+            .zip(&finished)
+            .filter(|(then, now)| then != now)
+            .count();
+        // A caret can blink meanwhile.
+        if paint.surface.len() != finished.len() || open * 20 > finished.len() {
+            wrong.push(format!(
+                "{} is painted with {open} of {} pixels still to change",
+                paint.class,
+                finished.len()
+            ));
+        }
+    }
+    let foreign = foreign_share(&shown, dark);
+    if foreign >= 15.0 {
+        wrong.push(format!(
+            "{foreign:.0} % of the window has the colours of the other scheme"
+        ));
+    }
+    (paints, wrong)
+}
+
+/// Tells `window` that Windows is dark or light now.
+unsafe fn windows_turns(window: HWND, dark: bool) {
+    set_apps_use_light_theme(Some(!dark as u32));
+    let area = wide("ImmersiveColorSet");
+    SendMessageW(window, WM_SETTINGCHANGE, 0, area.as_ptr() as LPARAM);
+}
+
+/// Everything that is wrong while the shown `window` follows Windows to dark and back to light:
+/// each change has to paint every part once and at once, and a message that changes nothing, of
+/// which Windows sends several, has to paint nothing.
+unsafe fn faults_of_following(window: HWND) -> Vec<String> {
+    let mut faults = Vec::new();
+    for dark in [true, false] {
+        let turn = if dark { "to dark" } else { "to light" };
+        let mut left = Vec::new();
+        let (paints, wrong) = wrong_frames(window, dark, || {
+            windows_turns(window, dark);
+            left = unpainted(window);
+        });
+        faults.extend(wrong.into_iter().map(|fault| format!("{turn}: {fault}")));
+        if !paints.iter().any(|paint| paint.window == window) {
+            faults.push(format!("{turn}: the window is not painted at once"));
+        }
+        if !left.is_empty() {
+            faults.push(format!("{turn}: {left:?} are left to paint"));
+        }
+        let mut painted = BTreeSet::new();
+        for paint in &paints {
+            if !painted.insert(paint.window as usize) {
+                faults.push(format!("{turn}: {} is painted twice", paint.class));
+            }
+        }
+        let again = paints_during(|| windows_turns(window, dark));
+        let again: Vec<String> = again
+            .into_iter()
+            .map(|paint| paint.class)
+            .chain(unpainted(window))
+            .collect();
+        if !again.is_empty() {
+            faults.push(format!("{turn}, told again: {again:?} are painted"));
+        }
+    }
+    faults
+}
+
+fn set_mode(app: &App, mode: ColorMode) {
+    let mut settings = app.snapshot().settings;
+    settings.set_color_mode(mode);
+    app.update_settings_quiet(settings).unwrap();
+}
+
+fn follow_windows(app: &App) {
+    set_mode(app, ColorMode::System);
+}
+
+/// Opens the window that lists the links of a page, long enough to fill its list.
+unsafe fn open_links(window: &MainWindow) -> HWND {
+    let page = PageLinks {
+        page_url: "https://site.example/list".into(),
+        links: (0..60)
+            .map(|index| PageLink {
+                url: format!("https://files.example/{index}.zip"),
+                label: format!("File {index}"),
+            })
+            .collect(),
+        truncated: false,
+    };
+    show_page_links(window.hwnd, window.app.clone(), page, None);
+    let [links] = page_links::link_windows(window)[..] else {
+        panic!("one window opens")
+    };
+    links
+}
+
+unsafe fn list_downloads(window: &MainWindow) {
+    window.show_jobs(
+        (0..30)
+            .map(|index| sample_job(&format!("file-{index}.zip"), JobState::Queued))
+            .collect(),
+    );
+}
+
+#[test]
+fn the_main_window_changes_its_colours_in_one_paint() {
+    for in_modern in [false, true] {
+        on_main_window(in_modern, follow_windows, |window| unsafe {
+            list_downloads(window);
+            let faults = faults_of_following(window.hwnd);
+            assert!(faults.is_empty(), "modern {in_modern}: {faults:#?}");
+        });
+    }
+}
+
+#[test]
+fn the_window_of_a_page_s_links_changes_its_colours_in_one_paint() {
+    for in_modern in [false, true] {
+        on_main_window(in_modern, follow_windows, |window| unsafe {
+            let faults = faults_of_following(open_links(window));
+            assert!(faults.is_empty(), "modern {in_modern}: {faults:#?}");
+        });
+    }
+}
+
+#[test]
+fn an_alert_changes_its_colours_in_one_paint() {
+    for in_modern in [false, true] {
+        on_main_window(in_modern, follow_windows, |window| unsafe {
+            let faults = Rc::new(RefCell::new(None));
+            let found = faults.clone();
+            when_shown(CLASS_ALERT, move |alert| {
+                found.replace(Some(faults_of_following(alert)));
+                SendMessageW(alert, WM_COMMAND, IDOK as usize, 0);
+            });
+            run_alert(window.hwnd, "A message", "Title", MB_OK);
+            let faults = faults.take().expect("the alert is shown");
+            assert!(faults.is_empty(), "modern {in_modern}: {faults:#?}");
+        });
+    }
+}
+
+#[test]
+fn settings_opens_unseen_and_changes_its_colours_in_one_paint() {
+    for in_modern in [false, true] {
+        let body = || unsafe {
+            set_modern(in_modern);
+            let kind = |app: &App| {
+                let settings = app.snapshot().settings;
+                DialogKind::Settings(Box::new(settings_fields(settings)))
+            };
+            let height = settings_logical_height(in_modern, false) + SETTINGS_FRAME;
+            let dialog = HiddenDialog::seeded_by(kind, settings_width(), height, |app| {
+                let mut settings = app.snapshot().settings;
+                settings.ui_mode = UiMode::Advanced.as_str().into();
+                app.update_settings_quiet(settings).unwrap();
+                follow_windows(app);
+            });
+            let window = dialog.hwnd;
+            let opening = paints_during(|| show_painted(window));
+            assert!(
+                opening.iter().any(|paint| paint.window == window),
+                "modern {in_modern}: the window is painted before it is seen"
+            );
+            let seen: Vec<&str> = opening
+                .iter()
+                .filter(|paint| !paint.unseen)
+                .map(|paint| paint.class.as_str())
+                .collect();
+            assert!(
+                seen.is_empty(),
+                "modern {in_modern}: seen while it is painted: {seen:?}"
+            );
+            assert!(!cloaked(window), "modern {in_modern}: it is seen then");
+            let left = unpainted(window);
+            assert!(left.is_empty(), "modern {in_modern}: left out: {left:?}");
+
+            let faults = faults_of_following(window);
+            assert!(faults.is_empty(), "modern {in_modern}: {faults:#?}");
+        };
+        on_private_desktop(|| with_common_controls_6(body));
+    }
+}
+
+#[test]
+fn a_colour_mode_chosen_in_settings_shows_no_wrong_frame() {
+    for in_modern in [false, true] {
+        on_main_window(
+            in_modern,
+            |app| set_mode(app, ColorMode::Light),
+            |window| unsafe {
+                list_downloads(window);
+                let links = open_links(window);
+                for mode in [ColorMode::Dark, ColorMode::Light] {
+                    let dark = mode == ColorMode::Dark;
+                    set_mode(&window.app, mode);
+                    let (_, wrong) = wrong_frames(links, dark, || {
+                        dialog_timer(&mut *dialog_state(links));
+                    });
+                    assert!(
+                        wrong.is_empty(),
+                        "modern {in_modern}, dark {dark}, links: {wrong:#?}"
+                    );
+                }
+                DestroyWindow(links);
+                for mode in [ColorMode::Dark, ColorMode::Light] {
+                    let dark = mode == ColorMode::Dark;
+                    set_mode(&window.app, mode);
+                    let raw = window.raw;
+                    let (_, wrong) = wrong_frames(window.hwnd, dark, || refresh(&mut *raw, false));
+                    assert!(
+                        wrong.is_empty(),
+                        "modern {in_modern}, dark {dark}, main window: {wrong:#?}"
+                    );
+                }
+            },
+        );
+    }
+}
