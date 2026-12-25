@@ -3147,6 +3147,28 @@ fn a_recording_is_as_long_as_its_longest_stream() {
     assert!(video >= 76.0 && audio >= 76.0, "{video} s and {audio} s");
 }
 
+/// The first run is filled up to a constant rate, and larger than the longer one after it.
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn the_longest_run_from_the_beginning_is_published_and_not_the_largest() {
+    let fixture = muxed_fixture();
+    let filled = ["-c", "copy", "-muxrate", "8M", "-f", "mpegts"];
+    let short = converted(&fixture, &recorded_segments(&fixture, 0..5), &filled);
+    let long = recorded_segments(&fixture, 0..15);
+    assert!(short.len() > long.len() * 2);
+
+    let result = publish_recorded(
+        &fixture,
+        &[
+            ("recording-001-start-media.mp4.part", &short),
+            ("recording-002-start-media.mp4.part", &long),
+        ],
+    );
+
+    let seconds = fixture.stream_seconds(&result.path, "video");
+    assert!((28.0..31.0).contains(&seconds), "{seconds} s");
+}
+
 /// The sound broke off within its first second.
 #[test]
 #[ignore = "needs the installed media tools; run explicitly"]

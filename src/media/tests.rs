@@ -6592,6 +6592,99 @@ fn a_recording_is_deleted_only_for_a_copy_that_holds_all_of_it() {
     }
 }
 
+/// A job of scripted tools with the runs `recorded` in its work folder, whose files are joined.
+fn join_scripted(
+    scripted: &ScriptedTools,
+    last: &LiveRun,
+    recorded: &[(&str, usize)],
+) -> (Result<Recording>, HashSet<PathBuf>, PathBuf) {
+    let request = hls_request();
+    let output = scripted.root.join("channel");
+    let plan = OutputPlan::new(&output, &request, None).unwrap();
+    for (name, bytes) in recorded {
+        fs::write(plan.workspace.join(name), vec![0; *bytes]).unwrap();
+    }
+    let job = MediaJob {
+        request: &request,
+        output: &output,
+        toolchain: &scripted.tools,
+        control: &TransferControl::default(),
+        network: &NetworkGovernor::new(2),
+        id: "job-1",
+    };
+    let mut files = HashSet::new();
+    let joined = join_recording(&job, &plan, last, &mut files, &mut None);
+    (joined, files, plan.workspace)
+}
+
+/// FFmpeg copies no picture in front of the first keyframe, and nothing can show those.
+#[test]
+fn a_copy_of_a_recording_lacks_only_the_pictures_in_front_of_the_first_keyframe() {
+    for (kind, copied, opening, whole) in [
+        ("video", "1000", 0, true),
+        ("video", "979", 21, true),
+        ("video", "950", 0, false),
+        ("video", "950", 21, false),
+        ("video", "999", 21, false),
+        // No keyframe follows.
+        ("video", "0", 1000, false),
+        ("audio", "950", 0, false),
+        ("audio", "999", 0, false),
+    ] {
+        let scripted = scripted_recorder("nothing of note", copied);
+        let keyframe = if opening < 1000 { "K__\r\n" } else { "" };
+        let flags = "___\r\n".repeat(opening) + keyframe;
+        fs::write(scripted.root.join("flags.txt"), flags).unwrap();
+        let ffprobe = scripted.root.join("ffprobe.cmd");
+        let script = fs::read_to_string(&ffprobe).unwrap();
+        let script = script
+            .replace("\"video\"", &format!("\"{kind}\""))
+            .replacen(
+                "@echo off\r\n",
+                "@echo off\r\necho %* | findstr read_intervals > nul && \
+                 (type \"%~dp0flags.txt\" & exit /b 0)\r\n",
+                1,
+            );
+        fs::write(&ffprobe, script).unwrap();
+        let run = LiveRun::new(&MediaInfo::default(), false, &Value::Null, false);
+        let recording = "recording-001-now-media.mp4.part";
+
+        let (joined, files, workspace) = join_scripted(&scripted, &run, &[(recording, 8)]);
+
+        let case = format!("{kind}: {copied} copied, {opening} in front of the keyframe");
+        joined.unwrap_or_else(|error| panic!("{case}: {error:#}"));
+        let file = files.iter().next().unwrap();
+        let end = if whole { "mp4" } else { "part" };
+        assert_eq!(file.extension(), Some(std::ffi::OsStr::new(end)), "{case}");
+        assert_eq!(workspace.join(recording).exists(), !whole, "{case}");
+    }
+}
+
+/// The run of 90 seconds has the better quality.
+#[test]
+fn the_longest_run_from_the_beginning_is_kept_and_not_the_largest() {
+    let scripted = scripted_recorder("nothing of note", "1000");
+    let ffmpeg = scripted.root.join("ffmpeg.cmd");
+    let script = fs::read_to_string(&ffmpeg).unwrap();
+    let measured = "@echo off\r\necho %* | findstr progress > nul && (\r\n\
+                    echo %* | findstr recording-001 > nul && (echo out_time_us=90000000) \
+                    || (echo out_time_us=100000000)\r\nexit /b 0\r\n)\r\n";
+    fs::write(&ffmpeg, script.replacen("@echo off\r\n", measured, 1)).unwrap();
+    let run = LiveRun::new(&MediaInfo::default(), true, &Value::Null, false);
+    let runs = [
+        ("recording-001-start-media.mp4.part", 9_000),
+        ("recording-002-start-media.mp4.part", 1_000),
+    ];
+
+    let (joined, files, workspace) = join_scripted(&scripted, &run, &runs);
+
+    joined.unwrap_or_else(|error| panic!("{error:#}"));
+    assert_eq!(files.len(), 1);
+    // What the finished file is made of is deleted.
+    let left = runs.map(|(name, _)| workspace.join(name).exists());
+    assert_eq!(left, [true, false]);
+}
+
 /// The run breaks off, and the stream is over when the source is asked again. A run from the
 /// beginning that has everything ends by itself, so this one lacks the end.
 #[test]
