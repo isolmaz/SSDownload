@@ -117,13 +117,15 @@ test("Firefox shared files are byte-identical to the Chromium copies", () => {
 
 // The packaging script needs Windows PowerShell and, for the sync check, Python.
 const canPackage = process.platform === "win32" && /^Python 3\./.test(spawnSync("python", ["--version"], { encoding: "utf8" }).stdout ?? "");
+// PowerShell 7 hands its own module path to its children, where Windows PowerShell finds modules it cannot load.
+const windowsPowerShellEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toLowerCase() !== "psmodulepath"));
 test("a stale Firefox copy is not packaged", { skip: !canPackage }, () => {
   const copy = fs.mkdtempSync(path.join(os.tmpdir(), "ssdownload-package-"));
   try {
     fs.mkdirSync(path.join(copy, "scripts"));
     for (const name of ["Cargo.toml", "scripts/package-firefox.ps1", "scripts/sync-firefox-extension.py"]) fs.copyFileSync(path.join(repoRoot, name), path.join(copy, name));
     fs.cpSync(path.join(repoRoot, "browser"), path.join(copy, "browser"), { recursive: true });
-    const run = () => spawnSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(copy, "scripts", "package-firefox.ps1"), "-OutputDirectory", "out"], { encoding: "utf8" });
+    const run = () => spawnSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(copy, "scripts", "package-firefox.ps1"), "-OutputDirectory", "out"], { encoding: "utf8", env: windowsPowerShellEnv });
     const packages = () => fs.existsSync(path.join(copy, "out")) ? fs.readdirSync(path.join(copy, "out")) : [];
 
     fs.appendFileSync(path.join(copy, "browser", "chromium", "popup.js"), "// changed\n");
@@ -373,7 +375,7 @@ test("Firefox popup reads the worker reply through the promise API", async () =>
     Object,
     Array,
     String,
-    setTimeout,
+    setTimeout: () => 0,
     clearTimeout
   });
   vm.runInContext(

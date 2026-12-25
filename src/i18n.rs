@@ -101,8 +101,8 @@ pub const LANGUAGES: [LanguageInfo; 10] = [
         name: "Română",
         primary: 0x18,
     },
-    // Windows' 0x04 primary identifier covers every Chinese script: 0x0804 is Simplified,
-    // 0x0404 is Traditional, which the app does not offer, so both start in Simplified.
+    // Windows' 0x04 primary identifier covers every Chinese script; `language_of_langid` keeps
+    // Traditional, which the app does not offer, apart.
     LanguageInfo {
         language: Language::Chinese,
         code: "zh",
@@ -335,9 +335,13 @@ pub use crate::ui_templates;
 
 /// The `ui_language` value for a Windows language ID: the language whose primary identifier
 /// it carries in its low ten bits, English for one the app does not offer. Traditional Chinese
-/// (0x0404) carries the same 0x04 primary as Simplified (0x0804), so it selects Simplified
-/// too: the app offers no Traditional interface.
+/// shares its primary identifier with Simplified and gets English instead of the wrong script,
+/// as in the browser extension.
 fn language_of_langid(langid: u16) -> &'static str {
+    // Taiwan, Hong Kong, Macao and the script without a region.
+    if matches!(langid, 0x0404 | 0x0c04 | 0x1404 | 0x7c04) {
+        return "en";
+    }
     LANGUAGES
         .iter()
         .find(|info| info.primary == langid & 0x3ff)
@@ -392,13 +396,10 @@ mod tests {
         assert_eq!(language_of_langid(0x0421), "id");
         assert_eq!(language_of_langid(0x0418), "ro");
         assert_eq!(language_of_langid(0x0804), "zh");
-        // Traditional Chinese (0x0404) carries the same 0x04 primary identifier as Simplified,
-        // so it selects Simplified as well: the app offers no Traditional interface.
-        assert_eq!(
-            language_of_langid(0x0404),
-            "zh",
-            "Traditional gets Simplified"
-        );
+        assert_eq!(language_of_langid(0x1004), "zh", "Singapore is Simplified");
+        for traditional in [0x0404, 0x0c04, 0x1404, 0x7c04] {
+            assert_eq!(language_of_langid(traditional), "en", "{traditional:#06x}");
+        }
         assert_eq!(
             language_of_langid(0x082c),
             "en",
