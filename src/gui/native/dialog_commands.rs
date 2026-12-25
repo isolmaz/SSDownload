@@ -1958,7 +1958,7 @@ pub(super) unsafe fn collect_settings(
     }
     let (proxy, saved) = (&value.proxy, &f.value.proxy);
     let dropped = proxy.password.is_empty() && !saved.password.is_empty();
-    if dropped && !proxy.username.is_empty() && proxy.mode == "manual" {
+    if dropped && !proxy.username.is_empty() && !proxy.url.is_empty() {
         let error = crate::i18n::ui(
             "Proxy adresi veya kullanıcı adı değişti; parolasını da girin.",
             "The proxy address or user name has changed; enter its password too.",

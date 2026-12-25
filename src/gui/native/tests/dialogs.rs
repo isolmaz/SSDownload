@@ -474,6 +474,11 @@ fn a_saved_proxy_password_stays_only_with_its_address_and_user_name() {
             assert_eq!(password(url, user, ""), Err(f.proxy_pass), "{url} {user}");
         }
         assert_eq!(password(&saved.url, "", ""), Ok(String::new()));
+        // The address stays for later while no proxy is used, and so does the rule.
+        combo_select(f.proxy_mode, 1);
+        assert_eq!(password(&saved.url, "you", ""), Err(f.proxy_pass));
+        assert_eq!(password(&saved.url, "me", ""), Ok(saved.password.clone()));
+        combo_select(f.proxy_mode, 2);
         let typed = password("http://b.example:8080", "me", "other").unwrap();
         assert_eq!(crate::secure::unseal(&typed).unwrap(), "other");
     });
