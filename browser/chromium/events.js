@@ -71,7 +71,9 @@
     const trimmed = word.replace(/^[("'[]+/, "").replace(/[)"'\],;.]+$/, "");
     if (/^https?:\/\//i.test(trimmed)) {
       try {
-        return new URL(trimmed).hostname;
+        // It stays an address, which the desktop recognises when its log keeps no host names.
+        const { protocol, hostname } = new URL(trimmed);
+        return `${protocol}//${hostname}`;
       } catch (_) {
         return "[url]";
       }
