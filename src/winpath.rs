@@ -6,7 +6,20 @@
 //! and an unprefixed buffer then fails with `ERROR_PATH_NOT_FOUND` even though
 //! the file is reachable through Rust's own APIs.
 
-use std::{ffi::OsStr, path::Path};
+use std::{
+    ffi::OsStr,
+    path::{Path, PathBuf},
+};
+
+/// The final path of an existing `path`, with every link in it followed. Windows has none for a
+/// volume the mount manager does not know, such as some RAM disks; there it is the absolute
+/// path.
+pub(crate) fn resolved(path: &Path) -> std::io::Result<PathBuf> {
+    path.canonicalize().or_else(|error| match path.metadata() {
+        Err(missing) if missing.kind() == std::io::ErrorKind::NotFound => Err(error),
+        _ => std::path::absolute(path),
+    })
+}
 
 /// NUL-terminated UTF-16 buffer for a Win32 path parameter.
 ///

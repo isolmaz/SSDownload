@@ -394,7 +394,6 @@
   "Invalid executable path": "无效的可执行文件路径",
   "Invalid file name": "无效的文件名",
   "Invalid folder rule ID or host name.": "无效的文件夹规则 ID 或主机名。",
-  "Invalid folder rule host name": "无效的文件夹规则主机名",
   "Invalid job ID": "无效的任务 ID",
   "Invalid local message: {error}": "无效的本地消息：{error}",
   "Invalid or excessively long URL": "URL 无效或过长",
@@ -1799,5 +1798,8 @@
   "{v}, video only": "{v}，仅视频",
   "No connection: downloads are waiting for it to come back": "无网络连接：下载正在等待连接恢复",
   "Not enough space on the destination disk: {0} MiB needed, {1} MiB free, and running downloads will use {2} MiB of it. Free some space or let them finish, then resume.": "目标磁盘空间不足：需要 {0} MiB，可用 {1} MiB，其中 {2} MiB 将由正在进行的下载使用。请释放空间或等待它们完成后再继续。",
-  "The download database was damaged; the records that could be read were kept and the damaged file was saved as {0}. Check the list and the settings.": "下载数据库已损坏；能够读取的记录已保留，损坏的文件已保存为 {0}。请检查列表和设置。"
+  "The download database was damaged; the records that could be read were kept and the damaged file was saved as {0}. Check the list and the settings.": "下载数据库已损坏；能够读取的记录已保留，损坏的文件已保存为 {0}。请检查列表和设置。",
+  "The Windows proxy setting names no HTTP proxy that can be used": "Windows 代理设置中没有可用的 HTTP 代理",
+  "A batch pattern can hold at most {limit} ranges. Write square brackets that belong to a file name as %5B and %5D.": "批量模式最多可包含 {limit} 个范围。属于文件名的方括号请写成 %5B 和 %5D。",
+  "The password of these site logins could not be decrypted: {hosts}. Enter it again under Site logins.": "无法解密以下网站登录的密码：{hosts}。请在网站登录中重新输入。"
 }

@@ -484,7 +484,9 @@ impl Engine {
             repair_settings(&mut settings, &paths);
             store.save_settings(&settings)?;
         }
-        crate::proxy::configure_site_logins(&settings.site_logins);
+        store
+            .warnings
+            .extend(crate::proxy::configure_site_logins(&settings.site_logins));
         if let Err(error) = crate::proxy::configure(&settings.proxy) {
             store.warnings.push(crate::i18n::ui_format!(
                 "Proxy ayarı uygulanamadı, doğrudan bağlanılıyor: {error:#}",
@@ -2033,7 +2035,9 @@ impl Actor {
         }
         self.network.set_per_host_limit(settings.per_host_limit);
         self.network_limit_pending = self.network.per_host_limit_pending();
-        crate::proxy::configure_site_logins(&settings.site_logins);
+        if let Some(warning) = crate::proxy::configure_site_logins(&settings.site_logins) {
+            self.warning = Some(warning);
+        }
         self.settings = settings;
         self.rebalance_speed_limits();
         self.publish();
@@ -3371,11 +3375,11 @@ impl Actor {
             "İş çalışma klasörü eksik",
             "The job work folder is missing",
         ))?;
-        let canonical_work = std::fs::canonicalize(work).context(crate::i18n::ui(
+        let canonical_work = crate::winpath::resolved(work).context(crate::i18n::ui(
             "İş çalışma klasörü bulunamadı",
             "The job work folder was not found",
         ))?;
-        let canonical_path = std::fs::canonicalize(&path).context(crate::i18n::ui(
+        let canonical_path = crate::winpath::resolved(&path).context(crate::i18n::ui(
             "Tarayıcı aktarım dosyası bulunamadı",
             "The browser transfer file was not found",
         ))?;
@@ -4839,7 +4843,7 @@ impl Actor {
         let occupied = |path: &Path| {
             queued.contains(&path.to_string_lossy().to_lowercase())
                 || transfer::has_artifacts(path)
-                || crate::recovery::claim_path(path).exists()
+                || crate::recovery::is_claimed(path)
         };
         if !occupied(desired) {
             return desired.to_path_buf();
@@ -5111,12 +5115,12 @@ fn queue_completed_successfully(jobs: &BTreeMap<String, Job>, queue_id: &str) ->
 }
 
 fn matching_folder(rules: &[FolderRule], url: &Url, kind: DownloadKind) -> Option<PathBuf> {
-    let host = url.host_str()?.trim_end_matches('.').to_ascii_lowercase();
+    let host = crate::network::canonical_host(url).ok()?;
     rules
         .iter()
         .filter(|rule| rule.enabled)
         .filter_map(|rule| {
-            let rule_host = rule.host.trim().trim_end_matches('.').to_ascii_lowercase();
+            let rule_host = crate::network::canonical_host_name(&rule.host)?;
             let exact = host == rule_host;
             let subdomain = rule.include_subdomains
                 && host

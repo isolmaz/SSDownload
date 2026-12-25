@@ -4,13 +4,17 @@ use base64::{engine::general_purpose::STANDARD, Engine as _};
 use curl::easy::Easy;
 use std::{
     collections::HashMap,
-    ffi::c_void,
+    ffi::{c_void, CStr},
     io::{self, Read, Write},
-    net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream},
-    os::{raw::c_int, windows::io::AsRawSocket},
+    mem::size_of,
+    net::{IpAddr, Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream},
+    os::{
+        raw::{c_char, c_int},
+        windows::io::{AsRawSocket, FromRawSocket},
+    },
     process::Command,
     sync::{
-        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicPtr, AtomicU64, AtomicUsize, Ordering},
         Arc, Condvar, Mutex,
     },
     thread::{self, JoinHandle},
@@ -20,9 +24,11 @@ use url::{Host, Url};
 use uuid::Uuid;
 use windows_sys::Win32::Networking::WinSock::{
     closesocket, connect, getsockopt, ioctlsocket, socket, WSAGetLastError, WSAPoll,
-    WSASetLastError, AF_INET, AF_INET6, FIONBIO, INVALID_SOCKET, POLLERR, POLLHUP, POLLNVAL,
-    POLLOUT, POLLRDNORM, SOCK_STREAM, SOL_SOCKET, SO_ERROR, WSAEALREADY, WSAECANCELLED,
-    WSAEINPROGRESS, WSAEINVAL, WSAEISCONN, WSAETIMEDOUT, WSAEWOULDBLOCK, WSAPOLLFD,
+    WSASetLastError, WSASocketW, AF_INET, AF_INET6, FIONBIO, IN6_ADDR, IN6_ADDR_0, INVALID_SOCKET,
+    IN_ADDR, IN_ADDR_0, POLLERR, POLLHUP, POLLNVAL, POLLOUT, POLLRDNORM, SOCKADDR, SOCKADDR_IN,
+    SOCKADDR_IN6, SOCKADDR_IN6_0, SOCKADDR_INET, SOCKET, SOCK_STREAM, SOL_SOCKET, SO_ERROR,
+    WSAEALREADY, WSAECANCELLED, WSAEINPROGRESS, WSAEINVAL, WSAEISCONN, WSAETIMEDOUT,
+    WSAEWOULDBLOCK, WSAPOLLFD, WSA_FLAG_NO_HANDLE_INHERIT, WSA_FLAG_OVERLAPPED,
 };
 
 pub(crate) const GLOBAL_CONNECTION_BUDGET: usize = 32;
@@ -52,6 +58,12 @@ const ACQUIRE_POLL: Duration = Duration::from_millis(50);
 /// second later.
 const REFUSAL_WAITS_FOR: Duration = Duration::from_secs(2);
 const DEFAULT_CURL_CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+/// The most one address of a host gets to connect while others are left to try: long enough for
+/// Windows to repeat a request that was lost, short enough that a dead address costs little.
+const ADDRESS_SHARE: Duration = Duration::from_secs(3);
+/// How much unused speed limit the tunnels of a proxy may catch up on, in seconds. A tunnel that
+/// waits wakes up some milliseconds late, and without this each delay would be lost speed.
+const PACING_CREDIT: f64 = 0.1;
 const PROXY_HEAD_LIMIT: usize = 16 * 1024;
 const PROXY_CLIENT_LIMIT: usize = 64;
 const PROXY_CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
@@ -429,14 +441,21 @@ impl NetworkGovernor {
             control.clone(),
             Some(first_socket),
         )?;
-        crate::proxy::current().apply(&mut easy, Some(&host), false);
+        crate::proxy::current().apply(&mut easy, &host, false);
         Ok(easy)
     }
 
-    /// Automatic curl redirects have no safe hostname hand-off point before the
-    /// next socket callback. A wildcard slot conservatively counts against every
-    /// currently known host, so an undisclosed redirect cannot bypass a host cap.
-    pub(crate) fn wildcard_easy(&self, control: &TransferControl) -> Result<GovernedEasy> {
+    /// A handle for `url` that follows redirects on its own. Automatic curl redirects
+    /// have no safe hostname hand-off point before the next socket callback. A wildcard
+    /// slot conservatively counts against every currently known host, so an undisclosed
+    /// redirect cannot bypass a host cap.
+    pub(crate) fn wildcard_easy(
+        &self,
+        url: &str,
+        control: &TransferControl,
+    ) -> Result<GovernedEasy> {
+        let url = Url::parse(url).context(crate::i18n::ui("URL geçersiz", "The URL is invalid"))?;
+        let host = canonical_host(&url)?;
         let first_socket = self.acquire_wildcard(control)?;
         let mut easy = GovernedEasy::new(
             self.clone(),
@@ -444,7 +463,7 @@ impl NetworkGovernor {
             control.clone(),
             Some(first_socket),
         )?;
-        crate::proxy::current().apply(&mut easy, None, false);
+        crate::proxy::current().apply_with_redirects(&mut easy, &host);
         Ok(easy)
     }
 
@@ -453,7 +472,7 @@ impl NetworkGovernor {
         let reservation = self.reserve_ftp(host.clone(), control)?;
         let mut easy = GovernedEasy::new(self.clone(), CurlScope::Ftp, control.clone(), None)
             .map(|easy| easy.with_ftp_reservation(reservation))?;
-        crate::proxy::current().apply(&mut easy, Some(&host), true);
+        crate::proxy::current().apply(&mut easy, &host, true);
         Ok(easy)
     }
 
@@ -614,10 +633,19 @@ impl SocketEntry {
     }
 }
 
+/// The addresses libcurl has tried for one connection.
+struct ConnectRound {
+    started: Instant,
+    tried: Vec<IpAddr>,
+}
+
 struct CurlSocketState {
     governor: NetworkGovernor,
     scope: CurlScope,
     control: TransferControl,
+    /// The handle the callbacks belong to; it calls them, so it is alive in each of them.
+    handle: AtomicPtr<curl_sys::CURL>,
+    round: Mutex<ConnectRound>,
     connect_timeout_ms: AtomicU64,
     /// The latest connection attempt of the pre-connect callback ran out of `connect_timeout_ms`.
     /// libcurl is only handed a socket it could not get then, and reports that it could not
@@ -655,6 +683,11 @@ impl GovernedEasy {
             governor,
             scope,
             control,
+            handle: AtomicPtr::new(std::ptr::null_mut()),
+            round: Mutex::new(ConnectRound {
+                started: Instant::now(),
+                tried: Vec::new(),
+            }),
             connect_timeout_ms: AtomicU64::new(DEFAULT_CURL_CONNECT_TIMEOUT.as_millis() as u64),
             connect_timed_out: AtomicBool::new(false),
             primed: Mutex::new(first_socket),
@@ -761,6 +794,7 @@ impl Drop for GovernedEasy {
 
 impl CurlSocketCallbacks {
     fn install(&self, easy: &mut Easy) -> Result<()> {
+        self.state.handle.store(easy.raw(), Ordering::Release);
         let data = Arc::as_ptr(&self.state) as *mut c_void;
         let open: curl_sys::curl_opensocket_callback = curl_open_socket;
         let close: CloseSocketCallback = curl_close_socket;
@@ -1012,82 +1046,86 @@ impl CurlSocketState {
         socket: curl_sys::curl_socket_t,
         address: *const curl_sys::curl_sockaddr,
     ) -> std::result::Result<(), c_int> {
-        let mut nonblocking = 1u32;
-        if ioctlsocket(socket as _, FIONBIO, &mut nonblocking) != 0 {
-            return Err(WSAGetLastError());
-        }
-        let address = &*address;
-        if address.addrlen > i32::MAX as u32 {
+        let length = (*address).addrlen;
+        if length > i32::MAX as u32 {
             return Err(WSAEINVAL);
         }
-        if connect(
-            socket as _,
-            std::ptr::addr_of!(address.addr).cast(),
-            address.addrlen as i32,
-        ) == 0
-        {
-            return Ok(());
-        }
-        let error = WSAGetLastError();
-        if error == WSAEISCONN {
-            return Ok(());
-        }
-        if !matches!(error, WSAEWOULDBLOCK | WSAEINPROGRESS | WSAEALREADY) {
-            return Err(error);
-        }
+        let name = std::ptr::addr_of!((*address).addr).cast::<SOCKADDR>();
+        let current = ip_address(name, (*address).family);
+        let limit = Duration::from_millis(self.connect_timeout_ms.load(Ordering::Acquire));
+        let left = {
+            let mut round = self.lock_round();
+            if round.tried.contains(&current) || round.started.elapsed() >= limit {
+                round.tried.clear();
+            }
+            if round.tried.is_empty() {
+                round.started = Instant::now();
+            }
+            round.tried.push(current);
+            limit.saturating_sub(round.started.elapsed())
+        };
+        // libcurl gives up the whole connection at `limit`, so an address that does not answer
+        // leaves some of it to the next one. Whether there is one is only looked up for an
+        // address that has used its share.
+        let share = address_share(left);
+        let mut asked = false;
+        let out_of_time = |spent: Duration| {
+            if spent >= left {
+                return true;
+            }
+            if asked || spent < share {
+                return false;
+            }
+            asked = true;
+            self.another_address_left(current)
+        };
+        let stop = || self.control.stop_requested();
+        connect_in_steps(socket as _, name, length as i32, &stop, out_of_time)?;
+        self.lock_round().tried.clear();
+        Ok(())
+    }
 
-        let timeout = Duration::from_millis(self.connect_timeout_ms.load(Ordering::Acquire));
-        let started = std::time::Instant::now();
-        loop {
-            if self.control.stop_requested() {
-                return Err(WSAECANCELLED);
+    /// Whether libcurl has an address to try after `current`. It does not tell, so the name is
+    /// looked up again, which Windows answers from its cache. The connection leads to the proxy
+    /// or to the host itself: the one of them that has the address `current`.
+    fn another_address_left(&self, current: IpAddr) -> bool {
+        let stop = || self.control.stop_requested();
+        let proxy = crate::proxy::current();
+        let host = self.requested_host();
+        for peer in [proxy.server(), host.as_deref()].into_iter().flatten() {
+            let found = crate::proxy::lookup(peer, 0, &stop).unwrap_or_default();
+            if found.iter().any(|address| address.ip() == current) {
+                let round = self.lock_round();
+                return found
+                    .iter()
+                    .any(|address| !round.tried.contains(&address.ip()));
             }
-            let elapsed = started.elapsed();
-            if elapsed >= timeout {
-                return Err(WSAETIMEDOUT);
-            }
-            let wait = timeout
-                .saturating_sub(elapsed)
-                .min(ACQUIRE_POLL)
-                .as_millis()
-                .max(1)
-                .min(i32::MAX as u128) as i32;
-            let mut poll = WSAPOLLFD {
-                fd: socket as _,
-                events: POLLOUT,
-                revents: 0,
-            };
-            let ready = WSAPoll(&mut poll, 1, wait);
-            if ready < 0 {
-                return Err(WSAGetLastError());
-            }
-            if ready == 0 {
-                continue;
-            }
-            if poll.revents & (POLLOUT | POLLERR | POLLHUP | POLLNVAL) == 0 {
-                continue;
-            }
-            let mut socket_error = 0i32;
-            let mut length = std::mem::size_of::<i32>() as i32;
-            if self.control.stop_requested() {
-                return Err(WSAECANCELLED);
-            }
-            if getsockopt(
-                socket as _,
-                SOL_SOCKET,
-                SO_ERROR,
-                (&mut socket_error as *mut i32).cast(),
-                &mut length,
-            ) != 0
-            {
-                return Err(WSAGetLastError());
-            }
-            return if socket_error == 0 {
-                Ok(())
-            } else {
-                Err(socket_error)
-            };
         }
+        false
+    }
+
+    /// The host of the address libcurl fetches now, after the redirects it followed on its own.
+    fn requested_host(&self) -> Option<String> {
+        let mut url: *const c_char = std::ptr::null();
+        let url = unsafe {
+            let handle = self.handle.load(Ordering::Acquire);
+            let code = curl_sys::curl_easy_getinfo(
+                handle,
+                curl_sys::CURLINFO_EFFECTIVE_URL,
+                std::ptr::addr_of_mut!(url),
+            );
+            if code != curl_sys::CURLE_OK || url.is_null() {
+                return None;
+            }
+            CStr::from_ptr(url).to_str().ok()?
+        };
+        canonical_host(&Url::parse(url).ok()?).ok()
+    }
+
+    fn lock_round(&self) -> std::sync::MutexGuard<'_, ConnectRound> {
+        self.round
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     fn try_open_entry(&self) -> Result<SocketEntry> {
@@ -1169,6 +1207,184 @@ impl CurlSocketState {
     }
 }
 
+/// The time an address gets out of the `left` of a connect limit while others are left to try.
+pub(crate) fn address_share(left: Duration) -> Duration {
+    ADDRESS_SHARE.min(left / 2)
+}
+
+/// The IP address of a socket address of `family`, `AF_INET6` or else `AF_INET`.
+unsafe fn ip_address(name: *const SOCKADDR, family: c_int) -> IpAddr {
+    if family == c_int::from(AF_INET6) {
+        let name = name.cast::<SOCKADDR_IN6>().read_unaligned();
+        IpAddr::from(name.sin6_addr.u.Byte)
+    } else {
+        let name = name.cast::<SOCKADDR_IN>().read_unaligned();
+        IpAddr::from(name.sin_addr.S_un.S_addr.to_ne_bytes())
+    }
+}
+
+/// `address` as Winsock takes it, and its length.
+fn socket_name(address: &SocketAddr) -> (SOCKADDR_INET, c_int) {
+    match address {
+        SocketAddr::V4(address) => {
+            let name = SOCKADDR_IN {
+                sin_family: AF_INET,
+                sin_port: address.port().to_be(),
+                sin_addr: IN_ADDR {
+                    S_un: IN_ADDR_0 {
+                        S_addr: u32::from_ne_bytes(address.ip().octets()),
+                    },
+                },
+                sin_zero: [0; 8],
+            };
+            let length = size_of::<SOCKADDR_IN>() as c_int;
+            (SOCKADDR_INET { Ipv4: name }, length)
+        }
+        SocketAddr::V6(address) => {
+            let name = SOCKADDR_IN6 {
+                sin6_family: AF_INET6,
+                sin6_port: address.port().to_be(),
+                sin6_flowinfo: address.flowinfo(),
+                sin6_addr: IN6_ADDR {
+                    u: IN6_ADDR_0 {
+                        Byte: address.ip().octets(),
+                    },
+                },
+                Anonymous: SOCKADDR_IN6_0 {
+                    sin6_scope_id: address.scope_id(),
+                },
+            };
+            let length = size_of::<SOCKADDR_IN6>() as c_int;
+            (SOCKADDR_INET { Ipv6: name }, length)
+        }
+    }
+}
+
+/// Connects `socket`, which it makes non-blocking, and waits for the answer in short steps until
+/// `stop`, or until `out_of_time` for the time spent so far. A failure is a Winsock error code.
+unsafe fn connect_in_steps(
+    socket: SOCKET,
+    name: *const SOCKADDR,
+    length: c_int,
+    stop: &dyn Fn() -> bool,
+    mut out_of_time: impl FnMut(Duration) -> bool,
+) -> std::result::Result<(), c_int> {
+    let mut nonblocking = 1u32;
+    if ioctlsocket(socket, FIONBIO, &mut nonblocking) != 0 {
+        return Err(WSAGetLastError());
+    }
+    let started = Instant::now();
+    if connect(socket, name, length) == 0 {
+        return Ok(());
+    }
+    let error = WSAGetLastError();
+    if error == WSAEISCONN {
+        return Ok(());
+    }
+    if !matches!(error, WSAEWOULDBLOCK | WSAEINPROGRESS | WSAEALREADY) {
+        return Err(error);
+    }
+    loop {
+        if stop() {
+            return Err(WSAECANCELLED);
+        }
+        if out_of_time(started.elapsed()) {
+            return Err(WSAETIMEDOUT);
+        }
+        let mut poll = WSAPOLLFD {
+            fd: socket,
+            events: POLLOUT,
+            revents: 0,
+        };
+        let ready = WSAPoll(&mut poll, 1, ACQUIRE_POLL.as_millis() as c_int);
+        if ready < 0 {
+            return Err(WSAGetLastError());
+        }
+        if ready == 0 || poll.revents & (POLLOUT | POLLERR | POLLHUP | POLLNVAL) == 0 {
+            continue;
+        }
+        if stop() {
+            return Err(WSAECANCELLED);
+        }
+        let mut socket_error = 0i32;
+        let mut length = size_of::<i32>() as c_int;
+        if getsockopt(
+            socket,
+            SOL_SOCKET,
+            SO_ERROR,
+            std::ptr::addr_of_mut!(socket_error).cast(),
+            &mut length,
+        ) != 0
+        {
+            return Err(WSAGetLastError());
+        }
+        return if socket_error == 0 {
+            Ok(())
+        } else {
+            Err(socket_error)
+        };
+    }
+}
+
+/// `TcpStream::connect_timeout` that `stop` ends early.
+pub(crate) fn connect_address(
+    address: &SocketAddr,
+    limit: Duration,
+    stop: &dyn Fn() -> bool,
+) -> io::Result<TcpStream> {
+    let (name, length) = socket_name(address);
+    let family = if address.is_ipv6() { AF_INET6 } else { AF_INET };
+    let connected = unsafe {
+        let socket = WSASocketW(
+            c_int::from(family),
+            SOCK_STREAM,
+            0,
+            std::ptr::null(),
+            0,
+            WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT,
+        );
+        if socket == INVALID_SOCKET {
+            return Err(io::Error::from_raw_os_error(WSAGetLastError()));
+        }
+        // The stream closes the socket however the attempt ends.
+        let stream = TcpStream::from_raw_socket(socket as _);
+        let name = std::ptr::addr_of!(name).cast();
+        connect_in_steps(socket, name, length, stop, |spent| spent >= limit).map(|()| stream)
+    };
+    let stream = connected.map_err(io::Error::from_raw_os_error)?;
+    stream.set_nonblocking(false)?;
+    Ok(stream)
+}
+
+/// Waits in short steps until `stream` has bytes to read or is closed, at most until `deadline`
+/// and only while there is no `stop`: a stop from another thread does not wake a blocked read.
+pub(crate) fn wait_readable(
+    stream: &TcpStream,
+    deadline: Instant,
+    stop: &dyn Fn() -> bool,
+) -> io::Result<()> {
+    loop {
+        if stop() {
+            return Err(io::ErrorKind::ConnectionAborted.into());
+        }
+        if Instant::now() >= deadline {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        let mut poll = WSAPOLLFD {
+            fd: stream.as_raw_socket() as _,
+            events: POLLRDNORM,
+            revents: 0,
+        };
+        let ready = unsafe { WSAPoll(&mut poll, 1, ACQUIRE_POLL.as_millis() as c_int) };
+        if ready < 0 {
+            return Err(io::Error::from_raw_os_error(unsafe { WSAGetLastError() }));
+        }
+        if ready > 0 {
+            return Ok(());
+        }
+    }
+}
+
 /// The time from `now` to `deadline` as a curl timeout, or `None` when less than a millisecond
 /// is left. The curl crate hands libcurl whole milliseconds and libcurl reads 0 as no total limit
 /// (and as its 300 s default for the connect limit), so a shorter remainder would not expire.
@@ -1200,6 +1416,9 @@ struct ProxyShared {
     /// `NetworkGovernor::acquire_host_for_tunnel`.
     headroom: usize,
     control: TransferControl,
+    /// Whether the child keeps to the speed limit of `control`.
+    paced: bool,
+    pacer: Pacer,
     capability: Vec<u8>,
     stopping: AtomicBool,
     active_clients: AtomicUsize,
@@ -1217,37 +1436,96 @@ impl Drop for ProxyShared {
     }
 }
 
+/// The speed limit of a child, shared by all tunnels of its proxy. A tunnel takes an allowance
+/// before it reads from its server, so a limit that changes applies to the very next read.
+struct Pacer {
+    state: Mutex<PacerState>,
+}
+
+struct PacerState {
+    /// The bytes read beyond what the limit allowed until `at`; below zero, how many it still
+    /// allows.
+    ahead: f64,
+    at: Instant,
+}
+
+impl Pacer {
+    fn new() -> Self {
+        Self {
+            state: Mutex::new(PacerState {
+                ahead: 0.0,
+                at: Instant::now(),
+            }),
+        }
+    }
+
+    /// How many bytes a tunnel may read now under `limit` bytes per second (0 is no limit), or
+    /// how long it waits before it asks again. What it leaves unread goes to `give_back`.
+    fn take(&self, limit: u64) -> std::result::Result<usize, Duration> {
+        if limit == 0 {
+            return Ok(RELAY_BUFFER);
+        }
+        let rate = limit as f64;
+        let mut state = self.lock();
+        let now = Instant::now();
+        let allowed = now.saturating_duration_since(state.at).as_secs_f64() * rate;
+        state.at = now;
+        state.ahead = (state.ahead - allowed).max(-rate * PACING_CREDIT);
+        if state.ahead > 0.0 {
+            return Err(Duration::from_secs_f64(state.ahead / rate).min(ACQUIRE_POLL));
+        }
+        // Small reads keep the bytes flowing in every tunnel under a low limit.
+        let bytes = (limit / 16).clamp(1024, RELAY_BUFFER as u64) as usize;
+        state.ahead += bytes as f64;
+        Ok(bytes)
+    }
+
+    fn give_back(&self, bytes: usize) {
+        self.lock().ahead -= bytes as f64;
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, PacerState> {
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
 impl ExternalProxy {
+    /// A proxy for a media download, whose child keeps to the speed limit of `control`.
     pub(crate) fn spawn(governor: NetworkGovernor, control: TransferControl) -> Result<Self> {
-        Self::spawn_with_headroom(governor, control, 0)
+        Self::spawn_with(governor, control, 0, true)
     }
 
     /// A proxy for a short metadata inspection. Inspection opens only a few requests,
     /// so it is admitted `INSPECTION_HEADROOM` slots above the per-host bound: a running
-    /// download from the same host, or browser permits, can no longer starve it.
+    /// download from the same host, or browser permits, cannot starve it. The speed limit
+    /// is for downloads; an inspection does not wait for it.
     pub(crate) fn spawn_for_inspection(
         governor: NetworkGovernor,
         control: TransferControl,
     ) -> Result<Self> {
-        Self::spawn_with_headroom(governor, control, INSPECTION_HEADROOM)
+        Self::spawn_with(governor, control, INSPECTION_HEADROOM, false)
     }
 
     /// A proxy for a live stream recording. Its reader keeps a socket to the playlist it
     /// reloads and one or two to the segments, often on the same host, next to the tool's
     /// own kept-alive socket; within the bare per-host bound its next request is refused
     /// and the recording stalls. One stream is recorded at its own pace, so the few extra
-    /// slots do not add download pressure on the host.
+    /// slots do not add download pressure on the host. It keeps to the speed limit like a
+    /// download.
     pub(crate) fn spawn_for_live_recording(
         governor: NetworkGovernor,
         control: TransferControl,
     ) -> Result<Self> {
-        Self::spawn_with_headroom(governor, control, LIVE_RECORDING_HEADROOM)
+        Self::spawn_with(governor, control, LIVE_RECORDING_HEADROOM, true)
     }
 
-    fn spawn_with_headroom(
+    fn spawn_with(
         governor: NetworkGovernor,
         control: TransferControl,
         headroom: usize,
+        paced: bool,
     ) -> Result<Self> {
         let listener = TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))).context(
             crate::i18n::ui(
@@ -1274,6 +1552,8 @@ impl ExternalProxy {
             governor,
             headroom,
             control,
+            paced,
+            pacer: Pacer::new(),
             capability,
             stopping: AtomicBool::new(false),
             active_clients: AtomicUsize::new(0),
@@ -1377,7 +1657,7 @@ impl Drop for ExternalProxy {
 
 fn proxy_accept_loop(listener: TcpListener, shared: Arc<ProxyShared>) {
     let mut workers = Vec::new();
-    while !shared.stopping.load(Ordering::Acquire) && !shared.control.stop_requested() {
+    while !shared.is_stopping() {
         match listener.accept() {
             Ok((stream, _)) => {
                 // Winsock can inherit the listener's nonblocking state. Relay
@@ -1454,29 +1734,27 @@ impl std::fmt::Display for ProxyAuthRejected {
 impl std::error::Error for ProxyAuthRejected {}
 
 fn proxy_client(mut client: TcpStream, shared: Arc<ProxyShared>) {
-    let _ = client.set_read_timeout(Some(PROXY_HEAD_TIMEOUT));
-    let parsed =
-        match read_proxy_head(&mut client).and_then(|head| parse_proxy_request(&shared, &head)) {
-            Ok(request) => request,
-            Err(error) => {
-                let status = if error.is::<ProxyAuthRejected>() {
-                    407
-                } else {
-                    400
-                };
-                let _ = write_proxy_error(
-                    client,
-                    status,
-                    crate::i18n::ui(
-                        "Yerel ağ aracısı isteği reddedildi",
-                        "The local network proxy rejected the request",
-                    ),
-                );
-                return;
-            }
-        };
-    let _ = client.set_read_timeout(None);
-    if shared.stopping.load(Ordering::Acquire) || shared.control.stop_requested() {
+    let head = read_proxy_head(&mut client, &|| shared.is_stopping());
+    let parsed = match head.and_then(|head| parse_proxy_request(&shared, &head)) {
+        Ok(request) => request,
+        Err(error) => {
+            let status = if error.is::<ProxyAuthRejected>() {
+                407
+            } else {
+                400
+            };
+            let _ = write_proxy_error(
+                client,
+                status,
+                crate::i18n::ui(
+                    "Yerel ağ aracısı isteği reddedildi",
+                    "The local network proxy rejected the request",
+                ),
+            );
+            return;
+        }
+    };
+    if shared.is_stopping() {
         let _ = write_proxy_error(
             client,
             503,
@@ -1491,12 +1769,11 @@ fn proxy_client(mut client: TcpStream, shared: Arc<ProxyShared>) {
     // A fragment that just finished releases its slot, so a saturated request waits briefly
     // instead of pushing the downloader straight into its retry path; past the bound it still
     // receives a retryable proxy response and no live tunnel is released early.
-    let lease = match shared.governor.acquire_host_for_tunnel(
-        parsed.host.clone(),
-        TUNNEL_WAIT,
-        shared.headroom,
-    ) {
+    let deadline = Instant::now() + TUNNEL_WAIT;
+    let lease = match acquire_tunnel_slot(&shared, &parsed.host, Some(deadline)) {
         Some(lease) => lease,
+        // The child of a proxy that stops is gone.
+        None if shared.is_stopping() => return,
         None => {
             crate::logging::record(
                 crate::logging::Event::warn("proxy.reject")
@@ -1585,14 +1862,17 @@ struct ProxyFrame {
     trailing: Vec<u8>,
 }
 
-fn read_proxy_head(client: &mut TcpStream) -> Result<ProxyFrame> {
+fn read_proxy_head(client: &mut TcpStream, stop: &dyn Fn() -> bool) -> Result<ProxyFrame> {
+    let deadline = Instant::now() + PROXY_HEAD_TIMEOUT;
     let mut buffer = Vec::with_capacity(2048);
     let mut chunk = [0u8; 4096];
     loop {
-        let read = client.read(&mut chunk).context(crate::i18n::ui(
-            "Yerel ağ aracısı isteği okunamadı",
-            "The local network proxy request could not be read",
-        ))?;
+        let read = wait_readable(client, deadline, stop)
+            .and_then(|()| client.read(&mut chunk))
+            .context(crate::i18n::ui(
+                "Yerel ağ aracısı isteği okunamadı",
+                "The local network proxy request could not be read",
+            ))?;
         if read == 0 {
             bail!(
                 "{}",
@@ -1920,17 +2200,9 @@ fn connect_target(host: &str, port: u16, shared: &ProxyShared) -> Result<TcpStre
     shared
         .last_outbound_at
         .store(now_epoch_ms(), Ordering::Release);
-    if shared.stopping.load(Ordering::Acquire) || shared.control.stop_requested() {
-        bail!(
-            "{}",
-            crate::i18n::ui(
-                "Uzak ağ bağlantısı durduruldu",
-                "The remote network connection was stopped"
-            )
-        );
-    }
     // The configured outbound proxy (direct, HTTP CONNECT or SOCKS5) opens the tunnel.
-    crate::proxy::current().connect(host, port, PROXY_CONNECT_TIMEOUT)
+    let stop = || shared.is_stopping();
+    crate::proxy::current().connect(host, port, PROXY_CONNECT_TIMEOUT, &stop)
 }
 
 struct TunnelRegistration {
@@ -1974,6 +2246,19 @@ impl Drop for TunnelRegistration {
 }
 
 impl ProxyShared {
+    fn is_stopping(&self) -> bool {
+        self.stopping.load(Ordering::Acquire) || self.control.stop_requested()
+    }
+
+    /// The bytes per second that all tunnels together may pass on to the child; 0 is no limit.
+    fn speed_limit(&self) -> u64 {
+        if self.paced {
+            self.control.speed_limit()
+        } else {
+            0
+        }
+    }
+
     /// Tunnels this child keeps open, idle ones included, for a refused admission's log line.
     fn open_tunnels(&self) -> usize {
         self.tunnels
@@ -2047,22 +2332,39 @@ fn relay(
             continue;
         }
         let mut moved = false;
+        let mut pause = ACQUIRE_POLL;
         if pending.is_empty() && polls[0].revents != 0 {
-            // The server's end closes the tunnel: nothing it sends can follow.
-            let read = match upstream.read(&mut answer) {
-                Ok(0) | Err(_) => return,
-                Ok(read) => read,
-            };
-            if lease.is_none() {
-                lease = reacquire_tunnel_slot(shared, host);
-                if lease.is_none() {
-                    return;
+            let limit = shared.speed_limit();
+            match shared.pacer.take(limit) {
+                Ok(allowed) => {
+                    let read = upstream.read(&mut answer[..allowed]);
+                    if limit != 0 {
+                        let unread = allowed - read.as_ref().map_or(0, |read| *read);
+                        shared.pacer.give_back(unread);
+                    }
+                    // The server's end closes the tunnel: nothing it sends can follow.
+                    let read = match read {
+                        Ok(0) | Err(_) => return,
+                        Ok(read) => read,
+                    };
+                    if lease.is_none() {
+                        lease = acquire_tunnel_slot(shared, host, None);
+                        if lease.is_none() {
+                            return;
+                        }
+                    }
+                    pending = 0..read;
+                    upstream_spoke_last = true;
+                    last_traffic = Instant::now();
+                    moved = true;
+                }
+                // The server's bytes are here and only the speed limit holds them back: the
+                // tunnel is neither idle nor silent.
+                Err(wait) => {
+                    last_traffic = Instant::now();
+                    pause = wait;
                 }
             }
-            pending = 0..read;
-            upstream_spoke_last = true;
-            last_traffic = Instant::now();
-            moved = true;
         }
         if !pending.is_empty() {
             match client.write(&answer[pending.clone()]) {
@@ -2082,7 +2384,7 @@ fn relay(
                 Ok(0) | Err(_) => None,
                 Ok(read) => {
                     if lease.is_none() {
-                        lease = reacquire_tunnel_slot(shared, host);
+                        lease = acquire_tunnel_slot(shared, host, None);
                         if lease.is_none() {
                             return;
                         }
@@ -2107,23 +2409,31 @@ fn relay(
                 }
             }
         }
-        // A closed client is reported ready on every poll while it still has bytes to take.
+        // A closed client is reported ready on every poll while it still has bytes to take, and
+        // so is a server whose bytes the speed limit holds back.
         if !moved {
-            thread::sleep(ACQUIRE_POLL);
+            thread::sleep(pause);
         }
     }
 }
 
-/// Waits for a slot for an open tunnel that moves bytes again; `None` once the proxy stops.
-/// The tunnel holds no slot meanwhile, so the wait cannot block the transfers it waits for.
-fn reacquire_tunnel_slot(shared: &ProxyShared, host: &str) -> Option<ConnectionLease> {
-    while !shared.stopping.load(Ordering::Acquire) {
-        if let Some(lease) =
-            shared
-                .governor
-                .acquire_host_for_tunnel(host.to_owned(), RELAY_POLL, shared.headroom)
-        {
-            return Some(lease);
+/// Waits for a slot for a tunnel until `deadline`, or for an open tunnel that moves bytes again
+/// without one; `None` also once the proxy stops. The tunnel holds no slot meanwhile, so the
+/// wait cannot block the transfers it waits for.
+fn acquire_tunnel_slot(
+    shared: &ProxyShared,
+    host: &str,
+    deadline: Option<Instant>,
+) -> Option<ConnectionLease> {
+    while !shared.is_stopping() {
+        let left = deadline.map(|deadline| deadline.saturating_duration_since(Instant::now()));
+        let step = left.map_or(RELAY_POLL, |left| left.min(RELAY_POLL));
+        let headroom = shared.headroom;
+        let lease = shared
+            .governor
+            .acquire_host_for_tunnel(host.to_owned(), step, headroom);
+        if lease.is_some() || left == Some(Duration::ZERO) {
+            return lease;
         }
     }
     None
@@ -2185,7 +2495,11 @@ mod tests {
     use base64::{engine::general_purpose::STANDARD, Engine as _};
     use std::{
         io::{ErrorKind, Read, Write},
-        net::{TcpListener, TcpStream},
+        net::{Ipv6Addr, SocketAddr, TcpListener, TcpStream},
+        sync::{
+            atomic::{AtomicU64, Ordering},
+            Arc,
+        },
         thread,
         time::{Duration, Instant},
     };
@@ -2249,8 +2563,8 @@ mod tests {
         );
     }
 
-    /// Opens a CONNECT tunnel through the proxy and returns the stream with the status line.
-    fn open_tunnel(proxy: &ExternalProxy, target: &str) -> (TcpStream, String) {
+    /// Asks the proxy for a CONNECT tunnel to `target`.
+    fn request_tunnel(proxy: &ExternalProxy, target: &str) -> TcpStream {
         let (credentials, address) = proxy
             .proxy_url()
             .strip_prefix("http://")
@@ -2266,6 +2580,12 @@ mod tests {
             STANDARD.encode(credentials)
         )
         .unwrap();
+        stream
+    }
+
+    /// Opens a CONNECT tunnel through the proxy and returns the stream with the status line.
+    fn open_tunnel(proxy: &ExternalProxy, target: &str) -> (TcpStream, String) {
+        let mut stream = request_tunnel(proxy, target);
         let mut head = Vec::new();
         let mut byte = [0u8; 1];
         while !head.ends_with(b"\r\n\r\n") {
@@ -2410,6 +2730,247 @@ mod tests {
         let mut reply = [0u8; 4];
         let read = pooled.read(&mut reply);
         assert!(matches!(read, Ok(0) | Err(_)), "{read:?}");
+    }
+
+    /// A listener that answers no connection request, like a host that is down: with
+    /// `SO_CONDITIONAL_ACCEPT` Windows leaves a request pending until the program accepts it.
+    fn silent_listener(address: SocketAddr) -> TcpListener {
+        use std::{os::windows::io::FromRawSocket, ptr::addr_of};
+        use windows_sys::Win32::Networking::WinSock::{
+            bind, listen, setsockopt, socket, AF_INET, AF_INET6, INVALID_SOCKET, SOCK_STREAM,
+            SOL_SOCKET, SO_CONDITIONAL_ACCEPT,
+        };
+
+        // The first std socket of a process starts Winsock.
+        drop(TcpListener::bind("127.0.0.1:0").unwrap());
+        let family = if address.is_ipv6() { AF_INET6 } else { AF_INET };
+        let accept_later = 1i32;
+        unsafe {
+            let listener = socket(i32::from(family), SOCK_STREAM, 0);
+            assert_ne!(listener, INVALID_SOCKET);
+            let option = addr_of!(accept_later).cast();
+            let set = setsockopt(listener, SOL_SOCKET, SO_CONDITIONAL_ACCEPT, option, 4);
+            assert_eq!(set, 0);
+            let (name, length) = super::socket_name(&address);
+            let bound = bind(listener, addr_of!(name).cast(), length);
+            assert_eq!(bound, 0, "{}", std::io::Error::last_os_error());
+            assert_eq!(listen(listener, 16), 0);
+            TcpListener::from_raw_socket(listener as _)
+        }
+    }
+
+    /// `localhost` as a host with two addresses, `::1` and then 127.0.0.1, whose server answers
+    /// at the second alone. The first refuses connections, or leaves them unanswered for as long
+    /// as the returned listener lives.
+    fn server_behind_the_second_address(first_is_silent: bool) -> (u16, Option<TcpListener>) {
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = server.local_addr().unwrap().port();
+        thread::spawn(move || {
+            for stream in server.incoming() {
+                let Ok(mut stream) = stream else { return };
+                let mut request = Vec::new();
+                let mut buffer = [0u8; 1024];
+                while !request.ends_with(b"\r\n\r\n") {
+                    match stream.read(&mut buffer) {
+                        Ok(read @ 1..) => request.extend_from_slice(&buffer[..read]),
+                        _ => break,
+                    }
+                }
+                let _ = stream.write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+                );
+            }
+        });
+        let first = SocketAddr::from((Ipv6Addr::LOCALHOST, port));
+        (port, first_is_silent.then(|| silent_listener(first)))
+    }
+
+    /// Fetches from `localhost` with a budget of one connection, like a download does.
+    fn fetch_from_localhost(port: u16, connect_timeout: Duration) -> Result<u32, curl::Error> {
+        let url = url::Url::parse(&format!("http://localhost:{port}/")).unwrap();
+        let mut easy = NetworkGovernor::new(1)
+            .easy_for_url(&url, &TransferControl::default())
+            .unwrap();
+        easy.url(url.as_str()).unwrap();
+        easy.connect_timeout(connect_timeout).unwrap();
+        easy.write_function(|data| Ok(data.len())).unwrap();
+        easy.perform()?;
+        easy.response_code()
+    }
+
+    /// Fetches from `localhost` through a tunnel of a media proxy with one slot per host.
+    fn fetch_through_a_tunnel(port: u16) -> String {
+        let proxy =
+            ExternalProxy::spawn(NetworkGovernor::new(1), TransferControl::default()).unwrap();
+        let (mut tunnel, status) = open_tunnel(&proxy, &format!("localhost:{port}"));
+        assert!(status.starts_with("HTTP/1.1 200"), "{status}");
+        tunnel
+            .write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
+            .unwrap();
+        let mut answer = String::new();
+        tunnel.read_to_string(&mut answer).unwrap();
+        answer
+    }
+
+    #[test]
+    fn a_download_goes_on_to_the_next_address_when_the_first_is_dead() {
+        let (port, _silent) = server_behind_the_second_address(true);
+        let status = fetch_from_localhost(port, Duration::from_secs(8));
+        assert_eq!(status.unwrap(), 200);
+    }
+
+    #[test]
+    fn a_tunnel_goes_on_to_the_next_address_soon_after_a_dead_one() {
+        let (port, _silent) = server_behind_the_second_address(true);
+        let started = Instant::now();
+        let answer = fetch_through_a_tunnel(port);
+        assert!(answer.ends_with("\r\n\r\nok"), "{answer}");
+        assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn a_refused_first_address_is_followed_by_the_next_one() {
+        let (port, _) = server_behind_the_second_address(false);
+        let status = fetch_from_localhost(port, Duration::from_secs(15));
+        assert_eq!(status.unwrap(), 200);
+        let answer = fetch_through_a_tunnel(port);
+        assert!(answer.ends_with("\r\n\r\nok"), "{answer}");
+    }
+
+    /// Whether the proxy stops within five seconds. It stops on another thread, so a stop that
+    /// hangs fails the test instead of holding it up.
+    fn stops_soon(proxy: ExternalProxy) -> bool {
+        let (stopped, done) = std::sync::mpsc::channel();
+        thread::spawn(move || {
+            drop(proxy);
+            let _ = stopped.send(());
+        });
+        done.recv_timeout(Duration::from_secs(5)).is_ok()
+    }
+
+    #[test]
+    fn a_proxy_stops_while_a_tunnel_still_connects() {
+        let silent = silent_listener(SocketAddr::from(([127, 0, 0, 1], 0)));
+        let target = silent.local_addr().unwrap().to_string();
+        let governor = NetworkGovernor::new(1);
+        let proxy = ExternalProxy::spawn(governor.clone(), TransferControl::default()).unwrap();
+        let _tunnel = request_tunnel(&proxy, &target);
+        assert!(eventually(|| governor
+            .try_acquire_host("127.0.0.1".into())
+            .is_none()));
+        assert!(stops_soon(proxy));
+    }
+
+    #[test]
+    fn a_proxy_stops_while_a_new_tunnel_waits_for_a_slot() {
+        let target = answering_server();
+        let governor = NetworkGovernor::new(1);
+        let proxy = ExternalProxy::spawn(governor.clone(), TransferControl::default()).unwrap();
+        let _held = governor.try_acquire_host("127.0.0.1".into()).unwrap();
+        let _tunnel = request_tunnel(&proxy, &target);
+        assert!(eventually(|| governor.host_has_waiters("127.0.0.1")));
+        assert!(stops_soon(proxy));
+    }
+
+    /// Opens `count` tunnels to a server that sends without end and counts what arrives.
+    fn endless_answers(proxy: &ExternalProxy, count: usize) -> Arc<AtomicU64> {
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let target = server.local_addr().unwrap().to_string();
+        thread::spawn(move || {
+            for stream in server.incoming().take(count) {
+                let Ok(mut stream) = stream else { return };
+                thread::spawn(move || {
+                    let data = vec![7u8; 64 * 1024];
+                    while stream.write_all(&data).is_ok() {}
+                });
+            }
+        });
+        let received = Arc::new(AtomicU64::new(0));
+        for _ in 0..count {
+            let (mut tunnel, status) = open_tunnel(proxy, &target);
+            assert!(status.starts_with("HTTP/1.1 200"), "{status}");
+            let received = Arc::clone(&received);
+            thread::spawn(move || {
+                let mut buffer = vec![0u8; 64 * 1024];
+                while let Ok(read @ 1..) = tunnel.read(&mut buffer) {
+                    received.fetch_add(read as u64, Ordering::Relaxed);
+                }
+            });
+        }
+        received
+    }
+
+    const LIMIT: u64 = 512 * 1024;
+
+    /// The bytes per second that arrive during `window`, as a multiple of `LIMIT`.
+    fn rate(received: &AtomicU64, window: Duration) -> f64 {
+        let before = received.load(Ordering::Relaxed);
+        let started = Instant::now();
+        thread::sleep(window);
+        let arrived = received.load(Ordering::Relaxed) - before;
+        arrived as f64 / started.elapsed().as_secs_f64() / LIMIT as f64
+    }
+
+    #[test]
+    fn the_tunnels_of_a_proxy_share_its_speed_limit_and_follow_a_change_of_it() {
+        let control = TransferControl::default();
+        control.set_speed_limit(LIMIT);
+        let proxy = ExternalProxy::spawn(NetworkGovernor::new(4), control.clone()).unwrap();
+        let received = endless_answers(&proxy, 4);
+        let limited = rate(&received, Duration::from_secs(3));
+        assert!((0.5..1.5).contains(&limited), "{limited}");
+
+        control.set_speed_limit(0);
+        let unlimited = rate(&received, Duration::from_secs(2));
+        assert!(unlimited > 5.0, "{unlimited}");
+
+        control.set_speed_limit(LIMIT);
+        thread::sleep(Duration::from_secs(1));
+        let limited = rate(&received, Duration::from_secs(3));
+        assert!((0.5..1.5).contains(&limited), "{limited}");
+    }
+
+    #[test]
+    fn a_live_recording_keeps_to_the_speed_limit_and_an_inspection_does_not() {
+        let control = TransferControl::default();
+        control.set_speed_limit(LIMIT);
+        let governor = NetworkGovernor::new(4);
+        let live =
+            ExternalProxy::spawn_for_live_recording(governor.clone(), control.clone()).unwrap();
+        let recorded = rate(&endless_answers(&live, 2), Duration::from_secs(3));
+        assert!((0.5..1.5).contains(&recorded), "{recorded}");
+
+        let inspection = ExternalProxy::spawn_for_inspection(governor, control).unwrap();
+        let inspected = rate(&endless_answers(&inspection, 2), Duration::from_secs(2));
+        assert!(inspected > 5.0, "{inspected}");
+    }
+
+    #[test]
+    fn a_tunnel_held_back_by_the_speed_limit_keeps_its_slot_until_the_answer_is_through() {
+        const ANSWER: usize = 3 * 1024;
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let target = server.local_addr().unwrap().to_string();
+        thread::spawn(move || {
+            if let Ok((mut stream, _)) = server.accept() {
+                let _ = stream.write_all(&[7u8; ANSWER]);
+                thread::sleep(Duration::from_secs(30));
+            }
+        });
+        let control = TransferControl::default();
+        control.set_speed_limit(512);
+        let governor = NetworkGovernor::new(1);
+        let proxy = ExternalProxy::spawn(governor.clone(), control).unwrap();
+        let (mut tunnel, status) = open_tunnel(&proxy, &target);
+        assert!(status.starts_with("HTTP/1.1 200"), "{status}");
+
+        let mut answer = [0u8; ANSWER];
+        tunnel.read_exact(&mut answer[..1]).unwrap();
+        // Longer than a tunnel that went quiet after its answer keeps its slot.
+        thread::sleep(super::IDLE_SLOT_RELEASE_AFTER + Duration::from_millis(500));
+        assert!(governor.try_acquire_host("127.0.0.1".into()).is_none());
+        tunnel.read_exact(&mut answer[1..]).unwrap();
+        assert_eq!(answer, [7u8; ANSWER]);
+        assert!(stops_soon(proxy));
     }
 
     #[test]

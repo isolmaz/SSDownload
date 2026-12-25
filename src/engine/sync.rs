@@ -176,7 +176,7 @@ pub(super) fn perform_synchronization(
             "Senkronizasyon geçici dosyası oluşturulamadı",
             "The synchronization temporary file could not be created",
         ))?;
-    let mut easy = network.wildcard_easy(control)?;
+    let mut easy = network.wildcard_easy(&policy.url, control)?;
     easy.url(&policy.url)?;
     easy.progress(true)?;
     easy.follow_location(true)?;

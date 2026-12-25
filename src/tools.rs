@@ -1445,7 +1445,7 @@ fn configured_easy(
     if !url.starts_with("https://") {
         crate::bail_code!(crate::error_codes::TOL_002);
     }
-    let mut easy = network.wildcard_easy(control)?;
+    let mut easy = network.wildcard_easy(url, control)?;
     easy.url(url)?;
     easy.useragent(USER_AGENT)?;
     // libcurl rejects non-HTTPS redirects before opening the redirected connection.
