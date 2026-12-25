@@ -108,10 +108,7 @@ fn the_name_the_server_gives_a_file_decides_its_folder_unless_the_user_chose_one
     });
     let (out, documents) = (root.0.join("out"), root.0.join("documents"));
     let engine = open(&root, vec![rule("", &["pdf"], &documents)]);
-    let by_rule = engine
-        .add(request(server.url("/get")))
-        .unwrap()
-        .remove(0);
+    let by_rule = engine.add(request(server.url("/get"))).unwrap().remove(0);
     wait_for_state(&engine, &by_rule, JobState::Completed);
     let chosen = engine
         .add(AddRequest {

@@ -1760,7 +1760,7 @@ pub(super) unsafe fn place_modern(control: HWND, show: bool, face: RECT, dpi: u3
     if control.is_null() {
         return;
     }
-    ShowWindow(control, if show { SW_SHOW } else { SW_HIDE });
+    show_control(control, show);
     let ring = scale(FOCUS_MARGIN, dpi);
     let class = window_class(control).to_ascii_lowercase();
     let rect = match class.as_str() {
@@ -1791,6 +1791,10 @@ pub(super) unsafe fn place_modern(control: HWND, show: bool, face: RECT, dpi: u3
                 0,
                 scale(ROW_HEIGHT, dpi) as isize,
             );
+            let inset = scale(LIST_INSET, dpi);
+            inflate(face, -inset, -inset)
+        }
+        "syslistview32" => {
             let inset = scale(LIST_INSET, dpi);
             inflate(face, -inset, -inset)
         }
@@ -2824,7 +2828,7 @@ fn add_inputs(f: &AddFields) -> [HWND; 6] {
     ]
 }
 
-pub(super) fn settings_inputs(f: &SettingsFields) -> [HWND; 18] {
+pub(super) fn settings_inputs(f: &SettingsFields) -> [HWND; 20] {
     [
         f.dir,
         f.max_active,
@@ -2844,6 +2848,8 @@ pub(super) fn settings_inputs(f: &SettingsFields) -> [HWND; 18] {
         f.history,
         f.file_program,
         f.file_arguments,
+        f.takeover_types,
+        f.takeover_sites,
     ]
 }
 
@@ -2925,6 +2931,7 @@ unsafe fn modern_form(kind: &DialogKind) -> ModernForm {
                 ID_SETTINGS_REOPEN_WIZARD,
                 ID_SETTINGS_CHECK_UPDATES,
                 ID_SETTINGS_INSTALL_EXTENSION,
+                S_TAKEOVER_DEFAULT,
             ],
             primary: S_OK,
             card_buttons: &[
@@ -2932,6 +2939,7 @@ unsafe fn modern_form(kind: &DialogKind) -> ModernForm {
                 S_FILE_PROGRAM_BROWSE,
                 ID_SETTINGS_CHECK_UPDATES,
                 ID_SETTINGS_INSTALL_EXTENSION,
+                S_TAKEOVER_DEFAULT,
             ],
             hint: f.theme_note,
         },
@@ -2993,6 +3001,16 @@ unsafe fn modern_form(kind: &DialogKind) -> ModernForm {
             buttons: &[C_SCAN, C_ADD, D_CANCEL],
             primary: C_SCAN,
             card_buttons: &[C_SCAN],
+            hint: null_mut(),
+        },
+        DialogKind::PageLinks(f) => ModernForm {
+            inputs: vec![f.filter, f.dir],
+            lists: vec![f.list],
+            texts: Vec::new(),
+            buttons: &[K_ADD, D_BROWSE, D_CANCEL],
+            // No button is the default (Enter downloads nothing), so none looks like one.
+            primary: 0,
+            card_buttons: &[D_BROWSE],
             hint: null_mut(),
         },
         DialogKind::Synchronization(f) => ModernForm {

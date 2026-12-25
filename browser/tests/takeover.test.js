@@ -41,6 +41,84 @@ test("a taken-over download names the address it was redirected from beside the 
   ]);
 });
 
+// ---- the desktop's lists
+
+const taken = async (h, download) => {
+  const before = h.adds().length;
+  await h.downloads.start(download);
+  return h.adds().length > before;
+};
+async function openWith(capabilities, options) {
+  const h = await openBrowser({ ...options, running: false });
+  Object.assign(h.desktop, { running: true, capabilities });
+  await h.advance(6000);
+  await h.focusWindow(1);
+  return h;
+}
+
+test("the desktop's file types decide by the name, the address and the media type", async () => {
+  const h = await openWith({ takeover_extensions: ["ts", "zip", "mkv"] });
+  for (const [download, expected] of [
+    [{ url: "https://files.example/clip.ts" }, true],
+    [{ url: "https://files.example/get", filename: "C:\\Users\\me\\Downloads\\CLIP.TS" }, true],
+    [{ url: "https://files.example/manual.pdf" }, false],
+    [{ url: "https://files.example/get?id=1", mime: "application/zip" }, true],
+    [{ url: "https://files.example/get?id=2", mime: "application/pdf" }, false],
+    [{ url: "https://files.example/get?id=3", mime: "video/x-matroska" }, true],
+    [{ url: "https://files.example/get?id=4", mime: "video/mp4" }, false],
+    // The type names no file type, and the list leaves videos out.
+    [{ url: "https://files.example/get?id=5", mime: "video/3gpp" }, false]
+  ]) assert.equal(await taken(h, download), expected, JSON.stringify(download));
+});
+
+test("a media type that names no single file type counts while the list has every type of its kind", async () => {
+  const h = await openBrowser();
+  assert.equal(await taken(h, { url: "https://files.example/get?id=1", mime: "video/3gpp" }), true);
+  assert.equal(await taken(h, { url: "https://files.example/get?id=2", mime: "audio/amr" }), true);
+  assert.equal(await taken(h, { url: "https://files.example/get?id=3", mime: "audio/x-mpegurl" }), false);
+});
+
+test("the downloads of a listed site and its subdomains stay in the browser", async () => {
+  const h = await openWith({ takeover_excluded_hosts: ["bank.example", "xn--bcher-kva.example", "::1"] });
+  for (const [download, expected] of [
+    [{ url: "https://bank.example/statement.pdf" }, false],
+    [{ url: "https://files.bank.example/statement.pdf" }, false],
+    [{ url: "https://cdn.example/statement.pdf", referrer: "https://www.bank.example/account" }, false],
+    [{ url: "https://bank.example/get?id=1", finalUrl: "https://cdn.example/statement.pdf" }, false],
+    [{ url: "https://bücher.example/book.epub" }, false],
+    [{ url: "http://[::1]/book.epub" }, false],
+    [{ url: "https://notbank.example/statement.pdf" }, true],
+    [{ url: "https://cdn.example/statement.pdf", referrer: "https://site.example/bank.example" }, true]
+  ]) assert.equal(await taken(h, download), expected, JSON.stringify(download));
+  assert.equal(h.downloads.calls.some(([method]) => method === "resume"), false, "a download that stays is not touched");
+});
+
+test("a new worker knows the desktop's lists before the desktop answers", async () => {
+  const h = await openWith({ takeover_extensions: ["ts"], takeover_excluded_hosts: ["bank.example"] });
+  h.desktop.running = false;
+  await h.restart();
+  await h.settle();
+  const asked = () => h.calls("capabilities").length;
+  for (const [url, asks] of [["https://files.example/manual.pdf", false], ["https://bank.example/clip.ts", false], ["https://files.example/clip.ts", true]]) {
+    await h.advance(6000);
+    const before = asked();
+    await h.downloads.start({ url });
+    assert.equal(asked() > before, asks, url);
+  }
+});
+
+test("lists that changed in the desktop, or are gone with an older one, replace the kept ones", async () => {
+  const h = await openWith({ takeover_extensions: ["ts", "pdf"] });
+  h.desktop.capabilities = { takeover_extensions: ["ts"] };
+  await h.advance(61000);
+  assert.equal(await taken(h, { url: "https://files.example/manual.pdf" }), false);
+  h.desktop.capabilities = {};
+  await h.advance(61000);
+  await h.focusWindow(1);
+  assert.equal(await taken(h, { url: "https://files.example/manual.pdf" }), true);
+  assert.equal(await taken(h, { url: "https://files.example/clip.ts" }), false);
+});
+
 test("a file that answers a form stays in the browser, also behind a redirect", async () => {
   const h = await openBrowser();
   const xlsx = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";

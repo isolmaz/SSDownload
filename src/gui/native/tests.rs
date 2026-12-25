@@ -2117,7 +2117,9 @@ fn the_texts_that_state_a_count_are_worded_for_one_and_for_several_in_every_lang
     });
 }
 
+mod dialogs;
 mod main_window;
+mod takeover;
 
 mod window_placement {
     use super::on_private_desktop;
@@ -2836,7 +2838,7 @@ fn modern_s_queue_manager_tabs_through_its_rows() {
                     program: null_mut(),
                     arguments: null_mut(),
                     delay: null_mut(),
-                    job_id: None,
+                    job_ids: Vec::new(),
                 }),
                 width,
                 height,
@@ -4074,6 +4076,7 @@ fn tools_kind() -> super::DialogKind {
         install: null_mut(),
         update: null_mut(),
         last_render: String::new(),
+        installing: false,
     })
 }
 
@@ -4820,7 +4823,11 @@ fn add_from_new_download(
         set_text(f.schedule, schedule);
         SendMessageW(dialog.hwnd, WM_COMMAND, D_ADD_OK as usize, 0);
     }
-    assert!(!dialog.is_open(), "OK added the downloads");
+    // The downloads are added on a worker, which tells the dialog when it is done.
+    wait_until("OK added the downloads", || {
+        pump_messages();
+        !dialog.is_open()
+    });
     let app = dialog.app().clone();
     let ids = app
         .snapshot()
@@ -4928,7 +4935,7 @@ fn queues_kind() -> super::DialogKind {
         program: null_mut(),
         arguments: null_mut(),
         delay: null_mut(),
-        job_id: None,
+        job_ids: Vec::new(),
     })
 }
 
@@ -5311,7 +5318,11 @@ fn a_browser_download_is_asked_about_in_new_download_one_window_at_a_time() {
             set_text(f.dir, &chosen.to_string_lossy());
             SendMessageW(window, WM_COMMAND, D_ADD_OK as usize, 0);
         }
-        assert!(ask_windows().is_empty());
+        // The download is added on a worker, which tells the window when it is done.
+        wait_until("OK added the download", || {
+            pump_messages();
+            ask_windows().is_empty()
+        });
         let jobs = app.snapshot().jobs;
         assert_eq!(jobs.len(), 1);
         assert_eq!(jobs[0].path, chosen.join("second.zip"));
@@ -5335,7 +5346,11 @@ fn new_download_leaves_the_folder_to_the_rules_until_the_user_changes_it() {
         let DialogKind::Add(f) = dialog.kind() else {
             unreachable!()
         };
-        let folder = || unsafe { collect_add(f, false) }.unwrap()[0].directory.clone();
+        let folder = || {
+            unsafe { collect_add(f, false) }.unwrap()[0]
+                .directory
+                .clone()
+        };
         unsafe { set_text(f.urls, "http://127.0.0.1:9/a.zip") };
         assert_eq!(folder(), None);
         let chosen = dialog.root.join("chosen");
@@ -5550,6 +5565,24 @@ fn crawler_kind() -> super::DialogKind {
     })
 }
 
+fn page_links_kind() -> super::DialogKind {
+    let links = [
+        ("https://files.example/part-1.zip", "First part"),
+        ("https://files.example/My%20Notes.PDF", ""),
+        ("ftp://files.example/disc.iso", "Disc image"),
+    ];
+    super::DialogKind::PageLinks(super::PageLinksFields::new(crate::model::PageLinks {
+        page_url: "https://site.example/list".into(),
+        links: links
+            .map(|(url, label)| crate::model::PageLink {
+                url: url.into(),
+                label: label.into(),
+            })
+            .into(),
+        truncated: true,
+    }))
+}
+
 fn events_kind() -> super::DialogKind {
     super::DialogKind::Events(super::EventFields {
         list: std::ptr::null_mut(),
@@ -5562,6 +5595,7 @@ fn job_log_kind() -> super::DialogKind {
         job: "job".into(),
         list: std::ptr::null_mut(),
         rendered: Vec::new(),
+        stamp: None,
     })
 }
 
@@ -6158,7 +6192,7 @@ fn queues_follow_the_selected_row() {
             program: null_mut(),
             arguments: null_mut(),
             delay: null_mut(),
-            job_id: None,
+            job_ids: Vec::new(),
         })
     };
     with_seeded_dialog(seed, kind, 700, 470, |dialog| {
@@ -6442,7 +6476,7 @@ fn the_error_line_of_every_dialog_has_its_own_space() {
                     program: null_mut(),
                     arguments: null_mut(),
                     delay: null_mut(),
-                    job_id: None,
+                    job_ids: Vec::new(),
                 })
             }),
             700,
@@ -6466,6 +6500,7 @@ fn the_error_line_of_every_dialog_has_its_own_space() {
                     job: "job".into(),
                     list: null_mut(),
                     rendered: Vec::new(),
+                    stamp: None,
                 })
             }),
             700,
@@ -6506,6 +6541,7 @@ fn the_error_line_of_every_dialog_has_its_own_space() {
             700,
             470,
         ),
+        ("page links", Box::new(page_links_kind), 700, 470),
         (
             "file sync",
             Box::new(|| {
@@ -6538,6 +6574,7 @@ fn the_error_line_of_every_dialog_has_its_own_space() {
                     install: null_mut(),
                     update: null_mut(),
                     last_render: String::new(),
+                    installing: false,
                 })
             }),
             700,
@@ -7305,7 +7342,7 @@ unsafe fn commit_row_problems(
 fn the_commit_row_of_every_dialog_follows_the_windows_order() {
     use super::{
         add_window_height, settings_logical_height, settings_width, DialogKind, C_SCAN, D_ADD_OK,
-        D_CANCEL, E_CLOSE, ID_WIZARD_START, J_CLOSE, L_ADD, L_SAVE, M_MP3, M_QUEUE,
+        D_CANCEL, E_CLOSE, ID_WIZARD_START, J_CLOSE, K_ADD, L_ADD, L_SAVE, M_MP3, M_QUEUE,
         RENAME_LOGICAL_HEIGHT, RN_OK, R_SAVE, SETTINGS_FRAME, SPEED_LOGICAL_HEIGHT, SP_OK, S_OK,
         Y_SAVE,
     };
@@ -7546,6 +7583,14 @@ fn the_commit_row_of_every_dialog_follows_the_windows_order() {
                 (700, 470),
                 (None, D_CANCEL),
                 Some(Y_SAVE),
+                nothing,
+            ),
+            case(
+                "page links",
+                page_links_kind,
+                (700, 470),
+                (Some(K_ADD), D_CANCEL),
+                None,
                 nothing,
             ),
             case(
@@ -7918,17 +7963,12 @@ fn english_offer(
 
 /// Presses Tab on the offer until the link has the focus, and returns the link.
 fn tab_to_the_link(alert: usize) -> usize {
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_TAB;
-
     let link = alert_children(alert)
         .into_iter()
         .find(|child| child.1 == "SysLink")
         .expect("the offer has a link")
         .0;
-    post_key(alert, VK_TAB);
-    wait_until("Tab reaches the link first", || {
-        focused_window(alert) == link
-    });
+    tab_until_focused(alert, link);
     link
 }
 
@@ -9955,7 +9995,7 @@ mod dark_buttons {
         tabs: usize,
     }
 
-    fn dialogs_with_check_boxes() -> [Case; 8] {
+    fn dialogs_with_check_boxes() -> [Case; 9] {
         let case = |name, make, width, height, tabs| Case {
             name,
             make,
@@ -9981,6 +10021,7 @@ mod dark_buttons {
             case("queues", super::queues_kind, 700, 470, 1),
             case("folder rules", super::rules_kind, 700, 470, 1),
             case("file sync", super::sync_kind, 700, 470, 1),
+            case("page links", super::page_links_kind, 700, 470, 1),
             case("saved logins", super::logins_kind, 700, 470, 1),
             case("media picker", media_loaded, 640, 420, 1),
             case("job view", super::progress_kind, 700, 470, 1),
@@ -10550,9 +10591,9 @@ mod dark_buttons {
 mod text_fit {
     use super::{
         add_kind, answer_alert, crawler_kind, events_kind, job_log_kind, logins_kind, media_kind,
-        on_private_desktop, press_escape, progress_kind, queues_kind, rename_kind, rules_kind,
-        settings_kind, speed_kind, sync_kind, tools_kind, with_common_controls_6, wizard_kind,
-        HiddenDialog,
+        on_private_desktop, page_links_kind, press_escape, progress_kind, queues_kind, rename_kind,
+        rules_kind, settings_kind, speed_kind, sync_kind, tools_kind, with_common_controls_6,
+        wizard_kind, HiddenDialog,
     };
     use crate::gui::native;
     use crate::model::UiMode;
@@ -10775,6 +10816,13 @@ mod text_fit {
             case(
                 "site crawler",
                 crawler_kind,
+                form_width,
+                form_height,
+                nothing,
+            ),
+            case(
+                "page links",
+                page_links_kind,
                 form_width,
                 form_height,
                 nothing,

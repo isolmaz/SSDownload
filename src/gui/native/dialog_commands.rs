@@ -119,12 +119,14 @@ pub(super) unsafe fn queue_command(
             Action::DeleteQueue { id }
         }
         Q_MOVE_JOB => Action::MoveToQueue {
-            ids: vec![f.job_id.clone().ok_or_else(|| {
-                anyhow::anyhow!(crate::i18n::ui(
+            ids: if f.job_ids.is_empty() {
+                anyhow::bail!(crate::i18n::ui(
                     "Önce ana listede taşınacak işi seçin",
                     "Select the job to move in the main list first",
                 ))
-            })?],
+            } else {
+                f.job_ids.clone()
+            },
             queue_id: selected.clone().ok_or_else(|| {
                 anyhow::anyhow!(crate::i18n::ui(
                     "Hedef kuyruğu seçin",
@@ -485,16 +487,17 @@ pub(super) unsafe fn sync_command(
     }
     Ok(())
 }
+/// A site explorer command; what it returns is an addition for the dialog to run.
 pub(super) unsafe fn crawler_command(
     hwnd: HWND,
     app: &App,
     f: &mut CrawlerFields,
     id: i32,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<Option<Action>> {
     match id {
         C_SCAN => {
             if f.pending.is_some() {
-                return Ok(());
+                return Ok(None);
             }
             let mut policy = app.snapshot().settings.crawler_policy.clone();
             policy.max_depth = parse_number(&text(f.depth), crate::i18n::ui("Derinlik", "Depth"))?;
@@ -534,8 +537,8 @@ pub(super) unsafe fn crawler_command(
             f.pending = Some((scan, receiver));
             f.result = None;
             SendMessageW(f.list, LB_RESETCONTENT, 0, 0);
-            EnableWindow(GetDlgItem(hwnd, C_SCAN), 0);
-            EnableWindow(GetDlgItem(hwnd, C_ADD), 0);
+            enable_control(GetDlgItem(hwnd, C_SCAN), false);
+            enable_control(GetDlgItem(hwnd, C_ADD), false);
             SetTimer(hwnd, TIMER_DIALOG, 300, None);
         }
         C_ADD => {
@@ -555,16 +558,16 @@ pub(super) unsafe fn crawler_command(
                     "Explicitly select the candidates to add",
                 ));
             }
-            app.dispatch(Action::AddCrawlCandidates {
+            return Ok(Some(Action::AddCrawlCandidates {
                 request_id: result.request_id.clone(),
                 candidate_ids,
                 queue_id: None,
                 directory: None,
-            })?;
+            }));
         }
         _ => {}
     }
-    Ok(())
+    Ok(None)
 }
 
 /// A picker answers only for the analysis generation it was populated from.
@@ -599,11 +602,10 @@ pub(super) unsafe fn dialog_command(dlg: &mut DialogUi, id: i32, _code: u16) {
         DestroyWindow(dlg.hwnd);
         return;
     }
+    if dlg.adding.is_some() {
+        return;
+    }
     let dlg_ptr = dlg as *mut DialogUi;
-    // Set by the picker when its selection really reached the queue: the window
-    // is turned into the job view of those exact jobs after the state that
-    // submitted them has been handed over.
-    let mut queued: Option<Vec<String>> = None;
     match &mut (*dlg_ptr).kind {
         DialogKind::Wizard(f) => match id {
             ID_WIZARD_SIMPLE | ID_WIZARD_ADVANCED => {
@@ -613,13 +615,13 @@ pub(super) unsafe fn dialog_command(dlg: &mut DialogUi, id: i32, _code: u16) {
                 set_check(f.simple_card, simple);
                 set_check(f.advanced_card, !simple);
                 set_text(dlg.error, "");
-                EnableWindow(f.start, wizard_start_enabled(f) as BOOL);
+                enable_control(f.start, wizard_start_enabled(f));
                 // The purpose row belongs to the advanced answer.
                 layout_dialog(dlg);
             }
             ID_WIZARD_VIDEO | ID_WIZARD_FILE | ID_WIZARD_AUDIO => {
                 let any = check(f.video) || check(f.file) || check(f.audio);
-                EnableWindow(f.start, wizard_start_enabled(f) as BOOL);
+                enable_control(f.start, wizard_start_enabled(f));
                 set_text(
                     dlg.error,
                     if any {
@@ -694,6 +696,9 @@ pub(super) unsafe fn dialog_command(dlg: &mut DialogUi, id: i32, _code: u16) {
                         set_dialog_error(dlg.hwnd, dlg.error, mode_error(request.kind), f.kind);
                         return;
                     }
+                    if f.asked.is_none() && !skipped_lines_accepted(dlg.hwnd, f) {
+                        return;
+                    }
                     if f.asked.is_none() && add_opens_picker(&requests) {
                         let request = requests.remove(0);
                         let owner = GetWindow(dlg.hwnd, GW_OWNER);
@@ -704,19 +709,20 @@ pub(super) unsafe fn dialog_command(dlg: &mut DialogUi, id: i32, _code: u16) {
                     }
                     // An address already in the queue asks once for the whole batch:
                     // keep the existing jobs (skip these addresses) or add new copies.
-                    let queued = dlg
+                    let queued: HashMap<String, String> = dlg
                         .app
                         .snapshot()
                         .jobs
                         .iter()
-                        .map(|job| normalized_job_url(&job.request.url))
-                        .collect::<std::collections::HashSet<_>>();
-                    let duplicates = requests
+                        .map(|job| (normalized_job_url(&job.request.url), job.id.clone()))
+                        .collect();
+                    let existing: Vec<String> = requests
                         .iter()
-                        .filter(|request| queued.contains(&normalized_job_url(&request.url)))
-                        .count();
-                    if duplicates > 0 {
-                        let body = duplicate_addresses_text(duplicates);
+                        .filter_map(|request| queued.get(&normalized_job_url(&request.url)))
+                        .cloned()
+                        .collect();
+                    if !existing.is_empty() {
+                        let body = duplicate_addresses_text(existing.len());
                         match run_alert_buttons(
                             dlg.hwnd,
                             &body,
@@ -727,62 +733,27 @@ pub(super) unsafe fn dialog_command(dlg: &mut DialogUi, id: i32, _code: u16) {
                         .unwrap_or(IDCANCEL)
                         {
                             IDYES => requests.retain(|request| {
-                                !queued.contains(&normalized_job_url(&request.url))
+                                !queued.contains_key(&normalized_job_url(&request.url))
                             }),
                             IDNO => {}
                             _ => return,
                         }
                     }
-                    let batch = requests.len();
-                    // One download that starts now opens its window; a batch or
-                    // a start scheduled for later does not.
-                    let opens_window =
-                        matches!(requests.as_slice(), [request] if request.starts_now());
-                    let mut added = 0usize;
-                    let mut added_ids = Vec::new();
-                    let mut remaining = requests.into_iter();
-                    while let Some(request) = remaining.next() {
-                        let url = request.url.clone();
-                        match dlg.app.dispatch_result(Action::Add { request }) {
-                            Ok(result) => {
-                                added += result.job_ids.len();
-                                added_ids.extend(result.job_ids);
-                            }
-                            Err(e) => {
-                                let pending = std::iter::once(url)
-                                    .chain(remaining.map(|request| request.url))
-                                    .collect::<Vec<_>>()
-                                    .join("\r\n");
-                                set_text(f.urls, &pending);
-                                if modern() {
-                                    refresh_add_ok(dlg, f);
-                                }
-                                set_dialog_error(
-                                    dlg.hwnd,
-                                    dlg.error,
-                                    &crate::i18n::ui_format!(
-                                        "İndirme eklenemedi: {e:#}",
-                                        "The download could not be added: {e:#}",
-                                        e = e
-                                    ),
-                                    null_mut(),
-                                );
-                                return;
-                            }
-                        }
+                    if requests.is_empty() {
+                        // Only existing downloads are wanted, so their window answers.
+                        let owner = GetWindow(dlg.hwnd, GW_OWNER);
+                        let app = dlg.app.clone();
+                        DestroyWindow(dlg.hwnd);
+                        open_job_view(owner, app, existing);
+                        return;
                     }
-                    // Every addition posted its own "1 added" line and the last
-                    // one would stay on the status bar; one line states the batch.
-                    if batch > 1 {
-                        dlg.app
-                            .message(crate::app::downloads_added_text(added), false);
-                    }
-                    let owner = GetWindow(dlg.hwnd, GW_OWNER);
-                    let app = dlg.app.clone();
-                    DestroyWindow(dlg.hwnd);
-                    if opens_window && added_ids.len() == 1 {
-                        open_job_view(owner, app, added_ids);
-                    }
+                    start_adding(
+                        dlg,
+                        requests
+                            .into_iter()
+                            .map(|request| Action::Add { request })
+                            .collect(),
+                    );
                 }
                 Err((e, h)) => set_dialog_error(dlg.hwnd, dlg.error, &e, h),
             },
@@ -806,6 +777,9 @@ pub(super) unsafe fn dialog_command(dlg: &mut DialogUi, id: i32, _code: u16) {
                         .find(|request| !mode_allows_new_job(modes, request.kind))
                     {
                         set_dialog_error(dlg.hwnd, dlg.error, mode_error(request.kind), f.kind);
+                        return;
+                    }
+                    if !skipped_lines_accepted(dlg.hwnd, f) {
                         return;
                     }
                     let owner = GetWindow(dlg.hwnd, GW_OWNER);
@@ -834,9 +808,15 @@ pub(super) unsafe fn dialog_command(dlg: &mut DialogUi, id: i32, _code: u16) {
             }
             ID_SETTINGS_REOPEN_WIZARD => {
                 show_usage_wizard(dlg.hwnd, dlg.app.clone(), f.value.clone());
-                let settings = dlg.app.snapshot().settings.clone();
-                f.value = settings.clone();
-                f.opened = settings.clone();
+                let settings = dlg.app.snapshot().settings;
+                // Only what the wizard asks is taken over: the other controls still show the
+                // settings the dialog opened with, and saving compares them with those.
+                for shown in [&mut f.value, &mut f.opened] {
+                    shown.ui_mode = settings.ui_mode.clone();
+                    shown.usage_modes = settings.usage_modes;
+                    shown.theme = settings.theme.clone();
+                    shown.onboarding_version = settings.onboarding_version;
+                }
                 set_check(f.mode_video, settings.usage_modes.video);
                 set_check(f.mode_file, settings.usage_modes.file);
                 set_check(f.mode_audio, settings.usage_modes.audio);
@@ -866,6 +846,10 @@ pub(super) unsafe fn dialog_command(dlg: &mut DialogUi, id: i32, _code: u16) {
             ID_SETTINGS_CHECK_UPDATES => {
                 crate::update::check_now(dlg.app.clone());
             }
+            S_TAKEOVER_DEFAULT => set_text(
+                f.takeover_types,
+                &crate::model::TAKEOVER_EXTENSIONS.join(" "),
+            ),
             ID_SETTINGS_INSTALL_EXTENSION => {
                 let spawned = std::thread::Builder::new()
                     .name("extension-install".into())
@@ -941,62 +925,69 @@ pub(super) unsafe fn dialog_command(dlg: &mut DialogUi, id: i32, _code: u16) {
             }
             _ => {}
         },
-        DialogKind::Tools(_) => match id {
-            T_INSTALL => {
-                if let Err(e) = dlg.app.dispatch(Action::InstallTools {
-                    request_id: None,
-                    force_update: false,
-                    automatic: false,
-                }) {
-                    set_dialog_error(
-                        dlg.hwnd,
-                        dlg.error,
-                        &crate::i18n::ui_format!(
-                            "Kurulum başlatılamadı: {e:#}",
-                            "The installation could not be started: {e:#}",
-                            e = e
-                        ),
-                        null_mut(),
-                    );
+        DialogKind::Tools(f) => {
+            if matches!(id, T_INSTALL | T_UPDATE | T_BROWSER) {
+                // The last error goes, and the next refresh says again what runs.
+                f.installing = false;
+                set_text(dlg.error, "");
+            }
+            match id {
+                T_INSTALL => {
+                    if let Err(e) = dlg.app.dispatch(Action::InstallTools {
+                        request_id: None,
+                        force_update: false,
+                        automatic: false,
+                    }) {
+                        set_dialog_error(
+                            dlg.hwnd,
+                            dlg.error,
+                            &crate::i18n::ui_format!(
+                                "Kurulum başlatılamadı: {e:#}",
+                                "The installation could not be started: {e:#}",
+                                e = e
+                            ),
+                            null_mut(),
+                        );
+                    }
                 }
-            }
-            T_UPDATE => {
-                if let Err(e) = dlg.app.dispatch(Action::InstallTools {
-                    force_update: true,
-                    automatic: false,
-                    request_id: None,
-                }) {
-                    set_dialog_error(
-                        dlg.hwnd,
-                        dlg.error,
-                        &crate::i18n::ui_format!(
-                            "Güncelleme başlatılamadı: {e:#}",
-                            "The update could not be started: {e:#}",
-                            e = e
-                        ),
-                        null_mut(),
-                    );
+                T_UPDATE => {
+                    if let Err(e) = dlg.app.dispatch(Action::InstallTools {
+                        force_update: true,
+                        automatic: false,
+                        request_id: None,
+                    }) {
+                        set_dialog_error(
+                            dlg.hwnd,
+                            dlg.error,
+                            &crate::i18n::ui_format!(
+                                "Güncelleme başlatılamadı: {e:#}",
+                                "The update could not be started: {e:#}",
+                                e = e
+                            ),
+                            null_mut(),
+                        );
+                    }
                 }
-            }
-            T_BROWSER => {
-                if let Err(e) = dlg.app.dispatch(Action::BrowserSetup) {
-                    set_dialog_error(
-                        dlg.hwnd,
-                        dlg.error,
-                        &crate::i18n::ui_format!(
-                            "Tarayıcı kurulumu açılamadı: {e:#}",
-                            "Browser setup could not be opened: {e:#}",
-                            e = e
-                        ),
-                        null_mut(),
-                    );
+                T_BROWSER => {
+                    if let Err(e) = dlg.app.dispatch(Action::BrowserSetup) {
+                        set_dialog_error(
+                            dlg.hwnd,
+                            dlg.error,
+                            &crate::i18n::ui_format!(
+                                "Tarayıcı kurulumu açılamadı: {e:#}",
+                                "Browser setup could not be opened: {e:#}",
+                                e = e
+                            ),
+                            null_mut(),
+                        );
+                    }
                 }
+                D_CANCEL => {
+                    DestroyWindow(dlg.hwnd);
+                }
+                _ => {}
             }
-            D_CANCEL => {
-                DestroyWindow(dlg.hwnd);
-            }
-            _ => {}
-        },
+        }
         DialogKind::Queues(f) => {
             match queue_command(dlg.hwnd, &dlg.app, f, id, _code) {
                 Ok(()) => set_text(dlg.error, ""),
@@ -1011,9 +1002,19 @@ pub(super) unsafe fn dialog_command(dlg: &mut DialogUi, id: i32, _code: u16) {
         }
         DialogKind::Crawler(f) => {
             match crawler_command(dlg.hwnd, &dlg.app, f, id) {
-                Ok(()) => set_text(dlg.error, ""),
+                Ok(addition) => {
+                    set_text(dlg.error, "");
+                    if let Some(action) = addition {
+                        start_adding(dlg, vec![action]);
+                    }
+                }
                 Err(e) => set_dialog_error(dlg.hwnd, dlg.error, &format!("{e:#}"), null_mut()),
             };
+        }
+        DialogKind::PageLinks(f) => {
+            if let Err(e) = page_links_command(dlg, f, id, _code) {
+                set_dialog_error(dlg.hwnd, dlg.error, &format!("{e:#}"), null_mut());
+            }
         }
         DialogKind::Synchronization(f) => {
             match sync_command(dlg.hwnd, &dlg.app, f, id, _code) {
@@ -1132,47 +1133,7 @@ pub(super) unsafe fn dialog_command(dlg: &mut DialogUi, id: i32, _code: u16) {
                 }
             }
             L_ADD => {
-                let host = text(f.host).trim().to_ascii_lowercase();
-                let username = text(f.user).trim().to_string();
-                let password = text(f.pass);
-                let existing = f
-                    .logins
-                    .iter()
-                    .position(|login| crate::proxy::same_host(&login.host, &host));
-                let sealed = if password.is_empty() {
-                    existing
-                        .map(|index| f.logins[index].password.clone())
-                        .unwrap_or_default()
-                } else {
-                    match crate::secure::seal(password) {
-                        Ok(value) => value,
-                        Err(error) => {
-                            set_dialog_error(dlg.hwnd, dlg.error, &format!("{error:#}"), f.pass);
-                            return;
-                        }
-                    }
-                };
-                set_text(f.pass, "");
-                let login = crate::model::SiteLogin {
-                    host,
-                    username,
-                    password: sealed,
-                    allow_http: check(f.allow_http),
-                };
-                let mut candidate = dlg.app.snapshot().settings;
-                let mut logins = f.logins.clone();
-                match existing {
-                    Some(index) => logins[index] = login,
-                    None => logins.push(login),
-                }
-                candidate.site_logins = logins.clone();
-                if let Err(error) = crate::validation::validate_settings(&candidate) {
-                    set_dialog_error(dlg.hwnd, dlg.error, &error.to_string(), f.host);
-                    return;
-                }
-                f.logins = logins;
-                set_text(dlg.error, "");
-                refresh_login_list(f);
+                add_login(dlg, f);
             }
             L_REMOVE => {
                 let index = SendMessageW(f.list, LB_GETCURSEL, 0, 0);
@@ -1196,6 +1157,9 @@ pub(super) unsafe fn dialog_command(dlg: &mut DialogUi, id: i32, _code: u16) {
                 }
             }
             L_SAVE => {
+                if login_unadded(f) && !add_login(dlg, f) {
+                    return;
+                }
                 let mut settings = dlg.app.snapshot().settings;
                 settings.site_logins = f.logins.clone();
                 match dlg.app.dispatch(Action::SetSettings { settings }) {
@@ -1281,61 +1245,9 @@ pub(super) unsafe fn dialog_command(dlg: &mut DialogUi, id: i32, _code: u16) {
             }
             M_FORMAT | ID_MEDIA_AUDIO_TRACKS => refresh_media_size(f),
             ID_MEDIA_EXTERNAL_ADD => {
-                let url = text(f.external_url).trim().to_string();
-                let language = text(f.external_language).trim().to_string();
-                let label = text(f.external_label).trim().to_string();
-                if !url::Url::parse(&url)
-                    .is_ok_and(|value| matches!(value.scheme(), "http" | "https"))
-                {
-                    set_dialog_error(
-                        dlg.hwnd,
-                        dlg.error,
-                        crate::i18n::ui(
-                            "Harici altyazı için geçerli bir HTTP/HTTPS URL girin.",
-                            "Enter a valid HTTP/HTTPS URL for the external subtitle.",
-                        ),
-                        f.external_url,
-                    );
-                    return;
+                if add_external_subtitle(dlg, f) {
+                    SetFocus(f.external_url);
                 }
-                if language.is_empty() {
-                    set_dialog_error(
-                        dlg.hwnd,
-                        dlg.error,
-                        crate::i18n::ui(
-                            "Harici altyazı dil kodu boş bırakılamaz.",
-                            "The external subtitle language code cannot be empty.",
-                        ),
-                        f.external_language,
-                    );
-                    return;
-                }
-                let kind = if combo_index(f.external_kind) == 1 {
-                    "srt"
-                } else {
-                    "vtt"
-                };
-                let is_default = check(f.external_default);
-                if is_default {
-                    for existing in &mut f.external_values {
-                        existing.is_default = false;
-                    }
-                }
-                f.external_values.push(ExternalSubtitle {
-                    url,
-                    language,
-                    label,
-                    kind: kind.into(),
-                    is_default,
-                    headers: f.base.headers.clone(),
-                    referer: f.base.referer.clone(),
-                });
-                set_text(f.external_url, "");
-                set_text(f.external_label, "");
-                set_check(f.external_default, false);
-                refresh_external_subtitle_list(f);
-                set_text(dlg.error, "");
-                SetFocus(f.external_url);
             }
             ID_MEDIA_EXTERNAL_REMOVE => {
                 let index = SendMessageW(f.external_list, LB_GETCURSEL, 0, 0) as i32;
@@ -1360,7 +1272,16 @@ pub(super) unsafe fn dialog_command(dlg: &mut DialogUi, id: i32, _code: u16) {
             M_QUEUE => {
                 if media_generation_current(dlg, f) {
                     if f.populated {
-                        queued = queue_media(dlg.hwnd, dlg.error, dlg.app.clone(), f);
+                        // An address typed for a subtitle and not added yet is wanted too. The
+                        // fields are off for a selection that takes no external subtitles.
+                        let unadded = IsWindowEnabled(f.external_url) != 0
+                            && !text(f.external_url).trim().is_empty();
+                        if unadded && !add_external_subtitle(dlg, f) {
+                            return;
+                        }
+                        if let Some(request) = media_request(dlg.hwnd, dlg.error, &dlg.app, f) {
+                            start_adding(dlg, vec![Action::Add { request }]);
+                        }
                     } else {
                         // A posted command can outrun the populate, so the queue
                         // path checks the same readiness the button shows.
@@ -1569,11 +1490,238 @@ pub(super) unsafe fn dialog_command(dlg: &mut DialogUi, id: i32, _code: u16) {
             _ => {}
         },
     }
-    if let Some(job_ids) = queued {
-        if !job_ids.is_empty() {
-            begin_job_view(dlg, job_ids);
+}
+
+/// Puts the login in the form on the list, in place of the one its host has. `false` leaves the
+/// form as it is, with the reason in the error line.
+unsafe fn add_login(dlg: &DialogUi, f: &mut LoginFields) -> bool {
+    let host = text(f.host).trim().to_ascii_lowercase();
+    let username = text(f.user).trim().to_string();
+    let password = text(f.pass);
+    let existing = f
+        .logins
+        .iter()
+        .position(|login| crate::proxy::same_host(&login.host, &host));
+    let sealed = if password.is_empty() {
+        existing
+            .map(|index| f.logins[index].password.clone())
+            .unwrap_or_default()
+    } else {
+        match crate::secure::seal(password) {
+            Ok(value) => value,
+            Err(error) => {
+                set_dialog_error(dlg.hwnd, dlg.error, &format!("{error:#}"), f.pass);
+                return false;
+            }
+        }
+    };
+    let login = crate::model::SiteLogin {
+        host,
+        username,
+        password: sealed,
+        allow_http: check(f.allow_http),
+    };
+    let mut candidate = dlg.app.snapshot().settings;
+    let mut logins = f.logins.clone();
+    match existing {
+        Some(index) => logins[index] = login,
+        None => logins.push(login),
+    }
+    candidate.site_logins = logins.clone();
+    if let Err(error) = crate::validation::validate_settings(&candidate) {
+        set_dialog_error(dlg.hwnd, dlg.error, &error.to_string(), f.host);
+        return false;
+    }
+    f.logins = logins;
+    set_text(f.pass, "");
+    set_text(dlg.error, "");
+    refresh_login_list(f);
+    true
+}
+
+/// Whether the form holds a login that is not on the list: a removed or an added one leaves none.
+unsafe fn login_unadded(f: &LoginFields) -> bool {
+    let host = text(f.host).trim().to_ascii_lowercase();
+    let username = text(f.user).trim().to_string();
+    if !text(f.pass).is_empty() {
+        return true;
+    }
+    if host.is_empty() && username.is_empty() {
+        return false;
+    }
+    !f.logins.iter().any(|login| {
+        crate::proxy::same_host(&login.host, &host)
+            && login.username == username
+            && login.allow_http == check(f.allow_http)
+    })
+}
+
+/// Puts the subtitle in the picker's external fields on their list. `false` leaves the fields as
+/// they are, with the reason in the error line.
+unsafe fn add_external_subtitle(dlg: &DialogUi, f: &mut MediaFields) -> bool {
+    let url = text(f.external_url).trim().to_string();
+    let language = text(f.external_language).trim().to_string();
+    let label = text(f.external_label).trim().to_string();
+    if !url::Url::parse(&url).is_ok_and(|value| matches!(value.scheme(), "http" | "https")) {
+        set_dialog_error(
+            dlg.hwnd,
+            dlg.error,
+            crate::i18n::ui(
+                "Harici altyazı için geçerli bir HTTP/HTTPS URL girin.",
+                "Enter a valid HTTP/HTTPS URL for the external subtitle.",
+            ),
+            f.external_url,
+        );
+        return false;
+    }
+    if language.is_empty() {
+        set_dialog_error(
+            dlg.hwnd,
+            dlg.error,
+            crate::i18n::ui(
+                "Harici altyazı dil kodu boş bırakılamaz.",
+                "The external subtitle language code cannot be empty.",
+            ),
+            f.external_language,
+        );
+        return false;
+    }
+    let kind = if combo_index(f.external_kind) == 1 {
+        "srt"
+    } else {
+        "vtt"
+    };
+    let is_default = check(f.external_default);
+    if is_default {
+        for existing in &mut f.external_values {
+            existing.is_default = false;
         }
     }
+    f.external_values.push(ExternalSubtitle {
+        url,
+        language,
+        label,
+        kind: kind.into(),
+        is_default,
+        headers: f.base.headers.clone(),
+        referer: f.base.referer.clone(),
+    });
+    set_text(f.external_url, "");
+    set_text(f.external_label, "");
+    set_check(f.external_default, false);
+    refresh_external_subtitle_list(f);
+    set_text(dlg.error, "");
+    true
+}
+
+/// Runs `actions`, which add downloads, for the dialog; `downloads_added` ends it.
+unsafe fn start_adding(dlg: &mut DialogUi, actions: Vec<Action>) {
+    match Adding::start(dlg.hwnd, dlg.app.clone(), actions) {
+        Ok(adding) => {
+            dlg.adding = Some(adding);
+            SetTimer(dlg.hwnd, TIMER_DIALOG, 300, None);
+        }
+        Err(error) => set_dialog_error(dlg.hwnd, dlg.error, &add_error_text(&error), null_mut()),
+    }
+}
+
+fn add_error_text(error: &dyn std::fmt::Display) -> String {
+    crate::i18n::ui_format!(
+        "İndirme eklenemedi: {e:#}",
+        "The download could not be added: {e:#}",
+        e = error
+    )
+}
+
+/// Ends what `start_adding` began. A refused download leaves the dialog open with the reason and
+/// with what is left to add.
+pub(super) unsafe fn downloads_added(dlg: &mut DialogUi) {
+    let Some(outcome) = dlg.adding.as_ref().and_then(Adding::outcome) else {
+        return;
+    };
+    let Some(adding) = dlg.adding.take() else {
+        return;
+    };
+    let dlg_ptr = dlg as *mut DialogUi;
+    let ids = match outcome {
+        Ok(ids) => ids,
+        Err(error) => {
+            adding.release(dlg);
+            let reason = match &(*dlg_ptr).kind {
+                DialogKind::Add(f) => {
+                    let left: Vec<&str> = adding
+                        .left()
+                        .iter()
+                        .filter_map(|action| match action {
+                            Action::Add { request } => Some(request.url.as_str()),
+                            _ => None,
+                        })
+                        .collect();
+                    set_text(f.urls, &left.join("\r\n"));
+                    if modern() {
+                        refresh_add_ok(dlg, f);
+                    }
+                    add_error_text(&error)
+                }
+                DialogKind::Media(_) => crate::i18n::ui_format!(
+                    "Medya kuyruğa eklenemedi: {e:#}",
+                    "The media could not be queued: {e:#}",
+                    e = error
+                ),
+                _ => format!("{error:#}"),
+            };
+            set_dialog_error(dlg.hwnd, dlg.error, &reason, null_mut());
+            return;
+        }
+    };
+    match &mut (*dlg_ptr).kind {
+        DialogKind::Add(_) => {
+            let owner = GetWindow(dlg.hwnd, GW_OWNER);
+            let app = dlg.app.clone();
+            DestroyWindow(dlg.hwnd);
+            // One download that starts now opens its window; a batch or a start scheduled for
+            // later does not.
+            if matches!(adding.actions(), [Action::Add { request }] if request.starts_now())
+                && ids.len() == 1
+            {
+                open_job_view(owner, app, ids);
+            }
+        }
+        DialogKind::Media(f) => {
+            if let [Action::Add { request }] = adding.actions() {
+                keep_media_choice(dlg.hwnd, &dlg.app, f, request);
+            }
+            // The window is turned into the job view of the exact jobs the engine made.
+            if !ids.is_empty() && IsWindow(dlg.hwnd) != 0 {
+                begin_job_view(dlg, ids);
+            }
+        }
+        _ => {
+            adding.release(dlg);
+            set_text(dlg.error, "");
+        }
+    }
+}
+
+/// Names the lines of the links box that hold no link, which are left out, and asks whether the
+/// rest is wanted.
+unsafe fn skipped_lines_accepted(hwnd: HWND, f: &AddFields) -> bool {
+    let typed = text(f.urls);
+    let skipped = lines_without_link(&typed);
+    if skipped.is_empty() {
+        return true;
+    }
+    let answer = message(
+        hwnd,
+        &crate::i18n::ui_format!(
+            "Bu satırlarda bağlantı yok, atlanacaklar:\n\n{lines}\n\nKalanlarla devam edilsin mi?",
+            "These lines hold no link and are skipped:\n\n{lines}\n\nContinue with the rest?",
+            lines = skipped.join("\n")
+        ),
+        "SSDownload",
+        MB_OKCANCEL | MB_ICONWARNING,
+    );
+    answer == IDOK && IsWindow(hwnd) != 0
 }
 
 /// The settings to save when the dialog is confirmed: the engine's `current` settings with only
@@ -1601,6 +1749,19 @@ fn merge_dialog_settings(
         }
     }
     Ok(serde_json::from_value(merged)?)
+}
+
+/// The entries of a list typed in one field, separated by spaces, commas or semicolons. A leading
+/// "." or "*." is how some write a file type or a site with its subdomains.
+fn list_entries(text: &str) -> Vec<String> {
+    let mut entries: Vec<String> = Vec::new();
+    for entry in text.split(|c: char| c.is_whitespace() || matches!(c, ',' | ';')) {
+        let entry = entry.trim_start_matches(['*', '.']).to_lowercase();
+        if !entry.is_empty() && !entries.contains(&entry) {
+            entries.push(entry);
+        }
+    }
+    entries
 }
 
 pub(super) unsafe fn collect_settings(
@@ -1806,6 +1967,12 @@ pub(super) unsafe fn collect_settings(
     value.ask_browser_downloads = check(f.ask);
     value.file_program = PathBuf::from(text(f.file_program).trim());
     value.file_program_arguments = text(f.file_arguments).trim().to_owned();
+    value.takeover_extensions = list_entries(&text(f.takeover_types));
+    crate::validation::validate_takeover_extensions(&value.takeover_extensions)
+        .map_err(|error| (error.to_string(), f.takeover_types))?;
+    value.takeover_excluded_hosts = list_entries(&text(f.takeover_sites));
+    crate::validation::validate_takeover_hosts(&value.takeover_excluded_hosts)
+        .map_err(|error| (error.to_string(), f.takeover_sites))?;
     value.completion_card = check(f.completion_card);
     value.pause_on_metered = check(f.metered);
     value.pause_on_battery_saver = check(f.battery_saver);

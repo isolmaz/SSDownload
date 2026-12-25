@@ -45,8 +45,13 @@ struct UiState {
     job_views: Vec<String>,
     /// Browser hand-overs that wait for the user in a New download window, oldest first.
     browser_asks: Vec<AddRequest>,
+    /// The request ids of the hand-overs whose window closed while it was adding the download.
+    closing_asks: Vec<String>,
     /// The request ids of the hand-overs whose window added nothing, newest last.
     refused_asks: Vec<String>,
+    /// The newest page whose links the browser handed over, and the monitor the browser is on,
+    /// until the main window shows them.
+    page_links: Option<(PageLinks, Option<[i32; 4]>)>,
     quit_requested: bool,
     /// Current browser handoff. The native picker opens from this and ends with it.
     media_launch: Option<MediaLaunch>,
@@ -169,7 +174,9 @@ impl App {
                     show_window_seq: 0,
                     job_views: Vec::new(),
                     browser_asks: Vec::new(),
+                    closing_asks: Vec::new(),
                     refused_asks: Vec::new(),
+                    page_links: None,
                     quit_requested: false,
                     media_launch: None,
                     launch_seq: 0,
@@ -311,7 +318,8 @@ impl App {
         let mut ui = self.inner.ui.lock().unwrap_or_else(|e| e.into_inner());
         ui.refused_asks
             .retain(|id| request.request_id.as_ref() != Some(id));
-        if !ui.browser_asks.iter().any(same) {
+        let closing = |id: &String| ui.closing_asks.contains(id);
+        if !ui.browser_asks.iter().any(same) && !request.request_id.as_ref().is_some_and(closing) {
             ui.browser_asks.push(request.clone());
         }
         Ok(None)
@@ -332,6 +340,7 @@ impl App {
         let mut ui = self.inner.ui.lock().unwrap_or_else(|e| e.into_inner());
         ui.browser_asks
             .retain(|request| request.request_id.as_deref() != Some(request_id));
+        ui.closing_asks.retain(|id| id != request_id);
         if !added {
             ui.refused_asks.push(request_id.to_owned());
             // The extension asks about at most 100 of its downloads.
@@ -339,6 +348,28 @@ impl App {
                 ui.refused_asks.remove(0);
             }
         }
+    }
+    /// As `end_browser_ask`, for a window that closed while the thread `adding` was adding its
+    /// download: only the end of that thread tells whether there is a job.
+    pub(crate) fn end_browser_ask_after(
+        &self,
+        request_id: Option<&str>,
+        adding: std::thread::JoinHandle<()>,
+    ) {
+        let Some(request_id) = request_id.map(str::to_owned) else {
+            return;
+        };
+        {
+            let mut ui = self.inner.ui.lock().unwrap_or_else(|e| e.into_inner());
+            ui.browser_asks
+                .retain(|request| request.request_id.as_ref() != Some(&request_id));
+            ui.closing_asks.push(request_id.clone());
+        }
+        let app = self.clone();
+        std::thread::spawn(move || {
+            let _ = adding.join();
+            app.end_browser_ask(Some(&request_id));
+        });
     }
     /// What became of the hand-over `request_id`: a job, a window that still waits for the user, or
     /// a refusal.
@@ -349,7 +380,8 @@ impl App {
             let waits = ui
                 .browser_asks
                 .iter()
-                .any(|request| request.request_id.as_deref() == Some(request_id));
+                .any(|request| request.request_id.as_deref() == Some(request_id))
+                || ui.closing_asks.iter().any(|id| id == request_id);
             if waits {
                 status.state = Some(JobState::Queued);
             } else if ui.refused_asks.iter().any(|id| id == request_id) {
@@ -365,6 +397,11 @@ impl App {
             .engine
             .preview(request)
             .unwrap_or_else(|_| self.inner.engine.snapshot().settings.download_dir)
+    }
+    /// Takes the page whose links the browser handed over, and the monitor the browser is on.
+    pub(crate) fn take_page_links(&self) -> Option<(PageLinks, Option<[i32; 4]>)> {
+        let mut ui = self.inner.ui.lock().unwrap_or_else(|e| e.into_inner());
+        ui.page_links.take()
     }
     /// Ends a browser handoff once its picker closes, so the next click starts fresh.
     pub(crate) fn clear_media_launch(&self, launch_seq: u64) {
@@ -638,7 +675,24 @@ impl App {
                             .collect(),
                         site_entries: snapshot.settings.site_entries,
                         browser_takeover: snapshot.settings.browser_takeover,
+                        takeover_extensions: Some(
+                            snapshot
+                                .settings
+                                .takeover_extensions
+                                .iter()
+                                .map(|extension| extension.to_ascii_lowercase())
+                                .collect(),
+                        ),
+                        takeover_excluded_hosts: Some(
+                            snapshot
+                                .settings
+                                .takeover_excluded_hosts
+                                .iter()
+                                .filter_map(|host| crate::network::canonical_host_name(host))
+                                .collect(),
+                        ),
                         add_status: true,
+                        page_links: true,
                         completed_jobs: snapshot
                             .jobs
                             .iter()
@@ -1282,6 +1336,12 @@ impl App {
                     ))?;
             }
             Action::BrowserSetup => install::open_browser_setup(self.paths())?,
+            Action::PageLinks { request } => {
+                crate::validation::validate_page_links(&request)?;
+                let origin = crate::gui::foreground_monitor();
+                let mut ui = self.inner.ui.lock().unwrap_or_else(|e| e.into_inner());
+                ui.page_links = Some((request, origin));
+            }
             Action::ShowWindow => {
                 let mut ui = self.inner.ui.lock().unwrap_or_else(|e| e.into_inner());
                 ui.show_window_seq = ui.show_window_seq.wrapping_add(1);
@@ -1373,9 +1433,7 @@ impl App {
                 )
             );
         }
-        let existing = self.inner.engine.snapshot();
-        let mut jobs = Vec::new();
-        let mut skipped = 0usize;
+        let mut requests = Vec::with_capacity(selected.len());
         for id in selected {
             let candidate = session
                 .candidates
@@ -1385,15 +1443,7 @@ impl App {
                     "Seçilen site adayı bu taramaya ait değil",
                     "The selected candidate does not belong to this crawl",
                 ))?;
-            if existing
-                .jobs
-                .iter()
-                .any(|job| job.request.url == candidate.url)
-            {
-                skipped += 1;
-                continue;
-            }
-            let request = AddRequest {
+            requests.push(AddRequest {
                 url: candidate.url.clone(),
                 kind: candidate.kind,
                 queue_id: queue_id.clone(),
@@ -1401,7 +1451,51 @@ impl App {
                 request_id: Some(format!("crawl:{}:{}", request_id, candidate.id)),
                 page_url: Some(candidate.source_page.clone()),
                 ..AddRequest::default()
-            };
+            });
+        }
+        self.add_listed(requests)
+    }
+    /// Adds the links the user chose on a page, each as the browser's own link entry would. It
+    /// writes every download to the disk, so it does not belong on the window's thread.
+    pub(crate) fn add_page_links(
+        &self,
+        page_url: &str,
+        urls: Vec<String>,
+        queue_id: Option<String>,
+        directory: Option<std::path::PathBuf>,
+    ) -> Result<Vec<String>> {
+        let requests = urls
+            .into_iter()
+            .map(|url| AddRequest {
+                url,
+                kind: DownloadKind::File,
+                queue_id: queue_id.clone(),
+                directory: directory.clone(),
+                page_url: Some(page_url.to_owned()),
+                ..AddRequest::default()
+            })
+            .collect();
+        let added = self.add_listed(requests);
+        if let Err(error) = &added {
+            self.message(format!("{error:#}"), true);
+        }
+        added
+    }
+    /// Adds the downloads chosen from a list of links. An address the app already has a download
+    /// for is left out and counted in the message.
+    fn add_listed(&self, requests: Vec<AddRequest>) -> Result<Vec<String>> {
+        let existing = self.inner.engine.snapshot().jobs;
+        let known: std::collections::HashSet<&str> = existing
+            .iter()
+            .map(|job| job.request.url.as_str())
+            .collect();
+        let mut jobs = Vec::new();
+        let mut skipped = 0usize;
+        for request in requests {
+            if known.contains(request.url.as_str()) {
+                skipped += 1;
+                continue;
+            }
             jobs.extend(self.inner.engine.add(request)?);
         }
         self.message(crawl_added_text(jobs.len(), skipped), false);
@@ -2293,10 +2387,42 @@ mod tests {
         assert_eq!(waiting(), None);
         assert_eq!(status("one").state, Some(JobState::Scheduled));
         let job = app.snapshot().jobs[0].id.clone();
-        assert_eq!(
-            hand_over("one", DownloadKind::File).unwrap().job_ids,
-            [job]
-        );
+        assert_eq!(hand_over("one", DownloadKind::File).unwrap().job_ids, [job]);
+
+        // The window closes while its download is being added: the extension hears of a refusal
+        // only when that ends without a job.
+        for (id, adds) in [("late", true), ("never", false)] {
+            hand_over(id, DownloadKind::File).unwrap();
+            let request = app.browser_ask().unwrap();
+            let (go, wait) = std::sync::mpsc::channel::<()>();
+            let adder = app.clone();
+            let adding = std::thread::spawn(move || {
+                wait.recv().unwrap();
+                if adds {
+                    adder.dispatch(Action::Add { request }).unwrap();
+                }
+            });
+            app.end_browser_ask_after(Some(id), adding);
+            assert_eq!(waiting(), None, "{id}: no second window opens");
+            assert_eq!(status(id).state, Some(JobState::Queued), "{id}");
+            hand_over(id, DownloadKind::File).unwrap();
+            assert_eq!(waiting(), None, "{id}: nor when it is sent again");
+            go.send(()).unwrap();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            let settled = || app.inner.ui.lock().unwrap().closing_asks.is_empty();
+            while !settled() {
+                assert!(std::time::Instant::now() < deadline, "{id}");
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            let jobs = app.snapshot().jobs;
+            let added = jobs
+                .iter()
+                .any(|job| job.request.request_id.as_deref() == Some(id));
+            assert_eq!(added, adds, "{id}");
+            if !adds {
+                assert_eq!(status(id).state, Some(JobState::Failed));
+            }
+        }
 
         // What a download could not start with is refused at once, without a window.
         assert!(hand_over("two", DownloadKind::Audio).is_err());
@@ -2824,6 +2950,115 @@ mod tests {
             (capabilities.protocol, capabilities.capability_version),
             (2, 3)
         );
+        app.shutdown();
+        cleanup(root);
+    }
+
+    #[test]
+    fn capabilities_hand_the_takeover_lists_over_in_the_form_the_extension_compares() {
+        let (app, root) = isolated_app();
+        let capabilities = || {
+            let result = app.dispatch_result(Action::Capabilities).unwrap();
+            serde_json::to_value(result.capabilities.unwrap()).unwrap()
+        };
+        let defaults = capabilities();
+        assert_eq!(
+            defaults["takeover_extensions"],
+            serde_json::json!(TAKEOVER_EXTENSIONS)
+        );
+        assert_eq!(
+            defaults["takeover_excluded_hosts"],
+            serde_json::json!([]),
+            "an empty list still tells the extension to drop the one it kept"
+        );
+
+        let mut settings = app.snapshot().settings;
+        settings.takeover_extensions = vec!["ZIP".into(), "ts".into()];
+        settings.takeover_excluded_hosts = ["Bank.Example.", "b\u{fc}cher.example", "[::1]"]
+            .map(str::to_owned)
+            .into();
+        app.dispatch(Action::SetSettings { settings }).unwrap();
+        let changed = capabilities();
+        assert_eq!(
+            changed["takeover_extensions"],
+            serde_json::json!(["zip", "ts"])
+        );
+        assert_eq!(
+            changed["takeover_excluded_hosts"],
+            serde_json::json!(["bank.example", "xn--bcher-kva.example", "::1"])
+        );
+        app.shutdown();
+        cleanup(root);
+    }
+
+    fn page_links(urls: &[&str]) -> PageLinks {
+        PageLinks {
+            page_url: "https://site.example/list".into(),
+            links: urls
+                .iter()
+                .map(|url| PageLink {
+                    url: (*url).into(),
+                    label: String::new(),
+                })
+                .collect(),
+            truncated: false,
+        }
+    }
+
+    #[test]
+    fn a_page_handed_over_waits_for_its_window_and_downloads_nothing() {
+        let (app, root) = isolated_app();
+        let offered = app.dispatch_result(Action::Capabilities).unwrap();
+        assert!(offered.capabilities.unwrap().page_links);
+        for urls in [["https://a.example/1.zip"], ["https://a.example/2.zip"]] {
+            app.dispatch(Action::PageLinks {
+                request: page_links(&urls),
+            })
+            .unwrap();
+        }
+        let (page, _) = app
+            .take_page_links()
+            .expect("the window has a page to show");
+        assert_eq!(page.links[0].url, "https://a.example/2.zip", "the newest");
+        assert!(app.take_page_links().is_none(), "one window for a page");
+        assert!(app.snapshot().jobs.is_empty());
+
+        let refused = Action::PageLinks {
+            request: page_links(&["file:///C:/secret.txt"]),
+        };
+        assert!(app.dispatch(refused).is_err());
+        assert!(app.take_page_links().is_none());
+        app.shutdown();
+        cleanup(root);
+    }
+
+    #[test]
+    fn links_of_a_page_are_added_like_a_single_link_and_known_addresses_only_once() {
+        let (app, root) = isolated_app();
+        let page = "https://site.example/list";
+        let first = "http://127.0.0.1:9/a.zip".to_string();
+        let second = "http://127.0.0.1:9/b.zip".to_string();
+        let folder = root.join("chosen");
+        let added = app
+            .add_page_links(page, vec![first.clone()], None, Some(folder.clone()))
+            .unwrap();
+        assert_eq!(added.len(), 1);
+        let again = app
+            .add_page_links(
+                page,
+                vec![first, second.clone()],
+                None,
+                Some(folder.clone()),
+            )
+            .unwrap();
+        assert_eq!(again.len(), 1, "the first address has a download already");
+        let snapshot = app.snapshot();
+        assert_eq!(snapshot.jobs.len(), 2);
+        let job = snapshot.jobs.iter().find(|job| job.id == again[0]).unwrap();
+        assert_eq!(job.request.url, second);
+        assert_eq!(job.request.page_url.as_deref(), Some(page));
+        assert_eq!(job.request.referer, None);
+        assert_eq!(job.path.parent(), Some(folder.as_path()));
         app.shutdown();
         cleanup(root);
     }

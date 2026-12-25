@@ -120,6 +120,37 @@ unsafe fn prepare_error_line(dlg: &DialogUi) {
     SetPropW(dlg.hwnd, error_tip_prop(), tip as HANDLE);
 }
 
+/// Names the fields that have no label on screen for screen readers. The others go by the label
+/// just before them (`label_of`).
+pub(super) unsafe fn name_unlabelled_fields(dlg: &DialogUi) {
+    match &dlg.kind {
+        DialogKind::Settings(_) => set_accessible_names(&[(
+            GetDlgItem(dlg.hwnd, S_TABS),
+            crate::i18n::ui("Ayarlar", "Settings"),
+        )]),
+        DialogKind::Media(f) => set_accessible_names(&[
+            (f.external_kind, crate::i18n::ui("Tür", "Type")),
+            (
+                f.external_list,
+                crate::i18n::ui("Harici altyazılar", "External subtitles"),
+            ),
+            (
+                f.renew_job,
+                crate::i18n::ui("Kaynağı yenile", "Refresh source"),
+            ),
+            (
+                f.playlist_items,
+                crate::i18n::ui("Playlist öğeleri", "Playlist items"),
+            ),
+        ]),
+        DialogKind::Progress(f) => set_accessible_names(&[
+            (f.list, crate::i18n::ui("İndirme işleri", "Downloads")),
+            (f.status, crate::i18n::ui("Ayrıntılar", "Details")),
+        ]),
+        _ => {}
+    }
+}
+
 /// The controls one kind of dialog is made of, plus the timer that keeps that
 /// kind up to date. Created once when the window is created, and again when a
 /// window changes kind in place (`rebuild_dialog_controls`).
@@ -244,7 +275,7 @@ pub(super) unsafe fn create_kind_controls(dlg: &mut DialogUi) {
                 D_CANCEL,
                 false,
             );
-            EnableWindow(f.start, wizard_start_enabled(f) as BOOL);
+            enable_control(f.start, wizard_start_enabled(f));
             SetFocus(f.simple_card);
             // A wizard that opens before the main window has no main window
             // timer to act on a quit request; it watches for one itself.
@@ -1010,6 +1041,47 @@ pub(super) unsafe fn create_kind_controls(dlg: &mut DialogUi) {
                     .position(|item| *item == mode)
                     .unwrap_or(0) as i32,
             );
+            f.takeover_types_label = dialog_label(
+                dlg.hwnd,
+                dlg.font,
+                crate::i18n::ui("Devralınacak dosya türleri:", "File types to take over:"),
+                0,
+            );
+            f.takeover_types = dialog_edit(dlg.hwnd, dlg.font, S_TAKEOVER_TYPES, false, false);
+            set_text(f.takeover_types, &f.value.takeover_extensions.join(" "));
+            let default_types = dialog_button(
+                dlg.hwnd,
+                dlg.font,
+                crate::i18n::ui("Varsayılan", "Default"),
+                S_TAKEOVER_DEFAULT,
+                false,
+            );
+            f.takeover_sites_label = dialog_label(
+                dlg.hwnd,
+                dlg.font,
+                crate::i18n::ui(
+                    "Tarayıcıya bırakılacak siteler:",
+                    "Sites left to the browser:",
+                ),
+                0,
+            );
+            f.takeover_sites = dialog_edit(dlg.hwnd, dlg.font, S_TAKEOVER_SITES, false, false);
+            set_text(f.takeover_sites, &f.value.takeover_excluded_hosts.join(" "));
+            // The takeover, its two lists and the folder question are the last rows of the
+            // Behaviour page. A field's label stays in front of it: screen readers name the field by
+            // it.
+            tab_order(
+                f.history,
+                &[
+                    f.takeover,
+                    f.takeover_types_label,
+                    f.takeover_types,
+                    default_types,
+                    f.takeover_sites_label,
+                    f.takeover_sites,
+                    f.ask,
+                ],
+            );
             dialog_button(
                 dlg.hwnd,
                 dlg.font,
@@ -1485,6 +1557,7 @@ pub(super) unsafe fn create_kind_controls(dlg: &mut DialogUi) {
                 false,
             );
         }
+        DialogKind::PageLinks(f) => create_page_links(dlg, f),
         DialogKind::Synchronization(f) => {
             dialog_label(
                 dlg.hwnd,
@@ -1596,6 +1669,7 @@ pub(super) unsafe fn create_kind_controls(dlg: &mut DialogUi) {
                 false,
             );
             refresh_event_list(f);
+            SetTimer(dlg.hwnd, TIMER_DIALOG, 300, None);
         }
         DialogKind::Speed(f) => {
             dialog_label(dlg.hwnd, dlg.font, &speed_limit_text(f.ids.len()), 0);
@@ -2010,9 +2084,9 @@ pub(super) unsafe fn create_kind_controls(dlg: &mut DialogUi) {
                 M_RENEW,
                 false,
             );
-            EnableWindow(GetDlgItem(dlg.hwnd, M_RENEW), 0);
-            EnableWindow(f.renew_job, 0);
-            EnableWindow(f.renew_restart, 0);
+            enable_control(GetDlgItem(dlg.hwnd, M_RENEW), false);
+            enable_control(f.renew_job, false);
+            enable_control(f.renew_restart, false);
             refresh_external_subtitle_list(f);
             f.playlist_items = dialog_edit(dlg.hwnd, dlg.font, M_PLAYLIST_ITEMS, false, false);
             let cue = wide(crate::i18n::ui("öğeler: 1-10,15", "items: 1-10,15"));
@@ -2047,7 +2121,7 @@ pub(super) unsafe fn create_kind_controls(dlg: &mut DialogUi) {
                 ),
                 M_FROM_START,
             );
-            ShowWindow(f.from_start, SW_HIDE);
+            show_control(f.from_start, false);
             f.thumbnail = control(
                 dlg.hwnd,
                 "STATIC",
@@ -2080,7 +2154,7 @@ pub(super) unsafe fn create_kind_controls(dlg: &mut DialogUi) {
                 M_REPORT,
                 false,
             );
-            ShowWindow(report, SW_HIDE);
+            show_control(report, false);
             dialog_button(
                 dlg.hwnd,
                 dlg.font,
@@ -2089,7 +2163,7 @@ pub(super) unsafe fn create_kind_controls(dlg: &mut DialogUi) {
                 true,
             );
             f.video_formats.clear();
-            EnableWindow(GetDlgItem(dlg.hwnd, M_QUEUE), 0);
+            enable_control(GetDlgItem(dlg.hwnd, M_QUEUE), false);
             dialog_button(
                 dlg.hwnd,
                 dlg.font,
@@ -2097,7 +2171,7 @@ pub(super) unsafe fn create_kind_controls(dlg: &mut DialogUi) {
                 M_MP3,
                 false,
             );
-            EnableWindow(GetDlgItem(dlg.hwnd, M_MP3), 0);
+            enable_control(GetDlgItem(dlg.hwnd, M_MP3), false);
             dialog_button(
                 dlg.hwnd,
                 dlg.font,
@@ -2237,7 +2311,7 @@ pub(super) unsafe fn create_kind_controls(dlg: &mut DialogUi) {
                 P_REPORT,
                 false,
             );
-            ShowWindow(f.report, SW_HIDE);
+            show_control(f.report, false);
             f.status = control(
                 dlg.hwnd,
                 "EDIT",
@@ -2294,8 +2368,8 @@ pub(super) unsafe fn create_kind_controls(dlg: &mut DialogUi) {
             if modern() {
                 subclass(f.progress, modern_progress_proc);
             }
-            EnableWindow(f.open_file, 0);
-            EnableWindow(f.open_folder, 0);
+            enable_control(f.open_file, false);
+            enable_control(f.open_folder, false);
             SetTimer(dlg.hwnd, TIMER_DIALOG, 300, None);
         }
     }

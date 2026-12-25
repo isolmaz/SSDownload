@@ -19,6 +19,8 @@
   li span { min-width:0; overflow-wrap:anywhere; }
   li small { color:var(--muted); }
   .empty { color:var(--muted); padding:4px 14px 12px; margin:0; }
+  #page-links { display:block; width:calc(100% - 28px); margin:0 14px 10px; border:0; border-radius:980px; padding:7px 10px; font:inherit; cursor:pointer; background:var(--alt); color:var(--text); }
+  #page-links[hidden] { display:none; }
   footer { display:flex; gap:8px; padding:10px 14px; border-top:1px solid var(--line); }
   footer button { flex:1; border:0; border-radius:980px; padding:7px 10px; font:inherit; cursor:pointer; background:var(--alt); color:var(--text); }
   footer button.primary { background:var(--accent); color:#fff; }
@@ -48,6 +50,7 @@
 <h2 data-i18n="popupMediaHeading"></h2>
 <ul id="media"></ul>
 <p class="empty" id="empty" data-i18n="popupNoMedia" hidden></p>
+<button id="page-links" data-i18n="menuPageLinks" hidden></button>
 <p class="status" id="status" role="status"></p>
 <footer><button id="open-app" class="primary" data-i18n="popupOpenApp"></button><button id="close" data-i18n="popupClose"></button></footer>
 </div>

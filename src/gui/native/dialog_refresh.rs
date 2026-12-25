@@ -32,6 +32,14 @@ unsafe fn follow_saved_color_mode(dlg: &DialogUi, settings: &Settings) {
 pub(super) unsafe fn dialog_timer(dlg: &mut DialogUi) {
     let snapshot = dlg.app.snapshot();
     follow_saved_color_mode(dlg, &snapshot.settings);
+    let (hwnd, error) = (dlg.hwnd, dlg.error);
+    let adding = match &mut dlg.adding {
+        Some(adding) => {
+            adding.show(hwnd, error);
+            true
+        }
+        None => false,
+    };
     let dlg_ptr = dlg as *mut DialogUi;
     match &mut (*dlg_ptr).kind {
         // Only the wizard that opens before the main window runs this timer.
@@ -40,13 +48,13 @@ pub(super) unsafe fn dialog_timer(dlg: &mut DialogUi) {
             return;
         }
         DialogKind::Queues(f) => refresh_completion_countdown(dlg.hwnd, f, &snapshot),
-        DialogKind::Crawler(f) => {
+        DialogKind::Crawler(f) if !adding => {
             if let Some((_, receiver)) = &f.pending {
                 let received = receiver.try_recv();
                 match received {
                     Ok(result) => {
                         f.pending = None;
-                        EnableWindow(GetDlgItem(dlg.hwnd, C_SCAN), 1);
+                        enable_control(GetDlgItem(dlg.hwnd, C_SCAN), true);
                         match result {
                             Ok(result) => {
                                 SendMessageW(f.list, LB_RESETCONTENT, 0, 0);
@@ -69,9 +77,9 @@ pub(super) unsafe fn dialog_timer(dlg: &mut DialogUi) {
                                     result.last_failure.as_deref().unwrap_or_default(),
                                 );
                                 set_text(dlg.error,&crate::i18n::ui_format!("{0} sayfa, {1} aday, {2} bayt tarandı{truncated_note}{failed_note}; yalnız seçilen adaylar eklenir.", "Scanned {0} pages, {1} candidates, {2} bytes{truncated_note}{failed_note}; only the selected candidates are added.", result.pages_scanned, result.candidates.len(), result.bytes_scanned, failed_note = failed_note, truncated_note = truncated_note));
-                                EnableWindow(
+                                enable_control(
                                     GetDlgItem(dlg.hwnd, C_ADD),
-                                    (!result.candidates.is_empty()) as BOOL,
+                                    !result.candidates.is_empty(),
                                 );
                                 f.result = Some(result);
                             }
@@ -80,7 +88,7 @@ pub(super) unsafe fn dialog_timer(dlg: &mut DialogUi) {
                     }
                     Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                         f.pending = None;
-                        EnableWindow(GetDlgItem(dlg.hwnd, C_SCAN), 1);
+                        enable_control(GetDlgItem(dlg.hwnd, C_SCAN), true);
                         set_dialog_error(
                             dlg.hwnd,
                             dlg.error,
@@ -93,6 +101,11 @@ pub(super) unsafe fn dialog_timer(dlg: &mut DialogUi) {
                     }
                     Err(std::sync::mpsc::TryRecvError::Empty) => {}
                 }
+            }
+        }
+        DialogKind::PageLinks(f) => {
+            if finish_adding(dlg, f) {
+                return;
             }
         }
         DialogKind::Tools(f) => {
@@ -120,19 +133,23 @@ pub(super) unsafe fn dialog_timer(dlg: &mut DialogUi) {
                 }
                 f.last_render = body;
             }
-            EnableWindow(f.install, (!snapshot.installing_tools) as BOOL);
-            EnableWindow(f.update, (!snapshot.installing_tools) as BOOL);
-            set_text(
-                dlg.error,
-                if snapshot.installing_tools {
-                    crate::i18n::ui(
-                        "Araç işlemi arka planda sürüyor; pencereyi açık bırakmanız gerekmez.",
-                        "The tool operation is running in the background; you can leave this window open or close it.",
-                    )
-                } else {
-                    ""
-                },
-            );
+            enable_control(f.install, !snapshot.installing_tools);
+            enable_control(f.update, !snapshot.installing_tools);
+            // Only this line's own text is taken back: an error stays until the next action.
+            if snapshot.installing_tools != f.installing {
+                f.installing = snapshot.installing_tools;
+                set_text(
+                    dlg.error,
+                    if f.installing {
+                        crate::i18n::ui(
+                            "Araç işlemi arka planda sürüyor; pencereyi açık bırakmanız gerekmez.",
+                            "The tool operation is running in the background; you can leave this window open or close it.",
+                        )
+                    } else {
+                        ""
+                    },
+                );
+            }
         }
         DialogKind::Media(f) => {
             if snapshot.inspect_generation != f.inspect_generation {
@@ -143,7 +160,10 @@ pub(super) unsafe fn dialog_timer(dlg: &mut DialogUi) {
                 DestroyWindow(dlg.hwnd);
                 return;
             }
-            refresh_media(dlg, f, &snapshot);
+            // The selection holds still while its download is added.
+            if !adding {
+                refresh_media(dlg, f, &snapshot);
+            }
         }
         DialogKind::Progress(f) => {
             refresh_job_view(dlg.hwnd, dlg.error, f, &snapshot, &dlg.app.paths().base_dir)
@@ -195,10 +215,10 @@ pub(super) unsafe fn refresh_job_view(
                 "No download is attached to this window.",
             ),
         );
-        EnableWindow(f.action, 0);
-        EnableWindow(f.cancel, 0);
-        EnableWindow(f.open_file, 0);
-        EnableWindow(f.open_folder, 0);
+        enable_control(f.action, false);
+        enable_control(f.cancel, false);
+        enable_control(f.open_file, false);
+        enable_control(f.open_folder, false);
         return;
     }
     if f.selected >= f.ids.len() {
@@ -395,17 +415,17 @@ pub(super) unsafe fn refresh_job_view(
             0,
         );
     }
-    EnableWindow(f.action, can_control as BOOL);
-    EnableWindow(f.cancel, can_cancel as BOOL);
-    EnableWindow(f.open_file, can_open as BOOL);
-    EnableWindow(f.open_folder, can_open as BOOL);
+    enable_control(f.action, can_control);
+    enable_control(f.cancel, can_cancel);
+    enable_control(f.open_file, can_open);
+    enable_control(f.open_folder, can_open);
     // A failure is the only thing worth reporting, so the button is invisible -
     // not merely disabled - for every other state of the watched job.
     let reportable = job_view_job(snapshot, f)
         .is_some_and(|job| job.state == JobState::Failed || job.error.is_some());
     let was_shown = GetWindowLongPtrW(f.report, GWL_STYLE) as u32 & WS_VISIBLE != 0;
-    ShowWindow(f.report, if reportable { SW_SHOW } else { SW_HIDE });
-    EnableWindow(f.report, reportable as BOOL);
+    show_control(f.report, reportable);
+    enable_control(f.report, reportable);
     if reportable != was_shown {
         relayout = true;
     }
@@ -438,34 +458,39 @@ pub(super) unsafe fn refresh_job_view(
             }
         }
         if rows != f.rendered_rows {
-            SendMessageW(f.list, LB_RESETCONTENT, 0, 0);
-            for line in rows.split("\r\n").filter(|line| !line.is_empty()) {
-                let value = wide(line);
-                SendMessageW(f.list, LB_ADDSTRING, 0, value.as_ptr() as isize);
-            }
+            let top = SendMessageW(f.list, LB_GETTOPINDEX, 0, 0);
+            fill_list(
+                f.list,
+                rows.split("\r\n").filter(|line| !line.is_empty()),
+                f.selected as isize,
+                top,
+            );
             f.rendered_rows = rows;
         }
-        SendMessageW(f.list, LB_SETCURSEL, f.selected, 0);
     }
 
-    // One raise per job that reached its own completion, the first time that
-    // state is seen: the same finished state is rendered on every tick, so
-    // nothing here may turn a re-render into a new completion, and a window the
-    // user closed is gone rather than resurrected.
-    let mut finished = false;
-    for index in 0..f.ids.len() {
-        if snapshot
-            .jobs
-            .iter()
-            .any(|job| job.id == f.ids[index] && job.state == JobState::Completed)
-            && f.raised.insert(f.ids[index].clone())
-        {
-            finished = true;
-        }
+    // One notice, when the last item this window still waited for is done. The user may be
+    // typing in another program or another window of the app, so the window asks for attention
+    // and leaves the foreground alone.
+    let waiting = completed + failed + cancelled + missing < f.ids.len();
+    if f.waiting && !waiting && completed > 0 {
+        ask_for_attention(hwnd);
     }
-    if finished {
-        activate_window(hwnd);
+    f.waiting = waiting;
+}
+
+/// Flashes the title bar and the taskbar button of `hwnd` until it comes to the front.
+unsafe fn ask_for_attention(hwnd: HWND) {
+    if GetForegroundWindow() == hwnd {
+        return;
     }
+    FlashWindowEx(&FLASHWINFO {
+        cbSize: size_of::<FLASHWINFO>() as u32,
+        hwnd,
+        dwFlags: FLASHW_ALL | FLASHW_TIMERNOFG,
+        uCount: 0,
+        dwTimeout: 0,
+    });
 }
 pub(super) fn media_stream_present(codec: Option<&str>) -> bool {
     codec.is_some_and(|value| value != "none" && value != "unknown")
@@ -497,7 +522,7 @@ pub(super) unsafe fn refresh_media(dlg: &DialogUi, f: &mut MediaFields, snapshot
         // the picker leaves the failed state.
         f.report_error = None;
     }
-    EnableWindow(GetDlgItem(dlg.hwnd, M_REPORT), failed as BOOL);
+    enable_control(GetDlgItem(dlg.hwnd, M_REPORT), failed);
     if snapshot.inspecting {
         set_text(
             f.summary,
@@ -518,7 +543,7 @@ pub(super) unsafe fn refresh_media(dlg: &DialogUi, f: &mut MediaFields, snapshot
             ),
             true,
         );
-        EnableWindow(GetDlgItem(dlg.hwnd, M_QUEUE), 0);
+        enable_control(GetDlgItem(dlg.hwnd, M_QUEUE), false);
     } else if let Some(info) = snapshot.media.as_ref() {
         // Filled once, from the analysis of the generation this dialog
         // was created for; the enable below also requires that state.
@@ -535,7 +560,7 @@ pub(super) unsafe fn refresh_media(dlg: &DialogUi, f: &mut MediaFields, snapshot
                 .kind_values
                 .iter()
                 .any(|(kind, _)| *kind == DownloadKind::Audio);
-            EnableWindow(GetDlgItem(dlg.hwnd, M_MP3), audio_allowed as BOOL);
+            enable_control(GetDlgItem(dlg.hwnd, M_MP3), audio_allowed);
             if !f.thumbnail_requested {
                 f.thumbnail_requested = true;
                 if let Some(url) = info.thumbnail.clone() {
@@ -545,13 +570,7 @@ pub(super) unsafe fn refresh_media(dlg: &DialogUi, f: &mut MediaFields, snapshot
             fit_media_picker(dlg);
             layout_dialog(dlg);
             if shown {
-                SendMessageW(dlg.hwnd, WM_SETREDRAW, 1, 0);
-                RedrawWindow(
-                    dlg.hwnd,
-                    null(),
-                    null_mut(),
-                    RDW_ERASE | RDW_FRAME | RDW_INVALIDATE | RDW_ALLCHILDREN,
-                );
+                paint_again(dlg.hwnd);
             }
             if f.auto_queue {
                 // "Bir daha sorma": the remembered choice goes straight to the queue.
@@ -592,7 +611,7 @@ pub(super) unsafe fn refresh_media(dlg: &DialogUi, f: &mut MediaFields, snapshot
             false,
         );
         f.video_formats.clear();
-        EnableWindow(GetDlgItem(dlg.hwnd, M_QUEUE), 0);
+        enable_control(GetDlgItem(dlg.hwnd, M_QUEUE), false);
         // A failed report keeps its own text on the line until the
         // picker leaves this state; the inspection error would
         // otherwise overwrite it on the next tick.
@@ -620,7 +639,7 @@ unsafe fn show_preparing(dlg: &DialogUi, f: &MediaFields, title: &str, detail: &
     }
     set_text(f.prep_title, title);
     set_text(f.prep_detail, detail);
-    ShowWindow(f.prep_bar, if moving { SW_SHOW } else { SW_HIDE });
+    show_control(f.prep_bar, moving);
     SendMessageW(
         f.prep_bar,
         PBM_SETMARQUEE,
@@ -644,7 +663,7 @@ pub(super) unsafe fn hold_media_form(hwnd: HWND, error: HWND, f: &mut MediaField
     let mut child = GetWindow(hwnd, GW_CHILD);
     while !child.is_null() {
         if !kept.contains(&child) && GetWindowLongW(child, GWL_STYLE) as u32 & WS_VISIBLE != 0 {
-            ShowWindow(child, SW_HIDE);
+            show_control(child, false);
             f.held.push(child);
         }
         child = GetWindow(child, GW_HWNDNEXT);
@@ -658,10 +677,10 @@ pub(super) unsafe fn show_media_form(f: &mut MediaFields) {
     }
     SendMessageW(f.prep_bar, PBM_SETMARQUEE, 0, 0);
     for control in [f.prep_title, f.prep_detail, f.prep_bar] {
-        ShowWindow(control, SW_HIDE);
+        show_control(control, false);
     }
     for control in f.held.drain(..) {
-        ShowWindow(control, SW_SHOW);
+        show_control(control, true);
     }
 }
 
@@ -1210,8 +1229,8 @@ pub(super) unsafe fn populate_media(
             && (value.video_codec.as_deref() != Some("none")
                 || value.audio_codec.as_deref() != Some("none"))
     });
-    EnableWindow(GetDlgItem(hwnd, M_QUEUE), has_downloadable as BOOL);
-    EnableWindow(f.playlist, 1);
+    enable_control(GetDlgItem(hwnd, M_QUEUE), has_downloadable);
+    enable_control(f.playlist, true);
 }
 pub(super) unsafe fn update_media_queue_enabled(
     hwnd: HWND,
@@ -1235,21 +1254,16 @@ pub(super) unsafe fn update_media_queue_enabled(
     let enabled = ready
         && downloadable
         && kind.is_some_and(|kind| mode_allows_new_job(snapshot.settings.usage_modes, kind));
-    EnableWindow(GetDlgItem(hwnd, M_QUEUE), enabled as BOOL);
+    enable_control(GetDlgItem(hwnd, M_QUEUE), enabled);
 }
-/// Queues the selection this picker shows.
-///
-/// `Some(job_ids)` carries the exact ids the engine returned for this request,
-/// in its own order: a playlist hands back one entry per item, and the caller
-/// tracks those, never a list position or the newest job. `None` means nothing
-/// was queued - the selection stays on screen with the reason in the error
-/// line - and the window is left alone on every one of those paths.
-pub(super) unsafe fn queue_media(
+/// The download the selection this picker shows asks for. `None` means it is not
+/// a valid one: the selection stays on screen with the reason in the error line.
+pub(super) unsafe fn media_request(
     hwnd: HWND,
     error: HWND,
-    app: App,
+    app: &App,
     f: &MediaFields,
-) -> Option<Vec<String>> {
+) -> Option<AddRequest> {
     let Some((kind, container)) = f
         .kind_values
         .get(combo_index(f.kind).max(0) as usize)
@@ -1369,7 +1383,6 @@ pub(super) unsafe fn queue_media(
         request.audio_tracks.clear();
         request.external_subtitles.clear();
     }
-    remember_site_choice(&app, f, &request);
     request.request_id = Some(
         f.base
             .request_id
@@ -1397,63 +1410,48 @@ pub(super) unsafe fn queue_media(
             }
         }
     }
-    let preference = if request.kind == DownloadKind::Video {
-        Some((
-            request.container.clone().unwrap_or_else(|| "mp4".into()),
-            f.video_formats
-                .get(combo_index(f.format).max(0) as usize)
-                .and_then(|format| format.as_ref())
-                .and_then(|format| format.height),
-        ))
-    } else {
-        None
-    };
-    let video_request = request.kind == DownloadKind::Video;
-    let subtitles_chosen = !request.subtitle_tracks.is_empty()
-        || !request.subtitle_languages.is_empty()
-        || !request.external_subtitles.is_empty();
-    // The result carries the exact job ids the engine created, so the window
-    // that takes this selection over follows those jobs and no others.
-    match app.dispatch_result(Action::Add { request }) {
-        Ok(result) => {
-            if video_request {
-                // "Altyazı yok" sticks for the session, exactly like the popup.
-                app.set_subtitle_none(!subtitles_chosen);
-            }
-            if let Some((container, height)) = preference {
-                let mut settings = app.snapshot().settings.clone();
-                settings.last_video_container = container;
-                settings.last_video_height = height;
-                // Quiet: the "Settings saved." line would replace the
-                // "download added" confirmation the status bar shows.
-                if let Err(error) = app.update_settings_quiet(settings) {
-                    message(
-                        hwnd,
-                        &crate::i18n::ui_format!(
-                            "İndirme eklendi; tercihler kaydedilemedi: {error}",
-                            "The download was added; preferences could not be saved: {error}",
-                            error = error
-                        ),
-                        crate::i18n::ui("Video tercihi", "Video preferences"),
-                        MB_OK | MB_ICONINFORMATION,
-                    );
-                }
-            }
-            Some(result.job_ids)
-        }
-        Err(e) => {
-            set_dialog_error(
-                hwnd,
-                error,
-                &crate::i18n::ui_format!(
-                    "Medya kuyruğa eklenemedi: {e:#}",
-                    "The media could not be queued: {e:#}",
-                    e = e
-                ),
-                null_mut(),
-            );
-            None
-        }
+    Some(request)
+}
+
+/// Keeps what the picker chose for `request`, once that download is in the queue: the site's
+/// remembered choice, no subtitles for the session, and the container and quality of the last
+/// video.
+pub(super) unsafe fn keep_media_choice(
+    hwnd: HWND,
+    app: &App,
+    f: &MediaFields,
+    request: &AddRequest,
+) {
+    remember_site_choice(app, f, request);
+    if request.kind != DownloadKind::Video {
+        return;
+    }
+    // "Altyazı yok" sticks for the session, exactly like the popup.
+    app.set_subtitle_none(
+        request.subtitle_tracks.is_empty()
+            && request.subtitle_languages.is_empty()
+            && request.external_subtitles.is_empty(),
+    );
+    let mut settings = app.snapshot().settings;
+    settings.last_video_container = request.container.clone().unwrap_or_else(|| "mp4".into());
+    settings.last_video_height = f
+        .video_formats
+        .get(combo_index(f.format).max(0) as usize)
+        .and_then(|format| format.as_ref())
+        .and_then(|format| format.height);
+    // Quiet: the "Settings saved." line would replace the
+    // "download added" confirmation the status bar shows.
+    if let Err(error) = app.update_settings_quiet(settings) {
+        message(
+            hwnd,
+            &crate::i18n::ui_format!(
+                "İndirme eklendi; tercihler kaydedilemedi: {error}",
+                "The download was added; preferences could not be saved: {error}",
+                error = error
+            ),
+            crate::i18n::ui("Video tercihi", "Video preferences"),
+            MB_OK | MB_ICONINFORMATION,
+        );
     }
 }
 
@@ -1490,9 +1488,9 @@ pub(super) unsafe fn refresh_media_renew_jobs(f: &mut MediaFields, snapshot: &Ap
         }
     }
     let ready = !f.renew_ids.is_empty();
-    EnableWindow(f.renew_job, ready as BOOL);
-    EnableWindow(f.renew_restart, ready as BOOL);
-    EnableWindow(GetDlgItem(GetParent(f.renew_job), M_RENEW), ready as BOOL);
+    enable_control(f.renew_job, ready);
+    enable_control(f.renew_restart, ready);
+    enable_control(GetDlgItem(GetParent(f.renew_job), M_RENEW), ready);
 }
 
 /// Rebinds the selected awaiting-source job to this handoff.
@@ -1940,7 +1938,7 @@ pub(super) fn segment_view(job: &Job) -> SegmentView {
 pub(super) unsafe fn toggle_job_details(hwnd: HWND, f: &mut ProgressFields) {
     f.details = !f.details;
     set_text(f.details_button, details_label(f.details));
-    ShowWindow(f.status, if f.details { SW_SHOW } else { SW_HIDE });
+    show_control(f.status, f.details);
     let dlg = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut DialogUi;
     if !dlg.is_null() {
         fit_job_view(&mut *dlg);

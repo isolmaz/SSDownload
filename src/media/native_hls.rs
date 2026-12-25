@@ -399,10 +399,10 @@ fn merge(
 /// What yt-dlp's audio extraction makes of audio in one codec: the output's file type, FFmpeg's
 /// codec options, and whether they encode the audio again or copy it.
 #[derive(Debug, PartialEq)]
-struct AudioOutput {
-    extension: &'static str,
+pub(super) struct AudioOutput {
+    pub(super) extension: &'static str,
     label: &'static str,
-    codec: &'static [&'static str],
+    pub(super) codec: &'static [&'static str],
     encodes: bool,
 }
 
@@ -410,7 +410,7 @@ struct AudioOutput {
 /// as `conversion`, `None` for the best audio: the codec's own file type where one takes it
 /// unchanged, MP3 otherwise. The quality is the one the app asks yt-dlp for: VBR 0 for MP3,
 /// yt-dlp's default (5 of 10) for the rest.
-fn audio_output(conversion: Option<&str>, codec: &str) -> AudioOutput {
+pub(super) fn audio_output(conversion: Option<&str>, codec: &str) -> AudioOutput {
     let output = |extension, label, codec, encodes| AudioOutput {
         extension,
         label,
@@ -454,7 +454,7 @@ fn audio_output(conversion: Option<&str>, codec: &str) -> AudioOutput {
 }
 
 /// The codec of the first audio stream of `path`, as ffprobe names it.
-fn audio_codec(
+pub(super) fn audio_codec(
     path: &Path,
     tools: &tools::VerifiedTools,
     control: &TransferControl,

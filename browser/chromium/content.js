@@ -1130,6 +1130,27 @@ function absoluteUrl(value) {
   } catch (_) { return ""; }
 }
 
+// The http, https and ftp links of this document and its open shadow roots, each address once and
+// without its fragment, with the text the page gives it. Links to a place on this page are left out.
+function pageLinks(limit) {
+  refreshMediaRoots();
+  const links = new Map(), own = location.href.split("#", 1)[0];
+  for (const link of queryMediaRoots("a[href], area[href]")) {
+    let url;
+    try { url = new URL(link.getAttribute("href"), link.baseURI); } catch (_) { continue; }
+    if (!["http:", "https:", "ftp:"].includes(url.protocol)) continue;
+    url.hash = "";
+    if (url.href === own) continue;
+    if (!links.has(url.href) && links.size === limit) return { links: [...links.values()], truncated: true };
+    const label = [link.textContent, link.getAttribute("aria-label"), link.getAttribute("title"), link.getAttribute("alt"), link.querySelector("img[alt]")?.getAttribute("alt")]
+      .map(text => String(text || "").replace(/\s+/g, " ").trim()).find(Boolean) || "";
+    const known = links.get(url.href);
+    if (!known) links.set(url.href, { url: url.href, label: label.slice(0, 200) });
+    else if (!known.label) known.label = label.slice(0, 200);
+  }
+  return { links: [...links.values()], truncated: false };
+}
+
 function collectSources() {
   const found = new Map();
   const add = (url, contentType, explicitKind, playerId = null, tracks = []) => {
@@ -1254,6 +1275,10 @@ extensionApi.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if(message && message.channel==="ssdownload-background" && message.command==="page-html") {
     const html=pageHtml();
     if(sendResponse) sendResponse(html?{html}:{});
+    return;
+  }
+  if(message && message.channel==="ssdownload-background" && message.command==="page-links") {
+    if(sendResponse) sendResponse(pageLinks(message.limit));
     return;
   }
   if(message && message.channel==="ssdownload-background" && message.command==="report") reportAgain();

@@ -14,8 +14,7 @@ fn split_arguments(line: &str) -> std::io::Result<Vec<String>> {
         .collect::<Vec<_>>();
     let mut count = 0;
     unsafe {
-        let words =
-            windows_sys::Win32::UI::Shell::CommandLineToArgvW(line.as_ptr(), &mut count);
+        let words = windows_sys::Win32::UI::Shell::CommandLineToArgvW(line.as_ptr(), &mut count);
         if words.is_null() {
             return Err(std::io::Error::last_os_error());
         }

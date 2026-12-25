@@ -1162,7 +1162,10 @@ fn rename_work_files(work: &Path, moved: &FolderMove) -> Result<()> {
         for entry in fs::read_dir(work)? {
             let entry = entry?;
             if let Some(part) = entry.file_name().to_string_lossy().strip_prefix(&prefix) {
-                rename_patiently(&entry.path(), &work.join(format!("{new}.ssdownload.{part}")))?;
+                rename_patiently(
+                    &entry.path(),
+                    &work.join(format!("{new}.ssdownload.{part}")),
+                )?;
             }
         }
     }

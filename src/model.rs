@@ -25,6 +25,14 @@ pub const ONBOARDING_VERSION: u32 = 1;
 /// Generation of the default settings values a stored profile has been brought to.
 const DEFAULTS_VERSION: u32 = 1;
 pub const DEFAULT_QUEUE_ID: &str = "default";
+/// The file types the extension hands over unless the user lists others. The extension has the
+/// same list for an app that sends none (`TAKEOVER_EXTENSIONS` in `background.js`).
+pub const TAKEOVER_EXTENSIONS: &[&str] = &[
+    "7z", "aac", "apk", "avi", "bin", "bz2", "cab", "deb", "dmg", "doc", "docx", "epub", "exe",
+    "flac", "gz", "img", "iso", "jar", "m4a", "mkv", "mov", "mp3", "mp4", "msi", "msix", "ogg",
+    "pdf", "pkg", "ppt", "pptx", "rar", "rpm", "tar", "tgz", "torrent", "wav", "webm", "xls",
+    "xlsx", "xz", "zip", "zst",
+];
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
@@ -715,6 +723,10 @@ pub struct Settings {
     pub file_program: PathBuf,
     /// The arguments of `file_program` as on a command line; `{file}` is the path of the file.
     pub file_program_arguments: String,
+    /// The file types it hands over, without the dot.
+    pub takeover_extensions: Vec<String>,
+    /// Host names, each with its subdomains, whose downloads stay in the browser.
+    pub takeover_excluded_hosts: Vec<String>,
     /// Completed jobs older than this many days leave the list (files stay); 0 = never.
     pub history_days: u32,
     /// Double-click on a completed row: `open` the file or show it in its `folder`.
@@ -844,6 +856,11 @@ impl Default for Settings {
             ask_browser_downloads: false,
             file_program: PathBuf::new(),
             file_program_arguments: "{file}".into(),
+            takeover_extensions: TAKEOVER_EXTENSIONS
+                .iter()
+                .map(|extension| (*extension).to_owned())
+                .collect(),
+            takeover_excluded_hosts: Vec::new(),
             history_days: 0,
             double_click: "open".into(),
             completion_card: true,
@@ -1010,10 +1027,19 @@ pub struct Capabilities {
     /// Whether the extension hands ordinary browser downloads over to the desktop.
     #[serde(default)]
     pub browser_takeover: bool,
+    /// The file types the takeover covers, in lower case, and the hosts it leaves out, in their
+    /// canonical ASCII form. Absent from an app that predates them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub takeover_extensions: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub takeover_excluded_hosts: Option<Vec<String>>,
     /// The app answers `add_status`, so the extension can keep its own copy of a download until
     /// the app has received the file. Absent from an app that predates the action.
     #[serde(default)]
     pub add_status: bool,
+    /// The app takes `page_links`. Absent from an app that predates the action.
+    #[serde(default)]
+    pub page_links: bool,
     /// Number of completed jobs in the queue; the extension badges an increase.
     #[serde(default)]
     pub completed_jobs: u64,
@@ -1082,6 +1108,24 @@ pub struct SiteCrawlResult {
     pub last_failure: Option<String>,
     pub truncated: bool,
     pub expires_at: i64,
+}
+
+/// The links of a page that the user asked the browser extension for.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PageLinks {
+    pub page_url: String,
+    pub links: Vec<PageLink>,
+    /// The page has more links than the extension hands over.
+    #[serde(default)]
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PageLink {
+    pub url: String,
+    /// The text the page gives the link; empty when it has none.
+    #[serde(default)]
+    pub label: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -1333,6 +1377,21 @@ mod tests {
             ..settings
         };
         crate::validation::validate_settings(&valid).unwrap();
+    }
+
+    /// The extension falls back to its own list with an app that sends none, so the default has
+    /// to be that list, also in a profile that was saved without one.
+    #[test]
+    fn the_default_takeover_types_are_the_ones_built_into_the_extension() {
+        let script = include_str!("../browser/chromium/background.js");
+        let (_, list) = script
+            .split_once("const TAKEOVER_EXTENSIONS = new Set(")
+            .unwrap();
+        let (list, _) = list.split_once(')').unwrap();
+        let built_in: Vec<String> = serde_json::from_str(list).unwrap();
+        let old: super::Settings = serde_json::from_str(r#"{"browser_takeover":true}"#).unwrap();
+        assert_eq!(old.takeover_extensions, built_in);
+        assert!(old.takeover_excluded_hosts.is_empty());
     }
 
     #[test]
@@ -1908,6 +1967,10 @@ pub enum Action {
         candidate_ids: Vec<String>,
         queue_id: Option<String>,
         directory: Option<PathBuf>,
+    },
+    /// The extension's list of a page's links: the desktop shows it for the user to choose from.
+    PageLinks {
+        request: PageLinks,
     },
     BrowserTransfer {
         command: crate::browser_transfer::Command,

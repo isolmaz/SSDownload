@@ -19,6 +19,10 @@ const CAPABILITY_MISMATCH = "SSD-BRG-006";
 const SESSION_SAVE_DELAY = 750;
 const MANIFEST_READ_DELAY = 1500;
 const DUPLICATE_ADD_WINDOW = 10000;
+// How many links of a page one hand-over may carry, and how many bytes: the native message that
+// takes them to the desktop holds 1 MiB. The desktop refuses more links than this.
+const MAX_PAGE_LINKS = 2000;
+const PAGE_LINKS_BYTES = 768 * 1024;
 // The page markup a handoff may carry for the error report, bounded in bytes: a truncated
 // capture says so in place, and neither side of the wire ever sees more than the bound.
 const PAGE_HTML_LIMIT = 192 * 1024;
@@ -42,6 +46,10 @@ let manifestActive = 0;
 let detectionEnabled = true;
 let capabilityState = { status:"unknown", usageModes:null, sourceRefreshJobs:[], checkedAt:0, error:t("capabilitiesNotVerified") };
 let capabilityTask = null;
+// The desktop's lists for the download takeover as it last sent them: the file types it takes over,
+// null for an older app, which has none and gets TAKEOVER_EXTENSIONS, and the sites whose downloads
+// stay in the browser. The local store keeps them for a worker that starts without the app.
+let takeoverRules = { extensions: null, hosts: [] };
 // Signature of the last capability state broadcast to the tabs; a refresh that
 // computes the same signature changes nothing for them and is not re-broadcast.
 let capabilitySignature = null;
@@ -258,9 +266,10 @@ function noteNativeReply(action, response) {
   }
 }
 
-async function loadPrivacySetting() {
+async function loadStoredSettings() {
   try {
-    const saved = await invoke(api.storage.local, "get", { detectionEnabled: true });
+    const saved = await invoke(api.storage.local, "get", { detectionEnabled: true, takeoverRules: null });
+    takeoverRules = readTakeoverRules(saved.takeoverRules?.extensions, saved.takeoverRules?.hosts);
     detectionEnabled = saved.detectionEnabled !== false;
   } catch (_) {
     detectionEnabled = false;
@@ -272,7 +281,7 @@ const sessionReady = (async () => {
   // text produced before the desktop answers, speaks it.
   await SSDownloadI18n.load();
   refreshLanguageBoundState();
-  await loadPrivacySetting();
+  await loadStoredSettings();
   const saved = await invoke(api.storage.session, "get", ["discovery", "downloadTickets", "browserLaunches", "completion"]);
   for (const [key, value] of (saved.downloadTickets || [])) if(validTicket(key,value))tickets.set(key,value);
   for (const [key, value] of (saved.browserLaunches || [])) if(validLaunch(key,value))launches.set(key,value);
@@ -1033,7 +1042,7 @@ function validateCapabilities(response) {
     .filter(job=>job && typeof job.id==="string" && job.id)
     .map(job=>({id:job.id.slice(0,128),title:String(job.title||"").slice(0,180),pageUrl:safeUrl(job.page_url||"")?.href||null}))
     .slice(0,32);
-  return {status:"ready",protocol:2,capabilityVersion:3,siteEntries:value.site_entries===true,browserTakeover:value.browser_takeover===true,addStatus:value.add_status===true,
+  return {status:"ready",protocol:2,capabilityVersion:3,siteEntries:value.site_entries===true,browserTakeover:value.browser_takeover===true,addStatus:value.add_status===true,pageLinks:value.page_links===true,
     usageModes:{video:modes.video,file:modes.file,audio:modes.audio},
     sourceRefreshJobs,onboardingVersion:Number(value.onboarding_version)||0,settingsRevision:Number(value.settings_revision)||0,
     completedJobs:Number.isInteger(value.completed_jobs)?value.completed_jobs:null,checkedAt:Date.now(),error:null};
@@ -1059,6 +1068,16 @@ function adoptAppLanguage(value) {
   invoke(api.storage.local, "set", { [SSDownloadI18n.STORAGE_KEY]: value }).catch(() => {});
   if (SSDownloadI18n.language() !== before) languageChanged();
 }
+function readTakeoverRules(extensions, hosts) {
+  const texts = value => value.filter(entry => typeof entry === "string").slice(0, 256);
+  return { extensions: Array.isArray(extensions) ? texts(extensions) : null, hosts: Array.isArray(hosts) ? texts(hosts) : [] };
+}
+function adoptTakeoverRules(value) {
+  const rules = readTakeoverRules(value.takeover_extensions, value.takeover_excluded_hosts);
+  if (JSON.stringify(rules) === JSON.stringify(takeoverRules)) return;
+  takeoverRules = rules;
+  invoke(api.storage.local, "set", { takeoverRules }).catch(() => {});
+}
 async function broadcastCapabilities() {
   if(!api.tabs?.query || !api.tabs?.sendMessage) return;
   try {
@@ -1083,6 +1102,7 @@ async function refreshCapabilities() {
       if(response && response.ok===false) throw new Error(String(response.message||""));
       capabilityState=validateCapabilities(response);
       adoptAppLanguage(response.result.capabilities.language);
+      adoptTakeoverRules(response.result.capabilities);
       if (capabilityState.completedJobs !== null) noteCompletedJobs(capabilityState.completedJobs);
     } catch(error) {
       const raw=String(error?.message||error);
@@ -1490,6 +1510,40 @@ async function contextAdd(tabId, target, kind, pageUrl, label, frameId) {
   if (response.ok) { ticket.submitted = true; await invoke(api.storage.session, "set", { downloadTickets: Array.from(tickets) }); }
   return response;
 }
+// An older app does not know the hand-over, and the links are file downloads.
+function pageLinksOffered() { return capabilityState.pageLinks === true && modeAllows("file"); }
+function linkUrl(value) {
+  if (typeof value !== "string" || value.length > 16384) return null;
+  try {
+    const url = new URL(value);
+    if (!["http:", "https:", "ftp:"].includes(url.protocol) || !url.hostname) return null;
+    // The desktop refuses an http address with a user name in it.
+    if (url.protocol !== "ftp:" && (url.username || url.password)) return null;
+    url.hash = "";
+    return url.href;
+  } catch (_) { return null; }
+}
+// Hands the links of one document to the desktop, which lists them for the user to choose from. The
+// document is read only here, after the user's click. Only addresses and link texts travel, with the
+// page's address: no cookies, no request headers and no markup.
+async function openPageLinks(tabId, frameId, documentUrl) {
+  noteHandoff();
+  const reply = await invoke(api.tabs, "sendMessage", tabId,
+    { channel: "ssdownload-background", command: "page-links", limit: MAX_PAGE_LINKS }, { frameId }).catch(() => null);
+  if (!Array.isArray(reply?.links)) throw new Error(t("pageNotTracked"));
+  const encoder = new TextEncoder(), links = new Map();
+  let bytes = 0, truncated = reply.truncated === true;
+  for (const entry of reply.links) {
+    const url = linkUrl(entry?.url);
+    if (!url || links.has(url)) continue;
+    const link = { url, label: String(entry.label || "").slice(0, 200).toWellFormed() };
+    bytes += encoder.encode(JSON.stringify(link)).length + 1;
+    if (links.size === MAX_PAGE_LINKS || bytes > PAGE_LINKS_BYTES) { truncated = true; break; }
+    links.set(url, link);
+  }
+  if (!links.size) throw new Error(t("pageLinksNone"));
+  return sendNative({ type: "page_links", request: { page_url: documentUrl, links: [...links.values()], truncated } });
+}
 // The relay control surface stays worker-internal: relay-background.js exports it in
 // the same service-worker global and the explicit context-menu job action below is
 // the only entry point. The desktop never opens a port to this worker and content
@@ -1551,7 +1605,7 @@ async function createMenus() {
   const ownSite = siteOf(active?.url);
   const embeddedSites = [...new Set(listed.map(consentSite))].filter(site => site && site !== ownSite);
   const relays = capabilityState.status==="ready" ? (capabilityState.sourceRefreshJobs||[]) : [];
-  const signature=JSON.stringify([SSDownloadI18n.language(),capabilityState.status,capabilityState.appMissing===true,capabilityState.usageModes,capabilityState.siteEntries===true,detectionEnabled,active?.id,
+  const signature=JSON.stringify([SSDownloadI18n.language(),capabilityState.status,capabilityState.appMissing===true,capabilityState.usageModes,capabilityState.siteEntries===true,pageLinksOffered(),detectionEnabled,active?.id,
     candidates,embeddedSites.length?[ownSite,...embeddedSites]:[],relays.map(job=>[job.id,job.title,job.pageUrl])]);
   if(signature===menuSignature)return;
   menuSignature=signature;
@@ -1564,6 +1618,7 @@ async function createMenus() {
     // desktop that does not offer site entries never sees the item registered at all.
     if(capabilityState.siteEntries===true) entries.push({id:"ssdownload-page",title:t("menuDownloadPage"),contexts:PAGE_CONTEXTS});
   }
+  if(pageLinksOffered()) entries.push({id:"ssdownload-page-links",title:t("menuPageLinks"),contexts:PAGE_CONTEXTS});
   if(modeAllows("audio")) entries.push({id:"ssdownload-audio",title:t("menuDownloadAudio"),contexts:["audio"]});
   if(modeAllows("media")) entries.push({id:"ssdownload-media",title:t("menuOpenPicker"),contexts:[...PAGE_CONTEXTS,"video","audio"]});
   if(candidates.length && capabilityState.appMissing!==true) {
@@ -1755,6 +1810,12 @@ api.contextMenus.onClicked.addListener((info, tab) => {
     if (!safeUrl(target)) return;
     // A normal file is the only direct submission left; media always opens the picker.
     runGuarded(tabId, "file", () => contextAdd(tabId, target, "file", pageUrl, null, info.frameId), urlHost(target), frameId).catch(() => {});
+    return;
+  }
+  if (menuId === "ssdownload-page-links") {
+    // The document that was clicked: a frame's own links are the frame's.
+    const documentUrl = safeUrl(frameId ? info.frameUrl : "")?.href || pageUrl;
+    runGuarded(tabId, "file", () => openPageLinks(tabId, frameId, documentUrl), urlHost(documentUrl), frameId).catch(() => {});
     return;
   }
   if (menuId === "ssdownload-media") {
@@ -2050,6 +2111,7 @@ async function popupState() {
   const drmCue = tab ? drmCues.get(tab.id) : null;
   const drmNotice = drmCue === "license" ? t("drmCueLicense") : drmCue === "eme" ? t("drmCueEme") : null;
   return { detectionEnabled, host, siteHidden: !!host && hidden.includes(host), media,
+    pageLinks: detectionEnabled && !!host && pageLinksOffered(),
     notice: sessionError || drmNotice,
     capabilityError: capabilityState.status === "ready" ? null : String(capabilityState.error || ""),
     appMissing: capabilityState.status !== "ready" && capabilityState.appMissing === true };
@@ -2075,6 +2137,12 @@ async function handlePopupMessage(message) {
       const tab = await activeTab();
       if (!tab) throw new Error(t("popupNoActiveTab"));
       await openListed(tab.id, message.id, () => t("popupListRefreshed"));
+      return { ok: true };
+    }
+    case "page-links": {
+      const tab = await activeTab();
+      if (!tab) throw new Error(t("popupNoActiveTab"));
+      await runGuarded(tab.id, "file", () => openPageLinks(tab.id, 0, tab.url), urlHost(tab.url));
       return { ok: true };
     }
     case "open-app": {
@@ -2110,27 +2178,52 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
 // desktop erases the copy as soon as it accepted the job. Firefox pauses a download by cancelling
 // its request: a file that is sent only once, or not in ranges, would be lost, so its copy goes on
 // until it is erased. Incognito, blob/data and extension-made downloads, a file whose type is not
-// known and one a form asked for always stay in the browser. Cookies leave the browser on this path
+// known or not listed, one of a listed site and one a form asked for always stay in the browser. Cookies leave the browser on this path
 // only for a site whose session consent the user recorded (`takeoverCookies`); without consent
 // none does.
 const TAKEOVER_EXTENSIONS = new Set(["7z","aac","apk","avi","bin","bz2","cab","deb","dmg","doc","docx","epub","exe","flac","gz","img","iso","jar","m4a","mkv","mov","mp3","mp4","msi","msix","ogg","pdf","pkg","ppt","pptx","rar","rpm","tar","tgz","torrent","wav","webm","xls","xlsx","xz","zip","zst"]);
-// The media types of the same files, for a download whose addresses name none.
-const TAKEOVER_TYPES = new RegExp("^(?:audio/(?!(?:x-)?mpegurl$).+|video/.+|application/(?:epub\\+zip|gzip|java-archive|msword|pdf|zip|zstd"
-  + "|vnd\\.(?:android\\.package-archive|debian\\.binary-package|microsoft\\.portable-executable|ms-cab-compressed|ms-excel|ms-powerpoint|openxmlformats-officedocument\\..+|rar)"
-  + "|x-(?:7z-compressed|apple-diskimage|bittorrent|bzip2|gzip|iso9660-image|msdownload|msi|rar-compressed|rpm|tar|xz|zip-compressed)))$");
+// The file types a media type stands for, for a download whose addresses name none. One that no
+// single file type stands for counts while every type of its kind is listed.
+const TAKEOVER_TYPES = [
+  [/^audio\/(?:mpeg|mp3)$/, "mp3"], [/^audio\/(?:mp4|(?:x-)?m4a)$/, "m4a"], [/^audio\/(?:x-)?(?:aac|aacp)$/, "aac"], [/^audio\/(?:x-)?flac$/, "flac"],
+  [/^(?:audio|video)\/(?:ogg|opus|vorbis)$/, "ogg"], [/^audio\/(?:(?:x-)?wav|wave|vnd\.wave)$/, "wav"], [/^(?:audio|video)\/webm$/, "webm"],
+  [/^audio\/(?!(?:x-)?mpegurl$).+/, "aac flac m4a mp3 ogg wav"],
+  [/^video\/mp4$/, "mp4"], [/^video\/(?:x-)?matroska$/, "mkv"], [/^video\/quicktime$/, "mov"], [/^video\/(?:x-msvideo|avi)$/, "avi"],
+  [/^video\/.+/, "avi mkv mov mp4 webm"],
+  [/^application\/epub\+zip$/, "epub"], [/^application\/(?:x-)?gzip$/, "gz"], [/^application\/java-archive$/, "jar"], [/^application\/msword$/, "doc"],
+  [/^application\/pdf$/, "pdf"], [/^application\/(?:zip|x-zip-compressed)$/, "zip"], [/^application\/zstd$/, "zst"],
+  [/^application\/vnd\.android\.package-archive$/, "apk"], [/^application\/vnd\.debian\.binary-package$/, "deb"],
+  [/^application\/(?:vnd\.microsoft\.portable-executable|x-msdownload)$/, "exe"], [/^application\/vnd\.ms-cab-compressed$/, "cab"],
+  [/^application\/vnd\.ms-excel$/, "xls"], [/^application\/vnd\.ms-powerpoint$/, "ppt"],
+  [/^application\/vnd\.openxmlformats-officedocument\.wordprocessingml\..+/, "docx"],
+  [/^application\/vnd\.openxmlformats-officedocument\.spreadsheetml\..+/, "xlsx"],
+  [/^application\/vnd\.openxmlformats-officedocument\.presentationml\..+/, "pptx"],
+  [/^application\/vnd\.openxmlformats-officedocument\..+/, "docx pptx xlsx"],
+  [/^application\/(?:vnd\.rar|x-rar-compressed)$/, "rar"], [/^application\/x-7z-compressed$/, "7z"], [/^application\/x-apple-diskimage$/, "dmg"],
+  [/^application\/x-bittorrent$/, "torrent"], [/^application\/x-bzip2$/, "bz2"], [/^application\/x-iso9660-image$/, "iso"], [/^application\/x-msi$/, "msi"],
+  [/^application\/x-rpm$/, "rpm"], [/^application\/x-tar$/, "tar"], [/^application\/x-xz$/, "xz"]
+];
 function fileExtension(name) { return /\.([a-z0-9]{1,8})$/i.exec(name)?.[1].toLowerCase() || ""; }
 // The name the browser has given the file decides. Chrome has none yet when it announces the
 // download; the final address, the one before its redirects and the media type stand in for it.
 function takeoverFile(item) {
+  const listed = takeoverRules.extensions ? new Set(takeoverRules.extensions) : TAKEOVER_EXTENSIONS;
   const named = fileExtension(String(item.filename || "").split(/[\\/]/).pop());
-  if (named) return TAKEOVER_EXTENSIONS.has(named);
-  return [item.finalUrl, item.url].some(url => TAKEOVER_EXTENSIONS.has(fileExtension(pathFilename(url || ""))))
-    || TAKEOVER_TYPES.test(String(item.mime || "").split(";", 1)[0].trim().toLowerCase());
+  if (named) return listed.has(named);
+  if ([item.finalUrl, item.url].some(url => listed.has(fileExtension(pathFilename(url || ""))))) return true;
+  const type = String(item.mime || "").split(";", 1)[0].trim().toLowerCase();
+  return TAKEOVER_TYPES.find(([pattern]) => pattern.test(type))?.[1].split(" ").every(extension => listed.has(extension)) === true;
+}
+// The user names a site by its page or by the server of its files, so the page that started the
+// download counts as well as the addresses it went through.
+function takeoverExcluded(item) {
+  const hosts = [item.referrer, item.url, item.finalUrl].map(url => (urlHost(url) || "").replace(/^\[|\]$|\.$/g, "")).filter(Boolean);
+  return takeoverRules.hosts.some(site => hosts.some(host => sameOrParentHost(host, site)));
 }
 function takeoverCandidate(item) {
   if (!item || item.incognito || item.byExtensionId || item.state !== "in_progress" || !safeUrl(item.finalUrl || item.url)) return false;
   // The app can only ask for an address, which gives another answer than the form that was sent to it.
-  return !postedAddresses.has(item.url) && !postedAddresses.has(item.finalUrl) && takeoverFile(item);
+  return !postedAddresses.has(item.url) && !postedAddresses.has(item.finalUrl) && takeoverFile(item) && !takeoverExcluded(item);
 }
 // A takeover candidate is never incognito and a DownloadItem names no tab, so its cookie store
 // cannot be read from a tab as `currentCookieStore` does. Firefox names the store of a download
@@ -2187,7 +2280,8 @@ async function takeOverDownload(item) {
   await sessionReady;
   if (!detectionEnabled || !takeoverCandidate(item)) return;
   const state = await refreshCapabilities();
-  if (state.status !== "ready" || state.browserTakeover !== true || !modeAllows("file")) return;
+  // The answer may have brought other lists than the kept ones.
+  if (state.status !== "ready" || state.browserTakeover !== true || !modeAllows("file") || !takeoverCandidate(item)) return;
   const address = safeUrl(item.finalUrl || item.url).href, original = safeUrl(item.url)?.href;
   const host = urlHost(address);
   const refused = (code, detail) => { logEvent("ext.takeover.refused", { level: "warn", outcome: "failed", code, host, detail }); };
