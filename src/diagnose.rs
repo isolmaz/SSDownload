@@ -7,7 +7,7 @@
 use crate::paths::AppPaths;
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Count {
@@ -41,6 +41,12 @@ const TOP: usize = 10;
 
 /// Reads the session log files and aggregates the last `hours` of activity.
 pub fn summary(paths: &AppPaths, hours: i64) -> Result<Summary> {
+    summarize(paths, hours, None)
+}
+
+/// `summary`, without what `may_leave` keeps out of a package about the `sites` when they are
+/// given.
+fn summarize(paths: &AppPaths, hours: i64, sites: Option<&BTreeSet<String>>) -> Result<Summary> {
     let logs = paths.base_dir.join("logs");
     let cutoff = chrono::Local::now() - chrono::Duration::hours(hours);
     let mut summary = Summary {
@@ -50,6 +56,11 @@ pub fn summary(paths: &AppPaths, hours: i64) -> Result<Summary> {
     let mut codes: BTreeMap<String, u64> = BTreeMap::new();
     let mut hosts: BTreeMap<String, u64> = BTreeMap::new();
     let mut events: BTreeMap<String, u64> = BTreeMap::new();
+    // A file is named after the local day it was written on, which a change of the time zone
+    // moves by one at most.
+    let first_day = (cutoff - chrono::Duration::days(1))
+        .format("%Y%m%d")
+        .to_string();
     let mut files = Vec::new();
     if logs.is_dir() {
         for entry in std::fs::read_dir(&logs).context(crate::i18n::ui(
@@ -58,7 +69,7 @@ pub fn summary(paths: &AppPaths, hours: i64) -> Result<Summary> {
         ))? {
             let entry = entry?;
             let name = entry.file_name().to_string_lossy().into_owned();
-            if name.starts_with("events-") && name.ends_with(".jsonl") {
+            if part_of_log(&name, EVENT_LOG).is_some_and(|(day, _)| day >= first_day.as_str()) {
                 files.push(entry.path());
             }
         }
@@ -86,6 +97,9 @@ pub fn summary(paths: &AppPaths, hours: i64) -> Result<Summary> {
                 continue;
             };
             if stamp.with_timezone(&chrono::Local) < cutoff {
+                continue;
+            }
+            if sites.is_some_and(|sites| !event_may_leave(&value, sites)) {
                 continue;
             }
             summary.events += 1;
@@ -127,6 +141,48 @@ pub fn summary(paths: &AppPaths, hours: i64) -> Result<Summary> {
     Ok(summary)
 }
 
+/// The names of the two session logs: what stands before the day and after the rotation index.
+const EVENT_LOG: (&str, &str) = ("events-", ".jsonl");
+const TEXT_LOG: (&str, &str) = ("ssdownload-", ".log");
+
+/// The day (`YYYYMMDD`) and the rotation index of a file of `log`: 0 for the file that is written
+/// to, then 1 for the newest archive.
+fn part_of_log<'a>(name: &'a str, log: (&str, &str)) -> Option<(&'a str, usize)> {
+    let part = name.strip_prefix(log.0)?.strip_suffix(log.1)?;
+    match part.split_once('.') {
+        Some((day, index)) => Some((day, index.parse().ok()?)),
+        None => Some((part, 0)),
+    }
+}
+
+/// Whether an event may enter a package about downloads from `sites`. The browser extension
+/// reports the site of a page, so its events that name another one and no job stay behind.
+fn may_leave(event: &str, host: Option<&str>, job: Option<&str>, sites: &BTreeSet<String>) -> bool {
+    !event.starts_with("ext.") || job.is_some() || host.is_none_or(|host| sites.contains(host))
+}
+
+fn event_may_leave(event: &serde_json::Value, sites: &BTreeSet<String>) -> bool {
+    let field = |name: &str| event.get(name).and_then(|value| value.as_str());
+    may_leave(
+        field("event").unwrap_or_default(),
+        field("host"),
+        field("job"),
+        sites,
+    )
+}
+
+/// `event_may_leave` for a line of the text log: `<time> <level> <channel> | <event> | <fields>`.
+fn line_may_leave(line: &str, sites: &BTreeSet<String>) -> bool {
+    let mut fields = line.split(" | ").skip(1);
+    let event = fields.next().unwrap_or_default();
+    let (mut host, mut job) = (None, None);
+    for field in fields {
+        host = host.or(field.strip_prefix("site="));
+        job = job.or(field.strip_prefix("job="));
+    }
+    may_leave(event, host, job, sites)
+}
+
 fn top(values: BTreeMap<String, u64>) -> Vec<Count> {
     let mut counts: Vec<Count> = values
         .into_iter()
@@ -157,9 +213,15 @@ pub struct Package {
 /// `SSDownload-teshis-<version>-<stamp>/` and the same entries into `…-<stamp>.zip`.
 ///
 /// The files are copies, so the evidence cannot change while the package is read; there is no
-/// delete step and a second package in the same minute gets a `-2` suffix.
-pub fn package(paths: &AppPaths, jobs: &[serde_json::Value], hours: i64) -> Result<Package> {
-    let entries = collect_entries(paths, jobs, hours)?;
+/// delete step and a second package in the same minute gets a `-2` suffix. `sites` are the hosts
+/// the downloads are about (see `may_leave`).
+pub fn package(
+    paths: &AppPaths,
+    jobs: &[serde_json::Value],
+    sites: &BTreeSet<String>,
+    hours: i64,
+) -> Result<Package> {
+    let entries = collect_entries(paths, jobs, sites, hours)?;
     write_package(paths, "SSDownload-teshis", entries)
 }
 
@@ -385,10 +447,11 @@ fn find_ignore_ascii_case(haystack: &str, needle: &str, from: usize) -> Option<u
 pub fn report(
     paths: &AppPaths,
     jobs: &[serde_json::Value],
+    sites: &BTreeSet<String>,
     hours: i64,
     context: &ReportContext,
 ) -> Result<Package> {
-    let mut entries = collect_entries(paths, jobs, hours)?;
+    let mut entries = collect_entries(paths, jobs, sites, hours)?;
     let markup_bytes = context.page_html.as_ref().map(|html| html.len());
     let rendered_html = context.page_html.as_deref().map(render_page_markup);
     entries.push((
@@ -422,11 +485,26 @@ pub fn report(
     write_package(paths, "SSDownload-hata", entries)
 }
 
+/// Files of each session log, and job timelines, that a package holds at most.
+const LOG_FILES: usize = 4;
+const JOB_TIMELINES: usize = 50;
+
+/// The names of the files in `folder`; none when it cannot be read.
+fn file_names(folder: &std::path::Path) -> impl Iterator<Item = String> {
+    std::fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+        .filter_map(|entry| entry.file_name().into_string().ok())
+}
+
 /// The shared payload: job metadata, the session summary, the system block and
 /// the newest logs and job timelines.
 fn collect_entries(
     paths: &AppPaths,
     jobs: &[serde_json::Value],
+    sites: &BTreeSet<String>,
     hours: i64,
 ) -> Result<Vec<(String, Vec<u8>)>> {
     let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
@@ -436,7 +514,7 @@ fn collect_entries(
     ));
     entries.push((
         "session.json".to_owned(),
-        serde_json::to_vec_pretty(&summary(paths, hours)?)?,
+        serde_json::to_vec_pretty(&summarize(paths, hours, Some(sites))?)?,
     ));
     entries.push((
         "system.json".to_owned(),
@@ -447,57 +525,50 @@ fn collect_entries(
             "dropped_events": crate::logging::dropped_events(),
         }))?,
     ));
+    // Only the newest files enter the package, so a long history cannot push the interesting days
+    // out: of each session log by the day and the rotation index in the name, of the job
+    // timelines, whose names tell no order, by the modification time.
     let logs = paths.base_dir.join("logs");
-    if logs.is_dir() {
-        // Only the newest entries of each directory enter the package, so a long history
-        // cannot push the interesting days out. Session logs are day-named and chronological
-        // by name; job timelines are named `job-<uuid>.jsonl`, whose order is arbitrary, so
-        // their recency has to come from the modification time, read once per file and
-        // compared at full resolution (several timelines can share one second).
-        for (dir, prefix, keep, by_time) in [
-            (logs.clone(), "logs/", 4usize, false),
-            (logs.join("jobs"), "logs/jobs/", 50usize, true),
-        ] {
-            let Ok(listing) = std::fs::read_dir(&dir) else {
+    for log in [EVENT_LOG, TEXT_LOG] {
+        let mut parts: Vec<(String, usize, String)> = file_names(&logs)
+            .filter_map(|name| {
+                let (day, index) = part_of_log(&name, log)?;
+                Some((day.to_owned(), index, name))
+            })
+            .collect();
+        parts.sort_unstable_by(|left, right| right.0.cmp(&left.0).then(left.1.cmp(&right.1)));
+        for (_, _, name) in parts.into_iter().take(LOG_FILES) {
+            let Ok(bytes) = std::fs::read(logs.join(&name)) else {
                 continue;
             };
-            // One vector carries the selection key and the path, so nothing is rebuilt and
-            // each entry's metadata is read once; that read filters out anything that is not
-            // a file in both directories, while only the directory whose recency decides the
-            // selection asks it for the modification time. A file whose modification time
-            // cannot be read carries no key and sorts last, which keeps the previous
-            // best-effort behaviour (an entry whose metadata cannot be read at all is
-            // filtered out, as before).
-            let mut files: Vec<(Option<std::time::SystemTime>, std::path::PathBuf)> = listing
-                .flatten()
-                .filter_map(|entry| {
-                    let path = entry.path();
-                    let meta = std::fs::metadata(&path).ok()?;
-                    if !meta.is_file() {
-                        return None;
-                    }
-                    let modified = if by_time { meta.modified().ok() } else { None };
-                    Some((modified, path))
-                })
-                .collect();
-            // Both orders are total: the paths are unique within a directory and the
-            // recency order breaks its ties with the path, so an unstable sort is enough
-            // and avoids the stable sort's temporary allocation.
-            if by_time {
-                files.sort_unstable_by(|left, right| {
-                    right.0.cmp(&left.0).then_with(|| right.1.cmp(&left.1))
-                });
-            } else {
-                files.sort_unstable_by(|left, right| right.1.cmp(&left.1));
-            }
-            for (_, path) in files.iter().take(keep) {
-                if let (Some(name), Ok(bytes)) = (
-                    path.file_name().and_then(|name| name.to_str()),
-                    std::fs::read(path),
-                ) {
-                    entries.push((format!("{prefix}{name}"), bytes));
+            let mut kept = String::with_capacity(bytes.len());
+            for line in String::from_utf8_lossy(&bytes).lines() {
+                let leaves = if log == EVENT_LOG {
+                    serde_json::from_str(line).is_ok_and(|event| event_may_leave(&event, sites))
+                } else {
+                    line_may_leave(line, sites)
+                };
+                if leaves {
+                    kept.push_str(line);
+                    kept.push('\n');
                 }
             }
+            entries.push((format!("logs/{name}"), kept.into_bytes()));
+        }
+    }
+    let timelines = logs.join("jobs");
+    // A file whose modification time cannot be read sorts last; the name settles equal times.
+    let mut recent: Vec<(Option<std::time::SystemTime>, String)> = file_names(&timelines)
+        .map(|name| {
+            let modified =
+                std::fs::metadata(timelines.join(&name)).and_then(|meta| meta.modified());
+            (modified.ok(), name)
+        })
+        .collect();
+    recent.sort_unstable_by(|left, right| right.cmp(left));
+    for (_, name) in recent.into_iter().take(JOB_TIMELINES) {
+        if let Ok(bytes) = std::fs::read(timelines.join(&name)) {
+            entries.push((format!("logs/jobs/{name}"), bytes));
         }
     }
 
@@ -593,6 +664,7 @@ mod tests {
         let written = report(
             &paths,
             &[serde_json::json!({"error_code": "SSD-MED-015"})],
+            &BTreeSet::new(),
             24,
             &context,
         )
@@ -660,6 +732,7 @@ mod tests {
         let bare = report(
             &paths,
             &[],
+            &BTreeSet::new(),
             24,
             &ReportContext {
                 message: "Analiz başarısız".into(),
@@ -689,7 +762,13 @@ mod tests {
         std::fs::write(jobs.join("job-abc.jsonl"), "{\"event\":\"job.stage\"}\n").unwrap();
 
         let paths = AppPaths::new(base.clone()).unwrap();
-        let written = package(&paths, &[serde_json::json!({"error_code": null})], 24).unwrap();
+        let written = package(
+            &paths,
+            &[serde_json::json!({"error_code": null})],
+            &BTreeSet::new(),
+            24,
+        )
+        .unwrap();
 
         let name = written
             .folder
@@ -739,7 +818,7 @@ mod tests {
         }
 
         // A second package in the same minute never overwrites the first one.
-        let second = package(&paths, &[], 24).unwrap();
+        let second = package(&paths, &[], &BTreeSet::new(), 24).unwrap();
         assert_ne!(second.folder, written.folder);
 
         std::fs::remove_dir_all(&base).ok();
@@ -775,7 +854,8 @@ mod tests {
                 stamp(60 * 30)
             ),
         ];
-        std::fs::write(logs.join("events-20260101.jsonl"), lines.join("\n")).unwrap();
+        let file = format!("events-{}.jsonl", now.format("%Y%m%d"));
+        std::fs::write(logs.join(file), lines.join("\n")).unwrap();
 
         let summary = summary(&AppPaths::new(base.clone()).unwrap(), 24).unwrap();
         assert_eq!(summary.events, 3, "{summary:?}");
@@ -825,7 +905,7 @@ mod tests {
         }
 
         let paths = AppPaths::new(base.clone()).unwrap();
-        let written = package(&paths, &[], 24).unwrap();
+        let written = package(&paths, &[], &BTreeSet::new(), 24).unwrap();
         assert!(
             written.folder.join("logs/jobs/job-0000.jsonl").is_file(),
             "the newest timeline must be in the package"
@@ -855,7 +935,7 @@ mod tests {
                 .set_modified(stamp)
                 .unwrap();
         }
-        let second = package(&paths, &[], 24).unwrap();
+        let second = package(&paths, &[], &BTreeSet::new(), 24).unwrap();
         assert!(
             second.folder.join("logs/jobs/job-9000.jsonl").is_file(),
             "sub-second recency picks the newest timeline of a one-second burst"
@@ -892,7 +972,8 @@ mod tests {
             ),
             format!("{{\"ts\":\"{expected_last}\",\"event\":\"job.done\",\"outcome\":\"ok\"}}"),
         ];
-        std::fs::write(logs.join("events-probe.jsonl"), lines.join("\n")).unwrap();
+        let file = format!("events-{}.jsonl", now.format("%Y%m%d"));
+        std::fs::write(logs.join(file), lines.join("\n")).unwrap();
 
         let summary = summary(&AppPaths::new(base.clone()).unwrap(), 24).unwrap();
         assert_eq!(summary.events, 2, "{summary:?}");
@@ -986,5 +1067,61 @@ mod tests {
         assert!(bounded.is_char_boundary(bounded.len()));
         // Markup that fits is carried verbatim.
         assert_eq!(bounded_markup("<p>kısa</p>"), "<p>kısa</p>");
+    }
+
+    #[test]
+    fn the_package_holds_the_newest_logs_of_both_kinds() {
+        let base = std::env::temp_dir().join(format!("ssdownload-kinds-{}", uuid::Uuid::new_v4()));
+        let logs = base.join("logs");
+        std::fs::create_dir_all(&logs).unwrap();
+        // Five days, and the last one was rotated: its archive with the lowest number is the
+        // newest.
+        let days = (22..=26).map(|day| format!("202612{day}"));
+        let archives = (1..=4).map(|index| format!("20261226.{index}"));
+        for part in days.chain(archives) {
+            std::fs::write(logs.join(format!("events-{part}.jsonl")), "{}\n").unwrap();
+            std::fs::write(logs.join(format!("ssdownload-{part}.log")), "line\n").unwrap();
+        }
+
+        let paths = AppPaths::new(base.clone()).unwrap();
+        let written = package(&paths, &[], &BTreeSet::new(), 24).unwrap();
+        let holds = |name: &str| written.folder.join("logs").join(name).is_file();
+        for name in [
+            "events-20261226.jsonl",
+            "events-20261226.1.jsonl",
+            "ssdownload-20261226.log",
+            "ssdownload-20261226.1.log",
+        ] {
+            assert!(holds(name), "{name} is missing");
+        }
+        for name in ["events-20261222.jsonl", "ssdownload-20261222.log"] {
+            assert!(!holds(name), "{name} is older than what fits");
+        }
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn the_summary_reads_only_the_days_its_window_covers() {
+        let base = std::env::temp_dir().join(format!("ssdownload-days-{}", uuid::Uuid::new_v4()));
+        let logs = base.join("logs");
+        std::fs::create_dir_all(&logs).unwrap();
+        let now = chrono::Local::now();
+        for age in [0, 10] {
+            let written_at = now - chrono::Duration::days(age);
+            std::fs::write(
+                logs.join(format!("events-{}.jsonl", written_at.format("%Y%m%d"))),
+                format!(
+                    "{{\"ts\":\"{}\",\"event\":\"job.done\"}}\n",
+                    written_at.to_rfc3339()
+                ),
+            )
+            .unwrap();
+        }
+        let paths = AppPaths::new(base.clone()).unwrap();
+        let day = summary(&paths, 24).unwrap();
+        assert_eq!((day.files, day.events), (1, 1));
+        let month = summary(&paths, 24 * 30).unwrap();
+        assert_eq!((month.files, month.events), (2, 2));
+        std::fs::remove_dir_all(&base).ok();
     }
 }

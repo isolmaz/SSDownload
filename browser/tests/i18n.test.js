@@ -104,6 +104,23 @@ test("a menu of the app that a text names is called what the app calls it", () =
   assert.deepEqual(wrong, []);
 });
 
+test("an entry of the extension's menu that the app names is called what the extension calls it", () => {
+  const { MESSAGES } = catalog();
+  const catalogs = path.join(extensionDir, "..", "..", "i18n");
+  const entries = ["menuSessionGrant", "menuDownloadLink"];
+  const wrong = [];
+  for (const file of fs.readdirSync(catalogs)) {
+    const language = path.basename(file, ".json");
+    const texts = Object.entries(JSON.parse(fs.readFileSync(path.join(catalogs, file), "utf8")));
+    for (const key of entries) {
+      const naming = texts.filter(([english]) => english.includes(MESSAGES.en[key]));
+      assert.ok(naming.length, `the app has a text that names ${key}`);
+      for (const [, text] of naming) if (!text.includes(MESSAGES[language][key])) wrong.push(`${language}: "${text}" does not name "${MESSAGES[language][key]}"`);
+    }
+  }
+  assert.deepEqual(wrong, []);
+});
+
 // The em dash (U+2014) is left out of every text the user reads, and so are the names of the programs
 // the app downloads for media support; the pages say "media components" instead.
 const forbiddenIn = (where, text) => [

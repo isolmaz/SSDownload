@@ -52,28 +52,38 @@ use windows_sys::Win32::{
             EnableWindow, GetFocus, GetKeyState, IsWindowEnabled, RegisterHotKey, ReleaseCapture,
             SetCapture, SetFocus, TrackMouseEvent, UnregisterHotKey, MOD_CONTROL, MOD_NOREPEAT,
             MOD_SHIFT, TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT, VK_DELETE, VK_DOWN, VK_END,
-            VK_F5, VK_HOME, VK_MENU, VK_NEXT, VK_PRIOR, VK_RETURN, VK_TAB, VK_UP,
+            VK_F2, VK_F5, VK_HOME, VK_MENU, VK_NEXT, VK_PRIOR, VK_RETURN, VK_TAB, VK_UP,
         },
         Shell::*,
         WindowsAndMessaging::*,
     },
 };
 
+mod accessible;
 mod alert;
 mod card;
+mod commands;
 mod dialog_commands;
 mod dialog_controls;
 mod dialog_layout;
 mod dialog_refresh;
 mod fluent;
+mod focus;
+mod links;
+mod reorder;
 mod theme;
+use accessible::*;
 use alert::*;
 use card::*;
+use commands::*;
 use dialog_commands::*;
 use dialog_controls::*;
 use dialog_layout::*;
 use dialog_refresh::*;
 use fluent::*;
+use focus::*;
+use links::*;
+use reorder::*;
 use theme::*;
 
 const CLASS_MAIN: &str = crate::bridge::MAIN_WINDOW_CLASS;
@@ -188,26 +198,35 @@ unsafe extern "system" fn drop_release(this: *mut DropTarget) -> u32 {
     }
     left
 }
+/// What a drop on the target would do: nothing while a modal dialog keeps its window disabled,
+/// because OLE delivers to disabled windows too.
+unsafe fn drop_effect(target: *const DropTarget) -> u32 {
+    if IsWindowEnabled((*target).hwnd) != 0 {
+        DROPEFFECT_COPY
+    } else {
+        DROPEFFECT_NONE
+    }
+}
 unsafe extern "system" fn drop_drag_enter(
-    _this: *mut DropTarget,
+    this: *mut DropTarget,
     _data: *mut c_void,
     _keys: u32,
     _point: i64,
     effect: *mut u32,
 ) -> i32 {
     if !effect.is_null() {
-        *effect = DROPEFFECT_COPY;
+        *effect = drop_effect(this);
     }
     S_OK_
 }
 unsafe extern "system" fn drop_drag_over(
-    _this: *mut DropTarget,
+    this: *mut DropTarget,
     _keys: u32,
     _point: i64,
     effect: *mut u32,
 ) -> i32 {
     if !effect.is_null() {
-        *effect = DROPEFFECT_COPY;
+        *effect = drop_effect(this);
     }
     S_OK_
 }
@@ -356,6 +375,8 @@ const ID_SORT_QUEUE: i32 = 1048;
 const ID_PAGE_LARGER: i32 = 1049;
 const ID_PAGE_SMALLER: i32 = 1050;
 const WM_FIT_COLUMNS: u32 = WM_APP + 42;
+/// Posted once for any number of rows whose selection changed.
+const WM_SELECTION: u32 = WM_APP + 43;
 pub const ID_PAUSE_ALL: i32 = 1101;
 pub const ID_RESUME_ALL: i32 = 1102;
 pub const ID_CLEAR_COMPLETED: i32 = 1103;
@@ -381,6 +402,8 @@ const ID_UPDATE_CHECK: i32 = 1214;
 const ID_INSTALL_TOOLS: i32 = 1216;
 /// Ctrl+A over the download list. Text controls keep their own select-all.
 const ID_SELECT_ALL: i32 = 1406;
+/// Ctrl+C.
+const ID_COPY_KEY: i32 = 1407;
 const ID_SHOW_TOUR: i32 = 1420;
 
 pub const ID_WIZARD_VIDEO: i32 = 2401;
@@ -545,18 +568,29 @@ struct MainUi {
     /// The saved placement the first show of the window applies, so a window that started hidden
     /// opens where and as the user left it.
     first_show: std::cell::Cell<Option<[i32; 5]>>,
+    /// The control that had the keyboard when the window was last the active one.
+    kept_focus: std::cell::Cell<HWND>,
     visible_ids: Vec<String>,
     row_cache: HashMap<String, Vec<String>>,
     /// The Job log tab's page with the job and the file stamps it was read
     /// for: a refresh that finds the same stamps keeps the page.
     job_log: std::cell::RefCell<Option<JobLogPage>>,
     taskbar_created: u32,
+    /// What the shell sends once the window has a new taskbar button.
+    taskbar_button_created: u32,
+    /// Whether a `WM_SELECTION` is on its way.
+    selection_posted: std::cell::Cell<bool>,
+    commands: Commands,
     snapshot: AppSnapshot,
     filter_value: Filter,
     last_show_seq: u64,
     /// Last browser handoff the picker was opened for; a changed `seq` opens it.
     last_launch_seq: u64,
     seen_messages: u64,
+    /// The last completion event that was shown.
+    seen_events: u64,
+    /// Until when the status line keeps the message it shows.
+    message_until: std::cell::Cell<Option<Instant>>,
     known_completed: HashSet<String>,
     clipboard_sequence_text: String,
     wizard_pending: bool,
@@ -604,10 +638,8 @@ struct MainUi {
     /// whose click opens `last_completed`'s folder.
     balloon_is_completion: std::cell::Cell<bool>,
     hotkey_registered: bool,
-    /// Registration was refused (another program owns the key) this session.
-    hotkey_failed: bool,
     /// Rows being dragged to a new place in the queue order.
-    dragging: Option<Vec<String>>,
+    dragging: Option<RowDrag>,
     /// The list's columns in display order, as indexes into `MAIN_COLUMNS`.
     /// Name is always first.
     columns: Vec<usize>,
@@ -1156,7 +1188,7 @@ fn format_bytes(value: u64) -> String {
     if i == 0 {
         format!("{} {}", value, UNITS[i])
     } else {
-        format!("{n:.1} {}", UNITS[i])
+        format!("{} {}", crate::i18n::decimal(n), UNITS[i])
     }
 }
 fn format_progress(job: &Job) -> String {
@@ -1189,26 +1221,6 @@ fn normalized_job_url(value: &str) -> String {
     url::Url::parse(value.trim())
         .map(|url| url.to_string())
         .unwrap_or_else(|_| value.trim().to_string())
-}
-fn extract_urls(value: &str) -> Vec<String> {
-    let mut result = Vec::new();
-    for raw in value.split(|c: char| {
-        c.is_whitespace() || matches!(c, '<' | '>' | '"' | '\'' | '(' | ')' | '[' | ']')
-    }) {
-        let candidate = raw.trim_matches(|c: char| matches!(c, ',' | ';' | '.'));
-        // An Internet Shortcut (.url) keeps its address on a `URL=...` line.
-        let candidate = match candidate.find("=http") {
-            Some(at) if !candidate.starts_with("http") => &candidate[at + 1..],
-            _ => candidate,
-        };
-        if (candidate.starts_with("http://") || candidate.starts_with("https://"))
-            && url::Url::parse(candidate).is_ok()
-            && !result.iter().any(|u| u == candidate)
-        {
-            result.push(candidate.to_string());
-        }
-    }
-    result
 }
 
 /// `ex_style` plus the mirroring of this session's windows. The process default layout
@@ -1337,6 +1349,16 @@ pub fn run(app: App, start_hidden: bool) -> Result<()> {
                 cmd: ID_SELECT_ALL as u16,
             },
             ACCEL {
+                fVirt: FVIRTKEY | FCONTROL,
+                key: b'C' as u16,
+                cmd: ID_COPY_KEY as u16,
+            },
+            ACCEL {
+                fVirt: FVIRTKEY,
+                key: VK_F2,
+                cmd: ID_RENAME as u16,
+            },
+            ACCEL {
                 fVirt: FVIRTKEY,
                 key: VK_F5,
                 cmd: 1405,
@@ -1387,6 +1409,13 @@ pub fn run(app: App, start_hidden: bool) -> Result<()> {
             if main_message && msg.message == WM_SYSCHAR && pause_access_key(hwnd, msg.wParam) {
                 continue;
             }
+            if main_message && loword(msg.wParam) == VK_MENU {
+                match msg.message {
+                    WM_SYSKEYDOWN => show_menu_hint(&mut *raw, true),
+                    WM_SYSKEYUP => show_menu_hint(&mut *raw, false),
+                    _ => {}
+                }
+            }
             if !(main_message && !accel.is_null() && TranslateAcceleratorW(hwnd, accel, &msg) != 0)
                 && !dialog_message(hwnd, &msg)
             {
@@ -1419,6 +1448,7 @@ unsafe fn create_main_window(
     management_capable: bool,
 ) -> Result<(*mut MainUi, HWND)> {
     let state = Box::new(MainUi {
+        commands: Commands::start(app.clone()),
         app,
         hwnd: null_mut(),
         font: null_mut(),
@@ -1451,10 +1481,13 @@ unsafe fn create_main_window(
         labels_hidden: std::cell::Cell::new(false),
         shown: std::cell::Cell::new(false),
         first_show: std::cell::Cell::new(None),
+        kept_focus: std::cell::Cell::new(null_mut()),
         visible_ids: Vec::new(),
         row_cache: HashMap::new(),
         job_log: std::cell::RefCell::new(None),
         taskbar_created: RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()),
+        taskbar_button_created: RegisterWindowMessageW(wide("TaskbarButtonCreated").as_ptr()),
+        selection_posted: std::cell::Cell::new(false),
         snapshot: snapshot.clone(),
         filter_value: Filter::All,
         last_show_seq: snapshot.show_window_seq,
@@ -1463,6 +1496,8 @@ unsafe fn create_main_window(
         // arrived before this window existed.
         last_launch_seq: 0,
         seen_messages: snapshot.messages.last().map_or(0, |m| m.id),
+        seen_events: snapshot.completion_events.last().map_or(0, |e| e.id),
+        message_until: std::cell::Cell::new(None),
         known_completed: snapshot
             .jobs
             .iter()
@@ -1494,7 +1529,6 @@ unsafe fn create_main_window(
         last_completed: None,
         balloon_is_completion: std::cell::Cell::new(false),
         hotkey_registered: false,
-        hotkey_failed: false,
         dragging: None,
         filter_counts: Vec::new(),
         upkeep: None,
@@ -1695,7 +1729,30 @@ unsafe extern "system" fn main_proc(
         ui.tray_key.clear();
         return 0;
     }
+    if msg == ui.taskbar_button_created && msg != 0 {
+        if let Some(taskbar) = ui.taskbar.as_mut() {
+            taskbar.new_button();
+        }
+        update_taskbar_progress(ui);
+        return 0;
+    }
     match msg {
+        WM_ACTIVATE => {
+            if loword(wparam) as u32 == WA_INACTIVE {
+                keep_focus(hwnd, &ui.kept_focus);
+                show_menu_hint(ui, false);
+            }
+            DefWindowProcW(hwnd, msg, wparam, lparam)
+        }
+        WM_SETFOCUS => {
+            pass_focus(hwnd, &ui.kept_focus, ui.list);
+            0
+        }
+        WM_SELECTION => {
+            ui.selection_posted.set(false);
+            update_details(ui);
+            0
+        }
         WM_NCPAINT => {
             // The default paints the frame and the system's menu bar strip; the
             // strip is repainted here so the whole bar sits on the base layer.
@@ -1735,20 +1792,6 @@ unsafe extern "system" fn main_proc(
             }
             0
         }
-        WM_SYSKEYDOWN | WM_SYSKEYUP if wparam & 0xffff == VK_MENU as usize => {
-            // Windows reserves the underline for keyboard mode: it appears
-            // when Alt goes down and is gone once Alt is released.
-            let hint = msg == WM_SYSKEYDOWN;
-            if ui.menu_hint != hint {
-                ui.menu_hint = hint;
-                DrawMenuBar(hwnd);
-                // The menu code paints the activated bar itself, and it paints
-                // after this message. The strip is repainted one message later,
-                // from inside the menu loop, so the dark surface wins.
-                PostMessageW(hwnd, WM_PAINT_MENU, 0, 0);
-            }
-            DefWindowProcW(hwnd, msg, wparam, lparam)
-        }
         WM_INITMENUPOPUP if modern() => {
             update_view_menu(ui);
             DefWindowProcW(hwnd, msg, wparam, lparam)
@@ -1760,11 +1803,6 @@ unsafe extern "system" fn main_proc(
         WM_ENTERMENULOOP => {
             ui.menu_open = true;
             PostMessageW(hwnd, WM_PAINT_MENU, 0, 0);
-            DefWindowProcW(hwnd, msg, wparam, lparam)
-        }
-        WM_KILLFOCUS if ui.menu_hint => {
-            ui.menu_hint = false;
-            DrawMenuBar(hwnd);
             DefWindowProcW(hwnd, msg, wparam, lparam)
         }
         WM_EXITMENULOOP => {
@@ -1923,6 +1961,10 @@ unsafe extern "system" fn main_proc(
             sweep_processing_rows(ui);
             0
         }
+        WM_TIMER if wparam == TIMER_DRAG => {
+            tick_row_drag(ui);
+            0
+        }
         WM_COMMAND => {
             main_command(ui, loword(wparam) as i32, hiword(wparam));
             0
@@ -2036,6 +2078,7 @@ unsafe extern "system" fn main_proc(
         }
         WM_MOUSEMOVE if ui.dragging.is_some() => {
             SetCursor(LoadCursorW(null_mut(), IDC_SIZENS));
+            move_row_drag(ui, lparam);
             0
         }
         WM_MOUSEMOVE if modern() => {
@@ -2066,25 +2109,11 @@ unsafe extern "system" fn main_proc(
             0
         }
         WM_LBUTTONUP if ui.dragging.is_some() => {
-            let ids = ui.dragging.take().unwrap_or_default();
-            ReleaseCapture();
-            let mut point: POINT = zeroed();
-            GetCursorPos(&mut point);
-            ScreenToClient(ui.list, &mut point);
-            let mut hit: LVHITTESTINFO = zeroed();
-            hit.pt = point;
-            let index = SendMessageW(ui.list, LVM_HITTEST, 0, &mut hit as *mut _ as LPARAM);
-            if index >= 0 {
-                if let Some(target) = ui.visible_ids.get(index as usize).cloned() {
-                    if !ids.contains(&target) {
-                        dispatch(ui, Action::MoveBefore { ids, target });
-                    }
-                }
-            }
+            drop_rows(ui, lparam);
             0
         }
         WM_CAPTURECHANGED => {
-            ui.dragging = None;
+            cancel_row_drag(ui);
             if ui.splitting.take().is_some() {
                 save_list_view(ui);
             }
@@ -2145,12 +2174,7 @@ unsafe extern "system" fn main_proc(
             // A sorted view is not the queue order, so dropping rows there
             // could not say where in the queue they belong.
             if hdr.hwndFrom == ui.list && hdr.code == LVN_BEGINDRAG && ui.sort.is_none() {
-                let ids = selected_ids(ui);
-                if !ids.is_empty() {
-                    ui.dragging = Some(ids);
-                    SetCapture(hwnd);
-                    SetCursor(LoadCursorW(null_mut(), IDC_SIZENS));
-                }
+                begin_row_drag(ui);
                 return 0;
             }
             if modern() && hdr.hwndFrom == ui.list && hdr.code == LVN_GETINFOTIPW {
@@ -2158,8 +2182,17 @@ unsafe extern "system" fn main_proc(
                 return 0;
             }
             if hdr.hwndFrom == ui.list {
-                if hdr.code == LVN_ITEMCHANGED
-                    || hdr.code == NM_CLICK
+                if hdr.code == LVN_ITEMCHANGED {
+                    // One arrives for every row, thousands for Ctrl+A on a long list, and for
+                    // every text written to a cell.
+                    let change = &*(lparam as *const NMLISTVIEW);
+                    if (change.uNewState ^ change.uOldState) & LVIS_SELECTED != 0
+                        && !ui.selection_posted.get()
+                    {
+                        ui.selection_posted
+                            .set(PostMessageW(hwnd, WM_SELECTION, 0, 0) != 0);
+                    }
+                } else if hdr.code == NM_CLICK
                     || hdr.code == LVN_ITEMACTIVATE
                     || hdr.code == NM_DBLCLK
                 {
@@ -2193,17 +2226,6 @@ unsafe extern "system" fn main_proc(
             SetBkMode(wparam as HDC, TRANSPARENT as i32);
             GetSysColorBrush(COLOR_WINDOW) as LRESULT
         }
-        WM_KEYDOWN => {
-            if wparam as u16 == VK_DELETE {
-                remove_selected(ui);
-                return 0;
-            }
-            if wparam as u16 == VK_F5 {
-                refresh(ui, true);
-                return 0;
-            }
-            DefWindowProcW(hwnd, msg, wparam, lparam)
-        }
         WM_DROPFILES => {
             handle_drop(ui, wparam as HDROP);
             0
@@ -2215,6 +2237,10 @@ unsafe extern "system" fn main_proc(
         }
         WM_DROP_TEXT => {
             let value = Box::from_raw(lparam as *mut String);
+            if IsWindowEnabled(hwnd) == 0 {
+                // A modal dialog opened between the drop and this message.
+                return 0;
+            }
             let urls = extract_urls(&value);
             if !urls.is_empty() {
                 show_add_dialog(ui.hwnd, ui.app.clone(), urls.join("\r\n"), false);
@@ -2236,8 +2262,13 @@ unsafe extern "system" fn main_proc(
             0
         }
         WM_TRAY => {
-            // NOTIFYICON_VERSION_4 packs the icon ID in HIWORD(lParam).
-            handle_tray(ui, loword(lparam as usize) as u32);
+            // NOTIFYICON_VERSION_4 packs the icon ID in HIWORD(lParam) and the place the user
+            // picked in wParam.
+            let anchor = POINT {
+                x: loword(wparam) as i16 as i32,
+                y: hiword(wparam) as i16 as i32,
+            };
+            handle_tray(ui, loword(lparam as usize) as u32, anchor);
             0
         }
         WM_CONTEXTMENU if !modern() && wparam as HWND == ui.list => {
@@ -2271,7 +2302,16 @@ unsafe extern "system" fn main_proc(
             // follows from the next message, which keeps every opener frame in
             // front of the destroy. This message does not block - Windows may
             // end the process as soon as it returns.
+            ShutdownBlockReasonCreate(
+                hwnd,
+                wide(crate::i18n::ui(
+                    "İndirmeler kaydediliyor.",
+                    "Saving the downloads.",
+                ))
+                .as_ptr(),
+            );
             begin_exit(ui);
+            ShutdownBlockReasonDestroy(hwnd);
             force_owned_dialogs(hwnd);
             PostMessageW(hwnd, WM_EXIT_AFTER_DIALOGS, EXIT_CLOSE_ROUNDS + 1, 0);
             0
@@ -2304,6 +2344,7 @@ unsafe extern "system" fn main_proc(
         WM_NCDESTROY => {
             KillTimer(hwnd, TIMER_REFRESH);
             KillTimer(hwnd, TIMER_SWEEP);
+            KillTimer(hwnd, TIMER_DRAG);
             RemoveClipboardFormatListener(hwnd);
             DragAcceptFiles(hwnd, 0);
             if !ui.drop_target.is_null() {
@@ -2331,6 +2372,26 @@ unsafe extern "system" fn main_proc(
             DefWindowProcW(hwnd, msg, wparam, lparam)
         }
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+    }
+}
+
+#[link(name = "user32")]
+extern "system" {
+    /// Shows `reason` on the screen Windows covers the desktop with while it waits for `hwnd`.
+    fn ShutdownBlockReasonCreate(hwnd: HWND, reason: *const u16) -> BOOL;
+    fn ShutdownBlockReasonDestroy(hwnd: HWND) -> BOOL;
+}
+
+/// Underlines the access keys of the menu bar, or stops to. Windows reserves the underline for
+/// the time Alt is held.
+unsafe fn show_menu_hint(ui: &mut MainUi, hint: bool) {
+    if ui.menu_hint != hint {
+        ui.menu_hint = hint;
+        DrawMenuBar(ui.hwnd);
+        // The menu code paints the activated bar itself, after the key that activated it. The
+        // strip is repainted one message later, from inside the menu loop, so the dark surface
+        // wins.
+        PostMessageW(ui.hwnd, WM_PAINT_MENU, 0, 0);
     }
 }
 
@@ -2595,17 +2656,63 @@ unsafe fn list_header(ui: &MainUi) -> HWND {
     SendMessageW(ui.list, LVM_GETHEADER, 0, 0) as HWND
 }
 
-/// Records the width of every shown column, so a column keeps it while hidden.
-/// The last column only fills the list, so it keeps the width it had before.
-unsafe fn remember_column_widths(ui: &mut MainUi) {
-    let count = SendMessageW(list_header(ui), HDM_GETITEMCOUNT, 0, 0).max(0) as usize;
-    let last = ui.columns.len().saturating_sub(1);
-    for (view, &column) in ui.columns.iter().enumerate().take(count.min(last)) {
-        let width = SendMessageW(ui.list, LVM_GETCOLUMNWIDTH, view, 0) as i32;
-        if width > 0 {
-            ui.column_widths[column] = width;
+/// The width of every column in 96-dpi pixels until the user sizes it.
+fn default_column_widths() -> [i32; 6] {
+    if modern() {
+        MAIN_COLUMNS.map(|(_, _, width)| width)
+    } else {
+        CLASSIC_COLUMN_WIDTHS
+    }
+}
+
+/// The width of every column in pixels: the saved one, or the default for a column the user did
+/// not size.
+fn stored_column_widths(settings: &Settings, dpi: u32) -> [i32; 6] {
+    let mut widths = default_column_widths();
+    for (width, &saved) in widths.iter_mut().zip(&settings.column_widths) {
+        if (1..=MAX_COLUMN_WIDTH).contains(&saved) {
+            *width = saved;
         }
     }
+    widths.map(|width| scale(width, dpi))
+}
+/// The widest a saved column can be; a list wider than any screen comes from a damaged file.
+const MAX_COLUMN_WIDTH: i32 = 4096;
+
+/// The widths as the settings keep them: in 96-dpi pixels, 0 for a column with its default width.
+unsafe fn column_widths_to_save(ui: &MainUi) -> Vec<i32> {
+    let dpi = ui.dpi.max(96);
+    let widths: Vec<i32> = shown_column_widths(ui)
+        .iter()
+        .zip(default_column_widths())
+        .map(|(&width, default)| {
+            if width == scale(default, dpi) {
+                0
+            } else {
+                (width * 96 + dpi as i32 / 2) / dpi as i32
+            }
+        })
+        .collect();
+    if widths.iter().any(|&width| width != 0) {
+        widths
+    } else {
+        Vec::new()
+    }
+}
+
+/// The width of every column as the list shows it. A hidden column keeps the width it had, and
+/// so does Modern's last one, which only fills the list.
+unsafe fn shown_column_widths(ui: &MainUi) -> [i32; 6] {
+    let count = SendMessageW(list_header(ui), HDM_GETITEMCOUNT, 0, 0).max(0) as usize;
+    let sized = ui.columns.len().saturating_sub(usize::from(modern()));
+    let mut widths = ui.column_widths;
+    for (view, &column) in ui.columns.iter().enumerate().take(count.min(sized)) {
+        let width = SendMessageW(ui.list, LVM_GETCOLUMNWIDTH, view, 0) as i32;
+        if width > 0 {
+            widths[column] = width;
+        }
+    }
+    widths
 }
 
 /// Gives the last column the width the other columns leave in the list, so
@@ -2633,7 +2740,7 @@ const LAST_COLUMN_MIN: i32 = 64;
 /// inserted again, which also empties their cells, so every row is written
 /// again on the next update.
 unsafe fn set_main_columns(ui: &mut MainUi, columns: Vec<usize>) {
-    remember_column_widths(ui);
+    ui.column_widths = shown_column_widths(ui);
     let count = SendMessageW(list_header(ui), HDM_GETITEMCOUNT, 0, 0).max(0);
     for _ in 1..count {
         SendMessageW(ui.list, LVM_DELETECOLUMN, 1, 0);
@@ -2887,8 +2994,18 @@ unsafe fn split_geometry(ui: &MainUi) -> SplitGeometry {
 /// Prints the window and its controls into one bitmap and puts its client
 /// area on screen in a single blit, then drops the paints that are still
 /// pending. Painting the parent and then each control on screen lets a frame
-/// show a repaint half done.
+/// show a repaint half done. A mirrored window paints on screen all the same: its list prints
+/// the frame and the scroll bar at the wrong side.
 unsafe fn present_client(hwnd: HWND) {
+    if GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_LAYOUTRTL != 0 {
+        RedrawWindow(
+            hwnd,
+            null(),
+            null_mut(),
+            RDW_ERASE | RDW_FRAME | RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW,
+        );
+        return;
+    }
     let mut window: RECT = zeroed();
     GetWindowRect(hwnd, &mut window);
     let mut client: RECT = zeroed();
@@ -2955,6 +3072,7 @@ unsafe fn create_main_controls(ui: &mut MainUi) {
     };
     SendMessageW(ui.hwnd, WM_SETICON, ICON_BIG as usize, ui.icon as isize);
     SendMessageW(ui.hwnd, WM_SETICON, ICON_SMALL as usize, ui.icon as isize);
+    ui.column_widths = stored_column_widths(&ui.snapshot.settings, ui.dpi);
     if modern() {
         create_modern_controls(ui);
     } else {
@@ -2981,9 +3099,7 @@ unsafe fn create_main_controls(ui: &mut MainUi) {
         refresh_main_surfaces(ui);
     }
     layout_main(ui);
-    if modern() {
-        name_main_controls(ui);
-    }
+    name_main_controls(ui);
     refresh(ui, true);
 }
 
@@ -3058,7 +3174,7 @@ unsafe fn create_classic_controls(ui: &mut MainUi) {
         let column = LVCOLUMNW {
             mask: LVCF_TEXT | LVCF_WIDTH | LVCF_SUBITEM,
             fmt: LVCFMT_LEFT,
-            cx: scale(CLASSIC_COLUMN_WIDTHS[index], ui.dpi),
+            cx: ui.column_widths[index],
             pszText: name_w.as_mut_ptr(),
             cchTextMax: name_w.len() as i32,
             iSubItem: index as i32,
@@ -3178,9 +3294,6 @@ unsafe fn create_modern_controls(ui: &mut MainUi) {
         // short (`cell_tip`).
         (LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | LVS_EX_LABELTIP | LVS_EX_INFOTIP) as isize,
     );
-    for (index, (_, _, width)) in MAIN_COLUMNS.iter().enumerate() {
-        ui.column_widths[index] = scale(*width, ui.dpi);
-    }
     let columns = ui.columns.clone();
     set_main_columns(ui, columns);
     ui.tabs = control(
@@ -3230,53 +3343,17 @@ unsafe fn create_modern_controls(ui: &mut MainUi) {
     apply_main_metrics(ui);
 }
 
-/// Gives the controls without a label of their own a name for screen readers
-/// (the page text, the search box and the filter box), through
-/// IAccPropServices::SetHwndPropStr. The names stay with the windows.
+/// Names the controls without a label of their own for screen readers.
 unsafe fn name_main_controls(ui: &MainUi) {
-    use windows_sys::core::GUID;
-    use windows_sys::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
-    const CLSID_ACC_PROP_SERVICES: GUID = GUID::from_u128(0xb5f8350b_0548_48b1_a6ee_88bd00b4a5e7);
-    const IID_IACC_PROP_SERVICES: GUID = GUID::from_u128(0x6e26e776_04f0_495d_80e4_3330352e3169);
-    const PROPID_ACC_NAME: GUID = GUID::from_u128(0x608d3df8_8128_4aa7_a428_f55e49267291);
-    const OBJID_CLIENT: i32 = -4;
-    type SetHwndPropStr =
-        unsafe extern "system" fn(*mut c_void, HWND, u32, u32, GUID, *const u16) -> i32;
-    let mut services: *mut c_void = null_mut();
-    if CoCreateInstance(
-        &CLSID_ACC_PROP_SERVICES,
-        null_mut(),
-        CLSCTX_INPROC_SERVER,
-        &IID_IACC_PROP_SERVICES,
-        &mut services,
-    ) < 0
-        || services.is_null()
-    {
-        return;
-    }
-    let vtable = *(services as *const *const usize);
-    let set: SetHwndPropStr = std::mem::transmute(*vtable.add(7));
-    let release: unsafe extern "system" fn(*mut c_void) -> u32 =
-        std::mem::transmute(*vtable.add(2));
-    for (control, name) in [
+    set_accessible_names(&[
         (ui.details, crate::i18n::ui("İş ayrıntıları", "Job details")),
         (
             ui.search,
             crate::i18n::ui("İndirmelerde ara", "Search downloads"),
         ),
         (ui.filter, crate::i18n::ui("Filtre", "Filter")),
-    ] {
-        let name = wide(name);
-        set(
-            services,
-            control,
-            OBJID_CLIENT as u32,
-            0,
-            PROPID_ACC_NAME,
-            name.as_ptr(),
-        );
-    }
-    release(services);
+        (ui.list, crate::i18n::ui("İndirme işleri", "Downloads")),
+    ]);
 }
 
 /// Menu bar in the order standard Windows applications use. Mnemonics are
@@ -3669,8 +3746,8 @@ unsafe fn apply_menu_mode(ui: &mut MainUi, snapshot: &AppSnapshot) {
             );
         }
         ui.row_cache.clear();
+        name_main_controls(ui);
         if modern() {
-            name_main_controls(ui);
             // Arabic and the other languages use different faces.
             apply_main_metrics(ui);
             update_details(ui);
@@ -3767,7 +3844,7 @@ unsafe fn update_main_dpi(ui: &mut MainUi) {
     }
     let old_dpi = ui.dpi;
     ui.dpi = GetDpiForWindow(ui.hwnd).max(96);
-    remember_column_widths(ui);
+    ui.column_widths = shown_column_widths(ui);
     for width in ui.column_widths.iter_mut() {
         *width = *width * ui.dpi as i32 / old_dpi.max(96) as i32;
     }
@@ -4123,40 +4200,62 @@ unsafe fn main_command(ui: &mut MainUi, id: i32, notify_code: u16) {
         ID_MINI_PANEL => open_card(ui.hwnd, ui.app.clone(), CardKind::Panel),
         ID_INSTALL_UPDATE => crate::update::check_now(ui.app.clone()),
         ID_COPY_URL => {
-            let urls = selected_ids(ui)
+            let urls: Vec<&str> = selected_jobs(ui)
                 .iter()
-                .filter_map(|id| ui.snapshot.jobs.iter().find(|job| &job.id == id))
-                .map(|job| job.request.url.clone())
-                .collect::<Vec<_>>();
+                .map(|job| job.request.url.as_str())
+                .collect();
+            if urls.is_empty() {
+                return;
+            }
             let joined = urls.join("\r\n");
-            if !urls.is_empty() && set_clipboard_text(&joined) {
+            let copied = set_clipboard_text(&joined);
+            if copied {
                 // The clipboard listener must not announce our own copy as a
                 // newly found link.
                 ui.clipboard_sequence_text = joined;
-                set_text(
-                    ui.status,
+            }
+            show_message(
+                ui,
+                if copied {
                     crate::i18n::ui(
                         "Adres panoya kopyalandı.",
                         "Address copied to the clipboard.",
-                    ),
-                );
+                    )
+                } else {
+                    crate::i18n::ui(
+                        "Adres panoya kopyalanamadı.",
+                        "The address could not be copied to the clipboard.",
+                    )
+                },
+            );
+        }
+        ID_COPY_KEY => {
+            let focus = GetFocus();
+            if focus == ui.search || focus == ui.details {
+                SendMessageW(focus, WM_COPY, 0, 0);
+            } else {
+                main_command(ui, ID_COPY_URL, 0);
             }
         }
         ID_REDOWNLOAD => {
-            for id in selected_ids(ui) {
-                if let Some(job) = ui.snapshot.jobs.iter().find(|job| job.id == id) {
+            let requests: Vec<AddRequest> = selected_jobs(ui)
+                .iter()
+                .map(|job| {
                     let mut request = job.request.idempotency_view();
                     request.request_id = None;
                     request.directory = job.path.parent().map(Path::to_path_buf);
-                    dispatch(ui, Action::Add { request });
-                }
+                    request
+                })
+                .collect();
+            for request in requests {
+                dispatch(ui, Action::Add { request });
             }
         }
         ID_RENAME => {
-            if let Some(job) = selected_id(ui)
-                .and_then(|id| ui.snapshot.jobs.iter().find(|job| job.id == id).cloned())
-            {
-                show_rename(ui.hwnd, ui.app.clone(), job.id.clone(), job.name.clone());
+            if let [job] = selected_jobs(ui)[..] {
+                if renamable(job) {
+                    show_rename(ui.hwnd, ui.app.clone(), job.id.clone(), job.name.clone());
+                }
             }
         }
         ID_MOVE_TOP | ID_MOVE_BOTTOM => {
@@ -4172,19 +4271,18 @@ unsafe fn main_command(ui: &mut MainUi, id: i32, notify_code: u16) {
             }
         }
         ID_START_NOW => {
-            for id in selected_ids(ui) {
-                dispatch(ui, Action::StartNow { id });
-            }
+            let batch = selected_jobs(ui)
+                .into_iter()
+                .filter(|job| startable(job))
+                .map(|job| Action::StartNow { id: job.id.clone() })
+                .collect();
+            ui.commands.send(batch);
         }
         ID_FINISH_RECORDING => {
-            let ids: Vec<String> = selected_ids(ui)
-                .into_iter()
-                .filter(|id| {
-                    ui.snapshot
-                        .jobs
-                        .iter()
-                        .any(|job| &job.id == id && recording_live(job))
-                })
+            let ids: Vec<String> = selected_jobs(ui)
+                .iter()
+                .filter(|job| recording_live(job))
+                .map(|job| job.id.clone())
                 .collect();
             for id in ids {
                 dispatch(ui, Action::FinishRecording { id });
@@ -4254,23 +4352,13 @@ unsafe fn main_command(ui: &mut MainUi, id: i32, notify_code: u16) {
         }
         ID_TRAY_SHUTDOWN => {
             let snapshot = ui.app.snapshot();
-            if let Some(mut queue) = snapshot
-                .settings
-                .queues
-                .iter()
-                .find(|queue| queue.id == crate::model::DEFAULT_QUEUE_ID)
-                .cloned()
-            {
-                queue.completion =
-                    if matches!(queue.completion, CompletionAction::ShutdownComputer { .. }) {
-                        CompletionAction::None
-                    } else {
-                        CompletionAction::ShutdownComputer {
-                            countdown_seconds: 60,
-                        }
-                    };
+            let stored = queue_that_shuts_down(&snapshot.settings).cloned();
+            let enabled = !snapshot.shutdown_when_done && stored.is_none();
+            if let Some(mut queue) = stored {
+                queue.completion = CompletionAction::None;
                 dispatch(ui, Action::UpdateQueuePolicy { queue });
             }
+            dispatch(ui, Action::SetShutdownWhenDone { enabled });
         }
         ID_TRAY_FOLDER => {
             let folder = ui.snapshot.settings.download_dir.clone();
@@ -4289,6 +4377,9 @@ unsafe fn main_command(ui: &mut MainUi, id: i32, notify_code: u16) {
             // committed snapshot now rather than resurrecting that stale timer snapshot.
             let snapshot = ui.app.snapshot();
             ui.snapshot = snapshot.clone();
+            // The program that had the key can be gone, and Settings says whether it works.
+            HOTKEY_REFUSED.set(false);
+            sync_hotkey(ui);
             show_settings_dialog(ui.hwnd, ui.app.clone(), snapshot.settings);
         }
         ID_QUEUE_MANAGER if ui.management_capable => {
@@ -4317,8 +4408,9 @@ unsafe fn main_command(ui: &mut MainUi, id: i32, notify_code: u16) {
             // The frame's bottom line shows the focus.
             InvalidateRect(ui.hwnd, &ui.search_frame.get(), 1);
         }
-        // Modern: Escape in the search box clears it; the dialog manager turns
-        // the key into IDCANCEL.
+        // The dialog manager turns Escape into IDCANCEL. It ends a drag of rows; in Modern's
+        // search box it clears the text.
+        IDCANCEL if ui.dragging.is_some() => cancel_row_drag(ui),
         IDCANCEL if modern() && GetFocus() == ui.search => {
             set_text(ui.search, "");
             refresh(ui, true);
@@ -4331,12 +4423,18 @@ unsafe fn main_command(ui: &mut MainUi, id: i32, notify_code: u16) {
             refresh(ui, true);
         }
         1401 => {
+            let mut keys = crate::i18n::ui(
+                "Ctrl+N  Yeni indirme\nCtrl+Shift+N  Video indir\nCtrl+V  Panodaki URL'leri ekle\nCtrl+C  Adresi kopyala\nCtrl+F  Arama\nCtrl+A  Tümünü seç\nDelete  Seçilenleri kaldır\nF2  Yeniden adlandır\nF5  Yenile\nEnter  Dosyayı aç\nBoşluk  Duraklat / sürdür\nAlt+Home / Alt+End  En üste / en alta taşı",
+                "Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+C  Copy address\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF2  Rename\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom",
+            )
+            .to_string();
+            if ui.hotkey_registered {
+                keys.push('\n');
+                keys.push_str(hotkey_label());
+            }
             message(
                 ui.hwnd,
-                crate::i18n::ui(
-                    "Ctrl+N  Yeni indirme\nCtrl+Shift+N  Video indir\nCtrl+V  Panodaki URL'leri ekle\nCtrl+F  Arama\nCtrl+A  Tümünü seç\nDelete  Seçilenleri kaldır\nF5  Yenile\nEnter  Dosyayı aç\nBoşluk  Duraklat / sürdür\nAlt+Home / Alt+End  En üste / en alta taşı\nCtrl+Shift+D  Panodaki bağlantıyı her yerden ekle",
-                    "Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom\nCtrl+Shift+D  Add the clipboard link from anywhere",
-                ),
+                &keys,
                 crate::i18n::ui("Klavye kısayolları", "Keyboard shortcuts"),
                 MB_OK | MB_ICONINFORMATION,
             );
@@ -4471,7 +4569,10 @@ unsafe fn update_title_and_tray(ui: &mut MainUi) {
         "SSDownload".to_string()
     } else {
         match fraction {
-            Some(value) => format!("SSDownload · {summary} · %{}", (value * 100.0) as u32),
+            Some(value) => format!(
+                "SSDownload · {summary} · {}",
+                percent_text((value * 100.0) as u32)
+            ),
             None => format!("SSDownload · {summary}"),
         }
     };
@@ -4601,10 +4702,34 @@ unsafe fn icon_with_progress(base: HICON, fraction: f64, indeterminate: bool) ->
     result
 }
 
-/// Ctrl+Shift+D follows `Settings.global_hotkey`; a key another program owns is skipped.
+thread_local! {
+    /// Whether another program had Ctrl+Shift+D when it was last asked for.
+    static HOTKEY_REFUSED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// What the setting for Ctrl+Shift+D says, which includes that the key does not work now.
+fn hotkey_label() -> &'static str {
+    if HOTKEY_REFUSED.get() {
+        crate::i18n::ui(
+            "Ctrl+Shift+D ile panodaki bağlantıyı ekle (tuşu şu anda başka bir program kullanıyor)",
+            "Add the clipboard's link with Ctrl+Shift+D (another program uses the key now)",
+        )
+    } else {
+        crate::i18n::ui(
+            "Ctrl+Shift+D ile panodaki bağlantıyı her yerden ekle",
+            "Add the clipboard's link from anywhere with Ctrl+Shift+D",
+        )
+    }
+}
+
+/// Ctrl+Shift+D follows `Settings.global_hotkey`. A refusal is not retried every tick: the key
+/// stays with its owner until the setting or Settings is opened again.
 unsafe fn sync_hotkey(ui: &mut MainUi) {
     let wanted = ui.snapshot.settings.global_hotkey;
-    if wanted == ui.hotkey_registered || (wanted && ui.hotkey_failed) {
+    if !wanted {
+        HOTKEY_REFUSED.set(false);
+    }
+    if wanted == ui.hotkey_registered || HOTKEY_REFUSED.get() {
         return;
     }
     if wanted {
@@ -4614,8 +4739,17 @@ unsafe fn sync_hotkey(ui: &mut MainUi) {
             MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT,
             b'D' as u32,
         ) != 0;
-        // A refusal is not retried every tick: the key stays with its owner.
-        ui.hotkey_failed = !ui.hotkey_registered;
+        HOTKEY_REFUSED.set(!ui.hotkey_registered);
+        if !ui.hotkey_registered {
+            ui.app.message(
+                crate::i18n::ui(
+                    "Ctrl+Shift+D tuşunu başka bir program kullanıyor; panodaki bağlantıyı eklemez.",
+                    "Another program uses Ctrl+Shift+D, so it does not add the clipboard's link.",
+                )
+                .into(),
+                false,
+            );
+        }
     } else {
         UnregisterHotKey(ui.hwnd, HOTKEY_ADD);
         ui.hotkey_registered = false;
@@ -4691,7 +4825,11 @@ fn placement_for(saved: [i32; 5]) -> WINDOWPLACEMENT {
 /// shows keep the window as it is.
 unsafe fn show_window(hwnd: HWND, first_show: &std::cell::Cell<Option<[i32; 5]>>) {
     if let Some(saved) = first_show.take() {
-        if SetWindowPlacement(hwnd, &placement_for(saved)) != 0 {
+        let placement = placement_for(saved);
+        if SetWindowPlacement(hwnd, &placement) != 0 {
+            // A move to a monitor with another DPI has scaled the window; there, the second call
+            // gives it the saved size.
+            SetWindowPlacement(hwnd, &placement);
             return;
         }
     }
@@ -4731,13 +4869,16 @@ unsafe fn placement_to_save(hwnd: HWND, shown: bool) -> Option<[i32; 5]> {
     ])
 }
 
+/// Stores where the window is and how wide its columns are.
 unsafe fn save_placement(ui: &MainUi) {
     let Some(value) = placement_to_save(ui.hwnd, ui.shown.get()) else {
         return;
     };
+    let widths = column_widths_to_save(ui);
     let mut settings = ui.app.snapshot().settings;
-    if settings.window_placement != Some(value) {
+    if settings.window_placement != Some(value) || settings.column_widths != widths {
         settings.window_placement = Some(value);
+        settings.column_widths = widths;
         let _ = ui.app.update_settings_quiet(settings);
     }
 }
@@ -4755,8 +4896,8 @@ unsafe fn show_tour(ui: &mut MainUi, replay: bool) {
             "This is the download list. Double-click a row to open the file; the right-click menu has pause, move up, copy address and more. Drag rows to change their order.",
         ),
         crate::i18n::ui(
-            "Yeni indirme için Ctrl+N'ye bas ya da bir bağlantıyı pencereye sürükle. Uygulama arka plandayken bile Ctrl+Shift+D panodaki bağlantıyı ekler. Tarayıcıda videonun üstündeki SSDownload düğmesi kaliteyi seçtirir.",
-            "Press Ctrl+N for a new download or drop a link on the window. Even in the background, Ctrl+Shift+D adds the clipboard's link. In the browser, the SSDownload button over a video lets you pick the quality.",
+            "Yeni indirme için Ctrl+N'ye bas ya da bir bağlantıyı pencereye sürükle. Tarayıcıda videonun üstündeki SSDownload düğmesi kaliteyi seçtirir.",
+            "Press Ctrl+N for a new download or drop a link on the window. In the browser, the SSDownload button over a video lets you pick the quality.",
         ),
         crate::i18n::ui(
             "Sağ alttaki simgeye sağ tıkla: hız sınırı, bitince kapatma, sessiz mod ve mini panel oradadır. Ayarların Ağ ve Davranış sekmeleri proxy, uyku engeli ve bildirimleri yönetir.",
@@ -4886,9 +5027,6 @@ unsafe fn show_about(ui: &MainUi) {
     }
 }
 
-/// Largest URL list read by "Listeyi içe aktar".
-const MAX_IMPORT_BYTES: u64 = 8 * 1024 * 1024;
-
 /// The common open/save file dialog for plain-text URL lists.
 unsafe fn text_file_dialog(owner: HWND, save: bool, default_name: &str) -> Option<PathBuf> {
     use windows_sys::Win32::UI::Controls::Dialogs::{
@@ -4941,22 +5079,8 @@ unsafe fn import_url_list(ui: &MainUi) {
     let Some(path) = text_file_dialog(ui.hwnd, false, "") else {
         return;
     };
-    let read = std::fs::metadata(&path)
-        .map_err(anyhow::Error::from)
-        .and_then(|meta| {
-            if meta.len() > MAX_IMPORT_BYTES {
-                bail!(
-                    "{}",
-                    crate::i18n::ui(
-                        "Liste dosyası 8 MiB sınırını aşıyor.",
-                        "The list file exceeds the 8 MiB limit.",
-                    )
-                );
-            }
-            Ok(std::fs::read(&path)?)
-        });
-    let bytes = match read {
-        Ok(bytes) => bytes,
+    let text = match read_list_file(&path) {
+        Ok(text) => text,
         Err(error) => {
             message(
                 ui.hwnd,
@@ -4967,10 +5091,9 @@ unsafe fn import_url_list(ui: &MainUi) {
             return;
         }
     };
-    let text = String::from_utf8_lossy(&bytes);
     let lines = text
         .lines()
-        .map(|line| line.trim().trim_start_matches('\u{feff}'))
+        .map(str::trim)
         .filter(|line| {
             let lower = line.to_ascii_lowercase();
             lower.starts_with("http://")
@@ -4996,14 +5119,12 @@ unsafe fn import_url_list(ui: &MainUi) {
 /// Writes the addresses of the selected downloads (all of them when nothing is
 /// selected) to a UTF-8 text file, one per line.
 unsafe fn export_url_list(ui: &MainUi) {
-    let selected = selected_ids(ui);
-    let urls = ui
-        .snapshot
-        .jobs
-        .iter()
-        .filter(|job| selected.is_empty() || selected.contains(&job.id))
-        .map(|job| job.request.url.clone())
-        .collect::<Vec<_>>();
+    let mut jobs = selected_jobs(ui);
+    if jobs.is_empty() {
+        jobs = ui.snapshot.jobs.iter().collect();
+    }
+    // Own copies: the list can change while the dialog is open.
+    let urls: Vec<String> = jobs.iter().map(|job| job.request.url.clone()).collect();
     if urls.is_empty() {
         message(
             ui.hwnd,
@@ -5034,7 +5155,7 @@ unsafe fn export_url_list(ui: &MainUi) {
         );
         return;
     }
-    set_text(ui.status, &addresses_exported_text(urls.len(), &path));
+    show_message(ui, &addresses_exported_text(urls.len(), &path));
 }
 
 /// What the status line says after the list of `count` addresses was written to `path`.
@@ -5116,6 +5237,12 @@ impl Taskbar {
         }
         self.state = state;
         self.permille = permille;
+    }
+
+    /// Forgets what the button shows: a new one starts without progress.
+    fn new_button(&mut self) {
+        self.state = u32::MAX;
+        self.permille = u64::MAX;
     }
 }
 impl Drop for Taskbar {
@@ -5221,12 +5348,17 @@ impl ProgressNotice {
     }
 }
 
+/// A whole percentage as the language writes it.
+fn percent_text(percent: u32) -> String {
+    crate::i18n::ui_format!("%{0}", "{0}%", percent)
+}
+
 /// One balloon body: the phase text and, when the work can measure itself, the
 /// whole percent.
 fn notice_body(message: &str, percent: Option<u32>) -> String {
     match (percent, message.is_empty()) {
-        (Some(percent), false) => format!("{message} · %{percent}"),
-        (Some(percent), true) => format!("%{percent}"),
+        (Some(percent), false) => format!("{message} · {}", percent_text(percent)),
+        (Some(percent), true) => percent_text(percent),
         (None, _) => message.to_string(),
     }
 }
@@ -5320,7 +5452,9 @@ unsafe fn refresh_notices(ui: &mut MainUi) {
         } else {
             format!("{pending} · {body}")
         };
-        set_text(ui.status, &line);
+        if !message_held(ui) {
+            set_text(ui.status, &line);
+        }
     } else if ui.dependency_notice.active {
         ui.dependency_notice.idle();
         // The install is over, so the next balloon is its outcome: the media
@@ -5344,6 +5478,7 @@ unsafe fn refresh_notices(ui: &mut MainUi) {
             // balloon and the status line name its entry in Araçlar. The line
             // stays until the next state change instead of falling back to the
             // counters, so the way back is not lost.
+            ui.message_until.set(None);
             notify(
                 ui,
                 NOTICE_TITLE,
@@ -5375,7 +5510,9 @@ unsafe fn refresh_notices(ui: &mut MainUi) {
             } else {
                 format!("{notice_title} {}: {body}", update.version)
             };
-            set_text(ui.status, &line);
+            if !message_held(ui) {
+                set_text(ui.status, &line);
+            }
             if !ui.update_notice.active {
                 ui.update_notice.active = true;
                 ui.update_notice.shown(&update.message, percent, now);
@@ -5437,7 +5574,7 @@ unsafe fn refresh(ui: &mut MainUi, force_rows: bool) {
     for item in snapshot.messages.iter().filter(|m| m.id > seen_messages) {
         ui.seen_messages = ui.seen_messages.max(item.id);
         let message = shown_message(item, &ui.app.paths().base_dir, &snapshot.settings);
-        set_text(ui.status, &message);
+        show_message(ui, &message);
         if item.error {
             notify(
                 ui,
@@ -5446,6 +5583,17 @@ unsafe fn refresh(ui: &mut MainUi, force_rows: bool) {
                 true,
             );
         }
+    }
+    let seen_events = ui.seen_events;
+    for event in &snapshot.completion_events {
+        if event.id > seen_events {
+            ui.seen_events = ui.seen_events.max(event.id);
+            show_message(ui, &event.message);
+            notify(ui, NOTICE_TITLE, &event.message, false);
+        }
+    }
+    if snapshot.completion_countdown.is_some() && !ui.exiting {
+        show_countdown(ui.hwnd, &ui.app);
     }
     if snapshot.settings.color_mode() != ui.snapshot.settings.color_mode() {
         apply_dark_mode(ui.hwnd, settings_dark(&snapshot.settings));
@@ -5464,8 +5612,15 @@ unsafe fn refresh(ui: &mut MainUi, force_rows: bool) {
     apply_menu_mode(ui, &snapshot);
     update_tools_menu(ui, &snapshot);
     retry_tray(ui);
+    let message_over = ui.message_until.get().is_some() && !message_held(ui);
+    if message_over {
+        ui.message_until.set(None);
+    }
     if snapshot.revision == ui.snapshot.revision && !force_rows {
         ui.snapshot = snapshot;
+        if message_over {
+            update_status(ui);
+        }
         refresh_notices(ui);
         if let Some(launch) = &launch {
             open_media_launch(ui, launch);
@@ -5530,9 +5685,28 @@ unsafe fn refresh(ui: &mut MainUi, force_rows: bool) {
     }
 }
 
+/// How long a message stays in the status line before the counters come back.
+const MESSAGE_HOLD: Duration = Duration::from_secs(6);
+
+/// Shows `text` in the status line for as long as a message is held.
+unsafe fn show_message(ui: &MainUi, text: &str) {
+    set_text(ui.status, text);
+    ui.message_until.set(Some(Instant::now() + MESSAGE_HOLD));
+}
+
+/// Whether the status line still has to keep the message it shows.
+fn message_held(ui: &MainUi) -> bool {
+    ui.message_until
+        .get()
+        .is_some_and(|until| until > Instant::now())
+}
+
 /// Status line: queue counters plus the current multi-selection. A pending engine
-/// warning replaces it, matching the message stream that preceded this refactor.
+/// warning replaces it, and a message that is held stays.
 unsafe fn update_status(ui: &MainUi) {
+    if message_held(ui) {
+        return;
+    }
     let active = ui
         .snapshot
         .jobs
@@ -5552,7 +5726,7 @@ unsafe fn update_status(ui: &MainUi) {
         .filter(|j| j.state == JobState::Failed)
         .count();
     let speed: u64 = ui.snapshot.jobs.iter().map(|j| j.speed).sum();
-    let selection = selected_ids(ui).len();
+    let selection = SendMessageW(ui.list, LVM_GETSELECTEDCOUNT, 0, 0);
     set_text(
         ui.status,
         &format!(
@@ -5613,6 +5787,23 @@ fn in_queue_order(jobs: &[Job], mut ids: Vec<String>) -> Vec<String> {
         .collect();
     ids.sort_by_key(|id| place.get(id.as_str()).copied().unwrap_or(usize::MAX));
     ids
+}
+
+/// The selected jobs, in queue order like `selected_ids`. They go with the next refresh, which a
+/// dialog or a message box runs too.
+unsafe fn selected_jobs(ui: &MainUi) -> Vec<&Job> {
+    selected_in(ui, &ui.snapshot)
+}
+
+/// The jobs of `snapshot` that are selected in the list.
+unsafe fn selected_in<'a>(ui: &MainUi, snapshot: &'a AppSnapshot) -> Vec<&'a Job> {
+    let rows = selected_rows(ui);
+    let selected: HashSet<&str> = rows.iter().map(String::as_str).collect();
+    snapshot
+        .jobs
+        .iter()
+        .filter(|job| selected.contains(job.id.as_str()))
+        .collect()
 }
 
 /// Every selected row, in list order.
@@ -5761,8 +5952,14 @@ unsafe fn update_rows(ui: &mut MainUi, force: bool) {
         ui.row_cache.insert(job.id.clone(), cells);
     }
     if rebuild {
+        let places: HashMap<&str, usize> = ui
+            .visible_ids
+            .iter()
+            .enumerate()
+            .map(|(place, id)| (id.as_str(), place))
+            .collect();
         for (order, id) in prior.iter().enumerate() {
-            if let Some(pos) = ui.visible_ids.iter().position(|v| v == id) {
+            if let Some(&pos) = places.get(id.as_str()) {
                 let focus = match &focused {
                     Some(focused) => focused == id,
                     None => order == 0,
@@ -5790,7 +5987,7 @@ unsafe fn update_rows(ui: &mut MainUi, force: bool) {
         // A focused row that is not selected keeps the focus too.
         if let Some(pos) = focused
             .filter(|id| !prior.contains(id))
-            .and_then(|id| ui.visible_ids.iter().position(|v| *v == id))
+            .and_then(|id| places.get(id.as_str()).copied())
         {
             let mut item: LVITEMW = zeroed();
             item.state = LVIS_FOCUSED;
@@ -5864,13 +6061,21 @@ fn source_refresh_available(job: &Job) -> bool {
         && matches!(job.state, JobState::AwaitingSource | JobState::Failed)
 }
 /// A running download that records a live stream, which can be finished and kept now.
-/// Audio jobs are left out: what a recording keeps is the stream's own container, not the
-/// requested audio format.
 fn recording_live(job: &Job) -> bool {
-    job.live
-        && job.request.kind != DownloadKind::Audio
-        && job.remove_requested.is_none()
-        && job.state == JobState::Downloading
+    job.live && job.remove_requested.is_none() && job.state == JobState::Downloading
+}
+/// Whether Start now changes anything for `job`: a running one has started, and the others have
+/// nothing to start or wait for a new address or a browser.
+fn startable(job: &Job) -> bool {
+    job.remove_requested.is_none()
+        && !job.browser_transfer_authorized
+        && matches!(
+            job.state,
+            JobState::Queued | JobState::Scheduled | JobState::Paused | JobState::Failed
+        )
+}
+fn renamable(job: &Job) -> bool {
+    job.state == JobState::Completed && job.remove_requested.is_none()
 }
 fn can_pause_or_resume(job: &Job) -> bool {
     job.remove_requested.is_none()
@@ -5941,11 +6146,7 @@ fn display_url(value: &str) -> String {
     }
 }
 unsafe fn update_details(ui: &MainUi) {
-    let ids = selected_ids(ui);
-    let jobs: Vec<&Job> = ids
-        .iter()
-        .filter_map(|id| ui.snapshot.jobs.iter().find(|job| &job.id == id))
-        .collect();
+    let jobs = selected_jobs(ui);
     for (id, enabled) in [
         (
             ID_PAUSE_RESUME,
@@ -5977,6 +6178,10 @@ unsafe fn update_details(ui: &MainUi) {
         // Job log and source refresh only exist in the menu.
         let control = GetDlgItem(ui.hwnd, id);
         if !control.is_null() {
+            // A disabled button would keep the keyboard and answer to no key.
+            if !enabled && GetFocus() == control {
+                SetFocus(ui.list);
+            }
             EnableWindow(control, enabled as BOOL);
         }
         EnableMenuItem(
@@ -6184,44 +6389,32 @@ fn pause_resume_plan(jobs: &[&Job]) -> Vec<(String, bool)> {
 
 unsafe fn pause_resume_selected(ui: &MainUi) {
     let snapshot = ui.app.snapshot();
-    let ids = selected_ids(ui);
-    let jobs: Vec<&Job> = ids
-        .iter()
-        .filter_map(|id| snapshot.jobs.iter().find(|job| &job.id == id))
-        .collect();
-    for (id, resume) in pause_resume_plan(&jobs) {
-        dispatch(
-            ui,
-            if resume {
-                Action::Resume { id }
-            } else {
-                Action::Pause { id }
-            },
-        );
+    let (mut pause, mut resume) = (Vec::new(), Vec::new());
+    for (id, resumes) in pause_resume_plan(&selected_in(ui, &snapshot)) {
+        if resumes {
+            resume.push(id);
+        } else {
+            pause.push(id);
+        }
     }
+    let mut batch = Vec::new();
+    if !pause.is_empty() {
+        batch.push(Action::PauseJobs { ids: pause });
+    }
+    if !resume.is_empty() {
+        batch.push(Action::ResumeJobs { ids: resume });
+    }
+    ui.commands.send(batch);
 }
 unsafe fn remove_selected(ui: &MainUi) {
     let snapshot = ui.app.snapshot();
-    let targets: Vec<String> = selected_ids(ui)
-        .into_iter()
-        .filter(|id| {
-            snapshot
-                .jobs
-                .iter()
-                .find(|job| &job.id == id)
-                .is_some_and(|job| job.remove_requested.is_none())
-        })
-        .collect();
+    let mut targets = selected_in(ui, &snapshot);
+    targets.retain(|job| job.remove_requested.is_none());
     let Some(first) = targets.first() else {
         return;
     };
     let (body, title) = if targets.len() == 1 {
-        let name = snapshot
-            .jobs
-            .iter()
-            .find(|job| &job.id == first)
-            .map(|job| job.name.as_str())
-            .unwrap_or_default();
+        let name = first.name.as_str();
         (
             crate::i18n::ui_format!("\"{name}\" kuyruktan kaldırılsın mı?\n\nEvet: indirilen/parça dosyasını da sil\nHayır: dosyayı diskte bırak\nİptal: işlem yapma", "Remove \"{name}\" from the queue?\n\nYes: also delete the downloaded/partial file\nNo: keep the file on disk\nCancel: do nothing", name = name),
             crate::i18n::ui("İndirmeyi kaldır", "Remove download"),
@@ -6241,10 +6434,10 @@ unsafe fn remove_selected(ui: &MainUi) {
     if answer != IDYES && answer != IDNO {
         return;
     }
-    let delete_file = answer == IDYES;
-    for id in targets {
-        dispatch(ui, Action::Remove { id, delete_file });
-    }
+    ui.commands.send(vec![Action::RemoveJobs {
+        ids: targets.iter().map(|job| job.id.clone()).collect(),
+        delete_file: answer == IDYES,
+    }]);
 }
 unsafe fn open_selected_folder(ui: &MainUi) {
     let ids = selected_ids(ui);
@@ -6614,10 +6807,7 @@ unsafe fn show_job_menu(ui: &mut MainUi, position: LPARAM) {
     }
     // Actions follow current engine state, independently of the last painted row.
     let snapshot = ui.app.snapshot();
-    let jobs: Vec<&Job> = selected_ids(ui)
-        .iter()
-        .filter_map(|id| snapshot.jobs.iter().find(|job| &job.id == id))
-        .collect();
+    let jobs = selected_in(ui, &snapshot);
     let Some(first) = jobs.first().copied() else {
         return;
     };
@@ -6655,6 +6845,32 @@ unsafe fn show_job_menu(ui: &mut MainUi, position: LPARAM) {
     } else if command != 0 {
         main_command(ui, command, 0);
     }
+}
+
+/// Adds the queues `jobs` can move to, the one they are all in with a check.
+unsafe fn append_queue_menu(ui: &MainUi, menu: HMENU, jobs: &[&Job]) {
+    if ui.ui_mode.is_simple() || ui.snapshot.settings.queues.len() < 2 {
+        return;
+    }
+    let queues = CreatePopupMenu();
+    for (index, queue) in ui.snapshot.settings.queues.iter().enumerate().take(64) {
+        let current = jobs
+            .iter()
+            .all(|job| job.request.queue_id.as_deref() == Some(queue.id.as_str()));
+        AppendMenuW(
+            queues,
+            MF_STRING | if current { MF_CHECKED } else { 0 },
+            (ID_QUEUE_BASE + index as i32) as usize,
+            // A queue named "Work & home" must not turn into a mnemonic.
+            wide(&queue.display_name().replace('&', "&&")).as_ptr(),
+        );
+    }
+    AppendMenuW(
+        menu,
+        MF_POPUP,
+        queues as usize,
+        wide(crate::i18n::ui("Kuyruğa taşı", "Move to queue")).as_ptr(),
+    );
 }
 
 /// The Classic row menu: the commands in their plain order. Returns the
@@ -6714,7 +6930,10 @@ unsafe fn classic_job_menu(ui: &MainUi, menu: HMENU, jobs: &[&Job]) -> Option<St
         append(
             menu,
             ID_COPY_URL,
-            crate::i18n::ui("Adresi kopyala", "Copy address"),
+            &format!(
+                "{}\tCtrl+C",
+                crate::i18n::ui("Adresi kopyala", "Copy address")
+            ),
         );
         append(
             menu,
@@ -6724,11 +6943,14 @@ unsafe fn classic_job_menu(ui: &MainUi, menu: HMENU, jobs: &[&Job]) -> Option<St
                 "Download again to the same folder",
             ),
         );
-        if job.state == JobState::Completed && job.remove_requested.is_none() {
+        if renamable(job) {
             append(
                 menu,
                 ID_RENAME,
-                crate::i18n::ui("Yeniden adlandır...", "Rename..."),
+                &format!(
+                    "{}\tF2",
+                    crate::i18n::ui("Yeniden adlandır...", "Rename...")
+                ),
             );
         }
         if !job.state.is_terminal() && job.remove_requested.is_none() {
@@ -6738,10 +6960,7 @@ unsafe fn classic_job_menu(ui: &MainUi, menu: HMENU, jobs: &[&Job]) -> Option<St
                 ID_OPEN_WHEN_DONE as usize,
                 wide(crate::i18n::ui("Tamamlanınca aç", "Open when done")).as_ptr(),
             );
-            if matches!(
-                job.state,
-                JobState::Queued | JobState::Scheduled | JobState::Paused
-            ) {
+            if startable(job) {
                 append(
                     menu,
                     ID_START_NOW,
@@ -6759,25 +6978,7 @@ unsafe fn classic_job_menu(ui: &MainUi, menu: HMENU, jobs: &[&Job]) -> Option<St
             ID_MOVE_BOTTOM,
             crate::i18n::ui("En alta taşı\tAlt+End", "Move to bottom\tAlt+End"),
         );
-        if !ui.ui_mode.is_simple() && ui.snapshot.settings.queues.len() > 1 {
-            let queues = CreatePopupMenu();
-            for (index, queue) in ui.snapshot.settings.queues.iter().enumerate().take(64) {
-                let current = job.request.queue_id.as_deref() == Some(queue.id.as_str());
-                AppendMenuW(
-                    queues,
-                    MF_STRING | if current { MF_CHECKED } else { 0 },
-                    (ID_QUEUE_BASE + index as i32) as usize,
-                    // A queue named "Work & home" must not turn into a mnemonic.
-                    wide(&queue.display_name().replace('&', "&&")).as_ptr(),
-                );
-            }
-            AppendMenuW(
-                menu,
-                MF_POPUP,
-                queues as usize,
-                wide(crate::i18n::ui("Kuyruğa taşı", "Move to queue")).as_ptr(),
-            );
-        }
+        append_queue_menu(ui, menu, jobs);
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
         if job.remove_requested.is_none() {
             append(menu, ID_REMOVE, crate::i18n::ui("Kaldır...", "Remove..."));
@@ -6873,15 +7074,21 @@ unsafe fn classic_job_menu(ui: &MainUi, menu: HMENU, jobs: &[&Job]) -> Option<St
             menu,
             ID_COPY_URL,
             &format!(
-                "{} ({count})",
+                "{} ({count})\tCtrl+C",
                 crate::i18n::ui("Adresleri kopyala", "Copy addresses")
             ),
         );
-        append(
-            menu,
-            ID_START_NOW,
-            &format!("{} ({count})", crate::i18n::ui("Hemen başlat", "Start now")),
-        );
+        let starting = jobs.iter().filter(|job| startable(job)).count();
+        if starting > 0 {
+            append(
+                menu,
+                ID_START_NOW,
+                &format!(
+                    "{} ({starting})",
+                    crate::i18n::ui("Hemen başlat", "Start now")
+                ),
+            );
+        }
         append(
             menu,
             ID_MOVE_TOP,
@@ -6892,6 +7099,7 @@ unsafe fn classic_job_menu(ui: &MainUi, menu: HMENU, jobs: &[&Job]) -> Option<St
             ID_MOVE_BOTTOM,
             crate::i18n::ui("En alta taşı\tAlt+End", "Move to bottom\tAlt+End"),
         );
+        append_queue_menu(ui, menu, jobs);
         if foldered > 0 {
             append(
                 menu,
@@ -6952,13 +7160,8 @@ unsafe fn modern_job_menu(
             };
             append(menu, ID_PAUSE_RESUME, &format!("{label}\tSpace"));
         }
-        if !job.state.is_terminal()
-            && job.remove_requested.is_none()
-            && matches!(
-                job.state,
-                JobState::Queued | JobState::Scheduled | JobState::Paused
-            )
-        {
+        // A failed job has Retry.
+        if startable(job) && !job.state.is_terminal() {
             append(
                 menu,
                 ID_START_NOW,
@@ -6994,7 +7197,10 @@ unsafe fn modern_job_menu(
         append(
             menu,
             ID_COPY_URL,
-            crate::i18n::ui("Adresi kopyala", "Copy address"),
+            &format!(
+                "{}\tCtrl+C",
+                crate::i18n::ui("Adresi kopyala", "Copy address")
+            ),
         );
         append(
             menu,
@@ -7004,11 +7210,14 @@ unsafe fn modern_job_menu(
                 "Download again to the same folder",
             ),
         );
-        if job.state == JobState::Completed && job.remove_requested.is_none() {
+        if renamable(job) {
             append(
                 menu,
                 ID_RENAME,
-                crate::i18n::ui("Yeniden adlandır...", "Rename..."),
+                &format!(
+                    "{}\tF2",
+                    crate::i18n::ui("Yeniden adlandır...", "Rename...")
+                ),
             );
         }
         separate(menu);
@@ -7022,25 +7231,7 @@ unsafe fn modern_job_menu(
             ID_MOVE_BOTTOM,
             crate::i18n::ui("En alta taşı\tAlt+End", "Move to bottom\tAlt+End"),
         );
-        if !ui.ui_mode.is_simple() && ui.snapshot.settings.queues.len() > 1 {
-            let queues = CreatePopupMenu();
-            for (index, queue) in ui.snapshot.settings.queues.iter().enumerate().take(64) {
-                let current = job.request.queue_id.as_deref() == Some(queue.id.as_str());
-                AppendMenuW(
-                    queues,
-                    MF_STRING | if current { MF_CHECKED } else { 0 },
-                    (ID_QUEUE_BASE + index as i32) as usize,
-                    // A queue named "Work & home" must not turn into a mnemonic.
-                    wide(&queue.display_name().replace('&', "&&")).as_ptr(),
-                );
-            }
-            AppendMenuW(
-                menu,
-                MF_POPUP,
-                queues as usize,
-                wide(crate::i18n::ui("Kuyruğa taşı", "Move to queue")).as_ptr(),
-            );
-        }
+        append_queue_menu(ui, menu, jobs);
         separate(menu);
         if !ui.ui_mode.is_simple() {
             append(
@@ -7105,11 +7296,17 @@ unsafe fn modern_job_menu(
             };
             append(menu, ID_PAUSE_RESUME, &format!("{label} ({acting})\tSpace"));
         }
-        append(
-            menu,
-            ID_START_NOW,
-            &format!("{} ({count})", crate::i18n::ui("Hemen başlat", "Start now")),
-        );
+        let starting = jobs.iter().filter(|job| startable(job)).count();
+        if starting > 0 {
+            append(
+                menu,
+                ID_START_NOW,
+                &format!(
+                    "{} ({starting})",
+                    crate::i18n::ui("Hemen başlat", "Start now")
+                ),
+            );
+        }
         let renewable = jobs
             .iter()
             .filter(|job| source_refresh_available(job))
@@ -7129,7 +7326,7 @@ unsafe fn modern_job_menu(
             menu,
             ID_COPY_URL,
             &format!(
-                "{} ({count})",
+                "{} ({count})\tCtrl+C",
                 crate::i18n::ui("Adresleri kopyala", "Copy addresses")
             ),
         );
@@ -7144,6 +7341,7 @@ unsafe fn modern_job_menu(
             ID_MOVE_BOTTOM,
             crate::i18n::ui("En alta taşı\tAlt+End", "Move to bottom\tAlt+End"),
         );
+        append_queue_menu(ui, menu, jobs);
         separate(menu);
         if foldered > 0 {
             append(
@@ -7265,8 +7463,9 @@ unsafe fn tray_menu_glyphs(menu: HMENU, hwnd: HWND, dpi: u32) -> Vec<HBITMAP> {
 }
 
 /// The tray's right-click menu: the everyday actions without opening the window.
-/// `quiet` is whether notifications are muted for the hour.
-unsafe fn tray_menu(settings: &Settings, quiet: bool) -> HMENU {
+/// `shutdown` is whether the computer shuts down once every download is done, `quiet` whether
+/// notifications are muted for the hour.
+unsafe fn tray_menu(settings: &Settings, shutdown: bool, quiet: bool) -> HMENU {
     let menu = CreatePopupMenu();
     append(
         menu,
@@ -7340,11 +7539,6 @@ unsafe fn tray_menu(settings: &Settings, quiet: bool) -> HMENU {
         speed as usize,
         wide(crate::i18n::ui("Hız sınırı", "Speed limit")).as_ptr(),
     );
-    let shutdown = settings
-        .queues
-        .iter()
-        .find(|queue| queue.id == crate::model::DEFAULT_QUEUE_ID)
-        .is_some_and(|queue| matches!(queue.completion, CompletionAction::ShutdownComputer { .. }));
     AppendMenuW(
         menu,
         MF_STRING | if shutdown { MF_CHECKED } else { 0 },
@@ -7397,7 +7591,17 @@ unsafe fn tray_menu(settings: &Settings, quiet: bool) -> HMENU {
     menu
 }
 
-unsafe fn handle_tray(ui: &mut MainUi, event: u32) {
+/// The default queue when shutting down is its own action, which it repeats whenever it is done.
+/// The tray counts that as on and can end it, because Basic has no other place for it.
+fn queue_that_shuts_down(settings: &Settings) -> Option<&QueuePolicy> {
+    settings.queues.iter().find(|queue| {
+        queue.id == crate::model::DEFAULT_QUEUE_ID
+            && matches!(queue.completion, CompletionAction::ShutdownComputer { .. })
+    })
+}
+
+/// Answers the tray icon. `anchor` is the pointer for a click, and the icon for a key.
+unsafe fn handle_tray(ui: &mut MainUi, event: u32, anchor: POINT) {
     match event {
         NIN_BALLOONUSERCLICK_ => {
             // The balloon of a completed download opens its folder; any other
@@ -7412,17 +7616,18 @@ unsafe fn handle_tray(ui: &mut MainUi, event: u32) {
         WM_LBUTTONUP | WM_LBUTTONDBLCLK | NIN_SELECT | NIN_KEYSELECT => show_main(ui),
         WM_RBUTTONUP | WM_CONTEXTMENU => {
             let quiet = ui.quiet_until.is_some_and(|until| until > Instant::now());
-            let menu = tray_menu(&ui.snapshot.settings, quiet);
-            let mut p: POINT = zeroed();
-            GetCursorPos(&mut p);
+            let snapshot = ui.app.snapshot();
+            let shutdown =
+                snapshot.shutdown_when_done || queue_that_shuts_down(&snapshot.settings).is_some();
+            let menu = tray_menu(&ui.snapshot.settings, shutdown, quiet);
             // The menu opens on the monitor of the taskbar, which is not the window's.
-            let glyphs = tray_menu_glyphs(menu, ui.hwnd, dpi_at(p));
+            let glyphs = tray_menu_glyphs(menu, ui.hwnd, dpi_at(anchor));
             SetForegroundWindow(ui.hwnd);
             let cmd = TrackPopupMenu(
                 menu,
                 TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY,
-                p.x,
-                p.y,
+                anchor.x,
+                anchor.y,
                 0,
                 ui.hwnd,
                 null(),
@@ -7468,8 +7673,22 @@ fn tray_command_runs_under_modal(id: i32) -> bool {
     )
 }
 
+/// Opens the clipboard, which another program can have open for a moment.
+unsafe fn open_clipboard() -> bool {
+    works_shortly(|| OpenClipboard(null_mut()) != 0)
+}
+/// Whether one of five attempts, 20 ms apart, works.
+fn works_shortly(mut attempt: impl FnMut() -> bool) -> bool {
+    for _ in 0..4 {
+        if attempt() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    attempt()
+}
 unsafe fn clipboard_text() -> String {
-    if IsClipboardFormatAvailable(CF_UNICODETEXT_) == 0 || OpenClipboard(null_mut()) == 0 {
+    if IsClipboardFormatAvailable(CF_UNICODETEXT_) == 0 || !open_clipboard() {
         return String::new();
     }
     let handle = GetClipboardData(CF_UNICODETEXT_);
@@ -7552,10 +7771,10 @@ unsafe fn handle_drop(ui: &MainUi, drop: HDROP) {
     handle_dropped_paths(ui, paths);
 }
 unsafe fn handle_dropped_paths(ui: &MainUi, paths: Vec<PathBuf>) {
-    use std::io::Read;
-    const INPUT_LIMIT: usize = 1024 * 1024;
-    let mut remaining = INPUT_LIMIT;
-    let mut too_large = false;
+    if IsWindowEnabled(ui.hwnd) == 0 {
+        // A modal dialog opened between the drop and this message.
+        return;
+    }
     let mut collected = Vec::new();
     for path in paths {
         if path.extension().and_then(|v| v.to_str()).is_some_and(|e| {
@@ -7564,33 +7783,21 @@ unsafe fn handle_dropped_paths(ui: &MainUi, paths: Vec<PathBuf>) {
                 "url" | "txt" | "m3u" | "m3u8"
             )
         }) {
-            let mut content = String::new();
-            if std::fs::File::open(&path)
-                .and_then(|file| file.take(remaining as u64 + 1).read_to_string(&mut content))
-                .is_ok()
-            {
-                if content.len() > remaining {
-                    too_large = true;
-                    break;
+            match read_list_file(&path) {
+                Ok(text) => collected.extend(extract_urls(&text)),
+                Err(error) => {
+                    message(
+                        ui.hwnd,
+                        &format!("{}\n{error:#}", path.display()),
+                        crate::i18n::ui("Sürükle ve bırak", "Drag and drop"),
+                        MB_OK | MB_ICONERROR,
+                    );
+                    return;
                 }
-                remaining -= content.len();
-                collected.extend(extract_urls(&content));
             }
         } else if let Some(s) = path.to_str() {
             collected.extend(extract_urls(s));
         }
-    }
-    if too_large {
-        message(
-            ui.hwnd,
-            crate::i18n::ui(
-                "Bırakılan metin dosyaları toplam 1 MiB sınırını aşıyor.",
-                "The dropped text files exceed the combined 1 MiB limit.",
-            ),
-            crate::i18n::ui("Sürükle ve bırak", "Drag and drop"),
-            MB_OK | MB_ICONINFORMATION,
-        );
-        return;
     }
     if !collected.is_empty() {
         show_add_dialog(ui.hwnd, ui.app.clone(), collected.join("\r\n"), false);
@@ -7881,7 +8088,11 @@ struct CrawlerFields {
     candidates: HWND,
     list: HWND,
     result: Option<SiteCrawlResult>,
-    pending: Option<std::sync::mpsc::Receiver<std::result::Result<SiteCrawlResult, String>>>,
+    /// The request id of the scan that runs and where its result arrives.
+    pending: Option<(
+        String,
+        std::sync::mpsc::Receiver<std::result::Result<SiteCrawlResult, String>>,
+    )>,
 }
 struct SyncFields {
     list: HWND,
@@ -8104,6 +8315,8 @@ struct DialogUi {
     scroll_y: std::cell::Cell<i32>,
     /// Content height behind the scrollable area, zero when everything fits.
     scroll_range: std::cell::Cell<i32>,
+    /// The control that had the keyboard when the dialog was last the active window.
+    kept_focus: std::cell::Cell<HWND>,
     /// How many times the dialog has been laid out, so that a layout can tell that another one
     /// ran inside it.
     layout_pass: std::cell::Cell<u32>,
@@ -8213,6 +8426,7 @@ unsafe fn create_dialog(
         dpi: 96,
         scroll_y: std::cell::Cell::new(0),
         scroll_range: std::cell::Cell::new(0),
+        kept_focus: std::cell::Cell::new(null_mut()),
         layout_pass: std::cell::Cell::new(0),
         tab: std::cell::Cell::new(0),
         superseded: std::cell::Cell::new(false),
@@ -8472,7 +8686,8 @@ unsafe fn run_modal_at(
     ) else {
         return;
     };
-    EnableWindow(owner, 0);
+    // Another dialog can have the owner disabled already, and then keeps it.
+    let owner_enabled = EnableWindow(owner, 0) == 0;
     ShowWindow(hwnd, SW_SHOW);
     SetForegroundWindow(hwnd);
     let mut msg: MSG = zeroed();
@@ -8517,9 +8732,11 @@ unsafe fn run_modal_at(
             scroll_into_view(&*raw, now);
         }
     }
-    EnableWindow(owner, 1);
-    if IsWindow(owner) != 0 && !another_window_in_front(owner) {
-        SetForegroundWindow(owner);
+    if owner_enabled {
+        EnableWindow(owner, 1);
+        if IsWindow(owner) != 0 && !another_window_in_front(owner) {
+            SetForegroundWindow(owner);
+        }
     }
     if IsWindow(hwnd) != 0 {
         // A quit request ends the loop with the dialog alive. It is destroyed
@@ -9430,6 +9647,16 @@ unsafe extern "system" fn dialog_proc(
             create_dialog_controls(dlg);
             0
         }
+        WM_ACTIVATE => {
+            if loword(wparam) as u32 == WA_INACTIVE {
+                keep_focus(hwnd, &dlg.kept_focus);
+            }
+            DefWindowProcW(hwnd, msg, wparam, lparam)
+        }
+        WM_SETFOCUS => {
+            pass_focus(hwnd, &dlg.kept_focus, opening_control(dlg));
+            0
+        }
         WM_GETMINMAXINFO => {
             let info = &mut *(lparam as *mut MINMAXINFO);
             // Asked before WM_CREATE and again after a DPI change, so the DPI
@@ -9563,6 +9790,13 @@ unsafe extern "system" fn dialog_proc(
             0
         }
         WM_DESTROY => {
+            if let DialogKind::Crawler(CrawlerFields {
+                pending: Some((scan, _)),
+                ..
+            }) = &dlg.kind
+            {
+                dlg.app.stop_scan(scan);
+            }
             if let DialogKind::Media(f) = &dlg.kind {
                 // The picker opens where it was last left; its bitmap is released.
                 release_thumbnail(f.thumbnail);
@@ -10025,14 +10259,13 @@ unsafe fn refresh_completion_countdown(hwnd: HWND, f: &QueueFields, snapshot: &A
         })
         .unwrap_or_default();
     if let Some(countdown) = &snapshot.completion_countdown {
-        let remaining = (countdown.deadline - chrono::Utc::now().timestamp()).max(0);
         set_text(
             f.countdown,
             &crate::i18n::ui_format!(
                 "{quota}Bitiş eylemi {remaining} saniye içinde çalışacak; iptal edebilirsiniz.",
                 "{quota}The completion action will run in {remaining} seconds; you can cancel it.",
                 quota = quota,
-                remaining = remaining
+                remaining = countdown.remaining_seconds
             ),
         );
         EnableWindow(GetDlgItem(hwnd, Q_CANCEL_COMPLETION), 1);
@@ -10117,7 +10350,7 @@ unsafe fn refresh_job_log(f: &mut JobLogFields) {
 
 /// Puts text on the clipboard as CF_UNICODETEXT, so a log can be pasted into a report.
 unsafe fn set_clipboard_text(value: &str) -> bool {
-    if OpenClipboard(null_mut()) == 0 {
+    if !open_clipboard() {
         return false;
     }
     let mut ok = false;

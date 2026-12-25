@@ -110,6 +110,7 @@ static AR: &[(&str, &str)] = &[
     ("Add only the selected candidates", "إضافة المرشحين المحددين فقط"),
     ("Add subtitle", "إضافة ترجمة"),
     ("Add the clipboard's link from anywhere with Ctrl+Shift+D", "أضِف رابط الحافظة من أي مكان باستخدام Ctrl+Shift+D"),
+    ("Add the clipboard's link with Ctrl+Shift+D (another program uses the key now)", "أضِف رابط الحافظة باستخدام Ctrl+Shift+D (يستخدمه برنامج آخر الآن)"),
     ("Address copied to the clipboard.", "تم نسخ العنوان إلى الحافظة."),
     ("Advanced", "متقدّم"),
     ("Advanced - queues, rules, crawler, sync, logs", "متقدّم - قوائم الانتظار، والقواعد، والزاحف، والمزامنة، والسجلات"),
@@ -122,6 +123,7 @@ static AR: &[(&str, &str)] = &[
     ("An event batch must contain 1–50 events", "يجب أن تحتوي دفعة الأحداث على 1–50 حدثًا"),
     ("An explicit restart is required for a cancelled transfer", "يلزم إعادة تشغيل صريحة للنقل الذي أُلغي"),
     ("An update check is already running.", "فحص التحديثات يعمل بالفعل."),
+    ("Another program uses Ctrl+Shift+D, so it does not add the clipboard's link.", "يستخدم برنامج آخر Ctrl+Shift+D، لذا لا يضيف رابط الحافظة."),
     ("App and extension bridge protocol or capability versions differ", "يختلف بروتوكول الجسر أو إصدار الإمكانات بين التطبيق والإضافة"),
     ("Apply", "تطبيق"),
     ("Archives", "الأرشيفات"),
@@ -228,7 +230,7 @@ static AR: &[(&str, &str)] = &[
     ("Create a diagnostic package", "إنشاء حزمة تشخيص"),
     ("Create a diagnostic package and report this error", "أنشئ حزمة تشخيص وأبلغ عن هذا الخطأ"),
     ("Credentials in HTTP addresses are not supported; use the authorization header", "بيانات الاعتماد في عناوين HTTP غير مدعومة؛ استخدم ترويسة Authorization"),
-    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom\nCtrl+Shift+D  Add the clipboard link from anywhere", "Ctrl+N  تنزيل جديد\nCtrl+Shift+N  تنزيل فيديو\nCtrl+V  إضافة عناوين URL من الحافظة\nCtrl+F  بحث\nCtrl+A  تحديد الكل\nDelete  إزالة المحدد\nF5  تحديث\nEnter  فتح الملف\nمسافة  إيقاف مؤقت / استئناف\nAlt+Home / Alt+End  نقل إلى الأعلى / الأسفل\nCtrl+Shift+D  إضافة رابط الحافظة من أي مكان"),
+    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+C  Copy address\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF2  Rename\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom", "Ctrl+N  تنزيل جديد\nCtrl+Shift+N  تنزيل فيديو\nCtrl+V  إضافة عناوين URL من الحافظة\nCtrl+C  نسخ العنوان\nCtrl+F  بحث\nCtrl+A  تحديد الكل\nDelete  إزالة المحدد\nF2  إعادة تسمية\nF5  تحديث\nEnter  فتح الملف\nمسافة  إيقاف مؤقت / استئناف\nAlt+Home / Alt+End  نقل إلى الأعلى / الأسفل"),
     ("Custom...", "مخصّص..."),
     ("DRM-protected content is not supported.", "المحتوى المحمي بتقنية DRM غير مدعوم."),
     ("Dark", "داكن"),
@@ -563,7 +565,7 @@ static AR: &[(&str, &str)] = &[
     ("Playlist items must look like 1-10,15.", "يجب أن تكون عناصر قائمة التشغيل بالصيغة 1-10,15."),
     ("Preparing resolutions...", "جارٍ تحضير الدقات..."),
     ("Preparing the download...", "جارٍ تحضير التنزيل..."),
-    ("Press Ctrl+N for a new download or drop a link on the window. Even in the background, Ctrl+Shift+D adds the clipboard's link. In the browser, the SSDownload button over a video lets you pick the quality.", "اضغط Ctrl+N لبدء تنزيل جديد، أو أفلِت رابطًا على النافذة. حتى والتطبيق في الخلفية، يضيف Ctrl+Shift+D رابط الحافظة. وفي المتصفح، يتيح لك زر SSDownload فوق الفيديو اختيار الجودة."),
+    ("Press Ctrl+N for a new download or drop a link on the window. In the browser, the SSDownload button over a video lets you pick the quality.", "اضغط Ctrl+N لبدء تنزيل جديد، أو أفلِت رابطًا على النافذة. في المتصفح، يتيح لك زر SSDownload فوق الفيديو اختيار الجودة."),
     ("Press Ctrl+N for a new download.", "اضغط Ctrl+N لبدء تنزيل جديد."),
     ("Priority", "الأولوية"),
     ("Priority:", "الأولوية:"),
@@ -649,23 +651,24 @@ static AR: &[(&str, &str)] = &[
     ("SOCKS5 authentication was rejected", "تم رفض مصادقة SOCKS5"),
     ("SSD-TOL-002 The tool archive exceeds the 1 GiB limit", "SSD-TOL-002 أرشيف الأداة يتجاوز حد 1 GiB"),
     ("SSDownload - Download Manager", "SSDownload - مدير التنزيلات"),
-    ("SSDownload - native Windows file/video/audio manager\n\nssdownload.exe                         Open the desktop\n  --background                          Start in the system tray\n  --data-dir DIR                        Separate user data folder\n  --add URL                             Add to the queue\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n  --request-json FILE                    Add from an AddRequest JSON file\n  --action-json FILE                     Run an action JSON file (e.g. a site crawl)\n  --inspect URL                          Print video/audio information as JSON\n  --status [--status-offset 0 --status-limit 100]   Paged status JSON\n  --diagnose [--diagnose-hours 24]      Event log summary JSON (site, code, outcome)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --set-settings FILE                    Save a Settings JSON file\n  --install-tools [--update-tools]       Install the verified media tools\n  --setup-tools                          Install missing media tools without starting the app\n  --browser-setup                        Open the browser setup\n  --remove-extension-policies            Remove the legacy browser extension policy\n  --register-host | --unregister-host    Native Messaging registration\n  --enable-autostart | --disable-autostart   Start at sign-in\n  --quit                                 Close the running app\n  --debug                                Developer mode (skips the wizard and the automatic tool install)\n  --version | --help\n\nDRM is not supported. Network and session limits depend on the site.\n", "SSDownload - مدير الملفات والفيديو والصوت الأصلي لنظام Windows\n\nssdownload.exe                         فتح سطح المكتب\n  --background                          البدء في منطقة الإشعارات\n  --data-dir DIR                        مجلد بيانات مستخدم منفصل\n  --add URL                             الإضافة إلى قائمة الانتظار\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n  --request-json FILE                    الإضافة من ملف AddRequest بصيغة JSON\n  --action-json FILE                     تشغيل ملف إجراء بصيغة JSON (مثل زحف موقع)\n  --inspect URL                          طباعة معلومات الفيديو والصوت بصيغة JSON\n  --status [--status-offset 0 --status-limit 100]   حالة مقسّمة إلى صفحات بصيغة JSON\n  --diagnose [--diagnose-hours 24]      ملخص سجل الأحداث بصيغة JSON (الموقع، الرمز، النتيجة)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --set-settings FILE                    حفظ ملف إعدادات بصيغة JSON\n  --install-tools [--update-tools]       تثبيت أدوات الوسائط المتحقَّق منها\n  --setup-tools                          تثبيت أدوات الوسائط المفقودة دون تشغيل التطبيق\n  --browser-setup                        فتح إعداد المتصفح\n  --remove-extension-policies            إزالة سياسة إضافة المتصفح القديمة\n  --register-host | --unregister-host    تسجيل Native Messaging\n  --enable-autostart | --disable-autostart   البدء عند تسجيل الدخول\n  --quit                                 إغلاق التطبيق قيد التشغيل\n  --debug                                وضع المطوّر (يتخطى المعالج والتثبيت التلقائي للأدوات)\n  --version | --help\n\nDRM غير مدعوم. تعتمد حدود الشبكة والجلسة على الموقع.\n"),
+    ("SSDownload - native Windows file/video/audio manager\n\nssdownload.exe                         Open the desktop\n  --background                          Start in the system tray\n  --data-dir DIR                        Separate user data folder\n  --add URL                             Add to the queue; repeat it, or list bare addresses, for several\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n    --wait                              Return when the downloads have ended\n  --request-json FILE                    Add from an AddRequest JSON file\n  --action-json FILE                     Run an action JSON file (e.g. a site crawl)\n  --inspect URL                          Print video/audio information as JSON\n  --status [--status-offset 0 --status-limit 100]   Paged status JSON\n  --diagnose [--diagnose-hours 24]      Event log summary JSON (site, code, outcome)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --get-settings                         Print the settings as JSON, without the passwords\n  --set-settings FILE                    Change the settings a JSON file names and keep the others\n  --install-tools [--update-tools]       Install the verified media tools\n  --setup-tools                          Install missing media tools without starting the app\n  --browser-setup                        Open the browser setup\n  --remove-extension-policies            Remove the legacy browser extension policy\n  --register-host | --unregister-host    Native Messaging registration\n  --enable-autostart | --disable-autostart   Start at sign-in\n  --quit                                 Close the running app\n  --debug                                Developer mode (skips the wizard and the automatic tool install)\n  --version | --help\n\nA FILE given as - is read from standard input.\nExit codes: 0 done, 1 failed, 2 refused by the app, 3 the app is not running,\n4 a download that --wait waited for did not complete.\n\nDRM is not supported. Network and session limits depend on the site.\n", "SSDownload - مدير الملفات والفيديو والصوت الأصلي لنظام Windows\n\nssdownload.exe                         فتح سطح المكتب\n  --background                          البدء في منطقة الإشعارات\n  --data-dir DIR                        مجلد بيانات مستخدم منفصل\n  --add URL                             الإضافة إلى قائمة الانتظار؛ كرّر الخيار أو اكتب العناوين متتالية لإضافة عدة تنزيلات\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n    --wait                              العودة عند انتهاء التنزيلات\n  --request-json FILE                    الإضافة من ملف AddRequest بصيغة JSON\n  --action-json FILE                     تشغيل ملف إجراء بصيغة JSON (مثل زحف موقع)\n  --inspect URL                          طباعة معلومات الفيديو والصوت بصيغة JSON\n  --status [--status-offset 0 --status-limit 100]   حالة مقسّمة إلى صفحات بصيغة JSON\n  --diagnose [--diagnose-hours 24]      ملخص سجل الأحداث بصيغة JSON (الموقع، الرمز، النتيجة)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --get-settings                         طباعة الإعدادات بصيغة JSON من دون كلمات المرور\n  --set-settings FILE                    تغيير الإعدادات المذكورة في ملف JSON والإبقاء على البقية\n  --install-tools [--update-tools]       تثبيت أدوات الوسائط المتحقَّق منها\n  --setup-tools                          تثبيت أدوات الوسائط المفقودة دون تشغيل التطبيق\n  --browser-setup                        فتح إعداد المتصفح\n  --remove-extension-policies            إزالة سياسة إضافة المتصفح القديمة\n  --register-host | --unregister-host    تسجيل Native Messaging\n  --enable-autostart | --disable-autostart   البدء عند تسجيل الدخول\n  --quit                                 إغلاق التطبيق قيد التشغيل\n  --debug                                وضع المطوّر (يتخطى المعالج والتثبيت التلقائي للأدوات)\n  --version | --help\n\nيُقرأ الملف (FILE) المعطى بالشكل - من الإدخال القياسي.\nرموز الخروج: 0 تم، 1 فشل، 2 رفضه التطبيق، 3 التطبيق لا يعمل،\n4 لم يكتمل تنزيل انتظره --wait.\n\nDRM غير مدعوم. تعتمد حدود الشبكة والجلسة على الموقع.\n"),
     ("SSDownload adds the extension to Chrome and Edge itself. The next time you open the browser, click <b>Enable extension</b> on the <b>New extension added</b> notice.", "يضيف SSDownload الإضافة إلى Chrome وEdge بنفسه. عند فتح المتصفح في المرة القادمة، انقر على <b>تفعيل الإضافة</b> في إشعار <b>تمت إضافة إضافة جديدة</b>."),
     ("SSDownload browser extension", "إضافة SSDownload للمتصفح"),
     ("SSDownload could not be started in the background", "تعذّر تشغيل SSDownload في الخلفية"),
     ("SSDownload error", "خطأ في SSDownload"),
     ("SSDownload has registered the connection to Firefox. Add the add-on from Firefox Add-ons (addons.mozilla.org).", "سجّل SSDownload الاتصال بـ Firefox. أضف الإضافة من Firefox Add-ons ‏(addons.mozilla.org)."),
     ("SSDownload is running", "SSDownload قيد التشغيل"),
+    ("SSDownload may be running as administrator; close it and start it without administrator rights.", "ربما يعمل SSDownload كمسؤول؛ أغلقه وشغّله من دون صلاحيات المسؤول."),
     ("SSDownload page markup", "ترميز صفحة SSDownload"),
     ("SSDownload settings", "إعدادات SSDownload"),
     ("SSDownload setup", "إعداد SSDownload"),
-    ("SSDownload started but the local channel did not become ready.", "بدأ SSDownload لكن القناة المحلية لم تصبح جاهزة."),
     ("SSDownload update", "تحديث SSDownload"),
     ("SSDownload update error", "خطأ في تحديث SSDownload"),
     ("Safely extracting the verified LGPL archive", "جارٍ فك ضغط أرشيف LGPL المتحقَّق منه بأمان"),
     ("Safely extracting the verified archive", "جارٍ فك ضغط الأرشيف المتحقَّق منه بأمان"),
     ("Save", "حفظ"),
     ("Save policy", "حفظ السياسة"),
+    ("Saving the downloads.", "جارٍ حفظ التنزيلات."),
     ("Scan site links", "فحص روابط الموقع"),
     ("Scan within limits", "فحص ضمن الحدود"),
     ("Schedule", "الجدولة"),
@@ -796,6 +799,7 @@ static AR: &[(&str, &str)] = &[
     ("The active tool manifest could not be replaced atomically", "تعذّر استبدال manifest الأداة النشط بشكل ذرّي"),
     ("The active-job limit for this server is reached.", "تم الوصول إلى حد المهام النشطة لهذا الخادم."),
     ("The active-job or queue concurrency limit is reached.", "تم الوصول إلى حد المهام النشطة أو التزامن في قائمة الانتظار."),
+    ("The address could not be copied to the clipboard.", "تعذّر نسخ العنوان إلى الحافظة."),
     ("The address is invalid or unsupported", "العنوان غير صالح أو غير مدعوم"),
     ("The alert window class could not be registered", "تعذّر تسجيل فئة نافذة التنبيه"),
     ("The analysis has no resolution information.", "لا تتضمن نتيجة التحليل معلومات عن الدقة."),
@@ -923,7 +927,6 @@ static AR: &[(&str, &str)] = &[
     ("The downloaded installer is not a valid Windows installer package.", "ملف المثبّت المُنزَّل ليس حزمة مثبّت صالحة لـ Windows."),
     ("The downloaded installer's SHA-256 does not match", "لا يتطابق SHA-256 لملف المثبّت المُنزَّل"),
     ("The downloaded stream has no readable audio", "لا يحتوي البث الذي تم تنزيله على صوت قابل للقراءة"),
-    ("The dropped text files exceed the combined 1 MiB limit.", "تتجاوز ملفات النص المُفلتة الحد الإجمالي البالغ 1 MiB."),
     ("The embedded public key is invalid", "المفتاح العام المضمَّن غير صالح"),
     ("The embedded public key is not 32 bytes", "المفتاح العام المضمَّن ليس 32 بايت"),
     ("The embedded public key is not an Ed25519 key", "المفتاح العام المضمَّن ليس مفتاح Ed25519"),
@@ -1232,6 +1235,7 @@ static AR: &[(&str, &str)] = &[
     ("The session cookie's store scope is invalid", "نطاق المخزن لملف تعريف ارتباط الجلسة غير صالح"),
     ("The session cookies exceed the limit", "ملفات تعريف ارتباط الجلسة تتجاوز الحد"),
     ("The session headers are too large", "ترويسات الجلسة كبيرة جدًا"),
+    ("The settings JSON file could not be read", "تعذّرت قراءة ملف إعدادات JSON"),
     ("The settings could not be encoded", "تعذّر ترميز الإعدادات"),
     ("The shutdown countdown cannot exceed one hour.", "لا يمكن أن يتجاوز العد التنازلي للإيقاف ساعة واحدة."),
     ("The shutdown request was sent to Windows.", "تم إرسال طلب إيقاف التشغيل إلى Windows."),
@@ -1246,6 +1250,7 @@ static AR: &[(&str, &str)] = &[
     ("The site host name is missing", "اسم مضيف الموقع مفقود"),
     ("The site login user name cannot be empty or contain ':'.", "لا يمكن أن يكون اسم مستخدم تسجيل الدخول إلى الموقع فارغًا أو يحتوي على ':'."),
     ("The site reported bot protection or an access block (403)", "أبلغ الموقع عن حماية من الروبوتات أو حظر للوصول (403)"),
+    ("The site scan was stopped.", "تم إيقاف فحص الموقع."),
     ("The site scan worker exited; the operation was not counted as complete.", "أُغلق عامل فحص الموقع؛ ولم يُحسب الإجراء مكتملًا."),
     ("The site-crawl session changed or expired.", "تغيّرت جلسة زحف الموقع أو انتهت صلاحيتها."),
     ("The source URL is not valid", "عنوان URL للمصدر غير صالح"),
@@ -1626,6 +1631,7 @@ static ES: &[(&str, &str)] = &[
     ("Add only the selected candidates", "Añadir solo candidatos seleccionados"),
     ("Add subtitle", "Añadir subtítulo"),
     ("Add the clipboard's link from anywhere with Ctrl+Shift+D", "Añadir el enlace del portapapeles desde cualquier lugar con Ctrl+Shift+D"),
+    ("Add the clipboard's link with Ctrl+Shift+D (another program uses the key now)", "Añadir el enlace del portapapeles con Ctrl+Shift+D (ahora lo usa otro programa)"),
     ("Address copied to the clipboard.", "Dirección copiada al portapapeles."),
     ("Advanced", "Avanzado"),
     ("Advanced - queues, rules, crawler, sync, logs", "Avanzado - colas, reglas, rastreador, sincronización, registros"),
@@ -1638,6 +1644,7 @@ static ES: &[(&str, &str)] = &[
     ("An event batch must contain 1–50 events", "Un lote de eventos debe contener entre 1 y 50 eventos"),
     ("An explicit restart is required for a cancelled transfer", "Se requiere un reinicio explícito para una transferencia cancelada"),
     ("An update check is already running.", "Ya hay una búsqueda de actualizaciones en curso."),
+    ("Another program uses Ctrl+Shift+D, so it does not add the clipboard's link.", "Otro programa usa Ctrl+Shift+D, por lo que no añade el enlace del portapapeles."),
     ("App and extension bridge protocol or capability versions differ", "El protocolo del puente o la versión de capacidades de la aplicación y de la extensión no coinciden"),
     ("Apply", "Aplicar"),
     ("Archives", "Archivos"),
@@ -1744,7 +1751,7 @@ static ES: &[(&str, &str)] = &[
     ("Create a diagnostic package", "Crear un paquete de diagnóstico"),
     ("Create a diagnostic package and report this error", "Crear un paquete de diagnóstico e informar de este error"),
     ("Credentials in HTTP addresses are not supported; use the authorization header", "No se admiten credenciales en direcciones HTTP; hay que usar el encabezado de autorización"),
-    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom\nCtrl+Shift+D  Add the clipboard link from anywhere", "Ctrl+N  Nueva descarga\nCtrl+Shift+N  Descargar vídeo\nCtrl+V  Añadir URL desde el portapapeles\nCtrl+F  Buscar\nCtrl+A  Seleccionar todo\nDelete  Quitar lo seleccionado\nF5  Actualizar\nEnter  Abrir archivo\nSpace  Pausar / reanudar\nAlt+Home / Alt+End  Mover al principio / al final\nCtrl+Shift+D  Añadir el enlace del portapapeles desde cualquier lugar"),
+    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+C  Copy address\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF2  Rename\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom", "Ctrl+N  Nueva descarga\nCtrl+Shift+N  Descargar vídeo\nCtrl+V  Añadir URL desde el portapapeles\nCtrl+C  Copiar dirección\nCtrl+F  Buscar\nCtrl+A  Seleccionar todo\nDelete  Quitar lo seleccionado\nF2  Cambiar nombre\nF5  Actualizar\nEnter  Abrir archivo\nSpace  Pausar / reanudar\nAlt+Home / Alt+End  Mover al principio / al final"),
     ("Custom...", "Personalizado..."),
     ("DRM-protected content is not supported.", "El contenido protegido por DRM no es compatible."),
     ("Dark", "Oscuro"),
@@ -2079,7 +2086,7 @@ static ES: &[(&str, &str)] = &[
     ("Playlist items must look like 1-10,15.", "Los elementos de la lista de reproducción deben tener el formato 1-10,15."),
     ("Preparing resolutions...", "Preparando resoluciones..."),
     ("Preparing the download...", "Preparando la descarga..."),
-    ("Press Ctrl+N for a new download or drop a link on the window. Even in the background, Ctrl+Shift+D adds the clipboard's link. In the browser, the SSDownload button over a video lets you pick the quality.", "Con Ctrl+N se inicia una nueva descarga o se puede soltar un enlace en la ventana. Incluso en segundo plano, Ctrl+Shift+D añade el enlace del portapapeles. En el navegador, el botón de SSDownload sobre un vídeo permite elegir la calidad."),
+    ("Press Ctrl+N for a new download or drop a link on the window. In the browser, the SSDownload button over a video lets you pick the quality.", "Con Ctrl+N se inicia una nueva descarga o se puede soltar un enlace en la ventana. En el navegador, el botón de SSDownload sobre un vídeo permite elegir la calidad."),
     ("Press Ctrl+N for a new download.", "Con Ctrl+N se inicia una nueva descarga."),
     ("Priority", "Prioridad"),
     ("Priority:", "Prioridad:"),
@@ -2165,23 +2172,24 @@ static ES: &[(&str, &str)] = &[
     ("SOCKS5 authentication was rejected", "Se rechazó la autenticación SOCKS5"),
     ("SSD-TOL-002 The tool archive exceeds the 1 GiB limit", "SSD-TOL-002 El archivo de la herramienta supera el límite de 1 GiB"),
     ("SSDownload - Download Manager", "SSDownload - Administrador de descargas"),
-    ("SSDownload - native Windows file/video/audio manager\n\nssdownload.exe                         Open the desktop\n  --background                          Start in the system tray\n  --data-dir DIR                        Separate user data folder\n  --add URL                             Add to the queue\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n  --request-json FILE                    Add from an AddRequest JSON file\n  --action-json FILE                     Run an action JSON file (e.g. a site crawl)\n  --inspect URL                          Print video/audio information as JSON\n  --status [--status-offset 0 --status-limit 100]   Paged status JSON\n  --diagnose [--diagnose-hours 24]      Event log summary JSON (site, code, outcome)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --set-settings FILE                    Save a Settings JSON file\n  --install-tools [--update-tools]       Install the verified media tools\n  --setup-tools                          Install missing media tools without starting the app\n  --browser-setup                        Open the browser setup\n  --remove-extension-policies            Remove the legacy browser extension policy\n  --register-host | --unregister-host    Native Messaging registration\n  --enable-autostart | --disable-autostart   Start at sign-in\n  --quit                                 Close the running app\n  --debug                                Developer mode (skips the wizard and the automatic tool install)\n  --version | --help\n\nDRM is not supported. Network and session limits depend on the site.\n", "SSDownload - administrador nativo de archivos, vídeo y audio para Windows\n\nssdownload.exe                         Abrir la aplicación de escritorio\n  --background                          Iniciar en el área de notificación\n  --data-dir CARPETA                    Carpeta de datos de usuario independiente\n  --add URL                             Añadir a la cola\n    --kind auto|file|video|audio\n    --output CARPETA --name ARCHIVO\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id ID_UNICO\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle IDIOMA --playlist --referer URL --start-at UNIX_O_RFC3339\n  --request-json ARCHIVO                 Añadir desde un archivo JSON de AddRequest\n  --action-json ARCHIVO                  Ejecutar un archivo JSON de acción (p. ej., un rastreo de sitio)\n  --inspect URL                          Mostrar la información de vídeo/audio en JSON\n  --status [--status-offset 0 --status-limit 100]   Estado paginado en JSON\n  --diagnose [--diagnose-hours 24]      Resumen del registro de eventos en JSON (sitio, código, resultado)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --set-settings ARCHIVO                 Guardar un archivo JSON de configuración\n  --install-tools [--update-tools]       Instalar las herramientas multimedia verificadas\n  --setup-tools                          Instalar las herramientas multimedia que falten sin iniciar la aplicación\n  --browser-setup                        Abrir la configuración del navegador\n  --remove-extension-policies            Quitar la política heredada de extensiones del navegador\n  --register-host | --unregister-host    Registro de Native Messaging\n  --enable-autostart | --disable-autostart   Iniciar al iniciar sesión\n  --quit                                 Cerrar la aplicación en ejecución\n  --debug                                Modo de desarrollador (omite el asistente y la instalación automática de herramientas)\n  --version | --help\n\nDRM no es compatible. Los límites de red y de sesión dependen del sitio.\n"),
+    ("SSDownload - native Windows file/video/audio manager\n\nssdownload.exe                         Open the desktop\n  --background                          Start in the system tray\n  --data-dir DIR                        Separate user data folder\n  --add URL                             Add to the queue; repeat it, or list bare addresses, for several\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n    --wait                              Return when the downloads have ended\n  --request-json FILE                    Add from an AddRequest JSON file\n  --action-json FILE                     Run an action JSON file (e.g. a site crawl)\n  --inspect URL                          Print video/audio information as JSON\n  --status [--status-offset 0 --status-limit 100]   Paged status JSON\n  --diagnose [--diagnose-hours 24]      Event log summary JSON (site, code, outcome)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --get-settings                         Print the settings as JSON, without the passwords\n  --set-settings FILE                    Change the settings a JSON file names and keep the others\n  --install-tools [--update-tools]       Install the verified media tools\n  --setup-tools                          Install missing media tools without starting the app\n  --browser-setup                        Open the browser setup\n  --remove-extension-policies            Remove the legacy browser extension policy\n  --register-host | --unregister-host    Native Messaging registration\n  --enable-autostart | --disable-autostart   Start at sign-in\n  --quit                                 Close the running app\n  --debug                                Developer mode (skips the wizard and the automatic tool install)\n  --version | --help\n\nA FILE given as - is read from standard input.\nExit codes: 0 done, 1 failed, 2 refused by the app, 3 the app is not running,\n4 a download that --wait waited for did not complete.\n\nDRM is not supported. Network and session limits depend on the site.\n", "SSDownload - administrador nativo de archivos, vídeo y audio para Windows\n\nssdownload.exe                         Abrir la aplicación de escritorio\n  --background                          Iniciar en el área de notificación\n  --data-dir CARPETA                    Carpeta de datos de usuario independiente\n  --add URL                             Añadir a la cola; repita la opción o escriba varias direcciones seguidas para añadir varias\n    --kind auto|file|video|audio\n    --output CARPETA --name ARCHIVO\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id ID_UNICO\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle IDIOMA --playlist --referer URL --start-at UNIX_O_RFC3339\n    --wait                              Volver cuando hayan terminado las descargas\n  --request-json ARCHIVO                 Añadir desde un archivo JSON de AddRequest\n  --action-json ARCHIVO                  Ejecutar un archivo JSON de acción (p. ej., un rastreo de sitio)\n  --inspect URL                          Mostrar la información de vídeo/audio en JSON\n  --status [--status-offset 0 --status-limit 100]   Estado paginado en JSON\n  --diagnose [--diagnose-hours 24]      Resumen del registro de eventos en JSON (sitio, código, resultado)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --get-settings                         Mostrar la configuración en JSON, sin las contraseñas\n  --set-settings ARCHIVO                 Cambiar los ajustes que nombra un archivo JSON y conservar los demás\n  --install-tools [--update-tools]       Instalar las herramientas multimedia verificadas\n  --setup-tools                          Instalar las herramientas multimedia que falten sin iniciar la aplicación\n  --browser-setup                        Abrir la configuración del navegador\n  --remove-extension-policies            Quitar la política heredada de extensiones del navegador\n  --register-host | --unregister-host    Registro de Native Messaging\n  --enable-autostart | --disable-autostart   Iniciar al iniciar sesión\n  --quit                                 Cerrar la aplicación en ejecución\n  --debug                                Modo de desarrollador (omite el asistente y la instalación automática de herramientas)\n  --version | --help\n\nUn ARCHIVO indicado como - se lee de la entrada estándar.\nCódigos de salida: 0 hecho, 1 error, 2 rechazado por la aplicación, 3 la aplicación no se está ejecutando,\n4 una descarga que --wait esperaba no se completó.\n\nDRM no es compatible. Los límites de red y de sesión dependen del sitio.\n"),
     ("SSDownload adds the extension to Chrome and Edge itself. The next time you open the browser, click <b>Enable extension</b> on the <b>New extension added</b> notice.", "SSDownload añade la extensión a Chrome y Edge por su cuenta. La próxima vez que se abra el navegador, en el aviso <b>Nueva extensión añadida</b> hay que hacer clic en <b>Activar extensión</b>."),
     ("SSDownload browser extension", "Extensión del navegador SSDownload"),
     ("SSDownload could not be started in the background", "No se pudo iniciar SSDownload en segundo plano"),
     ("SSDownload error", "Error de SSDownload"),
     ("SSDownload has registered the connection to Firefox. Add the add-on from Firefox Add-ons (addons.mozilla.org).", "SSDownload ha registrado la conexión con Firefox. Añade el complemento desde Firefox Add-ons (addons.mozilla.org)."),
     ("SSDownload is running", "SSDownload está en ejecución"),
+    ("SSDownload may be running as administrator; close it and start it without administrator rights.", "Es posible que SSDownload se esté ejecutando como administrador; ciérrelo e inícielo sin permisos de administrador."),
     ("SSDownload page markup", "Marcado de la página de SSDownload"),
     ("SSDownload settings", "Configuración de SSDownload"),
     ("SSDownload setup", "Instalación de SSDownload"),
-    ("SSDownload started but the local channel did not become ready.", "SSDownload se inició, pero el canal local no estuvo listo."),
     ("SSDownload update", "Actualización de SSDownload"),
     ("SSDownload update error", "Error de actualización de SSDownload"),
     ("Safely extracting the verified LGPL archive", "Extrayendo de forma segura el archivo LGPL verificado"),
     ("Safely extracting the verified archive", "Extrayendo de forma segura el archivo verificado"),
     ("Save", "Guardar"),
     ("Save policy", "Guardar política"),
+    ("Saving the downloads.", "Guardando las descargas."),
     ("Scan site links", "Analizar enlaces del sitio"),
     ("Scan within limits", "Analizar dentro de límites"),
     ("Schedule", "Programación"),
@@ -2312,6 +2320,7 @@ static ES: &[(&str, &str)] = &[
     ("The active tool manifest could not be replaced atomically", "No se pudo reemplazar de forma atómica el manifiesto de herramientas activo"),
     ("The active-job limit for this server is reached.", "Se alcanzó el límite de tareas activas para este servidor."),
     ("The active-job or queue concurrency limit is reached.", "Se alcanzó el límite de simultaneidad de tareas activas o de la cola."),
+    ("The address could not be copied to the clipboard.", "No se pudo copiar la dirección al portapapeles."),
     ("The address is invalid or unsupported", "La dirección no es válida o no es compatible"),
     ("The alert window class could not be registered", "No se pudo registrar la clase de la ventana de alerta"),
     ("The analysis has no resolution information.", "El análisis no tiene información de resolución."),
@@ -2439,7 +2448,6 @@ static ES: &[(&str, &str)] = &[
     ("The downloaded installer is not a valid Windows installer package.", "El instalador descargado no es un paquete de instalación de Windows válido."),
     ("The downloaded installer's SHA-256 does not match", "El SHA-256 del instalador descargado no coincide"),
     ("The downloaded stream has no readable audio", "El flujo descargado no tiene audio legible"),
-    ("The dropped text files exceed the combined 1 MiB limit.", "Los archivos de texto arrastrados superan el límite combinado de 1 MiB."),
     ("The embedded public key is invalid", "La clave pública incrustada no es válida"),
     ("The embedded public key is not 32 bytes", "La clave pública incrustada no tiene 32 bytes"),
     ("The embedded public key is not an Ed25519 key", "La clave pública incrustada no es una clave Ed25519"),
@@ -2748,6 +2756,7 @@ static ES: &[(&str, &str)] = &[
     ("The session cookie's store scope is invalid", "El ámbito del almacén de la cookie de sesión no es válido"),
     ("The session cookies exceed the limit", "Las cookies de sesión superan el límite"),
     ("The session headers are too large", "Los encabezados de sesión son demasiado grandes"),
+    ("The settings JSON file could not be read", "No se pudo leer el archivo JSON de configuración"),
     ("The settings could not be encoded", "No se ha podido codificar la configuración"),
     ("The shutdown countdown cannot exceed one hour.", "La cuenta atrás para apagar no puede superar una hora."),
     ("The shutdown request was sent to Windows.", "La solicitud de apagado se ha enviado a Windows."),
@@ -2762,6 +2771,7 @@ static ES: &[(&str, &str)] = &[
     ("The site host name is missing", "Falta el nombre de host del sitio"),
     ("The site login user name cannot be empty or contain ':'.", "El nombre de usuario para iniciar sesión en el sitio no puede estar vacío ni contener ':'."),
     ("The site reported bot protection or an access block (403)", "El sitio ha notificado una protección antibots o un bloqueo de acceso (403)"),
+    ("The site scan was stopped.", "Se detuvo el análisis del sitio."),
     ("The site scan worker exited; the operation was not counted as complete.", "El proceso de rastreo del sitio ha terminado; la operación no se ha contado como completada."),
     ("The site-crawl session changed or expired.", "La sesión de rastreo del sitio ha cambiado o ha caducado."),
     ("The source URL is not valid", "La URL de origen no es válida"),
@@ -3142,6 +3152,7 @@ static PT: &[(&str, &str)] = &[
     ("Add only the selected candidates", "Adicionar apenas os selecionados"),
     ("Add subtitle", "Adicionar legenda"),
     ("Add the clipboard's link from anywhere with Ctrl+Shift+D", "Adicione o link da área de transferência de qualquer lugar com Ctrl+Shift+D"),
+    ("Add the clipboard's link with Ctrl+Shift+D (another program uses the key now)", "Adicionar o link da área de transferência com Ctrl+Shift+D (em uso por outro programa)"),
     ("Address copied to the clipboard.", "Endereço copiado para a área de transferência."),
     ("Advanced", "Avançado"),
     ("Advanced - queues, rules, crawler, sync, logs", "Avançado - filas, regras, rastreador, sincronização, logs"),
@@ -3154,6 +3165,7 @@ static PT: &[(&str, &str)] = &[
     ("An event batch must contain 1–50 events", "Um lote de eventos deve conter de 1 a 50 eventos"),
     ("An explicit restart is required for a cancelled transfer", "É necessário um reinício explícito para uma transferência cancelada"),
     ("An update check is already running.", "Uma verificação de atualização já está em andamento."),
+    ("Another program uses Ctrl+Shift+D, so it does not add the clipboard's link.", "Outro programa usa Ctrl+Shift+D, por isso ele não adiciona o link da área de transferência."),
     ("App and extension bridge protocol or capability versions differ", "O protocolo da ponte ou a versão de recursos do aplicativo e da extensão são diferentes"),
     ("Apply", "Aplicar"),
     ("Archives", "Arquivos compactados"),
@@ -3260,7 +3272,7 @@ static PT: &[(&str, &str)] = &[
     ("Create a diagnostic package", "Criar um pacote de diagnóstico"),
     ("Create a diagnostic package and report this error", "Crie um pacote de diagnóstico e informe este erro"),
     ("Credentials in HTTP addresses are not supported; use the authorization header", "Credenciais em endereços HTTP não são suportadas; use o cabeçalho de autorização"),
-    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom\nCtrl+Shift+D  Add the clipboard link from anywhere", "Ctrl+N  Novo download\nCtrl+Shift+N  Download de vídeo\nCtrl+V  Adicionar URLs da área de transferência\nCtrl+F  Pesquisar\nCtrl+A  Selecionar tudo\nDelete  Remover selecionados\nF5  Atualizar\nEnter  Abrir arquivo\nSpace  Pausar / retomar\nAlt+Home / Alt+End  Mover para o início / para o fim\nCtrl+Shift+D  Adicionar o link da área de transferência de qualquer lugar"),
+    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+C  Copy address\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF2  Rename\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom", "Ctrl+N  Novo download\nCtrl+Shift+N  Download de vídeo\nCtrl+V  Adicionar URLs da área de transferência\nCtrl+C  Copiar endereço\nCtrl+F  Pesquisar\nCtrl+A  Selecionar tudo\nDelete  Remover selecionados\nF2  Renomear\nF5  Atualizar\nEnter  Abrir arquivo\nSpace  Pausar / retomar\nAlt+Home / Alt+End  Mover para o início / para o fim"),
     ("Custom...", "Personalizado..."),
     ("DRM-protected content is not supported.", "Conteúdo protegido por DRM não é suportado."),
     ("Dark", "Escuro"),
@@ -3595,7 +3607,7 @@ static PT: &[(&str, &str)] = &[
     ("Playlist items must look like 1-10,15.", "Os itens da playlist devem ter a forma 1-10,15."),
     ("Preparing resolutions...", "Preparando resoluções..."),
     ("Preparing the download...", "Preparando o download..."),
-    ("Press Ctrl+N for a new download or drop a link on the window. Even in the background, Ctrl+Shift+D adds the clipboard's link. In the browser, the SSDownload button over a video lets you pick the quality.", "Pressione Ctrl+N para um novo download ou solte um link na janela. Mesmo em segundo plano, Ctrl+Shift+D adiciona o link da área de transferência. No navegador, o botão do SSDownload sobre um vídeo permite escolher a qualidade."),
+    ("Press Ctrl+N for a new download or drop a link on the window. In the browser, the SSDownload button over a video lets you pick the quality.", "Pressione Ctrl+N para um novo download ou solte um link na janela. No navegador, o botão do SSDownload sobre um vídeo permite escolher a qualidade."),
     ("Press Ctrl+N for a new download.", "Pressione Ctrl+N para um novo download."),
     ("Priority", "Prioridade"),
     ("Priority:", "Prioridade:"),
@@ -3681,23 +3693,24 @@ static PT: &[(&str, &str)] = &[
     ("SOCKS5 authentication was rejected", "A autenticação SOCKS5 foi rejeitada"),
     ("SSD-TOL-002 The tool archive exceeds the 1 GiB limit", "SSD-TOL-002 O arquivo compactado da ferramenta excede o limite de 1 GiB"),
     ("SSDownload - Download Manager", "SSDownload - Gerenciador de downloads"),
-    ("SSDownload - native Windows file/video/audio manager\n\nssdownload.exe                         Open the desktop\n  --background                          Start in the system tray\n  --data-dir DIR                        Separate user data folder\n  --add URL                             Add to the queue\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n  --request-json FILE                    Add from an AddRequest JSON file\n  --action-json FILE                     Run an action JSON file (e.g. a site crawl)\n  --inspect URL                          Print video/audio information as JSON\n  --status [--status-offset 0 --status-limit 100]   Paged status JSON\n  --diagnose [--diagnose-hours 24]      Event log summary JSON (site, code, outcome)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --set-settings FILE                    Save a Settings JSON file\n  --install-tools [--update-tools]       Install the verified media tools\n  --setup-tools                          Install missing media tools without starting the app\n  --browser-setup                        Open the browser setup\n  --remove-extension-policies            Remove the legacy browser extension policy\n  --register-host | --unregister-host    Native Messaging registration\n  --enable-autostart | --disable-autostart   Start at sign-in\n  --quit                                 Close the running app\n  --debug                                Developer mode (skips the wizard and the automatic tool install)\n  --version | --help\n\nDRM is not supported. Network and session limits depend on the site.\n", "SSDownload - gerenciador nativo de arquivos/vídeos/áudios para Windows\n\nssdownload.exe                         Abrir o aplicativo de desktop\n  --background                          Iniciar na bandeja do sistema\n  --data-dir DIR                        Pasta de dados do usuário separada\n  --add URL                             Adicionar à fila\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n  --request-json FILE                    Adicionar a partir de um arquivo JSON de AddRequest\n  --action-json FILE                     Executar um arquivo JSON de ação (ex.: um rastreamento de site)\n  --inspect URL                          Mostrar informações de vídeo/áudio em JSON\n  --status [--status-offset 0 --status-limit 100]   JSON de status paginado\n  --diagnose [--diagnose-hours 24]      Resumo do log de eventos em JSON (site, código, resultado)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --set-settings FILE                    Salvar um arquivo JSON de Configurações\n  --install-tools [--update-tools]       Instalar as ferramentas de mídia verificadas\n  --setup-tools                          Instalar as ferramentas de mídia ausentes sem iniciar o aplicativo\n  --browser-setup                        Abrir a configuração do navegador\n  --remove-extension-policies            Remover a política de extensão legada do navegador\n  --register-host | --unregister-host    Registro do Native Messaging\n  --enable-autostart | --disable-autostart   Iniciar ao fazer login\n  --quit                                 Fechar o aplicativo em execução\n  --debug                                Modo de desenvolvedor (pula o assistente e a instalação automática de ferramentas)\n  --version | --help\n\nDRM não é suportado. Os limites de rede e de sessão dependem do site.\n"),
+    ("SSDownload - native Windows file/video/audio manager\n\nssdownload.exe                         Open the desktop\n  --background                          Start in the system tray\n  --data-dir DIR                        Separate user data folder\n  --add URL                             Add to the queue; repeat it, or list bare addresses, for several\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n    --wait                              Return when the downloads have ended\n  --request-json FILE                    Add from an AddRequest JSON file\n  --action-json FILE                     Run an action JSON file (e.g. a site crawl)\n  --inspect URL                          Print video/audio information as JSON\n  --status [--status-offset 0 --status-limit 100]   Paged status JSON\n  --diagnose [--diagnose-hours 24]      Event log summary JSON (site, code, outcome)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --get-settings                         Print the settings as JSON, without the passwords\n  --set-settings FILE                    Change the settings a JSON file names and keep the others\n  --install-tools [--update-tools]       Install the verified media tools\n  --setup-tools                          Install missing media tools without starting the app\n  --browser-setup                        Open the browser setup\n  --remove-extension-policies            Remove the legacy browser extension policy\n  --register-host | --unregister-host    Native Messaging registration\n  --enable-autostart | --disable-autostart   Start at sign-in\n  --quit                                 Close the running app\n  --debug                                Developer mode (skips the wizard and the automatic tool install)\n  --version | --help\n\nA FILE given as - is read from standard input.\nExit codes: 0 done, 1 failed, 2 refused by the app, 3 the app is not running,\n4 a download that --wait waited for did not complete.\n\nDRM is not supported. Network and session limits depend on the site.\n", "SSDownload - gerenciador nativo de arquivos/vídeos/áudios para Windows\n\nssdownload.exe                         Abrir o aplicativo de desktop\n  --background                          Iniciar na bandeja do sistema\n  --data-dir DIR                        Pasta de dados do usuário separada\n  --add URL                             Adicionar à fila; repita a opção ou liste vários endereços para adicionar vários\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n    --wait                              Retornar quando os downloads terminarem\n  --request-json FILE                    Adicionar a partir de um arquivo JSON de AddRequest\n  --action-json FILE                     Executar um arquivo JSON de ação (ex.: um rastreamento de site)\n  --inspect URL                          Mostrar informações de vídeo/áudio em JSON\n  --status [--status-offset 0 --status-limit 100]   JSON de status paginado\n  --diagnose [--diagnose-hours 24]      Resumo do log de eventos em JSON (site, código, resultado)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --get-settings                         Mostrar as configurações em JSON, sem as senhas\n  --set-settings FILE                    Alterar as configurações citadas em um arquivo JSON e manter as demais\n  --install-tools [--update-tools]       Instalar as ferramentas de mídia verificadas\n  --setup-tools                          Instalar as ferramentas de mídia ausentes sem iniciar o aplicativo\n  --browser-setup                        Abrir a configuração do navegador\n  --remove-extension-policies            Remover a política de extensão legada do navegador\n  --register-host | --unregister-host    Registro do Native Messaging\n  --enable-autostart | --disable-autostart   Iniciar ao fazer login\n  --quit                                 Fechar o aplicativo em execução\n  --debug                                Modo de desenvolvedor (pula o assistente e a instalação automática de ferramentas)\n  --version | --help\n\nUm FILE informado como - é lido da entrada padrão.\nCódigos de saída: 0 concluído, 1 falha, 2 recusado pelo aplicativo, 3 o aplicativo não está em execução,\n4 um download aguardado por --wait não foi concluído.\n\nDRM não é suportado. Os limites de rede e de sessão dependem do site.\n"),
     ("SSDownload adds the extension to Chrome and Edge itself. The next time you open the browser, click <b>Enable extension</b> on the <b>New extension added</b> notice.", "O SSDownload adiciona a extensão ao Chrome e ao Edge por conta própria. Na próxima vez que você abrir o navegador, clique em <b>Ativar extensão</b> no aviso <b>Nova extensão adicionada</b>."),
     ("SSDownload browser extension", "Extensão do navegador SSDownload"),
     ("SSDownload could not be started in the background", "Não foi possível iniciar o SSDownload em segundo plano"),
     ("SSDownload error", "Erro do SSDownload"),
     ("SSDownload has registered the connection to Firefox. Add the add-on from Firefox Add-ons (addons.mozilla.org).", "O SSDownload registrou a conexão com o Firefox. Adicione a extensão pelo Firefox Add-ons (addons.mozilla.org)."),
     ("SSDownload is running", "O SSDownload está em execução"),
+    ("SSDownload may be running as administrator; close it and start it without administrator rights.", "O SSDownload pode estar em execução como administrador; feche-o e inicie-o sem direitos de administrador."),
     ("SSDownload page markup", "Marcação da página do SSDownload"),
     ("SSDownload settings", "Configurações do SSDownload"),
     ("SSDownload setup", "Configuração do SSDownload"),
-    ("SSDownload started but the local channel did not become ready.", "O SSDownload foi iniciado, mas o canal local não ficou pronto."),
     ("SSDownload update", "Atualização do SSDownload"),
     ("SSDownload update error", "Erro na atualização do SSDownload"),
     ("Safely extracting the verified LGPL archive", "Extraindo com segurança o arquivo LGPL verificado"),
     ("Safely extracting the verified archive", "Extraindo com segurança o arquivo verificado"),
     ("Save", "Salvar"),
     ("Save policy", "Salvar política"),
+    ("Saving the downloads.", "Salvando os downloads."),
     ("Scan site links", "Varrer links do site"),
     ("Scan within limits", "Varrer dentro dos limites"),
     ("Schedule", "Agendamento"),
@@ -3828,6 +3841,7 @@ static PT: &[(&str, &str)] = &[
     ("The active tool manifest could not be replaced atomically", "Não foi possível substituir o manifesto de ferramentas ativo de forma atômica"),
     ("The active-job limit for this server is reached.", "O limite de tarefas ativas deste servidor foi atingido."),
     ("The active-job or queue concurrency limit is reached.", "O limite de tarefas ativas ou de concorrência da fila foi atingido."),
+    ("The address could not be copied to the clipboard.", "Não foi possível copiar o endereço para a área de transferência."),
     ("The address is invalid or unsupported", "O endereço é inválido ou não suportado"),
     ("The alert window class could not be registered", "Não foi possível registrar a classe da janela de alerta"),
     ("The analysis has no resolution information.", "A análise não tem informações de resolução."),
@@ -3955,7 +3969,6 @@ static PT: &[(&str, &str)] = &[
     ("The downloaded installer is not a valid Windows installer package.", "O instalador baixado não é um pacote de instalação do Windows válido."),
     ("The downloaded installer's SHA-256 does not match", "O SHA-256 do instalador baixado não corresponde"),
     ("The downloaded stream has no readable audio", "O fluxo baixado não tem áudio legível"),
-    ("The dropped text files exceed the combined 1 MiB limit.", "Os arquivos de texto soltos excedem o limite combinado de 1 MiB."),
     ("The embedded public key is invalid", "A chave pública incorporada é inválida"),
     ("The embedded public key is not 32 bytes", "A chave pública incorporada não tem 32 bytes"),
     ("The embedded public key is not an Ed25519 key", "A chave pública incorporada não é uma chave Ed25519"),
@@ -4264,6 +4277,7 @@ static PT: &[(&str, &str)] = &[
     ("The session cookie's store scope is invalid", "O escopo de armazenamento do cookie de sessão é inválido"),
     ("The session cookies exceed the limit", "Os cookies de sessão excedem o limite"),
     ("The session headers are too large", "Os cabeçalhos da sessão são grandes demais"),
+    ("The settings JSON file could not be read", "Não foi possível ler o arquivo JSON de configurações"),
     ("The settings could not be encoded", "Não foi possível codificar as configurações"),
     ("The shutdown countdown cannot exceed one hour.", "A contagem regressiva para desligar não pode exceder uma hora."),
     ("The shutdown request was sent to Windows.", "A solicitação de desligamento foi enviada ao Windows."),
@@ -4278,6 +4292,7 @@ static PT: &[(&str, &str)] = &[
     ("The site host name is missing", "O nome de host do site está ausente"),
     ("The site login user name cannot be empty or contain ':'.", "O nome de usuário do login do site não pode ficar vazio nem conter ':'."),
     ("The site reported bot protection or an access block (403)", "O site informou proteção contra bots ou bloqueio de acesso (403)"),
+    ("The site scan was stopped.", "A varredura do site foi interrompida."),
     ("The site scan worker exited; the operation was not counted as complete.", "O trabalhador de varredura do site foi encerrado; a operação não foi contada como concluída."),
     ("The site-crawl session changed or expired.", "A sessão de rastreamento de site mudou ou expirou."),
     ("The source URL is not valid", "A URL da fonte não é válida"),
@@ -4658,6 +4673,7 @@ static FR: &[(&str, &str)] = &[
     ("Add only the selected candidates", "Ajouter uniquement la sélection"),
     ("Add subtitle", "Ajouter un sous-titre"),
     ("Add the clipboard's link from anywhere with Ctrl+Shift+D", "Ajoutez le lien du presse-papiers depuis n'importe où avec Ctrl+Shift+D"),
+    ("Add the clipboard's link with Ctrl+Shift+D (another program uses the key now)", "Ajouter le lien du presse-papiers avec Ctrl+Shift+D (utilisé par un autre programme)"),
     ("Address copied to the clipboard.", "Adresse copiée dans le presse-papiers."),
     ("Advanced", "Avancé"),
     ("Advanced - queues, rules, crawler, sync, logs", "Avancé - files d'attente, règles, exploration, synchro, journaux"),
@@ -4670,6 +4686,7 @@ static FR: &[(&str, &str)] = &[
     ("An event batch must contain 1–50 events", "Un lot d'événements doit contenir de 1 à 50 événements"),
     ("An explicit restart is required for a cancelled transfer", "Un redémarrage explicite est nécessaire pour un transfert annulé"),
     ("An update check is already running.", "Une recherche de mise à jour est déjà en cours."),
+    ("Another program uses Ctrl+Shift+D, so it does not add the clipboard's link.", "Un autre programme utilise Ctrl+Shift+D, qui n'ajoute donc pas le lien du presse-papiers."),
     ("App and extension bridge protocol or capability versions differ", "Le protocole de relais ou la version des fonctions de l'application et de l'extension diffèrent"),
     ("Apply", "Appliquer"),
     ("Archives", "Archives"),
@@ -4776,7 +4793,7 @@ static FR: &[(&str, &str)] = &[
     ("Create a diagnostic package", "Créer une archive de diagnostic"),
     ("Create a diagnostic package and report this error", "Créez une archive de diagnostic et signalez cette erreur"),
     ("Credentials in HTTP addresses are not supported; use the authorization header", "Les identifiants dans les adresses HTTP ne sont pas pris en charge ; utilisez l'en-tête d'autorisation"),
-    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom\nCtrl+Shift+D  Add the clipboard link from anywhere", "Ctrl+N  Nouveau téléchargement\nCtrl+Shift+N  Télécharger une vidéo\nCtrl+V  Ajouter des URL depuis le presse-papiers\nCtrl+F  Rechercher\nCtrl+A  Tout sélectionner\nDelete  Supprimer la sélection\nF5  Actualiser\nEnter  Ouvrir le fichier\nSpace  Mettre en pause / reprendre\nAlt+Home / Alt+End  Déplacer en haut / en bas\nCtrl+Shift+D  Ajouter le lien du presse-papiers depuis n'importe où"),
+    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+C  Copy address\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF2  Rename\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom", "Ctrl+N  Nouveau téléchargement\nCtrl+Shift+N  Télécharger une vidéo\nCtrl+V  Ajouter des URL depuis le presse-papiers\nCtrl+C  Copier l'adresse\nCtrl+F  Rechercher\nCtrl+A  Tout sélectionner\nDelete  Supprimer la sélection\nF2  Renommer\nF5  Actualiser\nEnter  Ouvrir le fichier\nSpace  Mettre en pause / reprendre\nAlt+Home / Alt+End  Déplacer en haut / en bas"),
     ("Custom...", "Personnalisé..."),
     ("DRM-protected content is not supported.", "Les contenus protégés par DRM ne sont pas pris en charge."),
     ("Dark", "Sombre"),
@@ -5111,7 +5128,7 @@ static FR: &[(&str, &str)] = &[
     ("Playlist items must look like 1-10,15.", "Les éléments de la liste de lecture doivent ressembler à 1-10,15."),
     ("Preparing resolutions...", "Préparation des résolutions..."),
     ("Preparing the download...", "Préparation du téléchargement..."),
-    ("Press Ctrl+N for a new download or drop a link on the window. Even in the background, Ctrl+Shift+D adds the clipboard's link. In the browser, the SSDownload button over a video lets you pick the quality.", "Appuyez sur Ctrl+N pour un nouveau téléchargement ou déposez un lien sur la fenêtre. Même en arrière-plan, Ctrl+Shift+D ajoute le lien du presse-papiers. Dans le navigateur, le bouton SSDownload situé sur une vidéo permet de choisir la qualité."),
+    ("Press Ctrl+N for a new download or drop a link on the window. In the browser, the SSDownload button over a video lets you pick the quality.", "Appuyez sur Ctrl+N pour un nouveau téléchargement ou déposez un lien sur la fenêtre. Dans le navigateur, le bouton SSDownload situé sur une vidéo permet de choisir la qualité."),
     ("Press Ctrl+N for a new download.", "Appuyez sur Ctrl+N pour un nouveau téléchargement."),
     ("Priority", "Priorité"),
     ("Priority:", "Priorité :"),
@@ -5197,23 +5214,24 @@ static FR: &[(&str, &str)] = &[
     ("SOCKS5 authentication was rejected", "L'authentification SOCKS5 a été refusée"),
     ("SSD-TOL-002 The tool archive exceeds the 1 GiB limit", "SSD-TOL-002 L'archive de l'outil dépasse la limite de 1 GiB"),
     ("SSDownload - Download Manager", "SSDownload - Gestionnaire de téléchargements"),
-    ("SSDownload - native Windows file/video/audio manager\n\nssdownload.exe                         Open the desktop\n  --background                          Start in the system tray\n  --data-dir DIR                        Separate user data folder\n  --add URL                             Add to the queue\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n  --request-json FILE                    Add from an AddRequest JSON file\n  --action-json FILE                     Run an action JSON file (e.g. a site crawl)\n  --inspect URL                          Print video/audio information as JSON\n  --status [--status-offset 0 --status-limit 100]   Paged status JSON\n  --diagnose [--diagnose-hours 24]      Event log summary JSON (site, code, outcome)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --set-settings FILE                    Save a Settings JSON file\n  --install-tools [--update-tools]       Install the verified media tools\n  --setup-tools                          Install missing media tools without starting the app\n  --browser-setup                        Open the browser setup\n  --remove-extension-policies            Remove the legacy browser extension policy\n  --register-host | --unregister-host    Native Messaging registration\n  --enable-autostart | --disable-autostart   Start at sign-in\n  --quit                                 Close the running app\n  --debug                                Developer mode (skips the wizard and the automatic tool install)\n  --version | --help\n\nDRM is not supported. Network and session limits depend on the site.\n", "SSDownload - gestionnaire natif de fichiers, vidéos et audio pour Windows\n\nssdownload.exe                         Ouvrir l'application de bureau\n  --background                          Démarrer dans la zone de notification\n  --data-dir DOSSIER                    Dossier de données utilisateur séparé\n  --add URL                             Ajouter à la file d'attente\n    --kind auto|file|video|audio\n    --output DOSSIER --name FICHIER\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id ID_UNIQUE\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OU_RFC3339\n  --request-json FICHIER                 Ajouter depuis un fichier JSON AddRequest\n  --action-json FICHIER                  Exécuter un fichier JSON d'action (par ex. une exploration de site)\n  --inspect URL                          Afficher les informations vidéo/audio en JSON\n  --status [--status-offset 0 --status-limit 100]   JSON de statut paginé\n  --diagnose [--diagnose-hours 24]      Résumé du journal des événements en JSON (site, code, résultat)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --set-settings FICHIER                 Enregistrer un fichier JSON de paramètres\n  --install-tools [--update-tools]       Installer les outils média vérifiés\n  --setup-tools                          Installer les outils média manquants sans démarrer l'application\n  --browser-setup                        Ouvrir la configuration du navigateur\n  --remove-extension-policies            Supprimer l'ancienne stratégie d'extension du navigateur\n  --register-host | --unregister-host    Enregistrement Native Messaging\n  --enable-autostart | --disable-autostart   Démarrer à l'ouverture de session\n  --quit                                 Fermer l'application en cours d'exécution\n  --debug                                Mode développeur (ignore l'assistant et l'installation automatique des outils)\n  --version | --help\n\nDRM non pris en charge. Les limites réseau et de session dépendent du site.\n"),
+    ("SSDownload - native Windows file/video/audio manager\n\nssdownload.exe                         Open the desktop\n  --background                          Start in the system tray\n  --data-dir DIR                        Separate user data folder\n  --add URL                             Add to the queue; repeat it, or list bare addresses, for several\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n    --wait                              Return when the downloads have ended\n  --request-json FILE                    Add from an AddRequest JSON file\n  --action-json FILE                     Run an action JSON file (e.g. a site crawl)\n  --inspect URL                          Print video/audio information as JSON\n  --status [--status-offset 0 --status-limit 100]   Paged status JSON\n  --diagnose [--diagnose-hours 24]      Event log summary JSON (site, code, outcome)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --get-settings                         Print the settings as JSON, without the passwords\n  --set-settings FILE                    Change the settings a JSON file names and keep the others\n  --install-tools [--update-tools]       Install the verified media tools\n  --setup-tools                          Install missing media tools without starting the app\n  --browser-setup                        Open the browser setup\n  --remove-extension-policies            Remove the legacy browser extension policy\n  --register-host | --unregister-host    Native Messaging registration\n  --enable-autostart | --disable-autostart   Start at sign-in\n  --quit                                 Close the running app\n  --debug                                Developer mode (skips the wizard and the automatic tool install)\n  --version | --help\n\nA FILE given as - is read from standard input.\nExit codes: 0 done, 1 failed, 2 refused by the app, 3 the app is not running,\n4 a download that --wait waited for did not complete.\n\nDRM is not supported. Network and session limits depend on the site.\n", "SSDownload - gestionnaire natif de fichiers, vidéos et audio pour Windows\n\nssdownload.exe                         Ouvrir l'application de bureau\n  --background                          Démarrer dans la zone de notification\n  --data-dir DOSSIER                    Dossier de données utilisateur séparé\n  --add URL                             Ajouter à la file d'attente ; répétez l'option ou listez les adresses pour en ajouter plusieurs\n    --kind auto|file|video|audio\n    --output DOSSIER --name FICHIER\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id ID_UNIQUE\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OU_RFC3339\n    --wait                              Rendre la main quand les téléchargements sont terminés\n  --request-json FICHIER                 Ajouter depuis un fichier JSON AddRequest\n  --action-json FICHIER                  Exécuter un fichier JSON d'action (par ex. une exploration de site)\n  --inspect URL                          Afficher les informations vidéo/audio en JSON\n  --status [--status-offset 0 --status-limit 100]   JSON de statut paginé\n  --diagnose [--diagnose-hours 24]      Résumé du journal des événements en JSON (site, code, résultat)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --get-settings                         Afficher les paramètres en JSON, sans les mots de passe\n  --set-settings FICHIER                 Modifier les paramètres nommés dans un fichier JSON et garder les autres\n  --install-tools [--update-tools]       Installer les outils média vérifiés\n  --setup-tools                          Installer les outils média manquants sans démarrer l'application\n  --browser-setup                        Ouvrir la configuration du navigateur\n  --remove-extension-policies            Supprimer l'ancienne stratégie d'extension du navigateur\n  --register-host | --unregister-host    Enregistrement Native Messaging\n  --enable-autostart | --disable-autostart   Démarrer à l'ouverture de session\n  --quit                                 Fermer l'application en cours d'exécution\n  --debug                                Mode développeur (ignore l'assistant et l'installation automatique des outils)\n  --version | --help\n\nUn FICHIER indiqué par - est lu depuis l'entrée standard.\nCodes de sortie : 0 terminé, 1 échec, 2 refusé par l'application, 3 l'application n'est pas lancée,\n4 un téléchargement attendu par --wait n'a pas abouti.\n\nDRM non pris en charge. Les limites réseau et de session dépendent du site.\n"),
     ("SSDownload adds the extension to Chrome and Edge itself. The next time you open the browser, click <b>Enable extension</b> on the <b>New extension added</b> notice.", "SSDownload ajoute lui-même l'extension à Chrome et Edge. À la prochaine ouverture du navigateur, cliquez sur <b>Activer l'extension</b> dans l'avis <b>Nouvelle extension ajoutée</b>."),
     ("SSDownload browser extension", "Extension de navigateur SSDownload"),
     ("SSDownload could not be started in the background", "SSDownload n'a pas pu être démarré en arrière-plan"),
     ("SSDownload error", "Erreur SSDownload"),
     ("SSDownload has registered the connection to Firefox. Add the add-on from Firefox Add-ons (addons.mozilla.org).", "SSDownload a enregistré la connexion avec Firefox. Ajoutez l’extension depuis Firefox Add-ons (addons.mozilla.org)."),
     ("SSDownload is running", "SSDownload est en cours d'exécution"),
+    ("SSDownload may be running as administrator; close it and start it without administrator rights.", "SSDownload s'exécute peut-être en tant qu'administrateur ; fermez-le et relancez-le sans droits d'administrateur."),
     ("SSDownload page markup", "Balisage de la page SSDownload"),
     ("SSDownload settings", "Paramètres de SSDownload"),
     ("SSDownload setup", "Configuration de SSDownload"),
-    ("SSDownload started but the local channel did not become ready.", "SSDownload a démarré mais le canal local n'a pas été établi."),
     ("SSDownload update", "Mise à jour de SSDownload"),
     ("SSDownload update error", "Erreur de mise à jour de SSDownload"),
     ("Safely extracting the verified LGPL archive", "Extraction sécurisée de l'archive LGPL vérifiée"),
     ("Safely extracting the verified archive", "Extraction sécurisée de l'archive vérifiée"),
     ("Save", "Enregistrer"),
     ("Save policy", "Enregistrer"),
+    ("Saving the downloads.", "Enregistrement des téléchargements."),
     ("Scan site links", "Analyser les liens du site"),
     ("Scan within limits", "Analyser dans les limites"),
     ("Schedule", "Planification"),
@@ -5344,6 +5362,7 @@ static FR: &[(&str, &str)] = &[
     ("The active tool manifest could not be replaced atomically", "Le manifeste d'outils actif n'a pas pu être remplacé de manière atomique"),
     ("The active-job limit for this server is reached.", "La limite de tâches actives pour ce serveur est atteinte."),
     ("The active-job or queue concurrency limit is reached.", "La limite de tâches actives ou de concurrence de la file d'attente est atteinte."),
+    ("The address could not be copied to the clipboard.", "L'adresse n'a pas pu être copiée dans le presse-papiers."),
     ("The address is invalid or unsupported", "L'adresse est invalide ou non prise en charge"),
     ("The alert window class could not be registered", "La classe de la fenêtre d'alerte n'a pas pu être enregistrée"),
     ("The analysis has no resolution information.", "L'analyse ne contient aucune information de résolution."),
@@ -5471,7 +5490,6 @@ static FR: &[(&str, &str)] = &[
     ("The downloaded installer is not a valid Windows installer package.", "Le programme d'installation téléchargé n'est pas un paquet d'installation Windows valide."),
     ("The downloaded installer's SHA-256 does not match", "Le SHA-256 du programme d'installation téléchargé ne correspond pas"),
     ("The downloaded stream has no readable audio", "Le flux téléchargé ne contient pas d'audio lisible"),
-    ("The dropped text files exceed the combined 1 MiB limit.", "Les fichiers texte déposés dépassent la limite combinée de 1 MiB."),
     ("The embedded public key is invalid", "La clé publique intégrée est invalide"),
     ("The embedded public key is not 32 bytes", "La clé publique intégrée ne fait pas 32 octets"),
     ("The embedded public key is not an Ed25519 key", "La clé publique intégrée n'est pas une clé Ed25519"),
@@ -5780,6 +5798,7 @@ static FR: &[(&str, &str)] = &[
     ("The session cookie's store scope is invalid", "La portée de magasin du cookie de session est invalide"),
     ("The session cookies exceed the limit", "Les cookies de session dépassent la limite"),
     ("The session headers are too large", "Les en-têtes de session sont trop volumineux"),
+    ("The settings JSON file could not be read", "Impossible de lire le fichier JSON de paramètres"),
     ("The settings could not be encoded", "Les paramètres n'ont pas pu être encodés"),
     ("The shutdown countdown cannot exceed one hour.", "Le compte à rebours d'arrêt ne peut pas dépasser une heure."),
     ("The shutdown request was sent to Windows.", "La demande d'arrêt a été envoyée à Windows."),
@@ -5794,6 +5813,7 @@ static FR: &[(&str, &str)] = &[
     ("The site host name is missing", "Le nom d'hôte du site est manquant"),
     ("The site login user name cannot be empty or contain ':'.", "Le nom d'utilisateur de connexion au site ne peut pas être vide ni contenir « : »."),
     ("The site reported bot protection or an access block (403)", "Le site a signalé une protection anti-robot ou un blocage d'accès (403)"),
+    ("The site scan was stopped.", "L'analyse du site a été arrêtée."),
     ("The site scan worker exited; the operation was not counted as complete.", "Le processus d'analyse du site s'est arrêté ; l'opération n'a pas été comptée comme terminée."),
     ("The site-crawl session changed or expired.", "La session d'exploration de site a changé ou expiré."),
     ("The source URL is not valid", "L'URL source n'est pas valide"),
@@ -6174,6 +6194,7 @@ static DE: &[(&str, &str)] = &[
     ("Add only the selected candidates", "Nur gewählte Kandidaten hinzufügen"),
     ("Add subtitle", "Untertitel hinzufügen"),
     ("Add the clipboard's link from anywhere with Ctrl+Shift+D", "Link aus der Zwischenablage von überall mit Ctrl+Shift+D hinzufügen"),
+    ("Add the clipboard's link with Ctrl+Shift+D (another program uses the key now)", "Zwischenablage-Link mit Ctrl+Shift+D hinzufügen (von anderem Programm belegt)"),
     ("Address copied to the clipboard.", "Adresse in die Zwischenablage kopiert."),
     ("Advanced", "Erweitert"),
     ("Advanced - queues, rules, crawler, sync, logs", "Erweitert - Warteschlangen, Regeln, Crawler, Sync, Protokolle"),
@@ -6186,6 +6207,7 @@ static DE: &[(&str, &str)] = &[
     ("An event batch must contain 1–50 events", "Ein Ereignisstapel muss 1–50 Ereignisse enthalten"),
     ("An explicit restart is required for a cancelled transfer", "Für eine abgebrochene Übertragung ist ein ausdrücklicher Neustart erforderlich"),
     ("An update check is already running.", "Die Update-Prüfung läuft bereits."),
+    ("Another program uses Ctrl+Shift+D, so it does not add the clipboard's link.", "Ein anderes Programm verwendet Ctrl+Shift+D, daher wird der Link aus der Zwischenablage damit nicht hinzugefügt."),
     ("App and extension bridge protocol or capability versions differ", "Bridge-Protokoll oder Funktionsversion von App und Erweiterung weichen voneinander ab"),
     ("Apply", "Übernehmen"),
     ("Archives", "Archive"),
@@ -6292,7 +6314,7 @@ static DE: &[(&str, &str)] = &[
     ("Create a diagnostic package", "Diagnosepaket erstellen"),
     ("Create a diagnostic package and report this error", "Diagnosepaket erstellen und diesen Fehler melden"),
     ("Credentials in HTTP addresses are not supported; use the authorization header", "Anmeldedaten in HTTP-Adressen werden nicht unterstützt; verwenden Sie den Autorisierungs-Header"),
-    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom\nCtrl+Shift+D  Add the clipboard link from anywhere", "Ctrl+N  Neuer Download\nCtrl+Shift+N  Video herunterladen\nCtrl+V  URLs aus der Zwischenablage hinzufügen\nCtrl+F  Suchen\nCtrl+A  Alle auswählen\nDelete  Ausgewählte entfernen\nF5  Aktualisieren\nEnter  Datei öffnen\nSpace  Pausieren / fortsetzen\nAlt+Home / Alt+End  Ganz nach oben / unten verschieben\nCtrl+Shift+D  Link aus der Zwischenablage von überall hinzufügen"),
+    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+C  Copy address\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF2  Rename\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom", "Ctrl+N  Neuer Download\nCtrl+Shift+N  Video herunterladen\nCtrl+V  URLs aus der Zwischenablage hinzufügen\nCtrl+C  Adresse kopieren\nCtrl+F  Suchen\nCtrl+A  Alle auswählen\nDelete  Ausgewählte entfernen\nF2  Umbenennen\nF5  Aktualisieren\nEnter  Datei öffnen\nSpace  Pausieren / fortsetzen\nAlt+Home / Alt+End  Ganz nach oben / unten verschieben"),
     ("Custom...", "Benutzerdefiniert..."),
     ("DRM-protected content is not supported.", "DRM-geschützte Inhalte werden nicht unterstützt."),
     ("Dark", "Dunkel"),
@@ -6627,7 +6649,7 @@ static DE: &[(&str, &str)] = &[
     ("Playlist items must look like 1-10,15.", "Playlist-Elemente müssen im Format 1-10,15 angegeben werden."),
     ("Preparing resolutions...", "Auflösungen werden vorbereitet..."),
     ("Preparing the download...", "Download wird vorbereitet..."),
-    ("Press Ctrl+N for a new download or drop a link on the window. Even in the background, Ctrl+Shift+D adds the clipboard's link. In the browser, the SSDownload button over a video lets you pick the quality.", "Drücken Sie Ctrl+N für einen neuen Download oder ziehen Sie einen Link auf das Fenster. Auch im Hintergrund fügt Ctrl+Shift+D den Link aus der Zwischenablage hinzu. Im Browser können Sie über die SSDownload-Schaltfläche auf einem Video die Qualität auswählen."),
+    ("Press Ctrl+N for a new download or drop a link on the window. In the browser, the SSDownload button over a video lets you pick the quality.", "Drücken Sie Ctrl+N für einen neuen Download oder ziehen Sie einen Link auf das Fenster. Im Browser können Sie über die SSDownload-Schaltfläche auf einem Video die Qualität auswählen."),
     ("Press Ctrl+N for a new download.", "Drücken Sie Ctrl+N für einen neuen Download."),
     ("Priority", "Priorität"),
     ("Priority:", "Priorität:"),
@@ -6713,23 +6735,24 @@ static DE: &[(&str, &str)] = &[
     ("SOCKS5 authentication was rejected", "SOCKS5-Authentifizierung wurde abgelehnt"),
     ("SSD-TOL-002 The tool archive exceeds the 1 GiB limit", "SSD-TOL-002 Das Werkzeugarchiv überschreitet das Limit von 1 GiB"),
     ("SSDownload - Download Manager", "SSDownload - Download-Manager"),
-    ("SSDownload - native Windows file/video/audio manager\n\nssdownload.exe                         Open the desktop\n  --background                          Start in the system tray\n  --data-dir DIR                        Separate user data folder\n  --add URL                             Add to the queue\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n  --request-json FILE                    Add from an AddRequest JSON file\n  --action-json FILE                     Run an action JSON file (e.g. a site crawl)\n  --inspect URL                          Print video/audio information as JSON\n  --status [--status-offset 0 --status-limit 100]   Paged status JSON\n  --diagnose [--diagnose-hours 24]      Event log summary JSON (site, code, outcome)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --set-settings FILE                    Save a Settings JSON file\n  --install-tools [--update-tools]       Install the verified media tools\n  --setup-tools                          Install missing media tools without starting the app\n  --browser-setup                        Open the browser setup\n  --remove-extension-policies            Remove the legacy browser extension policy\n  --register-host | --unregister-host    Native Messaging registration\n  --enable-autostart | --disable-autostart   Start at sign-in\n  --quit                                 Close the running app\n  --debug                                Developer mode (skips the wizard and the automatic tool install)\n  --version | --help\n\nDRM is not supported. Network and session limits depend on the site.\n", "SSDownload - nativer Windows-Datei-, Video- und Audio-Manager\n\nssdownload.exe                         Desktop öffnen\n  --background                          Im Infobereich starten\n  --data-dir ORDNER                     Separater Benutzerdatenordner\n  --add URL                             Zur Warteschlange hinzufügen\n    --kind auto|file|video|audio\n    --output ORDNER --name DATEI\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id EINDEUTIGE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle SPRACHE --playlist --referer URL --start-at UNIX_ODER_RFC3339\n  --request-json DATEI                   Aus einer AddRequest-JSON-Datei hinzufügen\n  --action-json DATEI                    Eine Aktions-JSON-Datei ausführen (z. B. einen Website-Crawl)\n  --inspect URL                          Video- und Audioinformationen als JSON ausgeben\n  --status [--status-offset 0 --status-limit 100]   Seitenweises Status-JSON\n  --diagnose [--diagnose-hours 24]      Zusammenfassung des Ereignisprotokolls als JSON (Website, Code, Ergebnis)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --set-settings DATEI                   Eine Einstellungs-JSON-Datei speichern\n  --install-tools [--update-tools]       Die geprüften Medienwerkzeuge installieren\n  --setup-tools                          Fehlende Medienwerkzeuge installieren, ohne die App zu starten\n  --browser-setup                        Browser-Einrichtung öffnen\n  --remove-extension-policies            Die alte Browser-Erweiterungsrichtlinie entfernen\n  --register-host | --unregister-host    Native-Messaging-Registrierung\n  --enable-autostart | --disable-autostart   Start bei der Anmeldung\n  --quit                                 Die laufende App beenden\n  --debug                                Entwicklermodus (überspringt den Assistenten und die automatische Werkzeuginstallation)\n  --version | --help\n\nDRM wird nicht unterstützt. Netzwerk- und Sitzungsgrenzen hängen von der Website ab.\n"),
+    ("SSDownload - native Windows file/video/audio manager\n\nssdownload.exe                         Open the desktop\n  --background                          Start in the system tray\n  --data-dir DIR                        Separate user data folder\n  --add URL                             Add to the queue; repeat it, or list bare addresses, for several\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n    --wait                              Return when the downloads have ended\n  --request-json FILE                    Add from an AddRequest JSON file\n  --action-json FILE                     Run an action JSON file (e.g. a site crawl)\n  --inspect URL                          Print video/audio information as JSON\n  --status [--status-offset 0 --status-limit 100]   Paged status JSON\n  --diagnose [--diagnose-hours 24]      Event log summary JSON (site, code, outcome)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --get-settings                         Print the settings as JSON, without the passwords\n  --set-settings FILE                    Change the settings a JSON file names and keep the others\n  --install-tools [--update-tools]       Install the verified media tools\n  --setup-tools                          Install missing media tools without starting the app\n  --browser-setup                        Open the browser setup\n  --remove-extension-policies            Remove the legacy browser extension policy\n  --register-host | --unregister-host    Native Messaging registration\n  --enable-autostart | --disable-autostart   Start at sign-in\n  --quit                                 Close the running app\n  --debug                                Developer mode (skips the wizard and the automatic tool install)\n  --version | --help\n\nA FILE given as - is read from standard input.\nExit codes: 0 done, 1 failed, 2 refused by the app, 3 the app is not running,\n4 a download that --wait waited for did not complete.\n\nDRM is not supported. Network and session limits depend on the site.\n", "SSDownload - nativer Windows-Datei-, Video- und Audio-Manager\n\nssdownload.exe                         Desktop öffnen\n  --background                          Im Infobereich starten\n  --data-dir ORDNER                     Separater Benutzerdatenordner\n  --add URL                             Zur Warteschlange hinzufügen; für mehrere die Option wiederholen oder die Adressen auflisten\n    --kind auto|file|video|audio\n    --output ORDNER --name DATEI\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id EINDEUTIGE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle SPRACHE --playlist --referer URL --start-at UNIX_ODER_RFC3339\n    --wait                              Zurückkehren, wenn die Downloads beendet sind\n  --request-json DATEI                   Aus einer AddRequest-JSON-Datei hinzufügen\n  --action-json DATEI                    Eine Aktions-JSON-Datei ausführen (z. B. einen Website-Crawl)\n  --inspect URL                          Video- und Audioinformationen als JSON ausgeben\n  --status [--status-offset 0 --status-limit 100]   Seitenweises Status-JSON\n  --diagnose [--diagnose-hours 24]      Zusammenfassung des Ereignisprotokolls als JSON (Website, Code, Ergebnis)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --get-settings                         Die Einstellungen als JSON ausgeben, ohne die Passwörter\n  --set-settings DATEI                   Die in einer JSON-Datei genannten Einstellungen ändern und die übrigen behalten\n  --install-tools [--update-tools]       Die geprüften Medienwerkzeuge installieren\n  --setup-tools                          Fehlende Medienwerkzeuge installieren, ohne die App zu starten\n  --browser-setup                        Browser-Einrichtung öffnen\n  --remove-extension-policies            Die alte Browser-Erweiterungsrichtlinie entfernen\n  --register-host | --unregister-host    Native-Messaging-Registrierung\n  --enable-autostart | --disable-autostart   Start bei der Anmeldung\n  --quit                                 Die laufende App beenden\n  --debug                                Entwicklermodus (überspringt den Assistenten und die automatische Werkzeuginstallation)\n  --version | --help\n\nEine als - angegebene DATEI wird von der Standardeingabe gelesen.\nExitcodes: 0 erledigt, 1 fehlgeschlagen, 2 von der App abgelehnt, 3 die App läuft nicht,\n4 ein Download, auf den --wait gewartet hat, wurde nicht abgeschlossen.\n\nDRM wird nicht unterstützt. Netzwerk- und Sitzungsgrenzen hängen von der Website ab.\n"),
     ("SSDownload adds the extension to Chrome and Edge itself. The next time you open the browser, click <b>Enable extension</b> on the <b>New extension added</b> notice.", "SSDownload fügt die Erweiterung selbst zu Chrome und Edge hinzu. Klicken Sie beim nächsten Öffnen des Browsers im Hinweis <b>Neue Erweiterung hinzugefügt</b> auf <b>Erweiterung aktivieren</b>."),
     ("SSDownload browser extension", "SSDownload-Browsererweiterung"),
     ("SSDownload could not be started in the background", "SSDownload konnte nicht im Hintergrund gestartet werden"),
     ("SSDownload error", "SSDownload-Fehler"),
     ("SSDownload has registered the connection to Firefox. Add the add-on from Firefox Add-ons (addons.mozilla.org).", "SSDownload hat die Verbindung zu Firefox registriert. Fügen Sie das Add-on über Firefox Add-ons (addons.mozilla.org) hinzu."),
     ("SSDownload is running", "SSDownload läuft"),
+    ("SSDownload may be running as administrator; close it and start it without administrator rights.", "SSDownload läuft möglicherweise als Administrator; schließen Sie es und starten Sie es ohne Administratorrechte."),
     ("SSDownload page markup", "Seiten-Markup von SSDownload"),
     ("SSDownload settings", "SSDownload-Einstellungen"),
     ("SSDownload setup", "SSDownload-Einrichtung"),
-    ("SSDownload started but the local channel did not become ready.", "SSDownload wurde gestartet, der lokale Kanal ist aber nicht bereit."),
     ("SSDownload update", "SSDownload-Update"),
     ("SSDownload update error", "SSDownload-Update-Fehler"),
     ("Safely extracting the verified LGPL archive", "Das geprüfte LGPL-Archiv wird sicher entpackt"),
     ("Safely extracting the verified archive", "Das geprüfte Archiv wird sicher entpackt"),
     ("Save", "Speichern"),
     ("Save policy", "Richtlinie speichern"),
+    ("Saving the downloads.", "Die Downloads werden gespeichert."),
     ("Scan site links", "Website-Links durchsuchen"),
     ("Scan within limits", "Im Limit durchsuchen"),
     ("Schedule", "Zeitplan"),
@@ -6860,6 +6883,7 @@ static DE: &[(&str, &str)] = &[
     ("The active tool manifest could not be replaced atomically", "Das aktive Werkzeugmanifest konnte nicht atomar ersetzt werden"),
     ("The active-job limit for this server is reached.", "Das Limit aktiver Aufträge für diesen Server ist erreicht."),
     ("The active-job or queue concurrency limit is reached.", "Das Limit für aktive Aufträge oder die Gleichzeitigkeit der Warteschlange ist erreicht."),
+    ("The address could not be copied to the clipboard.", "Die Adresse konnte nicht in die Zwischenablage kopiert werden."),
     ("The address is invalid or unsupported", "Die Adresse ist ungültig oder wird nicht unterstützt"),
     ("The alert window class could not be registered", "Die Fensterklasse für Hinweise konnte nicht registriert werden"),
     ("The analysis has no resolution information.", "Die Analyse enthält keine Auflösungsinformationen."),
@@ -6987,7 +7011,6 @@ static DE: &[(&str, &str)] = &[
     ("The downloaded installer is not a valid Windows installer package.", "Die heruntergeladene Installationsdatei ist kein gültiges Windows-Installationspaket."),
     ("The downloaded installer's SHA-256 does not match", "Die SHA-256-Prüfsumme der heruntergeladenen Installationsdatei stimmt nicht überein"),
     ("The downloaded stream has no readable audio", "Der heruntergeladene Stream enthält kein lesbares Audio"),
-    ("The dropped text files exceed the combined 1 MiB limit.", "Die abgelegten Textdateien überschreiten das gemeinsame Limit von 1 MiB."),
     ("The embedded public key is invalid", "Der eingebettete öffentliche Schlüssel ist ungültig"),
     ("The embedded public key is not 32 bytes", "Der eingebettete öffentliche Schlüssel ist nicht 32 Byte lang"),
     ("The embedded public key is not an Ed25519 key", "Der eingebettete öffentliche Schlüssel ist kein Ed25519-Schlüssel"),
@@ -7296,6 +7319,7 @@ static DE: &[(&str, &str)] = &[
     ("The session cookie's store scope is invalid", "Der Speicherbereich des Sitzungscookies ist ungültig"),
     ("The session cookies exceed the limit", "Die Sitzungscookies überschreiten das Limit"),
     ("The session headers are too large", "Die Sitzungs-Header sind zu groß"),
+    ("The settings JSON file could not be read", "Die Einstellungs-JSON-Datei konnte nicht gelesen werden"),
     ("The settings could not be encoded", "Die Einstellungen konnten nicht kodiert werden"),
     ("The shutdown countdown cannot exceed one hour.", "Der Countdown zum Herunterfahren darf eine Stunde nicht überschreiten."),
     ("The shutdown request was sent to Windows.", "Die Anforderung zum Herunterfahren wurde an Windows gesendet."),
@@ -7310,6 +7334,7 @@ static DE: &[(&str, &str)] = &[
     ("The site host name is missing", "Der Website-Hostname fehlt"),
     ("The site login user name cannot be empty or contain ':'.", "Der Benutzername der Website-Anmeldung darf nicht leer sein oder „:“ enthalten."),
     ("The site reported bot protection or an access block (403)", "Die Website hat einen Bot-Schutz oder eine Zugriffssperre gemeldet (403)"),
+    ("The site scan was stopped.", "Der Website-Scan wurde gestoppt."),
     ("The site scan worker exited; the operation was not counted as complete.", "Der Worker für den Website-Scan wurde beendet; der Vorgang wurde nicht als abgeschlossen gezählt."),
     ("The site-crawl session changed or expired.", "Die Website-Crawl-Sitzung hat sich geändert oder ist abgelaufen."),
     ("The source URL is not valid", "Die Quell-URL ist nicht gültig"),
@@ -7690,6 +7715,7 @@ static ID: &[(&str, &str)] = &[
     ("Add only the selected candidates", "Tambahkan hanya kandidat yang dipilih"),
     ("Add subtitle", "Tambah subjudul"),
     ("Add the clipboard's link from anywhere with Ctrl+Shift+D", "Tambahkan tautan papan klip dari mana saja dengan Ctrl+Shift+D"),
+    ("Add the clipboard's link with Ctrl+Shift+D (another program uses the key now)", "Tambahkan tautan dari papan klip dengan Ctrl+Shift+D (sedang dipakai program lain)"),
     ("Address copied to the clipboard.", "Alamat disalin ke papan klip."),
     ("Advanced", "Lanjutan"),
     ("Advanced - queues, rules, crawler, sync, logs", "Lanjutan - antrean, aturan, crawler, sinkronisasi, log"),
@@ -7702,6 +7728,7 @@ static ID: &[(&str, &str)] = &[
     ("An event batch must contain 1–50 events", "Batch peristiwa harus berisi 1–50 peristiwa"),
     ("An explicit restart is required for a cancelled transfer", "Perlu mulai ulang secara eksplisit untuk transfer yang dibatalkan"),
     ("An update check is already running.", "Pemeriksaan pembaruan sudah berjalan."),
+    ("Another program uses Ctrl+Shift+D, so it does not add the clipboard's link.", "Program lain memakai Ctrl+Shift+D, jadi tautan dari papan klip tidak ditambahkan."),
     ("App and extension bridge protocol or capability versions differ", "Protokol atau versi kemampuan jembatan aplikasi dan ekstensi berbeda"),
     ("Apply", "Terapkan"),
     ("Archives", "Arsip"),
@@ -7808,7 +7835,7 @@ static ID: &[(&str, &str)] = &[
     ("Create a diagnostic package", "Buat paket diagnostik"),
     ("Create a diagnostic package and report this error", "Buat paket diagnostik dan laporkan kesalahan ini"),
     ("Credentials in HTTP addresses are not supported; use the authorization header", "Kredensial dalam alamat HTTP tidak didukung; gunakan header otorisasi"),
-    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom\nCtrl+Shift+D  Add the clipboard link from anywhere", "Ctrl+N  Unduhan baru\nCtrl+Shift+N  Unduh video\nCtrl+V  Tambahkan URL dari papan klip\nCtrl+F  Cari\nCtrl+A  Pilih semua\nDelete  Hapus yang dipilih\nF5  Segarkan\nEnter  Buka file\nSpace  Jeda / lanjutkan\nAlt+Home / Alt+End  Pindah ke atas / bawah\nCtrl+Shift+D  Tambahkan tautan papan klip dari mana saja"),
+    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+C  Copy address\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF2  Rename\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom", "Ctrl+N  Unduhan baru\nCtrl+Shift+N  Unduh video\nCtrl+V  Tambahkan URL dari papan klip\nCtrl+C  Salin alamat\nCtrl+F  Cari\nCtrl+A  Pilih semua\nDelete  Hapus yang dipilih\nF2  Ganti nama\nF5  Segarkan\nEnter  Buka file\nSpace  Jeda / lanjutkan\nAlt+Home / Alt+End  Pindah ke atas / bawah"),
     ("Custom...", "Kustom..."),
     ("DRM-protected content is not supported.", "Konten yang dilindungi DRM tidak didukung."),
     ("Dark", "Gelap"),
@@ -8143,7 +8170,7 @@ static ID: &[(&str, &str)] = &[
     ("Playlist items must look like 1-10,15.", "Item daftar putar harus berbentuk seperti 1-10,15."),
     ("Preparing resolutions...", "Menyiapkan resolusi..."),
     ("Preparing the download...", "Menyiapkan unduhan..."),
-    ("Press Ctrl+N for a new download or drop a link on the window. Even in the background, Ctrl+Shift+D adds the clipboard's link. In the browser, the SSDownload button over a video lets you pick the quality.", "Tekan Ctrl+N untuk unduhan baru atau lepaskan tautan ke jendela. Bahkan saat berjalan di latar belakang, Ctrl+Shift+D menambahkan tautan dari papan klip. Di browser, tombol SSDownload di atas video memungkinkan Anda memilih kualitas."),
+    ("Press Ctrl+N for a new download or drop a link on the window. In the browser, the SSDownload button over a video lets you pick the quality.", "Tekan Ctrl+N untuk unduhan baru atau lepaskan tautan ke jendela. Di browser, tombol SSDownload di atas video memungkinkan Anda memilih kualitas."),
     ("Press Ctrl+N for a new download.", "Tekan Ctrl+N untuk unduhan baru."),
     ("Priority", "Prioritas"),
     ("Priority:", "Prioritas:"),
@@ -8229,23 +8256,24 @@ static ID: &[(&str, &str)] = &[
     ("SOCKS5 authentication was rejected", "Autentikasi SOCKS5 ditolak"),
     ("SSD-TOL-002 The tool archive exceeds the 1 GiB limit", "SSD-TOL-002 Arsip alat melebihi batas 1 GiB"),
     ("SSDownload - Download Manager", "SSDownload - Pengelola Unduhan"),
-    ("SSDownload - native Windows file/video/audio manager\n\nssdownload.exe                         Open the desktop\n  --background                          Start in the system tray\n  --data-dir DIR                        Separate user data folder\n  --add URL                             Add to the queue\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n  --request-json FILE                    Add from an AddRequest JSON file\n  --action-json FILE                     Run an action JSON file (e.g. a site crawl)\n  --inspect URL                          Print video/audio information as JSON\n  --status [--status-offset 0 --status-limit 100]   Paged status JSON\n  --diagnose [--diagnose-hours 24]      Event log summary JSON (site, code, outcome)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --set-settings FILE                    Save a Settings JSON file\n  --install-tools [--update-tools]       Install the verified media tools\n  --setup-tools                          Install missing media tools without starting the app\n  --browser-setup                        Open the browser setup\n  --remove-extension-policies            Remove the legacy browser extension policy\n  --register-host | --unregister-host    Native Messaging registration\n  --enable-autostart | --disable-autostart   Start at sign-in\n  --quit                                 Close the running app\n  --debug                                Developer mode (skips the wizard and the automatic tool install)\n  --version | --help\n\nDRM is not supported. Network and session limits depend on the site.\n", "SSDownload - pengelola file/video/audio asli Windows\n\nssdownload.exe                         Buka desktop\n  --background                          Mulai di baki sistem\n  --data-dir DIR                        Folder data pengguna terpisah\n  --add URL                             Tambahkan ke antrean\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n  --request-json FILE                    Tambahkan dari file JSON AddRequest\n  --action-json FILE                     Jalankan file JSON tindakan (mis. crawl situs)\n  --inspect URL                          Cetak informasi video/audio sebagai JSON\n  --status [--status-offset 0 --status-limit 100]   JSON status berhalaman\n  --diagnose [--diagnose-hours 24]      Ringkasan log peristiwa JSON (situs, kode, hasil)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --set-settings FILE                    Simpan file JSON pengaturan\n  --install-tools [--update-tools]       Pasang alat media terverifikasi\n  --setup-tools                          Pasang alat media yang hilang tanpa memulai aplikasi\n  --browser-setup                        Buka penyiapan browser\n  --remove-extension-policies            Hapus kebijakan ekstensi browser lama\n  --register-host | --unregister-host    Pendaftaran Native Messaging\n  --enable-autostart | --disable-autostart   Mulai saat masuk\n  --quit                                 Tutup aplikasi yang berjalan\n  --debug                                Mode pengembang (melewati wizard dan pemasangan alat otomatis)\n  --version | --help\n\nDRM tidak didukung. Batas jaringan dan sesi bergantung pada situs.\n"),
+    ("SSDownload - native Windows file/video/audio manager\n\nssdownload.exe                         Open the desktop\n  --background                          Start in the system tray\n  --data-dir DIR                        Separate user data folder\n  --add URL                             Add to the queue; repeat it, or list bare addresses, for several\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n    --wait                              Return when the downloads have ended\n  --request-json FILE                    Add from an AddRequest JSON file\n  --action-json FILE                     Run an action JSON file (e.g. a site crawl)\n  --inspect URL                          Print video/audio information as JSON\n  --status [--status-offset 0 --status-limit 100]   Paged status JSON\n  --diagnose [--diagnose-hours 24]      Event log summary JSON (site, code, outcome)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --get-settings                         Print the settings as JSON, without the passwords\n  --set-settings FILE                    Change the settings a JSON file names and keep the others\n  --install-tools [--update-tools]       Install the verified media tools\n  --setup-tools                          Install missing media tools without starting the app\n  --browser-setup                        Open the browser setup\n  --remove-extension-policies            Remove the legacy browser extension policy\n  --register-host | --unregister-host    Native Messaging registration\n  --enable-autostart | --disable-autostart   Start at sign-in\n  --quit                                 Close the running app\n  --debug                                Developer mode (skips the wizard and the automatic tool install)\n  --version | --help\n\nA FILE given as - is read from standard input.\nExit codes: 0 done, 1 failed, 2 refused by the app, 3 the app is not running,\n4 a download that --wait waited for did not complete.\n\nDRM is not supported. Network and session limits depend on the site.\n", "SSDownload - pengelola file/video/audio asli Windows\n\nssdownload.exe                         Buka desktop\n  --background                          Mulai di baki sistem\n  --data-dir DIR                        Folder data pengguna terpisah\n  --add URL                             Tambahkan ke antrean; ulangi opsi atau tulis beberapa alamat untuk menambahkan beberapa\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n    --wait                              Kembali setelah semua unduhan berakhir\n  --request-json FILE                    Tambahkan dari file JSON AddRequest\n  --action-json FILE                     Jalankan file JSON tindakan (mis. crawl situs)\n  --inspect URL                          Cetak informasi video/audio sebagai JSON\n  --status [--status-offset 0 --status-limit 100]   JSON status berhalaman\n  --diagnose [--diagnose-hours 24]      Ringkasan log peristiwa JSON (situs, kode, hasil)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --get-settings                         Tampilkan pengaturan sebagai JSON, tanpa kata sandi\n  --set-settings FILE                    Ubah pengaturan yang disebut dalam file JSON dan pertahankan yang lain\n  --install-tools [--update-tools]       Pasang alat media terverifikasi\n  --setup-tools                          Pasang alat media yang hilang tanpa memulai aplikasi\n  --browser-setup                        Buka penyiapan browser\n  --remove-extension-policies            Hapus kebijakan ekstensi browser lama\n  --register-host | --unregister-host    Pendaftaran Native Messaging\n  --enable-autostart | --disable-autostart   Mulai saat masuk\n  --quit                                 Tutup aplikasi yang berjalan\n  --debug                                Mode pengembang (melewati wizard dan pemasangan alat otomatis)\n  --version | --help\n\nFILE yang ditulis sebagai - dibaca dari masukan standar.\nKode keluar: 0 selesai, 1 gagal, 2 ditolak aplikasi, 3 aplikasi tidak berjalan,\n4 unduhan yang ditunggu --wait tidak selesai.\n\nDRM tidak didukung. Batas jaringan dan sesi bergantung pada situs.\n"),
     ("SSDownload adds the extension to Chrome and Edge itself. The next time you open the browser, click <b>Enable extension</b> on the <b>New extension added</b> notice.", "SSDownload menambahkan ekstensi ke Chrome dan Edge sendiri. Saat Anda membuka browser berikutnya, klik <b>Aktifkan ekstensi</b> pada pemberitahuan <b>Ekstensi baru ditambahkan</b>."),
     ("SSDownload browser extension", "Ekstensi browser SSDownload"),
     ("SSDownload could not be started in the background", "SSDownload tidak dapat dimulai di latar belakang"),
     ("SSDownload error", "Kesalahan SSDownload"),
     ("SSDownload has registered the connection to Firefox. Add the add-on from Firefox Add-ons (addons.mozilla.org).", "SSDownload telah mendaftarkan koneksi ke Firefox. Tambahkan add-on dari Firefox Add-ons (addons.mozilla.org)."),
     ("SSDownload is running", "SSDownload sedang berjalan"),
+    ("SSDownload may be running as administrator; close it and start it without administrator rights.", "SSDownload mungkin berjalan sebagai administrator; tutup lalu jalankan tanpa hak administrator."),
     ("SSDownload page markup", "Markup halaman SSDownload"),
     ("SSDownload settings", "Pengaturan SSDownload"),
     ("SSDownload setup", "Penyiapan SSDownload"),
-    ("SSDownload started but the local channel did not become ready.", "SSDownload dimulai tetapi saluran lokal tidak menjadi siap."),
     ("SSDownload update", "Pembaruan SSDownload"),
     ("SSDownload update error", "Kesalahan pembaruan SSDownload"),
     ("Safely extracting the verified LGPL archive", "Mengekstrak arsip LGPL terverifikasi dengan aman"),
     ("Safely extracting the verified archive", "Mengekstrak arsip terverifikasi dengan aman"),
     ("Save", "Simpan"),
     ("Save policy", "Simpan"),
+    ("Saving the downloads.", "Menyimpan unduhan."),
     ("Scan site links", "Pindai tautan situs"),
     ("Scan within limits", "Pindai dalam batas"),
     ("Schedule", "Jadwal"),
@@ -8376,6 +8404,7 @@ static ID: &[(&str, &str)] = &[
     ("The active tool manifest could not be replaced atomically", "Manifest alat aktif tidak dapat diganti secara atomik"),
     ("The active-job limit for this server is reached.", "Batas tugas aktif untuk server ini tercapai."),
     ("The active-job or queue concurrency limit is reached.", "Batas tugas aktif atau konkurensi antrean tercapai."),
+    ("The address could not be copied to the clipboard.", "Alamat tidak dapat disalin ke papan klip."),
     ("The address is invalid or unsupported", "Alamat tidak valid atau tidak didukung"),
     ("The alert window class could not be registered", "Kelas jendela peringatan tidak dapat didaftarkan"),
     ("The analysis has no resolution information.", "Analisis tidak memiliki informasi resolusi."),
@@ -8503,7 +8532,6 @@ static ID: &[(&str, &str)] = &[
     ("The downloaded installer is not a valid Windows installer package.", "Penginstal yang diunduh bukan paket penginstal Windows yang valid."),
     ("The downloaded installer's SHA-256 does not match", "SHA-256 penginstal yang diunduh tidak cocok"),
     ("The downloaded stream has no readable audio", "Aliran yang diunduh tidak memiliki audio yang dapat dibaca"),
-    ("The dropped text files exceed the combined 1 MiB limit.", "File teks yang dilepas melebihi batas gabungan 1 MiB."),
     ("The embedded public key is invalid", "Kunci publik tertanam tidak valid"),
     ("The embedded public key is not 32 bytes", "Kunci publik tertanam bukan 32 byte"),
     ("The embedded public key is not an Ed25519 key", "Kunci publik tertanam bukan kunci Ed25519"),
@@ -8812,6 +8840,7 @@ static ID: &[(&str, &str)] = &[
     ("The session cookie's store scope is invalid", "Cakupan penyimpanan cookie sesi tidak valid"),
     ("The session cookies exceed the limit", "Cookie sesi melebihi batas"),
     ("The session headers are too large", "Header sesi terlalu besar"),
+    ("The settings JSON file could not be read", "File JSON pengaturan tidak dapat dibaca"),
     ("The settings could not be encoded", "Pengaturan tidak dapat dikodekan"),
     ("The shutdown countdown cannot exceed one hour.", "Hitung mundur mematikan tidak boleh melebihi satu jam."),
     ("The shutdown request was sent to Windows.", "Permintaan mematikan dikirim ke Windows."),
@@ -8826,6 +8855,7 @@ static ID: &[(&str, &str)] = &[
     ("The site host name is missing", "Nama host situs tidak ada"),
     ("The site login user name cannot be empty or contain ':'.", "Nama pengguna login situs tidak boleh kosong atau berisi \":\"."),
     ("The site reported bot protection or an access block (403)", "Situs melaporkan perlindungan bot atau blokir akses (403)"),
+    ("The site scan was stopped.", "Pemindaian situs dihentikan."),
     ("The site scan worker exited; the operation was not counted as complete.", "Worker pemindaian situs keluar; operasi tidak dihitung sebagai selesai."),
     ("The site-crawl session changed or expired.", "Sesi crawl situs berubah atau kedaluwarsa."),
     ("The source URL is not valid", "URL sumber tidak valid"),
@@ -9206,6 +9236,7 @@ static RO: &[(&str, &str)] = &[
     ("Add only the selected candidates", "Adăugați doar candidații selectați"),
     ("Add subtitle", "Adăugați subtitrare"),
     ("Add the clipboard's link from anywhere with Ctrl+Shift+D", "Adăugați linkul din clipboard de oriunde cu Ctrl+Shift+D"),
+    ("Add the clipboard's link with Ctrl+Shift+D (another program uses the key now)", "Adăugați linkul din clipboard cu Ctrl+Shift+D (folosit acum de alt program)"),
     ("Address copied to the clipboard.", "Adresă copiată în clipboard."),
     ("Advanced", "Avansat"),
     ("Advanced - queues, rules, crawler, sync, logs", "Avansat - cozi, reguli, crawler, sincronizare, jurnale"),
@@ -9218,6 +9249,7 @@ static RO: &[(&str, &str)] = &[
     ("An event batch must contain 1–50 events", "Un lot de evenimente trebuie să conțină 1-50 de evenimente"),
     ("An explicit restart is required for a cancelled transfer", "Pentru un transfer anulat este necesară o repornire explicită"),
     ("An update check is already running.", "Rulează deja o verificare de actualizări."),
+    ("Another program uses Ctrl+Shift+D, so it does not add the clipboard's link.", "Alt program folosește Ctrl+Shift+D, așa că nu adaugă linkul din clipboard."),
     ("App and extension bridge protocol or capability versions differ", "Versiunile de protocol sau de capabilități ale punții aplicație-extensie diferă"),
     ("Apply", "Aplicați"),
     ("Archives", "Arhive"),
@@ -9324,7 +9356,7 @@ static RO: &[(&str, &str)] = &[
     ("Create a diagnostic package", "Creați un pachet de diagnostic"),
     ("Create a diagnostic package and report this error", "Creați un pachet de diagnostic și raportați această eroare"),
     ("Credentials in HTTP addresses are not supported; use the authorization header", "Datele de autentificare din adresele HTTP nu sunt acceptate; folosiți antetul de autorizare"),
-    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom\nCtrl+Shift+D  Add the clipboard link from anywhere", "Ctrl+N  Descărcare nouă\nCtrl+Shift+N  Descărcați video\nCtrl+V  Adăugați URL-uri din clipboard\nCtrl+F  Căutare\nCtrl+A  Selectați tot\nDelete  Eliminați selecția\nF5  Reîmprospătați\nEnter  Deschideți fișierul\nSpace  Pauză / reluare\nAlt+Home / Alt+End  În sus / în jos\nCtrl+Shift+D  Adăugați linkul din clipboard de oriunde"),
+    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+C  Copy address\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF2  Rename\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom", "Ctrl+N  Descărcare nouă\nCtrl+Shift+N  Descărcați video\nCtrl+V  Adăugați URL-uri din clipboard\nCtrl+C  Copiați adresa\nCtrl+F  Căutare\nCtrl+A  Selectați tot\nDelete  Eliminați selecția\nF2  Redenumiți\nF5  Reîmprospătați\nEnter  Deschideți fișierul\nSpace  Pauză / reluare\nAlt+Home / Alt+End  În sus / în jos"),
     ("Custom...", "Personalizat..."),
     ("DRM-protected content is not supported.", "Conținutul protejat prin DRM nu este acceptat."),
     ("Dark", "Întunecat"),
@@ -9659,7 +9691,7 @@ static RO: &[(&str, &str)] = &[
     ("Playlist items must look like 1-10,15.", "Elementele listei de redare trebuie să arate ca 1-10,15."),
     ("Preparing resolutions...", "Se pregătesc rezoluțiile..."),
     ("Preparing the download...", "Se pregătește descărcarea..."),
-    ("Press Ctrl+N for a new download or drop a link on the window. Even in the background, Ctrl+Shift+D adds the clipboard's link. In the browser, the SSDownload button over a video lets you pick the quality.", "Apăsați Ctrl+N pentru o descărcare nouă sau trageți un link pe fereastră. Chiar și în fundal, Ctrl+Shift+D adaugă linkul din clipboard. În browser, butonul SSDownload de pe un videoclip vă permite să alegeți calitatea."),
+    ("Press Ctrl+N for a new download or drop a link on the window. In the browser, the SSDownload button over a video lets you pick the quality.", "Apăsați Ctrl+N pentru o descărcare nouă sau trageți un link pe fereastră. În browser, butonul SSDownload de pe un videoclip vă permite să alegeți calitatea."),
     ("Press Ctrl+N for a new download.", "Apăsați Ctrl+N pentru o descărcare nouă."),
     ("Priority", "Prioritate"),
     ("Priority:", "Prioritate:"),
@@ -9745,23 +9777,24 @@ static RO: &[(&str, &str)] = &[
     ("SOCKS5 authentication was rejected", "Autentificarea SOCKS5 a fost respinsă"),
     ("SSD-TOL-002 The tool archive exceeds the 1 GiB limit", "SSD-TOL-002 Arhiva uneltei depășește limita de 1 GiB"),
     ("SSDownload - Download Manager", "SSDownload - Manager de descărcări"),
-    ("SSDownload - native Windows file/video/audio manager\n\nssdownload.exe                         Open the desktop\n  --background                          Start in the system tray\n  --data-dir DIR                        Separate user data folder\n  --add URL                             Add to the queue\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n  --request-json FILE                    Add from an AddRequest JSON file\n  --action-json FILE                     Run an action JSON file (e.g. a site crawl)\n  --inspect URL                          Print video/audio information as JSON\n  --status [--status-offset 0 --status-limit 100]   Paged status JSON\n  --diagnose [--diagnose-hours 24]      Event log summary JSON (site, code, outcome)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --set-settings FILE                    Save a Settings JSON file\n  --install-tools [--update-tools]       Install the verified media tools\n  --setup-tools                          Install missing media tools without starting the app\n  --browser-setup                        Open the browser setup\n  --remove-extension-policies            Remove the legacy browser extension policy\n  --register-host | --unregister-host    Native Messaging registration\n  --enable-autostart | --disable-autostart   Start at sign-in\n  --quit                                 Close the running app\n  --debug                                Developer mode (skips the wizard and the automatic tool install)\n  --version | --help\n\nDRM is not supported. Network and session limits depend on the site.\n", "SSDownload - manager nativ de fișiere/video/audio pentru Windows\n\nssdownload.exe                         Deschide desktopul\n  --background                          Pornește în zona de notificare\n  --data-dir DIR                        Dosar separat pentru datele utilizatorului\n  --add URL                             Adaugă în coadă\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n  --request-json FILE                    Adaugă dintr-un fișier JSON AddRequest\n  --action-json FILE                     Rulează un fișier JSON de acțiune (de ex. o scanare de site)\n  --inspect URL                          Afișează informațiile video/audio ca JSON\n  --status [--status-offset 0 --status-limit 100]   Stare paginată în JSON\n  --diagnose [--diagnose-hours 24]      Rezumat JSON al jurnalului de evenimente (site, cod, rezultat)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --set-settings FILE                    Salvează un fișier JSON de setări\n  --install-tools [--update-tools]       Instalează uneltele media verificate\n  --setup-tools                          Instalează uneltele media lipsă fără a porni aplicația\n  --browser-setup                        Deschide configurarea browserului\n  --remove-extension-policies            Elimină politica veche pentru extensia de browser\n  --register-host | --unregister-host    Înregistrare Native Messaging\n  --enable-autostart | --disable-autostart   Pornire la autentificare\n  --quit                                 Închide aplicația în execuție\n  --debug                                Mod dezvoltator (omite asistentul și instalarea automată a uneltelor)\n  --version | --help\n\nDRM nu este acceptat. Limitele de rețea și de sesiune depind de site.\n"),
+    ("SSDownload - native Windows file/video/audio manager\n\nssdownload.exe                         Open the desktop\n  --background                          Start in the system tray\n  --data-dir DIR                        Separate user data folder\n  --add URL                             Add to the queue; repeat it, or list bare addresses, for several\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n    --wait                              Return when the downloads have ended\n  --request-json FILE                    Add from an AddRequest JSON file\n  --action-json FILE                     Run an action JSON file (e.g. a site crawl)\n  --inspect URL                          Print video/audio information as JSON\n  --status [--status-offset 0 --status-limit 100]   Paged status JSON\n  --diagnose [--diagnose-hours 24]      Event log summary JSON (site, code, outcome)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --get-settings                         Print the settings as JSON, without the passwords\n  --set-settings FILE                    Change the settings a JSON file names and keep the others\n  --install-tools [--update-tools]       Install the verified media tools\n  --setup-tools                          Install missing media tools without starting the app\n  --browser-setup                        Open the browser setup\n  --remove-extension-policies            Remove the legacy browser extension policy\n  --register-host | --unregister-host    Native Messaging registration\n  --enable-autostart | --disable-autostart   Start at sign-in\n  --quit                                 Close the running app\n  --debug                                Developer mode (skips the wizard and the automatic tool install)\n  --version | --help\n\nA FILE given as - is read from standard input.\nExit codes: 0 done, 1 failed, 2 refused by the app, 3 the app is not running,\n4 a download that --wait waited for did not complete.\n\nDRM is not supported. Network and session limits depend on the site.\n", "SSDownload - manager nativ de fișiere/video/audio pentru Windows\n\nssdownload.exe                         Deschide desktopul\n  --background                          Pornește în zona de notificare\n  --data-dir DIR                        Dosar separat pentru datele utilizatorului\n  --add URL                             Adaugă în coadă; repetă opțiunea sau enumeră adresele pentru mai multe\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n    --wait                              Revine când descărcările s-au încheiat\n  --request-json FILE                    Adaugă dintr-un fișier JSON AddRequest\n  --action-json FILE                     Rulează un fișier JSON de acțiune (de ex. o scanare de site)\n  --inspect URL                          Afișează informațiile video/audio ca JSON\n  --status [--status-offset 0 --status-limit 100]   Stare paginată în JSON\n  --diagnose [--diagnose-hours 24]      Rezumat JSON al jurnalului de evenimente (site, cod, rezultat)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --get-settings                         Afișează setările ca JSON, fără parole\n  --set-settings FILE                    Schimbă setările numite într-un fișier JSON și le păstrează pe celelalte\n  --install-tools [--update-tools]       Instalează uneltele media verificate\n  --setup-tools                          Instalează uneltele media lipsă fără a porni aplicația\n  --browser-setup                        Deschide configurarea browserului\n  --remove-extension-policies            Elimină politica veche pentru extensia de browser\n  --register-host | --unregister-host    Înregistrare Native Messaging\n  --enable-autostart | --disable-autostart   Pornire la autentificare\n  --quit                                 Închide aplicația în execuție\n  --debug                                Mod dezvoltator (omite asistentul și instalarea automată a uneltelor)\n  --version | --help\n\nUn FILE dat ca - este citit de la intrarea standard.\nCoduri de ieșire: 0 gata, 1 eșuat, 2 refuzat de aplicație, 3 aplicația nu rulează,\n4 o descărcare așteptată de --wait nu s-a finalizat.\n\nDRM nu este acceptat. Limitele de rețea și de sesiune depind de site.\n"),
     ("SSDownload adds the extension to Chrome and Edge itself. The next time you open the browser, click <b>Enable extension</b> on the <b>New extension added</b> notice.", "SSDownload adaugă singur extensia în Chrome și Edge. Data viitoare când deschideți browserul, faceți clic pe <b>Activați extensia</b> în notificarea <b>Extensie nouă adăugată</b>."),
     ("SSDownload browser extension", "Extensia de browser SSDownload"),
     ("SSDownload could not be started in the background", "SSDownload nu a putut fi pornit în fundal"),
     ("SSDownload error", "Eroare SSDownload"),
     ("SSDownload has registered the connection to Firefox. Add the add-on from Firefox Add-ons (addons.mozilla.org).", "SSDownload a înregistrat conexiunea la Firefox. Adăugați suplimentul din suplimentele Firefox (addons.mozilla.org)."),
     ("SSDownload is running", "SSDownload rulează"),
+    ("SSDownload may be running as administrator; close it and start it without administrator rights.", "Este posibil ca SSDownload să ruleze ca administrator; închide-l și pornește-l fără drepturi de administrator."),
     ("SSDownload page markup", "Marcajul paginii SSDownload"),
     ("SSDownload settings", "Setările SSDownload"),
     ("SSDownload setup", "Configurarea SSDownload"),
-    ("SSDownload started but the local channel did not become ready.", "SSDownload a pornit, dar canalul local nu a devenit disponibil."),
     ("SSDownload update", "Actualizare SSDownload"),
     ("SSDownload update error", "Eroare de actualizare SSDownload"),
     ("Safely extracting the verified LGPL archive", "Se extrage în siguranță arhiva LGPL verificată"),
     ("Safely extracting the verified archive", "Se extrage în siguranță arhiva verificată"),
     ("Save", "Salvați"),
     ("Save policy", "Salvați"),
+    ("Saving the downloads.", "Se salvează descărcările."),
     ("Scan site links", "Scanați linkurile site-ului"),
     ("Scan within limits", "Scanați în limitele stabilite"),
     ("Schedule", "Programați"),
@@ -9892,6 +9925,7 @@ static RO: &[(&str, &str)] = &[
     ("The active tool manifest could not be replaced atomically", "Manifestul uneltelor active nu a putut fi înlocuit atomic"),
     ("The active-job limit for this server is reached.", "S-a atins limita de activități active pentru acest server."),
     ("The active-job or queue concurrency limit is reached.", "S-a atins limita de activități active sau de concurență a cozii."),
+    ("The address could not be copied to the clipboard.", "Adresa nu a putut fi copiată în clipboard."),
     ("The address is invalid or unsupported", "Adresa este invalidă sau neacceptată"),
     ("The alert window class could not be registered", "Clasa ferestrei de alertă nu a putut fi înregistrată"),
     ("The analysis has no resolution information.", "Analiza nu conține informații despre rezoluție."),
@@ -10019,7 +10053,6 @@ static RO: &[(&str, &str)] = &[
     ("The downloaded installer is not a valid Windows installer package.", "Fișierul de instalare descărcat nu este un pachet de instalare Windows valid."),
     ("The downloaded installer's SHA-256 does not match", "SHA-256 al fișierului de instalare descărcat nu corespunde"),
     ("The downloaded stream has no readable audio", "Fluxul descărcat nu are audio lizibil"),
-    ("The dropped text files exceed the combined 1 MiB limit.", "Fișierele text trase depășesc limita totală de 1 MiB."),
     ("The embedded public key is invalid", "Cheia publică încorporată este invalidă"),
     ("The embedded public key is not 32 bytes", "Cheia publică încorporată nu are 32 de octeți"),
     ("The embedded public key is not an Ed25519 key", "Cheia publică încorporată nu este o cheie Ed25519"),
@@ -10328,6 +10361,7 @@ static RO: &[(&str, &str)] = &[
     ("The session cookie's store scope is invalid", "Domeniul de stocare al cookie-ului de sesiune este invalid"),
     ("The session cookies exceed the limit", "Cookie-urile de sesiune depășesc limita"),
     ("The session headers are too large", "Antetele de sesiune sunt prea mari"),
+    ("The settings JSON file could not be read", "Fișierul JSON de setări nu a putut fi citit"),
     ("The settings could not be encoded", "Setările nu au putut fi codificate"),
     ("The shutdown countdown cannot exceed one hour.", "Numărătoarea inversă pentru oprire nu poate depăși o oră."),
     ("The shutdown request was sent to Windows.", "Cererea de oprire a fost trimisă către Windows."),
@@ -10342,6 +10376,7 @@ static RO: &[(&str, &str)] = &[
     ("The site host name is missing", "Numele de gazdă al site-ului lipsește"),
     ("The site login user name cannot be empty or contain ':'.", "Numele de utilizator al autentificării pe site nu poate fi gol sau conține ':'."),
     ("The site reported bot protection or an access block (403)", "Site-ul a raportat protecție anti-bot sau un blocaj de acces (403)"),
+    ("The site scan was stopped.", "Scanarea site-ului a fost oprită."),
     ("The site scan worker exited; the operation was not counted as complete.", "Lucrătorul de scanare a site-ului s-a încheiat; operația nu a fost considerată finalizată."),
     ("The site-crawl session changed or expired.", "Sesiunea de scanare a site-ului s-a schimbat sau a expirat."),
     ("The source URL is not valid", "URL-ul sursei nu este valid"),
@@ -10349,7 +10384,7 @@ static RO: &[(&str, &str)] = &[
     ("The source URL needs to be refreshed", "URL-ul sursei trebuie reîmprospătat"),
     ("The source address has no host name", "Adresa sursei nu are nume de gazdă"),
     ("The source address must be refreshed; start a refresh from the row menu.", "Adresa sursei trebuie reîmprospătată; porniți o reîmprospătare din meniul rândului."),
-    ("The source answered with a sign-in or web page instead of the file. Download it in the browser, or choose Allow session cookies for this site in the extension's context menu and add the link again from the browser (Download link with SSDownload).", "Sursa a răspuns cu o pagină de autentificare sau un site în locul fișierului. Descărcați-l în browser sau alegeți Permiteți cookie-urile de sesiune pentru acest site din meniul contextual al extensiei și adăugați din nou linkul din browser (Descărcați linkul cu SSDownload)."),
+    ("The source answered with a sign-in or web page instead of the file. Download it in the browser, or choose Allow session cookies for this site in the extension's context menu and add the link again from the browser (Download link with SSDownload).", "Sursa a răspuns cu o pagină de autentificare sau un site în locul fișierului. Descărcați-l în browser sau alegeți Permite cookie-urile de sesiune pentru acest site din meniul contextual al extensiei și adăugați din nou linkul din browser (Descarcă linkul cu SSDownload)."),
     ("The source has changed", "Sursa s-a schimbat"),
     ("The source has no stream combination that can be remuxed into MP4 without loss; choose MKV", "Sursa nu are nicio combinație de fluxuri care să poată fi remuxată în MP4 fără pierderi; alegeți MKV"),
     ("The source has no video/audio combination that can be remuxed into MP4 without loss; choose MKV. No silent re-encoding was done", "Sursa nu are nicio combinație video/audio care să poată fi remuxată în MP4 fără pierderi; alegeți MKV. Nu s-a făcut nicio recodare silențioasă"),
@@ -10722,6 +10757,7 @@ static ZH: &[(&str, &str)] = &[
     ("Add only the selected candidates", "仅添加选定的候选项"),
     ("Add subtitle", "添加字幕"),
     ("Add the clipboard's link from anywhere with Ctrl+Shift+D", "在任意位置用 Ctrl+Shift+D 添加剪贴板中的链接"),
+    ("Add the clipboard's link with Ctrl+Shift+D (another program uses the key now)", "使用 Ctrl+Shift+D 添加剪贴板中的链接（该快捷键正被其他程序使用）"),
     ("Address copied to the clipboard.", "地址已复制到剪贴板。"),
     ("Advanced", "高级"),
     ("Advanced - queues, rules, crawler, sync, logs", "高级 - 队列、规则、爬虫、同步、日志"),
@@ -10734,6 +10770,7 @@ static ZH: &[(&str, &str)] = &[
     ("An event batch must contain 1–50 events", "事件批次必须包含 1–50 个事件"),
     ("An explicit restart is required for a cancelled transfer", "已取消的传输需要显式重新开始"),
     ("An update check is already running.", "更新检查已在进行中。"),
+    ("Another program uses Ctrl+Shift+D, so it does not add the clipboard's link.", "Ctrl+Shift+D 正被其他程序使用，因此不会添加剪贴板中的链接。"),
     ("App and extension bridge protocol or capability versions differ", "应用与扩展的桥接协议或能力版本不一致"),
     ("Apply", "应用"),
     ("Archives", "压缩包"),
@@ -10840,7 +10877,7 @@ static ZH: &[(&str, &str)] = &[
     ("Create a diagnostic package", "创建诊断包"),
     ("Create a diagnostic package and report this error", "创建诊断包并报告此错误"),
     ("Credentials in HTTP addresses are not supported; use the authorization header", "不支持在 HTTP 地址中使用凭据；请使用授权请求头"),
-    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom\nCtrl+Shift+D  Add the clipboard link from anywhere", "Ctrl+N  新建下载\nCtrl+Shift+N  下载视频\nCtrl+V  从剪贴板添加 URL\nCtrl+F  搜索\nCtrl+A  全选\nDelete  移除所选项\nF5  刷新\nEnter  打开文件\nSpace  暂停 / 继续\nAlt+Home / Alt+End  移到顶部 / 底部\nCtrl+Shift+D  在任意位置添加剪贴板链接"),
+    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+C  Copy address\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF2  Rename\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom", "Ctrl+N  新建下载\nCtrl+Shift+N  下载视频\nCtrl+V  从剪贴板添加 URL\nCtrl+C  复制地址\nCtrl+F  搜索\nCtrl+A  全选\nDelete  移除所选项\nF2  重命名\nF5  刷新\nEnter  打开文件\nSpace  暂停 / 继续\nAlt+Home / Alt+End  移到顶部 / 底部"),
     ("Custom...", "自定义..."),
     ("DRM-protected content is not supported.", "不支持受 DRM 保护的内容。"),
     ("Dark", "深色"),
@@ -11175,7 +11212,7 @@ static ZH: &[(&str, &str)] = &[
     ("Playlist items must look like 1-10,15.", "播放列表项格式应类似 1-10,15。"),
     ("Preparing resolutions...", "正在准备分辨率..."),
     ("Preparing the download...", "正在准备下载..."),
-    ("Press Ctrl+N for a new download or drop a link on the window. Even in the background, Ctrl+Shift+D adds the clipboard's link. In the browser, the SSDownload button over a video lets you pick the quality.", "按 Ctrl+N 新建下载，或将链接拖到窗口。即使处于后台，Ctrl+Shift+D 也可添加剪贴板中的链接。在浏览器中，视频上的 SSDownload 按钮可选择画质。"),
+    ("Press Ctrl+N for a new download or drop a link on the window. In the browser, the SSDownload button over a video lets you pick the quality.", "按 Ctrl+N 新建下载，或将链接拖到窗口。在浏览器中，视频上的 SSDownload 按钮可选择画质。"),
     ("Press Ctrl+N for a new download.", "按 Ctrl+N 新建下载。"),
     ("Priority", "优先级"),
     ("Priority:", "优先级："),
@@ -11261,23 +11298,24 @@ static ZH: &[(&str, &str)] = &[
     ("SOCKS5 authentication was rejected", "SOCKS5 认证被拒绝"),
     ("SSD-TOL-002 The tool archive exceeds the 1 GiB limit", "SSD-TOL-002 工具压缩包超过 1 GiB 限制"),
     ("SSDownload - Download Manager", "SSDownload - 下载管理器"),
-    ("SSDownload - native Windows file/video/audio manager\n\nssdownload.exe                         Open the desktop\n  --background                          Start in the system tray\n  --data-dir DIR                        Separate user data folder\n  --add URL                             Add to the queue\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n  --request-json FILE                    Add from an AddRequest JSON file\n  --action-json FILE                     Run an action JSON file (e.g. a site crawl)\n  --inspect URL                          Print video/audio information as JSON\n  --status [--status-offset 0 --status-limit 100]   Paged status JSON\n  --diagnose [--diagnose-hours 24]      Event log summary JSON (site, code, outcome)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --set-settings FILE                    Save a Settings JSON file\n  --install-tools [--update-tools]       Install the verified media tools\n  --setup-tools                          Install missing media tools without starting the app\n  --browser-setup                        Open the browser setup\n  --remove-extension-policies            Remove the legacy browser extension policy\n  --register-host | --unregister-host    Native Messaging registration\n  --enable-autostart | --disable-autostart   Start at sign-in\n  --quit                                 Close the running app\n  --debug                                Developer mode (skips the wizard and the automatic tool install)\n  --version | --help\n\nDRM is not supported. Network and session limits depend on the site.\n", "SSDownload - 原生 Windows 文件/视频/音频管理器\n\nssdownload.exe                         打开桌面版\n  --background                          在系统托盘启动\n  --data-dir DIR                        独立的用户数据文件夹\n  --add URL                             添加到队列\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n  --request-json FILE                    从 AddRequest JSON 文件添加\n  --action-json FILE                     运行操作 JSON 文件（例如网站抓取）\n  --inspect URL                          以 JSON 输出视频/音频信息\n  --status [--status-offset 0 --status-limit 100]   分页状态 JSON\n  --diagnose [--diagnose-hours 24]      事件日志摘要 JSON（网站、代码、结果）\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --set-settings FILE                    保存设置 JSON 文件\n  --install-tools [--update-tools]       安装已验证的媒体组件\n  --setup-tools                          不启动应用，安装缺失的媒体组件\n  --browser-setup                        打开浏览器设置\n  --remove-extension-policies            移除旧的浏览器扩展策略\n  --register-host | --unregister-host    本机消息注册\n  --enable-autostart | --disable-autostart   登录时启动\n  --quit                                 关闭正在运行的应用\n  --debug                                开发者模式（跳过向导和自动安装媒体组件）\n  --version | --help\n\n不支持 DRM。网络和会话限制取决于网站。\n"),
+    ("SSDownload - native Windows file/video/audio manager\n\nssdownload.exe                         Open the desktop\n  --background                          Start in the system tray\n  --data-dir DIR                        Separate user data folder\n  --add URL                             Add to the queue; repeat it, or list bare addresses, for several\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n    --wait                              Return when the downloads have ended\n  --request-json FILE                    Add from an AddRequest JSON file\n  --action-json FILE                     Run an action JSON file (e.g. a site crawl)\n  --inspect URL                          Print video/audio information as JSON\n  --status [--status-offset 0 --status-limit 100]   Paged status JSON\n  --diagnose [--diagnose-hours 24]      Event log summary JSON (site, code, outcome)\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --get-settings                         Print the settings as JSON, without the passwords\n  --set-settings FILE                    Change the settings a JSON file names and keep the others\n  --install-tools [--update-tools]       Install the verified media tools\n  --setup-tools                          Install missing media tools without starting the app\n  --browser-setup                        Open the browser setup\n  --remove-extension-policies            Remove the legacy browser extension policy\n  --register-host | --unregister-host    Native Messaging registration\n  --enable-autostart | --disable-autostart   Start at sign-in\n  --quit                                 Close the running app\n  --debug                                Developer mode (skips the wizard and the automatic tool install)\n  --version | --help\n\nA FILE given as - is read from standard input.\nExit codes: 0 done, 1 failed, 2 refused by the app, 3 the app is not running,\n4 a download that --wait waited for did not complete.\n\nDRM is not supported. Network and session limits depend on the site.\n", "SSDownload - 原生 Windows 文件/视频/音频管理器\n\nssdownload.exe                         打开桌面版\n  --background                          在系统托盘启动\n  --data-dir DIR                        独立的用户数据文件夹\n  --add URL                             添加到队列；重复此选项或直接列出多个地址可添加多个下载\n    --kind auto|file|video|audio\n    --output DIR --name FILE\n    --connections 1..16 --sha256 HEX\n    --container mp4|mkv --max-height 1080\n    --request-id UNIQUE_ID\n    --format FORMAT_ID --audio-format best|mp3|m4a|opus|flac\n    --subtitle LANG --playlist --referer URL --start-at UNIX_OR_RFC3339\n    --wait                              下载全部结束后返回\n  --request-json FILE                    从 AddRequest JSON 文件添加\n  --action-json FILE                     运行操作 JSON 文件（例如网站抓取）\n  --inspect URL                          以 JSON 输出视频/音频信息\n  --status [--status-offset 0 --status-limit 100]   分页状态 JSON\n  --diagnose [--diagnose-hours 24]      事件日志摘要 JSON（网站、代码、结果）\n  --pause ID | --resume ID | --remove ID [--delete-file]\n  --pause-all | --resume-all | --clear-completed\n  --get-settings                         以 JSON 输出设置，不含密码\n  --set-settings FILE                    更改 JSON 文件中列出的设置，其余保持不变\n  --install-tools [--update-tools]       安装已验证的媒体组件\n  --setup-tools                          不启动应用，安装缺失的媒体组件\n  --browser-setup                        打开浏览器设置\n  --remove-extension-policies            移除旧的浏览器扩展策略\n  --register-host | --unregister-host    本机消息注册\n  --enable-autostart | --disable-autostart   登录时启动\n  --quit                                 关闭正在运行的应用\n  --debug                                开发者模式（跳过向导和自动安装媒体组件）\n  --version | --help\n\n以 - 给出的 FILE 从标准输入读取。\n退出代码：0 完成，1 失败，2 被应用拒绝，3 应用未运行，\n4 --wait 等待的某个下载未完成。\n\n不支持 DRM。网络和会话限制取决于网站。\n"),
     ("SSDownload adds the extension to Chrome and Edge itself. The next time you open the browser, click <b>Enable extension</b> on the <b>New extension added</b> notice.", "SSDownload 会自行将扩展添加到 Chrome 和 Edge。下次打开浏览器时，在 <b>已添加新扩展</b> 提示上点击 <b>启用扩展</b>。"),
     ("SSDownload browser extension", "SSDownload 浏览器扩展"),
     ("SSDownload could not be started in the background", "SSDownload 无法在后台启动"),
     ("SSDownload error", "SSDownload 错误"),
     ("SSDownload has registered the connection to Firefox. Add the add-on from Firefox Add-ons (addons.mozilla.org).", "SSDownload 已注册与 Firefox 的连接。请从 Firefox 附加组件（addons.mozilla.org）添加该附加组件。"),
     ("SSDownload is running", "SSDownload 正在运行"),
+    ("SSDownload may be running as administrator; close it and start it without administrator rights.", "SSDownload 可能正以管理员身份运行；请将其关闭，然后在没有管理员权限的情况下启动。"),
     ("SSDownload page markup", "SSDownload 页面标记"),
     ("SSDownload settings", "SSDownload 设置"),
     ("SSDownload setup", "SSDownload 安装"),
-    ("SSDownload started but the local channel did not become ready.", "SSDownload 已启动，但本地通道未就绪。"),
     ("SSDownload update", "SSDownload 更新"),
     ("SSDownload update error", "SSDownload 更新错误"),
     ("Safely extracting the verified LGPL archive", "正在安全解压已验证的 LGPL 压缩包"),
     ("Safely extracting the verified archive", "正在安全解压已验证的压缩包"),
     ("Save", "保存"),
     ("Save policy", "保存策略"),
+    ("Saving the downloads.", "正在保存下载。"),
     ("Scan site links", "扫描网站链接"),
     ("Scan within limits", "在限制范围内扫描"),
     ("Schedule", "计划"),
@@ -11408,6 +11446,7 @@ static ZH: &[(&str, &str)] = &[
     ("The active tool manifest could not be replaced atomically", "无法原子替换活动工具清单"),
     ("The active-job limit for this server is reached.", "已达此服务器的活动任务上限。"),
     ("The active-job or queue concurrency limit is reached.", "已达活动任务或队列并发上限。"),
+    ("The address could not be copied to the clipboard.", "无法将地址复制到剪贴板。"),
     ("The address is invalid or unsupported", "地址无效或不受支持"),
     ("The alert window class could not be registered", "无法注册警报窗口类"),
     ("The analysis has no resolution information.", "分析结果没有分辨率信息。"),
@@ -11535,7 +11574,6 @@ static ZH: &[(&str, &str)] = &[
     ("The downloaded installer is not a valid Windows installer package.", "下载的安装程序不是有效的 Windows 安装程序包。"),
     ("The downloaded installer's SHA-256 does not match", "下载的安装程序的 SHA-256 不匹配"),
     ("The downloaded stream has no readable audio", "下载的流没有可读取的音频"),
-    ("The dropped text files exceed the combined 1 MiB limit.", "拖入的文本文件超过合计 1 MiB 限制。"),
     ("The embedded public key is invalid", "内嵌的公钥无效"),
     ("The embedded public key is not 32 bytes", "内嵌的公钥不是 32 字节"),
     ("The embedded public key is not an Ed25519 key", "内嵌的公钥不是 Ed25519 密钥"),
@@ -11844,6 +11882,7 @@ static ZH: &[(&str, &str)] = &[
     ("The session cookie's store scope is invalid", "会话 Cookie 的存储范围无效"),
     ("The session cookies exceed the limit", "会话 Cookie 超出限制"),
     ("The session headers are too large", "会话标头过大"),
+    ("The settings JSON file could not be read", "无法读取设置 JSON 文件"),
     ("The settings could not be encoded", "无法编码设置"),
     ("The shutdown countdown cannot exceed one hour.", "关机倒计时不能超过一小时。"),
     ("The shutdown request was sent to Windows.", "关机请求已发送到 Windows。"),
@@ -11858,6 +11897,7 @@ static ZH: &[(&str, &str)] = &[
     ("The site host name is missing", "缺少网站主机名"),
     ("The site login user name cannot be empty or contain ':'.", "网站登录用户名不能为空或包含 ':'。"),
     ("The site reported bot protection or an access block (403)", "网站报告了机器人防护或访问阻止(403)"),
+    ("The site scan was stopped.", "网站扫描已停止。"),
     ("The site scan worker exited; the operation was not counted as complete.", "网站扫描工作线程已退出;该操作未计为完成。"),
     ("The site-crawl session changed or expired.", "网站爬取会话已更改或过期。"),
     ("The source URL is not valid", "源 URL 无效"),
@@ -12436,6 +12476,9 @@ macro_rules! __ui_template_ar {
     ("SSDownload is up to date; version {0} is in use.") => {
         "SSDownload محدَّث؛ الإصدار {0} قيد الاستخدام."
     };
+    ("SSDownload shuts down the computer in {time}") => {
+        "يوقف SSDownload تشغيل الكمبيوتر بعد {time}"
+    };
     ("SSDownload started but local communication did not become ready: {first_error}") => {
         "بدأ SSDownload لكن الاتصال المحلي لم يصبح جاهزًا: {first_error}"
     };
@@ -12477,6 +12520,9 @@ macro_rules! __ui_template_ar {
     };
     ("Speed limit for the {0} selected downloads (KiB/s, 0 = global limit):") => {
         "حد السرعة للتنزيلات المحددة: {0} (KiB/s، 0 = الحد العام):"
+    };
+    ("Starting in {time}: {program}") => {
+        "البدء بعد {time}: {program}"
     };
     ("Startup setting could not be applied: {error}") => {
         "تعذّر تطبيق إعداد بدء التشغيل: {error}"
@@ -12856,6 +12902,9 @@ macro_rules! __ui_template_ar {
     ("Unknown option: {item}. Use --help.") => {
         "خيار غير معروف: {item}. استخدم --help."
     };
+    ("Unknown setting: {key}") => {
+        "إعداد غير معروف: {key}"
+    };
     ("Unsupported audio output: {other}. Available options: original, MP3, M4A, Opus, FLAC") => {
         "مخرجات صوت غير مدعومة: {other}. الخيارات المتاحة: original وMP3 وM4A وOpus وFLAC"
     };
@@ -12924,6 +12973,9 @@ macro_rules! __ui_template_ar {
     };
     ("{0} was modified or corrupted") => {
         "تم تعديل {0} أو إتلافه"
+    };
+    ("{0}%") => {
+        "{0}%"
     };
     ("{0}{1}{2}\r\nSource: {3}{live_note}{playlist_note}{status}") => {
         "{0}{1}{2}\r\nالمصدر: {3}{live_note}{playlist_note}{status}"
@@ -13005,6 +13057,12 @@ macro_rules! __ui_template_ar {
     };
     ("{name} was not found in the verified file list") => {
         "{name}: لم يُعثر عليه في قائمة الملفات المتحقَّق منها"
+    };
+    ("{option} has to be given with the command it belongs to, for example --add.") => {
+        "يجب إعطاء {option} مع الأمر الذي يتبعه، مثل --add."
+    };
+    ("{option} is for one download; add the addresses one at a time.") => {
+        "الخيار {option} مخصص لتنزيل واحد؛ أضف العناوين واحدًا تلو الآخر."
     };
     ("{quota}No completion countdown is active.") => {
         "{quota}لا يوجد عد تنازلي نشط لإجراء الاكتمال."
@@ -13314,6 +13372,9 @@ macro_rules! __ui_template_es {
     ("SSDownload is up to date; version {0} is in use.") => {
         "SSDownload está actualizado; la versión {0} está en uso."
     };
+    ("SSDownload shuts down the computer in {time}") => {
+        "SSDownload apagará el equipo en {time}"
+    };
     ("SSDownload started but local communication did not become ready: {first_error}") => {
         "SSDownload se inició, pero la comunicación local no estuvo lista: {first_error}"
     };
@@ -13355,6 +13416,9 @@ macro_rules! __ui_template_es {
     };
     ("Speed limit for the {0} selected downloads (KiB/s, 0 = global limit):") => {
         "Límite de velocidad para las {0} descargas seleccionadas (KiB/s, 0 = límite global):"
+    };
+    ("Starting in {time}: {program}") => {
+        "Se iniciará en {time}: {program}"
     };
     ("Startup setting could not be applied: {error}") => {
         "No se pudo aplicar la configuración de inicio: {error}"
@@ -13734,6 +13798,9 @@ macro_rules! __ui_template_es {
     ("Unknown option: {item}. Use --help.") => {
         "Opción desconocida: {item}. Consultar --help."
     };
+    ("Unknown setting: {key}") => {
+        "Ajuste desconocido: {key}"
+    };
     ("Unsupported audio output: {other}. Available options: original, MP3, M4A, Opus, FLAC") => {
         "Salida de audio no admitida: {other}. Opciones disponibles: original, MP3, M4A, Opus, FLAC"
     };
@@ -13802,6 +13869,9 @@ macro_rules! __ui_template_es {
     };
     ("{0} was modified or corrupted") => {
         "{0} se ha modificado o está dañado"
+    };
+    ("{0}%") => {
+        "{0} %"
     };
     ("{0}{1}{2}\r\nSource: {3}{live_note}{playlist_note}{status}") => {
         "{0}{1}{2}\r\nOrigen: {3}{live_note}{playlist_note}{status}"
@@ -13883,6 +13953,12 @@ macro_rules! __ui_template_es {
     };
     ("{name} was not found in the verified file list") => {
         "{name}: no se ha encontrado en la lista de archivos verificados"
+    };
+    ("{option} has to be given with the command it belongs to, for example --add.") => {
+        "{option} debe indicarse junto con el comando al que pertenece, por ejemplo --add."
+    };
+    ("{option} is for one download; add the addresses one at a time.") => {
+        "{option} es para una sola descarga; añada las direcciones de una en una."
     };
     ("{quota}No completion countdown is active.") => {
         "{quota}No hay ninguna cuenta atrás de finalización en curso."
@@ -14192,6 +14268,9 @@ macro_rules! __ui_template_pt {
     ("SSDownload is up to date; version {0} is in use.") => {
         "O SSDownload está atualizado; a versão {0} está em uso."
     };
+    ("SSDownload shuts down the computer in {time}") => {
+        "O computador será desligado em {time}"
+    };
     ("SSDownload started but local communication did not become ready: {first_error}") => {
         "O SSDownload foi iniciado, mas a comunicação local não ficou pronta: {first_error}"
     };
@@ -14233,6 +14312,9 @@ macro_rules! __ui_template_pt {
     };
     ("Speed limit for the {0} selected downloads (KiB/s, 0 = global limit):") => {
         "Limite de velocidade para os {0} downloads selecionados (KiB/s, 0 = limite geral):"
+    };
+    ("Starting in {time}: {program}") => {
+        "Iniciando em {time}: {program}"
     };
     ("Startup setting could not be applied: {error}") => {
         "A configuração de inicialização não pôde ser aplicada: {error}"
@@ -14612,6 +14694,9 @@ macro_rules! __ui_template_pt {
     ("Unknown option: {item}. Use --help.") => {
         "Opção desconhecida: {item}. Use --help."
     };
+    ("Unknown setting: {key}") => {
+        "Configuração desconhecida: {key}"
+    };
     ("Unsupported audio output: {other}. Available options: original, MP3, M4A, Opus, FLAC") => {
         "Saída de áudio não suportada: {other}. Opções disponíveis: original, MP3, M4A, Opus, FLAC"
     };
@@ -14680,6 +14765,9 @@ macro_rules! __ui_template_pt {
     };
     ("{0} was modified or corrupted") => {
         "{0} foi modificado ou corrompido"
+    };
+    ("{0}%") => {
+        "{0}%"
     };
     ("{0}{1}{2}\r\nSource: {3}{live_note}{playlist_note}{status}") => {
         "{0}{1}{2}\r\nFonte: {3}{live_note}{playlist_note}{status}"
@@ -14761,6 +14849,12 @@ macro_rules! __ui_template_pt {
     };
     ("{name} was not found in the verified file list") => {
         "{name}: não encontrado na lista de arquivos verificados"
+    };
+    ("{option} has to be given with the command it belongs to, for example --add.") => {
+        "{option} deve ser informado junto com o comando a que pertence, por exemplo --add."
+    };
+    ("{option} is for one download; add the addresses one at a time.") => {
+        "{option} vale para um único download; adicione os endereços um de cada vez."
     };
     ("{quota}No completion countdown is active.") => {
         "{quota}Não há contagem regressiva de conclusão ativa."
@@ -15070,6 +15164,9 @@ macro_rules! __ui_template_fr {
     ("SSDownload is up to date; version {0} is in use.") => {
         "SSDownload est à jour ; la version {0} est utilisée."
     };
+    ("SSDownload shuts down the computer in {time}") => {
+        "L'ordinateur sera éteint dans {time}"
+    };
     ("SSDownload started but local communication did not become ready: {first_error}") => {
         "SSDownload a démarré mais la communication locale n'a pas été établie : {first_error}"
     };
@@ -15111,6 +15208,9 @@ macro_rules! __ui_template_fr {
     };
     ("Speed limit for the {0} selected downloads (KiB/s, 0 = global limit):") => {
         "Limite de vitesse pour les {0} téléchargements sélectionnés (KiB/s, 0 = limite globale) :"
+    };
+    ("Starting in {time}: {program}") => {
+        "Démarrage dans {time} : {program}"
     };
     ("Startup setting could not be applied: {error}") => {
         "Le paramètre de démarrage n'a pas pu être appliqué : {error}"
@@ -15490,6 +15590,9 @@ macro_rules! __ui_template_fr {
     ("Unknown option: {item}. Use --help.") => {
         "Option inconnue : {item}. Utilisez --help."
     };
+    ("Unknown setting: {key}") => {
+        "Paramètre inconnu : {key}"
+    };
     ("Unsupported audio output: {other}. Available options: original, MP3, M4A, Opus, FLAC") => {
         "Sortie audio non prise en charge : {other}. Options disponibles : original, MP3, M4A, Opus, FLAC"
     };
@@ -15558,6 +15661,9 @@ macro_rules! __ui_template_fr {
     };
     ("{0} was modified or corrupted") => {
         "{0} a été modifié ou corrompu"
+    };
+    ("{0}%") => {
+        "{0} %"
     };
     ("{0}{1}{2}\r\nSource: {3}{live_note}{playlist_note}{status}") => {
         "{0}{1}{2}\r\nSource : {3}{live_note}{playlist_note}{status}"
@@ -15639,6 +15745,12 @@ macro_rules! __ui_template_fr {
     };
     ("{name} was not found in the verified file list") => {
         "{name} : introuvable dans la liste des fichiers vérifiée"
+    };
+    ("{option} has to be given with the command it belongs to, for example --add.") => {
+        "{option} doit accompagner la commande à laquelle il appartient, par exemple --add."
+    };
+    ("{option} is for one download; add the addresses one at a time.") => {
+        "{option} ne vaut que pour un seul téléchargement ; ajoutez les adresses une par une."
     };
     ("{quota}No completion countdown is active.") => {
         "{quota}Aucun compte à rebours de fin n'est actif."
@@ -15948,6 +16060,9 @@ macro_rules! __ui_template_de {
     ("SSDownload is up to date; version {0} is in use.") => {
         "SSDownload ist aktuell; Version {0} wird verwendet."
     };
+    ("SSDownload shuts down the computer in {time}") => {
+        "Der Computer wird in {time} ausgeschaltet"
+    };
     ("SSDownload started but local communication did not become ready: {first_error}") => {
         "SSDownload wurde gestartet, die lokale Kommunikation ist aber nicht bereit: {first_error}"
     };
@@ -15989,6 +16104,9 @@ macro_rules! __ui_template_de {
     };
     ("Speed limit for the {0} selected downloads (KiB/s, 0 = global limit):") => {
         "Geschwindigkeitslimit für die {0} ausgewählten Downloads (KiB/s, 0 = globales Limit):"
+    };
+    ("Starting in {time}: {program}") => {
+        "Start in {time}: {program}"
     };
     ("Startup setting could not be applied: {error}") => {
         "Die Starteinstellung konnte nicht angewendet werden: {error}"
@@ -16368,6 +16486,9 @@ macro_rules! __ui_template_de {
     ("Unknown option: {item}. Use --help.") => {
         "Unbekannte Option: {item}. Verwenden Sie --help."
     };
+    ("Unknown setting: {key}") => {
+        "Unbekannte Einstellung: {key}"
+    };
     ("Unsupported audio output: {other}. Available options: original, MP3, M4A, Opus, FLAC") => {
         "Nicht unterstützte Audioausgabe: {other}. Verfügbare Optionen: original, MP3, M4A, Opus, FLAC"
     };
@@ -16436,6 +16557,9 @@ macro_rules! __ui_template_de {
     };
     ("{0} was modified or corrupted") => {
         "{0} wurde verändert oder ist beschädigt"
+    };
+    ("{0}%") => {
+        "{0} %"
     };
     ("{0}{1}{2}\r\nSource: {3}{live_note}{playlist_note}{status}") => {
         "{0}{1}{2}\r\nQuelle: {3}{live_note}{playlist_note}{status}"
@@ -16517,6 +16641,12 @@ macro_rules! __ui_template_de {
     };
     ("{name} was not found in the verified file list") => {
         "{name}: in der geprüften Dateiliste nicht gefunden"
+    };
+    ("{option} has to be given with the command it belongs to, for example --add.") => {
+        "{option} muss zusammen mit dem zugehörigen Befehl angegeben werden, zum Beispiel --add."
+    };
+    ("{option} is for one download; add the addresses one at a time.") => {
+        "{option} gilt für einen einzelnen Download; fügen Sie die Adressen einzeln hinzu."
     };
     ("{quota}No completion countdown is active.") => {
         "{quota}Es ist kein Countdown bis zum Abschluss aktiv."
@@ -16826,6 +16956,9 @@ macro_rules! __ui_template_id {
     ("SSDownload is up to date; version {0} is in use.") => {
         "SSDownload sudah mutakhir; versi {0} sedang digunakan."
     };
+    ("SSDownload shuts down the computer in {time}") => {
+        "Komputer dimatikan dalam {time}"
+    };
     ("SSDownload started but local communication did not become ready: {first_error}") => {
         "SSDownload dimulai tetapi komunikasi lokal tidak menjadi siap: {first_error}"
     };
@@ -16867,6 +17000,9 @@ macro_rules! __ui_template_id {
     };
     ("Speed limit for the {0} selected downloads (KiB/s, 0 = global limit):") => {
         "Batas kecepatan untuk {0} unduhan yang dipilih (KiB/s, 0 = batas global):"
+    };
+    ("Starting in {time}: {program}") => {
+        "Mulai dalam {time}: {program}"
     };
     ("Startup setting could not be applied: {error}") => {
         "Pengaturan startup tidak dapat diterapkan: {error}"
@@ -17246,6 +17382,9 @@ macro_rules! __ui_template_id {
     ("Unknown option: {item}. Use --help.") => {
         "Opsi tidak dikenal: {item}. Gunakan --help."
     };
+    ("Unknown setting: {key}") => {
+        "Pengaturan tidak dikenal: {key}"
+    };
     ("Unsupported audio output: {other}. Available options: original, MP3, M4A, Opus, FLAC") => {
         "Keluaran audio tidak didukung: {other}. Opsi yang tersedia: asli, MP3, M4A, Opus, FLAC"
     };
@@ -17314,6 +17453,9 @@ macro_rules! __ui_template_id {
     };
     ("{0} was modified or corrupted") => {
         "{0} dimodifikasi atau rusak"
+    };
+    ("{0}%") => {
+        "{0}%"
     };
     ("{0}{1}{2}\r\nSource: {3}{live_note}{playlist_note}{status}") => {
         "{0}{1}{2}\r\nSumber: {3}{live_note}{playlist_note}{status}"
@@ -17395,6 +17537,12 @@ macro_rules! __ui_template_id {
     };
     ("{name} was not found in the verified file list") => {
         "{name} tidak ditemukan di daftar file terverifikasi"
+    };
+    ("{option} has to be given with the command it belongs to, for example --add.") => {
+        "{option} harus diberikan bersama perintahnya, misalnya --add."
+    };
+    ("{option} is for one download; add the addresses one at a time.") => {
+        "{option} hanya untuk satu unduhan; tambahkan alamat satu per satu."
     };
     ("{quota}No completion countdown is active.") => {
         "{quota}Tidak ada hitung mundur penyelesaian yang aktif."
@@ -17704,6 +17852,9 @@ macro_rules! __ui_template_ro {
     ("SSDownload is up to date; version {0} is in use.") => {
         "SSDownload este actualizat; versiunea {0} este în uz."
     };
+    ("SSDownload shuts down the computer in {time}") => {
+        "SSDownload oprește computerul în {time}"
+    };
     ("SSDownload started but local communication did not become ready: {first_error}") => {
         "SSDownload a pornit, dar comunicația locală nu a devenit disponibilă: {first_error}"
     };
@@ -17745,6 +17896,9 @@ macro_rules! __ui_template_ro {
     };
     ("Speed limit for the {0} selected downloads (KiB/s, 0 = global limit):") => {
         "Limită de viteză pentru cele {0} descărcări selectate (KiB/s, 0 = limita globală):"
+    };
+    ("Starting in {time}: {program}") => {
+        "Pornește în {time}: {program}"
     };
     ("Startup setting could not be applied: {error}") => {
         "Setarea de pornire nu a putut fi aplicată: {error}"
@@ -18124,6 +18278,9 @@ macro_rules! __ui_template_ro {
     ("Unknown option: {item}. Use --help.") => {
         "Opțiune necunoscută: {item}. Folosiți --help."
     };
+    ("Unknown setting: {key}") => {
+        "Setare necunoscută: {key}"
+    };
     ("Unsupported audio output: {other}. Available options: original, MP3, M4A, Opus, FLAC") => {
         "Ieșire audio neacceptată: {other}. Opțiuni disponibile: original, MP3, M4A, Opus, FLAC"
     };
@@ -18192,6 +18349,9 @@ macro_rules! __ui_template_ro {
     };
     ("{0} was modified or corrupted") => {
         "{0} a fost modificat sau corupt"
+    };
+    ("{0}%") => {
+        "{0} %"
     };
     ("{0}{1}{2}\r\nSource: {3}{live_note}{playlist_note}{status}") => {
         "{0}{1}{2}\r\nSursă: {3}{live_note}{playlist_note}{status}"
@@ -18273,6 +18433,12 @@ macro_rules! __ui_template_ro {
     };
     ("{name} was not found in the verified file list") => {
         "{name} nu a fost găsit în lista de fișiere verificate"
+    };
+    ("{option} has to be given with the command it belongs to, for example --add.") => {
+        "{option} trebuie dat împreună cu comanda de care ține, de exemplu --add."
+    };
+    ("{option} is for one download; add the addresses one at a time.") => {
+        "{option} este pentru o singură descărcare; adaugă adresele pe rând."
     };
     ("{quota}No completion countdown is active.") => {
         "{quota}Nu este activă nicio numărătoare inversă de finalizare."
@@ -18582,6 +18748,9 @@ macro_rules! __ui_template_zh {
     ("SSDownload is up to date; version {0} is in use.") => {
         "SSDownload 已是最新版本；当前使用 {0} 版。"
     };
+    ("SSDownload shuts down the computer in {time}") => {
+        "SSDownload 将在 {time} 后关闭计算机"
+    };
     ("SSDownload started but local communication did not become ready: {first_error}") => {
         "SSDownload 已启动，但本地通信未就绪：{first_error}"
     };
@@ -18623,6 +18792,9 @@ macro_rules! __ui_template_zh {
     };
     ("Speed limit for the {0} selected downloads (KiB/s, 0 = global limit):") => {
         "{0} 个所选下载的速度限制 (KiB/s，0 = 全局限制)："
+    };
+    ("Starting in {time}: {program}") => {
+        "{time} 后启动：{program}"
     };
     ("Startup setting could not be applied: {error}") => {
         "无法应用启动设置：{error}"
@@ -19002,6 +19174,9 @@ macro_rules! __ui_template_zh {
     ("Unknown option: {item}. Use --help.") => {
         "未知选项：{item}。请使用 --help。"
     };
+    ("Unknown setting: {key}") => {
+        "未知设置：{key}"
+    };
     ("Unsupported audio output: {other}. Available options: original, MP3, M4A, Opus, FLAC") => {
         "不支持的音频输出：{other}。可用选项：原始、MP3、M4A、Opus、FLAC"
     };
@@ -19070,6 +19245,9 @@ macro_rules! __ui_template_zh {
     };
     ("{0} was modified or corrupted") => {
         "{0} 已被修改或损坏"
+    };
+    ("{0}%") => {
+        "{0}%"
     };
     ("{0}{1}{2}\r\nSource: {3}{live_note}{playlist_note}{status}") => {
         "{0}{1}{2}\r\n来源：{3}{live_note}{playlist_note}{status}"
@@ -19151,6 +19329,12 @@ macro_rules! __ui_template_zh {
     };
     ("{name} was not found in the verified file list") => {
         "已验证文件列表中未找到 {name}"
+    };
+    ("{option} has to be given with the command it belongs to, for example --add.") => {
+        "{option} 必须与其所属的命令一起使用，例如 --add。"
+    };
+    ("{option} is for one download; add the addresses one at a time.") => {
+        "{option} 仅适用于单个下载；请逐个添加地址。"
     };
     ("{quota}No completion countdown is active.") => {
         "{quota}没有正在进行的完成倒计时。"

@@ -51,6 +51,8 @@ struct UiState {
     /// from.
     launch_seq: u64,
     crawl_session: Option<SiteCrawlResult>,
+    /// The newest site scan while it runs: its request id and what stops it.
+    crawl_running: Option<(String, TransferControl)>,
     /// Session preference shared with the native media dialog: the user chose to
     /// embed no subtitle track, so later analyses must not preselect one.
     subtitle_none: bool,
@@ -73,17 +75,13 @@ pub fn debug_mode_override() -> Option<bool> {
 
 impl App {
     pub fn open(paths: AppPaths) -> Result<Self> {
-        let installed = tools::status(&paths);
-        let engine = Engine::open(paths.clone())?;
-        let mut settings = engine.snapshot().settings;
-        // The stored interface language applies before the first frame.
-        crate::i18n::set_language(&settings.ui_language);
-        let actual_autostart = install::autostart_enabled(&paths)?;
-        let mut startup_warning = None;
-        let log_config = crate::logging::Config {
-            level: crate::logging::Level::parse(&settings.logging_level)
-                .unwrap_or(crate::logging::Level::Detailed),
-            hosts: settings.logging_hosts,
+        // The log starts first: opening the queue completes downloads and can fail.
+        let stored = crate::store::Store::stored_settings(&paths.database);
+        let unreadable = stored.is_none() && paths.database.exists();
+        let log_config = if unreadable {
+            crate::logging::Config::SILENT
+        } else {
+            crate::logging::Config::of(&stored.unwrap_or_default())
         };
         let session = crate::logging::Session {
             id: uuid::Uuid::new_v4().to_string()[..8].to_string(),
@@ -91,6 +89,35 @@ impl App {
             version: env!("CARGO_PKG_VERSION"),
         };
         let log_error = crate::logging::start(&paths, session, log_config).err();
+        Self::open_profile(paths, log_error, unreadable).inspect_err(|error| {
+            let mut event =
+                crate::logging::Event::new("app.start_failed", crate::logging::EventLevel::Error)
+                    .outcome(crate::logging::Outcome::Failed)
+                    .detail(format!("{error:#}"));
+            if let Some(code) = crate::error_codes::code_of(error) {
+                event = event.code(code);
+            }
+            crate::logging::record(event);
+        })
+    }
+    /// `configure_log`: the log started without the choices of the profile, which are known once
+    /// the engine has opened or repaired its settings.
+    fn open_profile(
+        paths: AppPaths,
+        log_error: Option<anyhow::Error>,
+        configure_log: bool,
+    ) -> Result<Self> {
+        let installed = tools::status(&paths);
+        let engine = Engine::open(paths.clone())?;
+        let mut settings = engine.snapshot().settings;
+        if configure_log {
+            let config = crate::logging::Config::of(&settings);
+            crate::logging::reconfigure(config.level, config.hosts);
+        }
+        // The stored interface language applies before the first frame.
+        crate::i18n::set_language(&settings.ui_language);
+        let actual_autostart = install::autostart_enabled(&paths)?;
+        let mut startup_warning = None;
         let mut settings_dirty = false;
         if settings.start_with_windows != actual_autostart {
             settings.start_with_windows = actual_autostart;
@@ -141,6 +168,7 @@ impl App {
                     media_launch: None,
                     launch_seq: 0,
                     crawl_session: None,
+                    crawl_running: None,
                     subtitle_none: false,
                     error_counts: std::collections::HashMap::new(),
                 }),
@@ -240,11 +268,19 @@ impl App {
             quit_requested: ui.quit_requested,
         }
     }
-    pub(crate) fn snapshot_page(&self, offset: usize, limit: usize) -> AppSnapshot {
+    /// One page of the list, or of the jobs in `ids` when it names any.
+    pub(crate) fn snapshot_page(&self, offset: usize, limit: usize, ids: &[String]) -> AppSnapshot {
         let mut snapshot = self.snapshot();
-        let total = snapshot.jobs.len();
+        let listed: Vec<&Job> = snapshot
+            .jobs
+            .iter()
+            .filter(|job| ids.is_empty() || ids.contains(&job.id))
+            .collect();
+        let total = listed.len();
         let end = offset.saturating_add(limit.min(500)).min(total);
-        snapshot.jobs = Arc::new(snapshot.jobs.get(offset..end).unwrap_or_default().to_vec());
+        let page = listed.get(offset..end).unwrap_or_default();
+        let page: Vec<Job> = page.iter().map(|job| (*job).clone()).collect();
+        snapshot.jobs = Arc::new(page);
         snapshot.next_offset = (end < total).then_some(end);
         snapshot.total_jobs = total;
         snapshot
@@ -373,16 +409,19 @@ impl App {
                 let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     media::inspect_controlled(app.paths(), &request, &control, &governor)
                 }));
-                let result = match outcome {
-                    Ok(result) => result,
-                    Err(_) => Err(anyhow::anyhow!(
+                let result = outcome.unwrap_or_else(|panic| {
+                    crate::logging::record(crate::logging::Event::panic(
+                        "inspect.panic",
+                        panic.as_ref(),
+                    ));
+                    Err(anyhow::anyhow!(
                         "{}",
                         crate::i18n::ui(
                             "Medya analizi beklenmeyen bir hatayla durdu.",
                             "Media analysis stopped because of an unexpected error."
                         )
-                    )),
-                };
+                    ))
+                });
                 let text = {
                     let mut ui = app.inner.ui.lock().unwrap_or_else(|e| e.into_inner());
                     if ui.inspect_token != inspect_token {
@@ -449,6 +488,9 @@ impl App {
             match &mut action {
                 Action::Add { request } | Action::BrowserAdd { request } => {
                     validate_url(&request.url, false)?;
+                    if let Some(original) = &request.original_url {
+                        validate_url(original, false)?;
+                    }
                     result.request_id = request.request_id.clone();
                     result.job_ids = self.inner.engine.add(request.clone())?;
                     if let [id] = result.job_ids.as_slice() {
@@ -542,12 +584,12 @@ impl App {
                     request,
                     restart,
                 } => {
-                    self.inner.engine.complete_source_refresh(
-                        id,
-                        token,
-                        (**request).clone(),
-                        *restart,
-                    )?;
+                    let mut request = (**request).clone();
+                    // It led to the address that this one replaces.
+                    request.original_url = None;
+                    self.inner
+                        .engine
+                        .complete_source_refresh(id, token, request, *restart)?;
                     return Ok(result);
                 }
                 Action::CreateQueue { name } => {
@@ -585,18 +627,8 @@ impl App {
                     return Ok(result);
                 }
                 Action::CrawlSite { request } => {
-                    let governor = self.inner.engine.network_governor();
-                    let crawl = crawl_site(
-                        request.clone(),
-                        &self.inner.engine.snapshot().settings,
-                        &governor,
-                    )?;
+                    let crawl = self.scan_site(request.clone())?;
                     result.request_id = Some(crawl.request_id.clone());
-                    self.inner
-                        .ui
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .crawl_session = Some(crawl.clone());
                     result.crawl = Some(crawl);
                     return Ok(result);
                 }
@@ -628,7 +660,7 @@ impl App {
             Ok(result)
         })();
         if let Err(error) = &result {
-            self.message(format!("{error:#}"), true);
+            self.message(format!("{error:#}"), !error.is::<ScanStopped>());
         }
         result
     }
@@ -886,16 +918,19 @@ impl App {
                                     },
                                 )
                             }));
-                        let result = match outcome {
-                            Ok(result) => result,
-                            Err(_) => Err(anyhow::anyhow!(
+                        let result = outcome.unwrap_or_else(|panic| {
+                            crate::logging::record(crate::logging::Event::panic(
+                                "tools.panic",
+                                panic.as_ref(),
+                            ));
+                            Err(anyhow::anyhow!(
                                 "{}",
                                 crate::i18n::ui(
                                     "Video/ses desteği hazırlığı beklenmeyen bir hatayla durdu.",
                                     "Video/audio setup stopped because of an unexpected error."
                                 )
-                            )),
-                        };
+                            ))
+                        });
                         let text = {
                             let mut ui = app.inner.ui.lock().unwrap_or_else(|e| e.into_inner());
                             ui.installing_tools = false;
@@ -984,23 +1019,39 @@ impl App {
                 open_path(&job.path)?;
             }
             Action::ExportDiagnostics => {
-                let jobs = self
-                    .snapshot()
-                    .jobs
-                    .iter()
-                    .map(diagnostic_job)
-                    .collect::<Vec<_>>();
-                let package = crate::diagnose::package(self.paths(), &jobs, 24)?;
-                self.message(
-                    crate::i18n::ui_format!(
-                        "Teşhis paketi hazır. Klasör: {0} · ZIP: {1}",
-                        "Diagnostic package ready. Folder: {0} · ZIP: {1}",
-                        package.folder.display(),
-                        package.zip.display()
-                    ),
-                    false,
-                );
-                open_path(&package.folder)?;
+                let snapshot = self.snapshot();
+                let jobs = snapshot.jobs.iter().map(diagnostic_job).collect::<Vec<_>>();
+                let sites = job_sites(&snapshot.jobs);
+                let app = self.clone();
+                std::thread::Builder::new()
+                    .name("diagnostics".into())
+                    .spawn(move || {
+                        let package = crate::diagnose::package(app.paths(), &jobs, &sites, 24);
+                        match package {
+                            Ok(package) => {
+                                app.message(
+                                    crate::i18n::ui_format!(
+                                        "Teşhis paketi hazır. Klasör: {0} · ZIP: {1}",
+                                        "Diagnostic package ready. Folder: {0} · ZIP: {1}",
+                                        package.folder.display(),
+                                        package.zip.display()
+                                    ),
+                                    false,
+                                );
+                                if let Err(error) = open_path(&package.folder) {
+                                    app.message(format!("{error:#}"), true);
+                                }
+                            }
+                            Err(error) => app.message(
+                                crate::i18n::ui_format!(
+                                    "Teşhis paketi oluşturulamadı: {e:#}",
+                                    "The diagnostic package could not be created: {e:#}",
+                                    e = error
+                                ),
+                                true,
+                            ),
+                        }
+                    })?;
             }
             Action::Report { job_id } => {
                 let snapshot = self.snapshot();
@@ -1018,7 +1069,10 @@ impl App {
                             )?;
                             (
                                 job.error.clone().unwrap_or_default(),
-                                snapshot.inspect_error_code.clone(),
+                                job.error
+                                    .as_deref()
+                                    .and_then(crate::error_codes::from_text)
+                                    .map(|code| code.to_string()),
                                 Some(job.id.clone()),
                                 Some(job.name.clone()),
                                 job.request.clone(),
@@ -1078,6 +1132,8 @@ impl App {
                         public_page_url(value).unwrap_or_else(|| crate::logging::sanitize(value))
                     });
                 let jobs = snapshot.jobs.iter().map(diagnostic_job).collect::<Vec<_>>();
+                let mut sites = job_sites(&snapshot.jobs);
+                sites.extend(request_sites(&request));
                 // The report may have to read the page itself, so it runs off
                 // the window thread: a click must never freeze the interface,
                 // and the folder opens when the files are written.
@@ -1110,7 +1166,7 @@ impl App {
                             page_html_source,
                             page_html_status,
                         };
-                        match crate::diagnose::report(&paths, &jobs, 24, &context) {
+                        match crate::diagnose::report(&paths, &jobs, &sites, 24, &context) {
                             Ok(package) => {
                                 app.message(
                                     crate::i18n::ui_format!(
@@ -1161,6 +1217,44 @@ impl App {
             }
         }
         Ok(())
+    }
+    /// Scans a site and keeps the result for `add_crawl_candidates`. A new scan stops the one
+    /// that runs, and a stopped scan stores nothing.
+    fn scan_site(&self, mut request: SiteCrawlRequest) -> Result<SiteCrawlResult> {
+        let id = request
+            .request_id
+            .get_or_insert_with(|| uuid::Uuid::new_v4().to_string())
+            .clone();
+        let control = TransferControl::default();
+        {
+            let mut ui = self.inner.ui.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some((_, running)) = ui.crawl_running.replace((id, control.clone())) {
+                running.cancel();
+            }
+        }
+        let outcome = crawl_site(
+            request,
+            &self.inner.engine.snapshot().settings,
+            &self.inner.engine.network_governor(),
+            &control,
+        );
+        let mut ui = self.inner.ui.lock().unwrap_or_else(|e| e.into_inner());
+        if control.stop_requested() {
+            return Err(ScanStopped.into());
+        }
+        ui.crawl_running = None;
+        let crawl = outcome?;
+        ui.crawl_session = Some(crawl.clone());
+        Ok(crawl)
+    }
+    /// Stops the site scan that was started under `request_id` if it still runs.
+    pub(crate) fn stop_scan(&self, request_id: &str) {
+        let ui = self.inner.ui.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((id, control)) = &ui.crawl_running {
+            if id == request_id {
+                control.cancel();
+            }
+        }
     }
     fn add_crawl_candidates(
         &self,
@@ -1249,6 +1343,9 @@ impl App {
             if let Some(control) = ui.tools_control.take() {
                 control.cancel();
             }
+            if let Some((_, control)) = ui.crawl_running.take() {
+                control.cancel();
+            }
         }
         self.inner.engine.shutdown();
     }
@@ -1283,6 +1380,13 @@ impl App {
             }
             if let Some(detail) = &relayed.detail {
                 event = event.detail(detail.clone());
+            }
+            if relayed.event.starts_with("ext.")
+                && !HAND_OVER_EVENTS
+                    .iter()
+                    .any(|name| relayed.event.starts_with(name))
+            {
+                event = event.without_site();
             }
             match relayed.job.as_deref() {
                 Some(job) if !job.is_empty() => crate::logging::record_job(job, event),
@@ -1495,10 +1599,26 @@ fn public_page_url(value: &str) -> Option<String> {
     Some(url.to_string())
 }
 
+/// A site scan ended because its window was closed, a newer scan began or the app is closing.
+#[derive(Debug)]
+struct ScanStopped;
+
+impl std::fmt::Display for ScanStopped {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(crate::i18n::ui(
+            "Site taraması durduruldu.",
+            "The site scan was stopped.",
+        ))
+    }
+}
+
+impl std::error::Error for ScanStopped {}
+
 fn crawl_site(
     request: SiteCrawlRequest,
     settings: &Settings,
     governor: &crate::network::NetworkGovernor,
+    control: &TransferControl,
 ) -> Result<SiteCrawlResult> {
     validate_url(&request.url, true)?;
     let policy = request
@@ -1552,8 +1672,10 @@ fn crawl_site(
     let mut failed_pages = 0u32;
     let mut last_failure: Option<String> = None;
     let mut truncated = false;
-    let control = TransferControl::default();
     while let Some((mut page, depth, hops)) = pending.pop_front() {
+        if control.stop_requested() {
+            return Err(ScanStopped.into());
+        }
         page.set_fragment(None);
         if !visited.insert(page.to_string()) {
             continue;
@@ -1566,13 +1688,14 @@ fn crawl_site(
         let cap = policy
             .max_response_bytes
             .min(policy.max_total_bytes.saturating_sub(total_bytes)) as usize;
-        let mut easy = governor.easy_for_url(&page, &control)?;
+        let mut easy = governor.easy_for_url(&page, control)?;
         // The governor only reserves capacity; the transfer still needs its URL.
         easy.url(page.as_str())?;
         easy.follow_location(false)?;
         easy.fail_on_error(true)?;
         easy.useragent("SSDownload-SiteCrawler/1")?;
         easy.timeout(std::time::Duration::from_secs(20))?;
+        easy.progress(true)?;
         let mut location: Option<String> = None;
         let failure = {
             let mut transfer = easy.transfer();
@@ -1582,6 +1705,7 @@ fn crawl_site(
                 body.extend_from_slice(&chunk[..count]);
                 Ok(count)
             })?;
+            transfer.progress_function(|_, _, _, _| !control.stop_requested())?;
             transfer.header_function(|line| {
                 if let Some((name, value)) = std::str::from_utf8(line)
                     .ok()
@@ -1754,50 +1878,97 @@ fn redirect_target(
     Ok(target)
 }
 
+/// The addresses that the `href` attributes of a page name.
 fn html_links(text: &str) -> Vec<String> {
     let lower = text.to_ascii_lowercase();
+    let bytes = lower.as_bytes();
     let mut links = Vec::new();
     let mut offset = 0usize;
+    // Whether `offset` lies inside a tag. A value without quotes counts only there: a script
+    // assigns to an `href` as well.
+    let mut in_tag = false;
     while let Some(found) = lower[offset..].find("href") {
-        let mut index = offset + found + 4;
-        while lower
-            .as_bytes()
-            .get(index)
-            .is_some_and(u8::is_ascii_whitespace)
-        {
+        let name = offset + found;
+        if let Some(edge) = lower[offset..name].rfind(['<', '>']) {
+            in_tag = bytes[offset + edge] == b'<';
+        }
+        let mut index = name + 4;
+        while bytes.get(index).is_some_and(u8::is_ascii_whitespace) {
             index += 1;
         }
-        if lower.as_bytes().get(index) != Some(&b'=') {
+        if bytes.get(index) != Some(&b'=') {
             offset = index;
             continue;
         }
         index += 1;
-        while lower
-            .as_bytes()
-            .get(index)
-            .is_some_and(u8::is_ascii_whitespace)
-        {
+        while bytes.get(index).is_some_and(u8::is_ascii_whitespace) {
             index += 1;
         }
-        let quote = *text.as_bytes().get(index).unwrap_or(&0);
-        if quote != b'\'' && quote != b'"' {
-            offset = index;
-            continue;
-        }
-        let start = index + 1;
-        let Some(end) = text.as_bytes()[start..]
-            .iter()
-            .position(|byte| *byte == quote)
-        else {
-            break;
+        let value = match bytes.get(index).copied() {
+            Some(quote @ (b'\'' | b'"')) => {
+                let start = index + 1;
+                let Some(length) = bytes[start..].iter().position(|byte| *byte == quote) else {
+                    break;
+                };
+                offset = start + length + 1;
+                &text[start..start + length]
+            }
+            Some(_) if in_tag && name > 0 && bytes[name - 1].is_ascii_whitespace() => {
+                let length = bytes[index..]
+                    .iter()
+                    .position(|byte| byte.is_ascii_whitespace() || *byte == b'>')
+                    .unwrap_or(bytes.len() - index);
+                offset = index + length;
+                &text[index..offset]
+            }
+            _ => {
+                offset = index;
+                continue;
+            }
         };
-        let value = &text[start..start + end];
         if value.len() <= 32 * 1024 {
-            links.push(value.to_owned());
+            links.push(attribute_text(value));
         }
-        offset = start + end + 1;
     }
     links
+}
+
+/// The text an attribute value stands for: its character references decoded. An `&` that begins
+/// none, or one of another name, stands for itself.
+fn attribute_text(value: &str) -> String {
+    /// `&#x10FFFF;`, the longest reference that is decoded.
+    const LONGEST: usize = 10;
+    let mut text = String::with_capacity(value.len());
+    let mut rest = value;
+    while let Some(at) = rest.find('&') {
+        text.push_str(&rest[..at]);
+        rest = &rest[at..];
+        let end = rest.bytes().take(LONGEST).position(|byte| byte == b';');
+        let decoded = end.and_then(|end| Some((referenced_character(&rest[1..end])?, end + 1)));
+        let (character, length) = decoded.unwrap_or(('&', 1));
+        text.push(character);
+        rest = &rest[length..];
+    }
+    text.push_str(rest);
+    text
+}
+
+fn referenced_character(name: &str) -> Option<char> {
+    if let Some(number) = name.strip_prefix('#') {
+        let code = match number.strip_prefix(['x', 'X']) {
+            Some(digits) => u32::from_str_radix(digits, 16),
+            None => number.parse(),
+        };
+        return char::from_u32(code.ok()?);
+    }
+    match name {
+        "amp" => Some('&'),
+        "lt" => Some('<'),
+        "gt" => Some('>'),
+        "quot" => Some('"'),
+        "apos" => Some('\''),
+        _ => None,
+    }
 }
 
 fn candidate_kind(url: &url::Url, allowed: &[DownloadKind]) -> Option<DownloadKind> {
@@ -1831,6 +2002,10 @@ fn open_path(path: &Path) -> Result<()> {
     crate::logging::record(
         crate::logging::Event::info("shell.open").detail(format!("path={target}")),
     );
+    // A test opens no window of the shell.
+    if cfg!(test) {
+        return Ok(());
+    }
     let value: Vec<u16> = target.encode_utf16().chain(Some(0)).collect();
     let verb: Vec<u16> = "open\0".encode_utf16().collect();
     let result = unsafe {
@@ -1855,6 +2030,39 @@ fn open_path(path: &Path) -> Result<()> {
         );
     }
     Ok(())
+}
+/// How the names of the extension's events begin that are about something the user handed to the
+/// app. Its other events come from any page that is open, so the log does not keep their site.
+const HAND_OVER_EVENTS: [&str; 6] = [
+    "ext.submit",
+    "ext.inspect.",
+    "ext.media.",
+    "ext.menu.",
+    "ext.relay.",
+    "ext.takeover.",
+];
+
+/// The hosts of the addresses a download came with: its own and those of its pages.
+fn request_sites(request: &AddRequest) -> impl Iterator<Item = String> + '_ {
+    [
+        Some(request.url.as_str()),
+        request.original_url.as_deref(),
+        request.page_url.as_deref(),
+        request.top_page_url.as_deref(),
+        request.referer.as_deref(),
+        request
+            .source_identity
+            .as_ref()
+            .map(|identity| identity.page_url.as_str()),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(crate::logging::host_of)
+}
+fn job_sites(jobs: &[Job]) -> std::collections::BTreeSet<String> {
+    jobs.iter()
+        .flat_map(|job| request_sites(&job.request))
+        .collect()
 }
 fn diagnostic_job(job: &Job) -> serde_json::Value {
     let context = job
@@ -2055,6 +2263,7 @@ mod tests {
             },
             &settings,
             &governor,
+            &TransferControl::default(),
         )
         .expect("crawl should reach the local server");
 
@@ -2189,6 +2398,7 @@ mod tests {
             },
             &Settings::default(),
             &crate::network::NetworkGovernor::new(2),
+            &TransferControl::default(),
         );
         stop.store(true, AtomicOrdering::Relaxed);
         server.join().unwrap();
@@ -2224,6 +2434,7 @@ mod tests {
             },
             &Settings::default(),
             &crate::network::NetworkGovernor::new(2),
+            &TransferControl::default(),
         );
         server.join().unwrap();
         let text = format!("{:#}", result.expect_err("the only page cannot be fetched"));
@@ -2323,6 +2534,7 @@ mod tests {
             },
             &Settings::default(),
             &crate::network::NetworkGovernor::new(2),
+            &TransferControl::default(),
         );
         stop.store(true, AtomicOrdering::Relaxed);
         server.join().unwrap();
@@ -2400,6 +2612,66 @@ mod tests {
         assert_eq!(first.request_id.as_deref(), Some("repeatable-add"));
         assert_eq!(first.job_ids.len(), 1);
         assert_eq!(first.job_ids, repeated.job_ids);
+
+        app.shutdown();
+        cleanup(root);
+    }
+
+    /// The job downloads from the address it was given and keeps the one that led there until a
+    /// source refresh gives it another address.
+    #[test]
+    fn a_job_keeps_the_address_it_was_redirected_from_until_its_source_is_refreshed() {
+        let (app, root) = isolated_app();
+        let request = |original: &str| AddRequest {
+            url: "https://cdn.example.invalid/file.bin?signature=1".into(),
+            original_url: Some(original.into()),
+            kind: DownloadKind::File,
+            page_url: Some("https://site.example.invalid/files".into()),
+            // The job waits for its time and performs no network I/O.
+            start_at: Some(chrono::Utc::now().timestamp() + 3_600),
+            ..Default::default()
+        };
+        assert!(app
+            .dispatch_result(Action::Add {
+                request: request("file:///C:/secret.txt"),
+            })
+            .is_err());
+        assert!(app.snapshot().jobs.is_empty());
+
+        let original = "https://site.example.invalid/get/1";
+        let id = app
+            .dispatch_result(Action::Add {
+                request: request(original),
+            })
+            .unwrap()
+            .job_ids
+            .remove(0);
+        let stored = || app.snapshot().jobs[0].request.clone();
+        assert_eq!(
+            stored().url,
+            "https://cdn.example.invalid/file.bin?signature=1"
+        );
+        assert_eq!(stored().original_url.as_deref(), Some(original));
+
+        let ticket = app
+            .dispatch_result(Action::BeginSourceRefresh { id: id.clone() })
+            .unwrap()
+            .source_refresh
+            .unwrap();
+        let mut refreshed = ticket.request;
+        refreshed.url = "https://cdn.example.invalid/file.bin?signature=2".into();
+        app.dispatch_result(Action::CompleteSourceRefresh {
+            id,
+            token: ticket.token,
+            request: refreshed,
+            restart: true,
+        })
+        .unwrap();
+        assert_eq!(
+            stored().url,
+            "https://cdn.example.invalid/file.bin?signature=2"
+        );
+        assert_eq!(stored().original_url, None);
 
         app.shutdown();
         cleanup(root);
@@ -2669,20 +2941,58 @@ mod tests {
             .dispatch_result(Action::StatusPage {
                 offset: 0,
                 limit: 1,
+                ids: Vec::new(),
             })
             .is_ok());
         assert!(app
             .dispatch_result(Action::StatusPage {
                 offset: 0,
                 limit: 0,
+                ids: Vec::new(),
             })
             .is_err());
         assert!(app
             .dispatch_result(Action::StatusPage {
                 offset: 0,
                 limit: 501,
+                ids: Vec::new(),
             })
             .is_err());
+
+        app.shutdown();
+        cleanup(root);
+    }
+
+    #[test]
+    fn a_status_page_holds_only_the_jobs_it_is_asked_for() {
+        let (app, root) = isolated_app();
+        let ids: Vec<String> = (0..3)
+            .map(|index| {
+                let request = AddRequest {
+                    url: format!("https://files.example/{index}.zip"),
+                    kind: DownloadKind::File,
+                    // The job waits for its time and performs no network I/O.
+                    start_at: Some(chrono::Utc::now().timestamp() + 3_600),
+                    ..Default::default()
+                };
+                let added = app.dispatch_result(Action::Add { request }).unwrap();
+                added.job_ids[0].clone()
+            })
+            .collect();
+        let listed = |offset: usize, limit: usize, asked: &[String]| {
+            let page = app.snapshot_page(offset, limit, asked);
+            let ids: Vec<String> = page.jobs.iter().map(|job| job.id.clone()).collect();
+            (ids, page.next_offset, page.total_jobs)
+        };
+        assert_eq!(listed(0, 100, &[]).0.len(), 3);
+        let asked = [ids[2].clone(), "removed".into(), ids[0].clone()];
+        let (mut both, next, total) = listed(0, 100, &asked);
+        both.sort();
+        let mut expected = vec![ids[0].clone(), ids[2].clone()];
+        expected.sort();
+        assert_eq!((both, next, total), (expected, None, 2));
+        assert_eq!(listed(0, 1, &asked).1, Some(1));
+        assert_eq!(listed(1, 1, &asked).1, None);
 
         app.shutdown();
         cleanup(root);
@@ -2756,6 +3066,505 @@ mod tests {
         assert!(scanned.contains("site=cdn.example"), "{scanned}");
 
         app.shutdown();
+        cleanup(root);
+    }
+
+    /// Released extensions name the site of every page the user opens in their events. Only what
+    /// the user hands over may name one.
+    #[test]
+    fn a_page_event_of_the_extension_is_recorded_without_its_site() {
+        let (app, root) = isolated_app();
+        let event = |name: &str, host: &str, detail: String| RelayEvent {
+            event: name.into(),
+            level: Some("info".into()),
+            outcome: Some("ok".into()),
+            code: None,
+            host: Some(host.into()),
+            job: None,
+            detail: Some(detail),
+        };
+        app.dispatch_result(Action::Log {
+            request: LogBatch {
+                events: vec![
+                    event(
+                        "ext.content.session",
+                        "private-page.example",
+                        "page-mark-7f1c https://private-page.example/a".into(),
+                    ),
+                    event(
+                        "ext.takeover.refused",
+                        "handed-over.example",
+                        "handover-mark-7f1c".into(),
+                    ),
+                ],
+            },
+        })
+        .unwrap();
+        let page = relay_line("page-mark-7f1c").expect("the event itself is recorded");
+        assert!(page.contains("ext.content.session"), "{page}");
+        assert!(!page.contains("private-page.example"), "{page}");
+        let handover = relay_line("handover-mark-7f1c").expect("the event is recorded");
+        assert!(handover.contains("site=handed-over.example"), "{handover}");
+
+        app.shutdown();
+        cleanup(root);
+    }
+
+    #[test]
+    fn a_scanned_link_is_the_address_its_html_stands_for() {
+        let page = url::Url::parse("https://files.example/list/").unwrap();
+        let resolved = |html: &str| {
+            html_links(html)
+                .iter()
+                .map(|link| page.join(link).unwrap().to_string())
+                .collect::<Vec<_>>()
+        };
+        for (html, expected) in [
+            (
+                r#"<a href="Tom%20&amp;%20Jerry.mp4">"#,
+                "https://files.example/list/Tom%20&%20Jerry.mp4",
+            ),
+            (
+                "<a href='get.zip?id=7&#038;token=a&#x26;n=1'>",
+                "https://files.example/list/get.zip?id=7&token=a&n=1",
+            ),
+            (
+                "<a class=file href=/bare.zip>",
+                "https://files.example/bare.zip",
+            ),
+            (
+                "<a href=bare.zip?a=1&amp;b=2 class=file>",
+                "https://files.example/list/bare.zip?a=1&b=2",
+            ),
+            // An ampersand that begins no reference stands for itself.
+            (
+                r#"<a href="a.zip?x=1&copy=2&y;z&">"#,
+                "https://files.example/list/a.zip?x=1&copy=2&y;z&",
+            ),
+        ] {
+            assert_eq!(resolved(html), [expected], "{html}");
+        }
+        assert!(
+            resolved("<script>if (a) location.href=next;</script>").is_empty(),
+            "a script that assigns an address is no link"
+        );
+    }
+
+    /// A site of one page with a link to `/file.zip`. It answers once `open` is set.
+    struct PageServer {
+        url: String,
+        asked: Arc<std::sync::atomic::AtomicUsize>,
+        open: Arc<AtomicBool>,
+        stop: Arc<AtomicBool>,
+    }
+
+    impl PageServer {
+        fn start(open: bool) -> Self {
+            use std::io::{Read as _, Write as _};
+            use std::time::Duration;
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            listener.set_nonblocking(true).unwrap();
+            let server = Self {
+                url: format!("http://{}/index.html", listener.local_addr().unwrap()),
+                asked: Arc::default(),
+                open: Arc::new(AtomicBool::new(open)),
+                stop: Arc::default(),
+            };
+            let (asked, open, stop) = (
+                server.asked.clone(),
+                server.open.clone(),
+                server.stop.clone(),
+            );
+            std::thread::spawn(move || {
+                while !stop.load(Ordering::Acquire) {
+                    let Ok((mut stream, _)) = listener.accept() else {
+                        std::thread::sleep(Duration::from_millis(5));
+                        continue;
+                    };
+                    let (asked, open, stop) = (asked.clone(), open.clone(), stop.clone());
+                    std::thread::spawn(move || {
+                        let _ = stream.set_nonblocking(false);
+                        let _ = stream.set_read_timeout(Some(Duration::from_millis(100)));
+                        let mut request = Vec::new();
+                        let mut buffer = [0u8; 512];
+                        while !request.windows(4).any(|window| window == b"\r\n\r\n") {
+                            match stream.read(&mut buffer) {
+                                Ok(0) => return,
+                                Ok(count) => request.extend_from_slice(&buffer[..count]),
+                                Err(_) if stop.load(Ordering::Acquire) => return,
+                                Err(_) => {}
+                            }
+                        }
+                        asked.fetch_add(1, Ordering::AcqRel);
+                        while !open.load(Ordering::Acquire) {
+                            if stop.load(Ordering::Acquire) {
+                                return;
+                            }
+                            std::thread::sleep(Duration::from_millis(5));
+                        }
+                        let body = "<a href=\"/file.zip\">file</a>";
+                        let _ = write!(
+                            stream,
+                            "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                            body.len()
+                        );
+                    });
+                }
+            });
+            server
+        }
+
+        fn wait_until_asked(&self) {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while self.asked.load(Ordering::Acquire) == 0 {
+                assert!(std::time::Instant::now() < deadline, "no request arrived");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        }
+
+        fn request(&self, id: &str) -> SiteCrawlRequest {
+            SiteCrawlRequest {
+                url: self.url.clone(),
+                request_id: Some(id.into()),
+                policy: None,
+            }
+        }
+    }
+
+    impl Drop for PageServer {
+        fn drop(&mut self) {
+            self.stop.store(true, Ordering::Release);
+        }
+    }
+
+    #[test]
+    fn a_scan_that_a_newer_one_replaced_leaves_the_newer_result_alone() {
+        let (app, root) = isolated_app();
+        let (slow, quick) = (PageServer::start(false), PageServer::start(true));
+        let older = {
+            let app = app.clone();
+            let request = slow.request("older");
+            std::thread::spawn(move || app.dispatch_result(Action::CrawlSite { request }))
+        };
+        slow.wait_until_asked();
+        let newer = app
+            .dispatch_result(Action::CrawlSite {
+                request: quick.request("newer"),
+            })
+            .unwrap()
+            .crawl
+            .unwrap();
+        slow.open.store(true, Ordering::Release);
+        let _ = older.join().unwrap();
+
+        let added = app
+            .dispatch_result(Action::AddCrawlCandidates {
+                request_id: newer.request_id,
+                candidate_ids: vec![newer.candidates[0].id.clone()],
+                queue_id: None,
+                directory: None,
+            })
+            .expect("the newer scan can still be added from");
+        assert_eq!(added.job_ids.len(), 1);
+        app.shutdown();
+        cleanup(root);
+    }
+
+    #[test]
+    fn a_scan_ends_when_its_window_or_the_app_closes() {
+        let (app, root) = isolated_app();
+        // The page is never answered.
+        let site = PageServer::start(false);
+        let scan = |id: &str| {
+            let app = app.clone();
+            let request = site.request(id);
+            std::thread::spawn(move || app.dispatch_result(Action::CrawlSite { request }))
+        };
+        let stopped = |scan: std::thread::JoinHandle<Result<CommandResult>>| {
+            let error = scan.join().unwrap().expect_err("the scan has no result");
+            assert!(error.is::<ScanStopped>(), "{error:#}");
+        };
+
+        let closed = scan("closed");
+        site.wait_until_asked();
+        app.stop_scan("another");
+        assert!(
+            !closed.is_finished(),
+            "closing another scan's window ends no scan"
+        );
+        app.stop_scan("closed");
+        stopped(closed);
+        let told = app.snapshot().messages.pop().unwrap();
+        assert!(!told.error, "the user ended it: {}", told.text);
+
+        site.asked.store(0, Ordering::Release);
+        let running = scan("running");
+        site.wait_until_asked();
+        app.shutdown();
+        stopped(running);
+        cleanup(root);
+    }
+
+    /// A stored job with the fields every release has written; the rest take their defaults.
+    fn stored_job(root: &Path, state: &str, error: Option<&str>) -> Job {
+        let id = uuid::Uuid::new_v4().to_string();
+        let path = root.join("out").join("file.bin");
+        serde_json::from_value(serde_json::json!({
+            "id": id,
+            "request": {"url": "https://files.example/file.bin", "kind": "file"},
+            "name": "file.bin",
+            "state": state,
+            "path": path,
+            "claim": path,
+            "work_dir": crate::recovery::work_dir(&path, &id),
+            "downloaded": 0,
+            "speed": 0,
+            "error": error,
+            "phase": "",
+            "created_at": 1,
+            "updated_at": 1,
+            "attempts": 1,
+        }))
+        .unwrap()
+    }
+
+    fn wait_for_message(app: &App, part: &str) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while !app
+            .snapshot()
+            .messages
+            .iter()
+            .any(|message| message.text.contains(part))
+        {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "no message names {part}"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+
+    #[test]
+    fn a_report_about_a_download_carries_the_code_of_that_download() {
+        let root =
+            std::env::temp_dir().join(format!("ssdownload-app-test-{}", uuid::Uuid::new_v4()));
+        let paths = AppPaths::new(root.clone()).unwrap();
+        let job = stored_job(
+            &root,
+            "failed",
+            Some("SSD-NET-005 The server does not have the file"),
+        );
+        let mut store = crate::store::Store::open(&paths.database).unwrap();
+        store.save_settings(&Settings::default()).unwrap();
+        store.save_job(&job).unwrap();
+        drop(store);
+        let app = App::open(paths).unwrap();
+        // An analysis of another address failed before.
+        app.inner.ui.lock().unwrap().inspect_error_code = Some("SSD-MED-007".into());
+
+        app.dispatch(Action::Report {
+            job_id: Some(job.id.clone()),
+        })
+        .unwrap();
+        wait_for_message(&app, "SSDownload-hata-");
+        let failure = std::fs::read_dir(&root)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.path().join("hata.json"))
+            .find(|file| file.is_file())
+            .expect("the report folder holds the failure");
+        let failure: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(failure).unwrap()).unwrap();
+        assert_eq!(failure["job_id"], job.id);
+        assert_eq!(failure["code"], "SSD-NET-005");
+
+        app.shutdown();
+        cleanup(root);
+    }
+
+    /// The extension names the site of a page in its events. The log of a profile keeps them; a
+    /// package that is made to be handed on holds those of the downloads only.
+    #[test]
+    fn a_diagnostics_package_names_no_site_that_no_download_is_about() {
+        let root =
+            std::env::temp_dir().join(format!("ssdownload-app-test-{}", uuid::Uuid::new_v4()));
+        let paths = AppPaths::new(root.clone()).unwrap();
+        let mut store = crate::store::Store::open(&paths.database).unwrap();
+        store.save_settings(&Settings::default()).unwrap();
+        store
+            .save_job(&stored_job(&root, "failed", Some("SSD-NET-005 Not found")))
+            .unwrap();
+        drop(store);
+        let now = chrono::Local::now();
+        let day = now.format("%Y%m%d");
+        let (mut events, mut lines) = (String::new(), String::new());
+        for (event, host) in [
+            ("ext.content.session", "visited.example"),
+            ("ext.submit", "files.example"),
+            ("job.stage", "cdn.example"),
+        ] {
+            let entry = serde_json::json!({
+                "ts": now.to_rfc3339(),
+                "session": "a",
+                "channel": "app",
+                "event": event,
+                "level": "info",
+                "outcome": "ok",
+                "host": host,
+            });
+            events.push_str(&format!("{entry}\n"));
+            lines.push_str(&format!(
+                "{} INFO  app | {event} | ok | site={host}\n",
+                now.format("%Y-%m-%d %H:%M:%S")
+            ));
+        }
+        let logs = root.join("logs");
+        std::fs::create_dir_all(&logs).unwrap();
+        std::fs::write(logs.join(format!("events-{day}.jsonl")), events).unwrap();
+        std::fs::write(logs.join(format!("ssdownload-{day}.log")), lines).unwrap();
+        let app = App::open(paths).unwrap();
+
+        app.dispatch(Action::ExportDiagnostics).unwrap();
+        wait_for_message(&app, "SSDownload-teshis-");
+        let package = std::fs::read_dir(&root)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.path())
+            .find(|path| path.is_dir() && path.to_string_lossy().contains("SSDownload-teshis-"))
+            .expect("the package folder");
+        for file in [
+            format!("logs/events-{day}.jsonl"),
+            format!("logs/ssdownload-{day}.log"),
+            "session.json".into(),
+        ] {
+            let text = std::fs::read_to_string(package.join(&file)).unwrap();
+            for kept in ["files.example", "cdn.example"] {
+                assert!(text.contains(kept), "{file} lost {kept}: {text}");
+            }
+            assert!(!text.contains("visited.example"), "{file}: {text}");
+        }
+
+        app.shutdown();
+        cleanup(root);
+    }
+
+    /// Names the profile the test process of `in_own_process` opens.
+    const PROFILE_TO_OPEN: &str = "SSDOWNLOAD_TEST_PROFILE";
+
+    /// The event log belongs to the process and starts once, so what a starting app writes is
+    /// read from a process of its own: the calling test runs itself again, where this opens the
+    /// profile, waits until its log holds `event` and returns `None`. The first run gets the
+    /// events the other one logged.
+    fn in_own_process(test: &str, root: &Path, event: &str) -> Option<Vec<serde_json::Value>> {
+        let logged = |root: &Path| {
+            let mut events = Vec::new();
+            for entry in std::fs::read_dir(root.join("logs")).into_iter().flatten() {
+                let path = entry.unwrap().path();
+                if path
+                    .extension()
+                    .is_some_and(|extension| extension == "jsonl")
+                {
+                    let text = std::fs::read_to_string(path).unwrap();
+                    events.extend(
+                        text.lines()
+                            .filter_map(|line| serde_json::from_str(line).ok()),
+                    );
+                }
+            }
+            events
+        };
+        if let Some(profile) = std::env::var_os(PROFILE_TO_OPEN) {
+            let profile = std::path::PathBuf::from(profile);
+            let app = App::open(AppPaths::new(profile.clone()).unwrap());
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while std::time::Instant::now() < deadline
+                && !logged(&profile)
+                    .iter()
+                    .any(|entry: &serde_json::Value| entry["event"] == event)
+            {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            if let Ok(app) = app {
+                app.shutdown();
+            }
+            return None;
+        }
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &format!("app::tests::{test}")])
+            .env(PROFILE_TO_OPEN, root)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        Some(logged(root))
+    }
+
+    #[test]
+    fn a_starting_app_logs_the_download_it_completes_from_its_record() {
+        let root =
+            std::env::temp_dir().join(format!("ssdownload-app-test-{}", uuid::Uuid::new_v4()));
+        if std::env::var_os(PROFILE_TO_OPEN).is_none() {
+            let paths = AppPaths::new(root.clone()).unwrap();
+            let mut store = crate::store::Store::open(&paths.database).unwrap();
+            store.save_settings(&Settings::default()).unwrap();
+            let job = stored_job(&root, "downloading", None);
+            store.save_job(&job).unwrap();
+            // The app stopped after the finished file was placed and before the job was saved.
+            std::fs::create_dir_all(job.path.parent().unwrap()).unwrap();
+            crate::recovery::claim(&job.path, &job.id).unwrap();
+            let work_file = crate::recovery::prepare_work(&job).unwrap();
+            std::fs::write(&work_file, b"bytes").unwrap();
+            let finished = TransferResult {
+                path: work_file,
+                bytes: 5,
+                warning: None,
+            };
+            crate::recovery::publish(&paths, &job, finished).unwrap();
+        }
+        let Some(events) = in_own_process(
+            "a_starting_app_logs_the_download_it_completes_from_its_record",
+            &root,
+            "job.recovered",
+        ) else {
+            return;
+        };
+        assert!(
+            events.iter().any(|event| event["event"] == "job.recovered"),
+            "{events:?}"
+        );
+        cleanup(root);
+    }
+
+    #[test]
+    fn an_app_that_cannot_open_its_queue_logs_why() {
+        let root =
+            std::env::temp_dir().join(format!("ssdownload-app-test-{}", uuid::Uuid::new_v4()));
+        if std::env::var_os(PROFILE_TO_OPEN).is_none() {
+            let paths = AppPaths::new(root.clone()).unwrap();
+            crate::store::Store::open(&paths.database)
+                .unwrap()
+                .save_settings(&Settings::default())
+                .unwrap();
+            // A database of a later version is refused.
+            rusqlite::Connection::open(&paths.database)
+                .unwrap()
+                .pragma_update(None, "user_version", 9_999)
+                .unwrap();
+        }
+        let Some(events) = in_own_process(
+            "an_app_that_cannot_open_its_queue_logs_why",
+            &root,
+            "app.start_failed",
+        ) else {
+            return;
+        };
+        let failure = events
+            .iter()
+            .find(|event| event["event"] == "app.start_failed")
+            .unwrap_or_else(|| panic!("no reason in {events:?}"));
+        assert_eq!(failure["outcome"], "failed");
+        assert!(failure["detail"]
+            .as_str()
+            .is_some_and(|text| !text.is_empty()));
         cleanup(root);
     }
 

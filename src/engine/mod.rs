@@ -1017,16 +1017,7 @@ impl Actor {
     }
 
     fn record_panic(&mut self, panic: &(dyn std::any::Any + Send)) {
-        let detail = panic
-            .downcast_ref::<&str>()
-            .map(|value| (*value).to_owned())
-            .or_else(|| panic.downcast_ref::<String>().cloned())
-            .unwrap_or_else(|| "unknown panic".into());
-        crate::logging::record(
-            crate::logging::Event::warn("engine.panic")
-                .outcome(crate::logging::Outcome::Failed)
-                .detail(crate::logging::sanitize(&detail)),
-        );
+        crate::logging::record(crate::logging::Event::panic("engine.panic", panic));
         self.warning = Some(
             crate::i18n::ui(
                 "İndirme motorunda beklenmeyen bir hata oluştu; motor çalışmaya devam ediyor. Tanılama paketi oluşturup bildirin.",
@@ -2238,7 +2229,11 @@ impl Actor {
                         .map(PreparedSourceRefresh::Direct)
                     }
                 }))
-                .unwrap_or_else(|_| {
+                .unwrap_or_else(|panic| {
+                    crate::logging::record(crate::logging::Event::panic(
+                        "refresh.panic",
+                        panic.as_ref(),
+                    ));
                     Err(anyhow!(
                         "{}",
                         crate::i18n::ui(
@@ -3478,7 +3473,11 @@ impl Actor {
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     perform_synchronization(&policy, &network, &thread_control)
                 }))
-                .unwrap_or_else(|_| {
+                .unwrap_or_else(|panic| {
+                    crate::logging::record(crate::logging::Event::panic(
+                        "sync.panic",
+                        panic.as_ref(),
+                    ));
                     Err(anyhow!(
                         "{}",
                         crate::i18n::ui(
@@ -4542,7 +4541,11 @@ impl Actor {
                         &mut progress,
                     )
                 }))
-                .unwrap_or_else(|_| {
+                .unwrap_or_else(|panic| {
+                    crate::logging::record_job(
+                        &job_copy.id,
+                        crate::logging::Event::panic("job.panic", panic.as_ref()),
+                    );
                     Err(anyhow!(
                         "{}",
                         crate::i18n::ui(
