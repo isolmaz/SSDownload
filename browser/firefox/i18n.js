@@ -411,7 +411,7 @@
     noteEmbed: "Gömülü oynatıcı adresi uygulamada çözümlenerek indirilecek.",
 
     // ---- native connection
-    nativeForbidden: "SSDownload yerel bağlantısı bu eklentiye izin vermiyor (eklenti kimliği izinli değil). SSDownload'ın sunduğu eklenti sürümünü kurun (Tarayıcı Kurulumu); ardından tarayıcıyı yeniden başlatın.",
+    nativeForbidden: "SSDownload yerel bağlantısı bu eklentiye izin vermiyor (eklenti kimliği izinli değil). SSDownload'ın sunduğu eklenti sürümünü kurun (Tarayıcı kurulumu); ardından tarayıcıyı yeniden başlatın.",
     nativeAppMissing: "SSDownload uygulaması bu bilgisayarda bulunamadı. Eklenti, Windows için ücretsiz SSDownload uygulamasıyla çalışır: \"Uygulamayı indir\" ile kurun. Kuruluysa uygulamada Araçlar → Tarayıcı kurulumu'nu açın ve tarayıcıyı yeniden başlatın.",
     nativeNotRunning: "SSDownload çalışmıyor. Araç çubuğu penceresindeki \"Uygulamayı aç\" ile başlatın.",
     nativeAccessDenied: "SSDownload yerel bağlantısına erişim reddedildi. Uygulamayı ve tarayıcıyı aynı Windows kullanıcısıyla çalıştırın.",
@@ -1928,7 +1928,7 @@
     setupText: "Ekstensi ini bekerja bersama aplikasi SSDownload gratis untuk Windows 10 dan 11. Tanpa aplikasi, ekstensi tidak dapat mengunduh apa pun.",
     setupStepInstall: "Unduh aplikasi lalu jalankan penginstal.",
     setupStepReload: "Jalankan SSDownload dan muat ulang halaman berisi video.",
-    setupInstalled: "Sudah terpasang? Buka Alat → Penyiapan Browser di aplikasi lalu mulai ulang browser.",
+    setupInstalled: "Sudah terpasang? Buka Alat → Penyiapan browser di aplikasi lalu mulai ulang browser.",
     welcomeTitle: "Terima kasih telah memasang SSDownload",
     welcomeText: "Satu langkah lagi: ekstensi ini bekerja bersama aplikasi SSDownload gratis untuk Windows 10 dan 11. Pasang aplikasinya, dan tombol unduh akan muncul pada video yang Anda putar.",
     welcomeDownload: "Unduh aplikasi untuk Windows - gratis",
@@ -2019,8 +2019,8 @@
     noteEmbed: "Alamat pemutar tersemat akan diselesaikan di aplikasi lalu diunduh.",
 
     // ---- native connection
-    nativeForbidden: "Koneksi native SSDownload tidak mengizinkan ekstensi ini (ID ekstensi tidak diizinkan). Pasang versi ekstensi yang disediakan SSDownload (Penyiapan Browser), lalu mulai ulang browser.",
-    nativeAppMissing: "Aplikasi SSDownload tidak ditemukan di komputer ini. Ekstensi bekerja dengan aplikasi SSDownload gratis untuk Windows: pasang melalui \"Unduh aplikasi\". Jika sudah terpasang, buka Alat → Penyiapan Browser di aplikasi lalu mulai ulang browser.",
+    nativeForbidden: "Koneksi native SSDownload tidak mengizinkan ekstensi ini (ID ekstensi tidak diizinkan). Pasang versi ekstensi yang disediakan SSDownload (Penyiapan browser), lalu mulai ulang browser.",
+    nativeAppMissing: "Aplikasi SSDownload tidak ditemukan di komputer ini. Ekstensi bekerja dengan aplikasi SSDownload gratis untuk Windows: pasang melalui \"Unduh aplikasi\". Jika sudah terpasang, buka Alat → Penyiapan browser di aplikasi lalu mulai ulang browser.",
     nativeNotRunning: "SSDownload tidak berjalan. Jalankan dengan \"Buka aplikasi\" di popup bilah alat.",
     nativeAccessDenied: "Akses ke koneksi native SSDownload ditolak. Jalankan aplikasi dan browser sebagai pengguna Windows yang sama.",
     nativeConnectionError: "Kesalahan koneksi SSDownload: {0}",
@@ -2171,7 +2171,7 @@
     actionTitleOn: "SSDownload: pornit - clic pentru setări",
     actionTitleOff: "SSDownload: oprit - clic pentru setări",
     actionTitleOneCompleted: "SSDownload: 1 descărcare finalizată",
-    actionTitleCompleted: "SSDownload: {0} descărcări finalizate",
+    actionTitleCompleted: "SSDownload: descărcări finalizate: {0}",
     popupDetection: "Detectare",
     popupHideOnThisSite: "Ascunde butonul pe acest site",
     popupHideOnHost: "Ascunde butonul pe {0}",
@@ -2196,7 +2196,7 @@
     setupText: "Această extensie funcționează împreună cu aplicația gratuită SSDownload pentru Windows 10 și 11. Fără aplicație nu poate descărca nimic.",
     setupStepInstall: "Descărcați aplicația și rulați programul de instalare.",
     setupStepReload: "Porniți SSDownload și reîncărcați pagina cu videoclipul.",
-    setupInstalled: "Deja instalat? Deschideți Instrumente → Configurare browser în aplicație și reporniți browserul.",
+    setupInstalled: "Deja instalat? Deschideți Unelte → Configurare browser în aplicație și reporniți browserul.",
     welcomeTitle: "Vă mulțumim pentru instalarea SSDownload",
     welcomeText: "Încă un pas: extensia funcționează împreună cu aplicația gratuită SSDownload pentru Windows 10 și 11. Instalați aplicația și butonul de descărcare apare pe videoclipurile pe care le redați.",
     welcomeDownload: "Descărcați aplicația pentru Windows - gratuit",
@@ -2288,7 +2288,7 @@
 
     // ---- native connection
     nativeForbidden: "Conexiunea nativă SSDownload nu permite această extensie (ID-ul extensiei nu este permis). Instalați versiunea extensiei oferită de SSDownload (Configurare browser), apoi reporniți browserul.",
-    nativeAppMissing: "Aplicația SSDownload nu a fost găsită pe acest computer. Extensia funcționează cu aplicația gratuită SSDownload pentru Windows: instalați-o cu \"Descarcă aplicația\". Dacă este instalată, deschideți Instrumente → Configurare browser în aplicație și reporniți browserul.",
+    nativeAppMissing: "Aplicația SSDownload nu a fost găsită pe acest computer. Extensia funcționează cu aplicația gratuită SSDownload pentru Windows: instalați-o cu \"Descarcă aplicația\". Dacă este instalată, deschideți Unelte → Configurare browser în aplicație și reporniți browserul.",
     nativeNotRunning: "SSDownload nu rulează. Porniți-l cu \"Deschide aplicația\" din fereastra popup a barei de instrumente.",
     nativeAccessDenied: "Accesul la conexiunea nativă SSDownload a fost refuzat. Rulați aplicația și browserul ca același utilizator Windows.",
     nativeConnectionError: "Eroare de conectare SSDownload: {0}",

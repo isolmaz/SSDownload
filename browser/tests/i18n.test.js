@@ -89,14 +89,17 @@ test("a menu of the app that a text names is called what the app calls it", () =
   const { MESSAGES } = catalog();
   // The label as the menu shows it, without its access letter and the dots of an entry that opens a window.
   const shown = label => label.replace(/\s*\(&.\)/, "").replace("&", "").replace(/\.\.\.$/, "");
+  const root = path.join(extensionDir, "..", "..");
+  // The app writes Turkish and English side by side in its source and every other language in its catalogs.
+  const window = fs.readFileSync(path.join(root, "src", "gui", "native", "mod.rs"), "utf8");
+  const inApp = (language, label) => language === "en" ? label
+    : language === "tr" ? window.split(`"${label}"`)[0].match(/"([^"]*)",\s*$/)[1]
+    : JSON.parse(fs.readFileSync(path.join(root, "i18n", `${language}.json`), "utf8"))[label];
+  const named = { "&Tools": ["setupInstalled", "nativeAppMissing"], "&Browser setup...": ["setupInstalled", "nativeAppMissing", "nativeForbidden"] };
   const wrong = [];
-  for (const language of Object.keys(MESSAGES)) {
-    // The app writes Turkish and English in its source and every other language in its catalogs.
-    if (language === "tr" || language === "en") continue;
-    const app = JSON.parse(fs.readFileSync(path.join(extensionDir, "..", "..", "i18n", `${language}.json`), "utf8"));
-    for (const label of ["&Tools", "&Browser setup..."]) for (const key of ["setupInstalled", "nativeAppMissing"]) {
-      if (!MESSAGES[language][key].includes(shown(app[label]))) wrong.push(`${language}/${key} does not name "${shown(app[label])}"`);
-    }
+  for (const language of Object.keys(MESSAGES)) for (const [label, keys] of Object.entries(named)) for (const key of keys) {
+    const name = shown(inApp(language, label));
+    if (!MESSAGES[language][key].includes(name)) wrong.push(`${language}/${key} does not name "${name}"`);
   }
   assert.deepEqual(wrong, []);
 });
