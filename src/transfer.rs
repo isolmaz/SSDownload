@@ -3563,9 +3563,9 @@ fn download_segmented(
                 // seldom the one that failed. Its errors count together, so that the attempt does
                 // not go through all the ranges before it ends.
                 let failures = match &result {
-                    Err(RangeFailure::Attempt(AttemptFailure::RetryableStatus { status, .. }))
-                        if !matches!(status, 429 | 503) =>
-                    {
+                    Err(RangeFailure::Attempt(AttemptFailure::RetryableStatus {
+                        status, ..
+                    })) if !matches!(status, 429 | 503) => {
                         let downloaded = ledger.downloaded();
                         if downloaded > downloaded_at_error {
                             downloaded_at_error = downloaded;
