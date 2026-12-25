@@ -311,15 +311,23 @@ fn ahead() -> MutexGuard<'static, BTreeMap<PathBuf, Ahead>> {
     static AHEAD: Mutex<BTreeMap<PathBuf, Ahead>> = Mutex::new(BTreeMap::new());
     AHEAD.lock().unwrap_or_else(|e| e.into_inner())
 }
-/// Writes `state` as the record, after the bytes it counts are on the disk.
+/// Writes `state` as the record, after the bytes it counts are on the disk. When only the record
+/// cannot be written, the transfer goes on from what it has received; when the bytes cannot be
+/// flushed, they may be lost, and it goes on from its last record.
 fn save(root: &Path, state: &State) -> Result<()> {
     let written = ahead().remove(root);
-    for id in written.map(|ahead| ahead.streams).unwrap_or_default() {
-        let file = OpenOptions::new().write(true).open(stream_path(root, id))?;
+    for id in written.iter().flat_map(|ahead| &ahead.streams) {
+        let file = OpenOptions::new()
+            .write(true)
+            .open(stream_path(root, *id))?;
         file.sync_all()?;
     }
     let sealed = crate::secure::seal(serde_json::to_string(state)?)?;
-    crate::recovery::atomic_write(&state_path(root), sealed.as_bytes())
+    let saved = crate::recovery::atomic_write(&state_path(root), sealed.as_bytes());
+    if let (Err(_), Some(written)) = (&saved, written) {
+        ahead().insert(root.to_owned(), written);
+    }
+    saved
 }
 /// Takes `state`, which counts `bytes` just written to the stream `id`, and writes the record
 /// when it is due.
@@ -1341,6 +1349,36 @@ mod tests {
         assert_eq!(Transfer::held(&begun), 4);
         let token = begun.token.unwrap();
         transfer.chunk(&token, 1, 4, b"5678").unwrap();
+        transfer.chunk(&token, 2, 8, b"9012").unwrap();
+        transfer.seal(&token, b"123456789012");
+        assert!(transfer.finish(&token).unwrap().completed);
+        let saved = transfer.root.join("out").join("archive.bin");
+        assert_eq!(fs::read(saved).unwrap(), b"123456789012");
+    }
+
+    #[test]
+    fn a_record_that_cannot_be_written_loses_no_received_chunk() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let hour = Duration::from_secs(60 * 60);
+        let transfer = Transfer::new();
+        let token = transfer.started(12);
+        // The first chunk comes right after the record, and the record is due with the second.
+        transfer.set_recorded(SystemTime::now() + hour);
+        transfer.chunk(&token, 0, 0, b"1234").unwrap();
+        transfer.set_recorded(SystemTime::now() - hour);
+        // Another program has the record open and lets nobody replace it.
+        let record = state_path(&transfer.work_dir().join("browser-transfer"));
+        let held = OpenOptions::new()
+            .read(true)
+            .share_mode(windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ)
+            .open(record)
+            .unwrap();
+        assert!(transfer.chunk(&token, 1, 4, b"5678").is_err());
+        drop(held);
+
+        let begun = transfer.begin().unwrap();
+        assert_eq!(Transfer::held(&begun), 8);
+        let token = begun.token.unwrap();
         transfer.chunk(&token, 2, 8, b"9012").unwrap();
         transfer.seal(&token, b"123456789012");
         assert!(transfer.finish(&token).unwrap().completed);
