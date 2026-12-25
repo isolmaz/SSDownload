@@ -1441,6 +1441,9 @@ pub(super) fn verify_segments_present(
     .map(String::from);
     let timeout = copy_timeout(fs::metadata(path)?.len());
     let listed = run_capture(&tools.ffprobe, &args, b"", timeout, control)?;
+    if let Some(reason) = machine_failure(&listed) {
+        return Err(unchecked(&reason));
+    }
     if !listed.status.success() {
         crate::logging::record(
             crate::logging::Event::warn("media.segments_unchecked")

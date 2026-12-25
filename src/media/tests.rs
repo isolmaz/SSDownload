@@ -4142,6 +4142,21 @@ fn the_tool_is_told_which_formats_its_own_ffmpeg_may_read() {
     }
 }
 
+/// This computer does not let ffprobe list the packets, which says nothing of missing segments.
+#[test]
+fn a_search_for_missing_segments_that_could_not_be_made_is_no_result() {
+    let scripted = ScriptedTools::new(&[]);
+    let file = scripted.root.join("media.mp4");
+    fs::write(&file, "a download").unwrap();
+    let searched = |said: &str| {
+        let answer = format!("@>&2 echo {said}\r\n@exit /b 1\r\n");
+        fs::write(scripted.root.join("ffprobe.cmd"), answer).unwrap();
+        verify_segments_present(&file, None, &scripted.tools, &TransferControl::default())
+    };
+    assert!(searched("media.mp4: Cannot allocate memory").is_err());
+    assert!(searched("Invalid data found when processing input").is_ok());
+}
+
 #[test]
 fn the_processing_state_comes_from_the_tool_stage_not_the_phase_text() {
     let mut seen = Vec::new();
