@@ -714,6 +714,9 @@ pub struct Settings {
     pub hidden_columns: Vec<String>,
     /// Main list sort: column key and ascending; None keeps the queue order.
     pub list_sort: Option<(String, bool)>,
+    /// Main list column widths in 96-dpi pixels, in the order name, state, progress, speed,
+    /// remaining, location; 0 or a missing entry keeps the default.
+    pub column_widths: Vec<i32>,
 }
 
 /// Remembered media selection for one host. With `auto`, a handoff from this host
@@ -824,6 +827,7 @@ impl Default for Settings {
             details_height: None,
             hidden_columns: Vec::new(),
             list_sort: None,
+            column_widths: Vec::new(),
         }
     }
 }

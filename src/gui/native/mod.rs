@@ -70,6 +70,7 @@ mod dialog_refresh;
 mod fluent;
 mod focus;
 mod links;
+mod reorder;
 mod theme;
 use accessible::*;
 use alert::*;
@@ -82,6 +83,7 @@ use dialog_refresh::*;
 use fluent::*;
 use focus::*;
 use links::*;
+use reorder::*;
 use theme::*;
 
 const CLASS_MAIN: &str = crate::bridge::MAIN_WINDOW_CLASS;
@@ -574,6 +576,8 @@ struct MainUi {
     /// for: a refresh that finds the same stamps keeps the page.
     job_log: std::cell::RefCell<Option<JobLogPage>>,
     taskbar_created: u32,
+    /// What the shell sends once the window has a new taskbar button.
+    taskbar_button_created: u32,
     /// Whether a `WM_SELECTION` is on its way.
     selection_posted: std::cell::Cell<bool>,
     commands: Commands,
@@ -635,7 +639,7 @@ struct MainUi {
     balloon_is_completion: std::cell::Cell<bool>,
     hotkey_registered: bool,
     /// Rows being dragged to a new place in the queue order.
-    dragging: Option<Vec<String>>,
+    dragging: Option<RowDrag>,
     /// The list's columns in display order, as indexes into `MAIN_COLUMNS`.
     /// Name is always first.
     columns: Vec<usize>,
@@ -1518,6 +1522,7 @@ unsafe fn create_main_window(
         row_cache: HashMap::new(),
         job_log: std::cell::RefCell::new(None),
         taskbar_created: RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()),
+        taskbar_button_created: RegisterWindowMessageW(wide("TaskbarButtonCreated").as_ptr()),
         selection_posted: std::cell::Cell::new(false),
         snapshot: snapshot.clone(),
         filter_value: Filter::All,
@@ -1759,6 +1764,13 @@ unsafe extern "system" fn main_proc(
         ui.tray_key.clear();
         return 0;
     }
+    if msg == ui.taskbar_button_created && msg != 0 {
+        if let Some(taskbar) = ui.taskbar.as_mut() {
+            taskbar.new_button();
+        }
+        update_taskbar_progress(ui);
+        return 0;
+    }
     match msg {
         WM_ACTIVATE => {
             if loword(wparam) as u32 == WA_INACTIVE {
@@ -1981,6 +1993,10 @@ unsafe extern "system" fn main_proc(
             sweep_processing_rows(ui);
             0
         }
+        WM_TIMER if wparam == TIMER_DRAG => {
+            tick_row_drag(ui);
+            0
+        }
         WM_COMMAND => {
             main_command(ui, loword(wparam) as i32, hiword(wparam));
             0
@@ -2094,6 +2110,7 @@ unsafe extern "system" fn main_proc(
         }
         WM_MOUSEMOVE if ui.dragging.is_some() => {
             SetCursor(LoadCursorW(null_mut(), IDC_SIZENS));
+            move_row_drag(ui, lparam);
             0
         }
         WM_MOUSEMOVE if modern() => {
@@ -2124,25 +2141,11 @@ unsafe extern "system" fn main_proc(
             0
         }
         WM_LBUTTONUP if ui.dragging.is_some() => {
-            let ids = ui.dragging.take().unwrap_or_default();
-            ReleaseCapture();
-            let mut point: POINT = zeroed();
-            GetCursorPos(&mut point);
-            ScreenToClient(ui.list, &mut point);
-            let mut hit: LVHITTESTINFO = zeroed();
-            hit.pt = point;
-            let index = SendMessageW(ui.list, LVM_HITTEST, 0, &mut hit as *mut _ as LPARAM);
-            if index >= 0 {
-                if let Some(target) = ui.visible_ids.get(index as usize).cloned() {
-                    if !ids.contains(&target) {
-                        dispatch(ui, Action::MoveBefore { ids, target });
-                    }
-                }
-            }
+            drop_rows(ui, lparam);
             0
         }
         WM_CAPTURECHANGED => {
-            ui.dragging = None;
+            cancel_row_drag(ui);
             if ui.splitting.take().is_some() {
                 save_list_view(ui);
             }
@@ -2203,12 +2206,7 @@ unsafe extern "system" fn main_proc(
             // A sorted view is not the queue order, so dropping rows there
             // could not say where in the queue they belong.
             if hdr.hwndFrom == ui.list && hdr.code == LVN_BEGINDRAG && ui.sort.is_none() {
-                let ids = selected_ids(ui);
-                if !ids.is_empty() {
-                    ui.dragging = Some(ids);
-                    SetCapture(hwnd);
-                    SetCursor(LoadCursorW(null_mut(), IDC_SIZENS));
-                }
+                begin_row_drag(ui);
                 return 0;
             }
             if modern() && hdr.hwndFrom == ui.list && hdr.code == LVN_GETINFOTIPW {
@@ -2336,7 +2334,16 @@ unsafe extern "system" fn main_proc(
             // follows from the next message, which keeps every opener frame in
             // front of the destroy. This message does not block - Windows may
             // end the process as soon as it returns.
+            ShutdownBlockReasonCreate(
+                hwnd,
+                wide(crate::i18n::ui(
+                    "İndirmeler kaydediliyor.",
+                    "Saving the downloads.",
+                ))
+                .as_ptr(),
+            );
             begin_exit(ui);
+            ShutdownBlockReasonDestroy(hwnd);
             force_owned_dialogs(hwnd);
             PostMessageW(hwnd, WM_EXIT_AFTER_DIALOGS, EXIT_CLOSE_ROUNDS + 1, 0);
             0
@@ -2369,6 +2376,7 @@ unsafe extern "system" fn main_proc(
         WM_NCDESTROY => {
             KillTimer(hwnd, TIMER_REFRESH);
             KillTimer(hwnd, TIMER_SWEEP);
+            KillTimer(hwnd, TIMER_DRAG);
             RemoveClipboardFormatListener(hwnd);
             DragAcceptFiles(hwnd, 0);
             if !ui.drop_target.is_null() {
@@ -2397,6 +2405,13 @@ unsafe extern "system" fn main_proc(
         }
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),
     }
+}
+
+#[link(name = "user32")]
+extern "system" {
+    /// Shows `reason` on the screen Windows covers the desktop with while it waits for `hwnd`.
+    fn ShutdownBlockReasonCreate(hwnd: HWND, reason: *const u16) -> BOOL;
+    fn ShutdownBlockReasonDestroy(hwnd: HWND) -> BOOL;
 }
 
 /// Underlines the access keys of the menu bar, or stops to. Windows reserves the underline for
@@ -2673,17 +2688,63 @@ unsafe fn list_header(ui: &MainUi) -> HWND {
     SendMessageW(ui.list, LVM_GETHEADER, 0, 0) as HWND
 }
 
-/// Records the width of every shown column, so a column keeps it while hidden.
-/// The last column only fills the list, so it keeps the width it had before.
-unsafe fn remember_column_widths(ui: &mut MainUi) {
-    let count = SendMessageW(list_header(ui), HDM_GETITEMCOUNT, 0, 0).max(0) as usize;
-    let last = ui.columns.len().saturating_sub(1);
-    for (view, &column) in ui.columns.iter().enumerate().take(count.min(last)) {
-        let width = SendMessageW(ui.list, LVM_GETCOLUMNWIDTH, view, 0) as i32;
-        if width > 0 {
-            ui.column_widths[column] = width;
+/// The width of every column in 96-dpi pixels until the user sizes it.
+fn default_column_widths() -> [i32; 6] {
+    if modern() {
+        MAIN_COLUMNS.map(|(_, _, width)| width)
+    } else {
+        CLASSIC_COLUMN_WIDTHS
+    }
+}
+
+/// The width of every column in pixels: the saved one, or the default for a column the user did
+/// not size.
+fn stored_column_widths(settings: &Settings, dpi: u32) -> [i32; 6] {
+    let mut widths = default_column_widths();
+    for (width, &saved) in widths.iter_mut().zip(&settings.column_widths) {
+        if (1..=MAX_COLUMN_WIDTH).contains(&saved) {
+            *width = saved;
         }
     }
+    widths.map(|width| scale(width, dpi))
+}
+/// The widest a saved column can be; a list wider than any screen comes from a damaged file.
+const MAX_COLUMN_WIDTH: i32 = 4096;
+
+/// The widths as the settings keep them: in 96-dpi pixels, 0 for a column with its default width.
+unsafe fn column_widths_to_save(ui: &MainUi) -> Vec<i32> {
+    let dpi = ui.dpi.max(96);
+    let widths: Vec<i32> = shown_column_widths(ui)
+        .iter()
+        .zip(default_column_widths())
+        .map(|(&width, default)| {
+            if width == scale(default, dpi) {
+                0
+            } else {
+                (width * 96 + dpi as i32 / 2) / dpi as i32
+            }
+        })
+        .collect();
+    if widths.iter().any(|&width| width != 0) {
+        widths
+    } else {
+        Vec::new()
+    }
+}
+
+/// The width of every column as the list shows it. A hidden column keeps the width it had, and
+/// so does Modern's last one, which only fills the list.
+unsafe fn shown_column_widths(ui: &MainUi) -> [i32; 6] {
+    let count = SendMessageW(list_header(ui), HDM_GETITEMCOUNT, 0, 0).max(0) as usize;
+    let sized = ui.columns.len().saturating_sub(usize::from(modern()));
+    let mut widths = ui.column_widths;
+    for (view, &column) in ui.columns.iter().enumerate().take(count.min(sized)) {
+        let width = SendMessageW(ui.list, LVM_GETCOLUMNWIDTH, view, 0) as i32;
+        if width > 0 {
+            widths[column] = width;
+        }
+    }
+    widths
 }
 
 /// Gives the last column the width the other columns leave in the list, so
@@ -2711,7 +2772,7 @@ const LAST_COLUMN_MIN: i32 = 64;
 /// inserted again, which also empties their cells, so every row is written
 /// again on the next update.
 unsafe fn set_main_columns(ui: &mut MainUi, columns: Vec<usize>) {
-    remember_column_widths(ui);
+    ui.column_widths = shown_column_widths(ui);
     let count = SendMessageW(list_header(ui), HDM_GETITEMCOUNT, 0, 0).max(0);
     for _ in 1..count {
         SendMessageW(ui.list, LVM_DELETECOLUMN, 1, 0);
@@ -2965,8 +3026,18 @@ unsafe fn split_geometry(ui: &MainUi) -> SplitGeometry {
 /// Prints the window and its controls into one bitmap and puts its client
 /// area on screen in a single blit, then drops the paints that are still
 /// pending. Painting the parent and then each control on screen lets a frame
-/// show a repaint half done.
+/// show a repaint half done. A mirrored window paints on screen all the same: its list prints
+/// the frame and the scroll bar at the wrong side.
 unsafe fn present_client(hwnd: HWND) {
+    if GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_LAYOUTRTL != 0 {
+        RedrawWindow(
+            hwnd,
+            null(),
+            null_mut(),
+            RDW_ERASE | RDW_FRAME | RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW,
+        );
+        return;
+    }
     let mut window: RECT = zeroed();
     GetWindowRect(hwnd, &mut window);
     let mut client: RECT = zeroed();
@@ -3033,6 +3104,7 @@ unsafe fn create_main_controls(ui: &mut MainUi) {
     };
     SendMessageW(ui.hwnd, WM_SETICON, ICON_BIG as usize, ui.icon as isize);
     SendMessageW(ui.hwnd, WM_SETICON, ICON_SMALL as usize, ui.icon as isize);
+    ui.column_widths = stored_column_widths(&ui.snapshot.settings, ui.dpi);
     if modern() {
         create_modern_controls(ui);
     } else {
@@ -3134,7 +3206,7 @@ unsafe fn create_classic_controls(ui: &mut MainUi) {
         let column = LVCOLUMNW {
             mask: LVCF_TEXT | LVCF_WIDTH | LVCF_SUBITEM,
             fmt: LVCFMT_LEFT,
-            cx: scale(CLASSIC_COLUMN_WIDTHS[index], ui.dpi),
+            cx: ui.column_widths[index],
             pszText: name_w.as_mut_ptr(),
             cchTextMax: name_w.len() as i32,
             iSubItem: index as i32,
@@ -3254,9 +3326,6 @@ unsafe fn create_modern_controls(ui: &mut MainUi) {
         // short (`cell_tip`).
         (LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | LVS_EX_LABELTIP | LVS_EX_INFOTIP) as isize,
     );
-    for (index, (_, _, width)) in MAIN_COLUMNS.iter().enumerate() {
-        ui.column_widths[index] = scale(*width, ui.dpi);
-    }
     let columns = ui.columns.clone();
     set_main_columns(ui, columns);
     ui.tabs = control(
@@ -3805,7 +3874,7 @@ unsafe fn update_main_dpi(ui: &mut MainUi) {
     }
     let old_dpi = ui.dpi;
     ui.dpi = GetDpiForWindow(ui.hwnd).max(96);
-    remember_column_widths(ui);
+    ui.column_widths = shown_column_widths(ui);
     for width in ui.column_widths.iter_mut() {
         *width = *width * ui.dpi as i32 / old_dpi.max(96) as i32;
     }
@@ -4369,8 +4438,9 @@ unsafe fn main_command(ui: &mut MainUi, id: i32, notify_code: u16) {
             // The frame's bottom line shows the focus.
             InvalidateRect(ui.hwnd, &ui.search_frame.get(), 1);
         }
-        // Modern: Escape in the search box clears it; the dialog manager turns
-        // the key into IDCANCEL.
+        // The dialog manager turns Escape into IDCANCEL. It ends a drag of rows; in Modern's
+        // search box it clears the text.
+        IDCANCEL if ui.dragging.is_some() => cancel_row_drag(ui),
         IDCANCEL if modern() && GetFocus() == ui.search => {
             set_text(ui.search, "");
             refresh(ui, true);
@@ -4788,7 +4858,11 @@ fn placement_for(saved: [i32; 5]) -> WINDOWPLACEMENT {
 /// shows keep the window as it is.
 unsafe fn show_window(hwnd: HWND, first_show: &std::cell::Cell<Option<[i32; 5]>>) {
     if let Some(saved) = first_show.take() {
-        if SetWindowPlacement(hwnd, &placement_for(saved)) != 0 {
+        let placement = placement_for(saved);
+        if SetWindowPlacement(hwnd, &placement) != 0 {
+            // A move to a monitor with another DPI has scaled the window; there, the second call
+            // gives it the saved size.
+            SetWindowPlacement(hwnd, &placement);
             return;
         }
     }
@@ -4828,13 +4902,16 @@ unsafe fn placement_to_save(hwnd: HWND, shown: bool) -> Option<[i32; 5]> {
     ])
 }
 
+/// Stores where the window is and how wide its columns are.
 unsafe fn save_placement(ui: &MainUi) {
     let Some(value) = placement_to_save(ui.hwnd, ui.shown.get()) else {
         return;
     };
+    let widths = column_widths_to_save(ui);
     let mut settings = ui.app.snapshot().settings;
-    if settings.window_placement != Some(value) {
+    if settings.window_placement != Some(value) || settings.column_widths != widths {
         settings.window_placement = Some(value);
+        settings.column_widths = widths;
         let _ = ui.app.update_settings_quiet(settings);
     }
 }
@@ -5182,6 +5259,12 @@ impl Taskbar {
         }
         self.state = state;
         self.permille = permille;
+    }
+
+    /// Forgets what the button shows: a new one starts without progress.
+    fn new_button(&mut self) {
+        self.state = u32::MAX;
+        self.permille = u64::MAX;
     }
 }
 impl Drop for Taskbar {
