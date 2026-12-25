@@ -23,6 +23,8 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
         {
             FORM_HEIGHT
         }
+        DialogKind::PageLinks(_) if modern() => FORM_HEIGHT,
+        DialogKind::PageLinks(_) => 425,
         DialogKind::Queues(_) => 425,
         DialogKind::Rules(_) => 425,
         DialogKind::Crawler(_) => 425,
@@ -549,8 +551,8 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
                 line,
             );
 
-            // Gelişmiş: the remaining transfer limits, the browser transfer
-            // switch and logging. Eşzamanlı indirme and Bağlantı sayısı are laid
+            // Gelişmiş: the remaining transfer limits, the tags switch, the
+            // browser transfer switch and logging. Eşzamanlı indirme and Bağlantı sayısı are laid
             // out by the page that shows them - here in advanced mode, on Genel
             // in simple mode - so this page owns their rows only when it is the
             // one that has them.
@@ -609,7 +611,9 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
                 );
                 put(*control, advanced, field_x, y, small, line);
             }
-            let browser_y = cy + step * 6;
+            let tags_y = cy + step * 6;
+            put(f.embed_tags, advanced, cx, tags_y, cw, line);
+            let browser_y = tags_y + check_step;
             put(f.browser_transfer, advanced, cx, browser_y, cw, browser_h);
             let log_y = browser_y + browser_h + s(if look { 12 } else { 8 });
             place_static(
@@ -636,6 +640,45 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
                 field_x + hosts_offset,
                 log_y,
                 cw - label_w - hosts_offset,
+                line,
+            );
+            let program_y = log_y + step;
+            let program_label_w =
+                text_width(f.file_program_label).max(text_width(f.file_arguments_label)) + s(8);
+            let program_x = cx + program_label_w;
+            let program_browse = GetDlgItem(dlg.hwnd, S_FILE_PROGRAM_BROWSE);
+            let program_pad = s(if look { 32 } else { BUTTON_TEXT_PADDING });
+            let program_browse_w = hx(88).max(text_width(program_browse) + program_pad);
+            for (label, control, y, width) in [
+                (
+                    f.file_program_label,
+                    f.file_program,
+                    program_y,
+                    cw - program_label_w - gap - program_browse_w,
+                ),
+                (
+                    f.file_arguments_label,
+                    f.file_arguments,
+                    program_y + step,
+                    cw - program_label_w,
+                ),
+            ] {
+                put(
+                    label,
+                    advanced,
+                    cx,
+                    y + label_dy,
+                    program_label_w - s(4),
+                    label_h,
+                );
+                put(control, advanced, program_x, y, width, line);
+            }
+            put(
+                program_browse,
+                advanced,
+                cx + cw - program_browse_w,
+                program_y,
+                program_browse_w,
                 line,
             );
 
@@ -691,13 +734,12 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
                 network,
             );
             put(f.speed_kib, network, field_x, limit_y + step, small, line);
-            // Davranış: switches, then the two labelled rows.
+            // Davranış: switches, the two labelled rows, then what concerns the browser.
             let behaviour = dlg.tab.get() == 3 && !simple;
             for (i, control) in [
                 f.keep_awake,
                 f.sound,
                 f.completion_card,
-                f.takeover,
                 f.metered,
                 f.battery_saver,
                 f.hotkey,
@@ -714,7 +756,7 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
                     line,
                 );
             }
-            let choice_y = cy + check_step * 7;
+            let choice_y = cy + check_step * 6;
             place_static(
                 &labels,
                 22,
@@ -749,6 +791,49 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
                 small,
                 line,
             );
+            let takeover_y = choice_y + step * 2;
+            put(f.takeover, behaviour, cx, takeover_y, cw, line);
+            let types_y = takeover_y + check_step;
+            let default_types = GetDlgItem(dlg.hwnd, S_TAKEOVER_DEFAULT);
+            let default_pad = s(if look { 32 } else { BUTTON_TEXT_PADDING });
+            let default_w = hx(88).max(text_width(default_types) + default_pad);
+            let sites_label_w = text_width(f.takeover_sites_label);
+            let lists_label_w = text_width(f.takeover_types_label).max(sites_label_w) + s(8);
+            let lists_x = cx + lists_label_w;
+            for (label, control, y, width) in [
+                (
+                    f.takeover_types_label,
+                    f.takeover_types,
+                    types_y,
+                    cw - lists_label_w - gap - default_w,
+                ),
+                (
+                    f.takeover_sites_label,
+                    f.takeover_sites,
+                    types_y + step,
+                    cw - lists_label_w,
+                ),
+            ] {
+                put(
+                    label,
+                    behaviour,
+                    cx,
+                    y + label_dy,
+                    lists_label_w - s(4),
+                    label_h,
+                );
+                put(control, behaviour, lists_x, y, width, line);
+            }
+            put(
+                default_types,
+                behaviour,
+                cx + cw - default_w,
+                types_y,
+                default_w,
+                line,
+            );
+
+            put(f.ask, behaviour, cx, types_y + step * 2, cw, line);
 
             if look {
                 // The command bar: the secondary action at its left end, Save
@@ -983,11 +1068,14 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
                 h,
                 &[
                     &[field(label(0), f.list, Width::Flex, dlg.dpi).fill()],
-                    &[field(label(1), f.host, Width::Flex, dlg.dpi)],
-                    &[field(label(2), f.dir, Width::Flex, dlg.dpi)],
+                    &[
+                        field(label(1), f.host, Width::Flex, dlg.dpi),
+                        field(label(2), f.extensions, Width::Flex, dlg.dpi),
+                    ],
+                    &[field(label(3), f.dir, Width::Flex, dlg.dpi)],
                     &[
                         field(
-                            label(3),
+                            label(4),
                             f.priority,
                             Width::Label(scale(96, dlg.dpi)),
                             dlg.dpi,
@@ -1027,6 +1115,33 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
                 0,
             );
             command_bar(dlg, h, &[(C_ADD, 96), (D_CANCEL, 96)]);
+        }
+        DialogKind::PageLinks(f) if modern() => {
+            let labels = child_statics(dlg.hwnd, dlg.error);
+            let label = |index: usize| labels.get(index).copied().unwrap_or(null_mut());
+            let combo = |control: HWND| {
+                Width::Label(combo_face_width(control, dlg.dpi).min(scale(220, dlg.dpi)))
+            };
+            form_rows(
+                dlg,
+                h,
+                &[
+                    &[
+                        field(label(0), f.filter, Width::Flex, dlg.dpi),
+                        field(label(1), f.file_type, combo(f.file_type), dlg.dpi),
+                    ],
+                    &[field(f.count, f.list, Width::Flex, dlg.dpi).fill()],
+                    &[check_cell(dlg, f.all)],
+                    &[
+                        field(label(4), f.dir, Width::Flex, dlg.dpi),
+                        button_cell(dlg, D_BROWSE),
+                        field(label(3), f.queue, combo(f.queue), dlg.dpi),
+                    ],
+                ],
+                0,
+            );
+            command_bar(dlg, h, &[(K_ADD, 120), (D_CANCEL, 96)]);
+            size_link_columns(f.list);
         }
         DialogKind::Synchronization(f) if modern() => {
             let labels = child_statics(dlg.hwnd, dlg.error);
@@ -1255,7 +1370,7 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
             };
             // Three label/field rows, one check box row and one button row;
             // the rule list above them keeps the rest.
-            let block = step * 4;
+            let block = step * 5;
             let edit_top = by - scale(29, dlg.dpi) - gap - block;
             let in_row = |i: i32| edit_top + step * i;
             let x = |value: i32| m + scale(value, dlg.dpi);
@@ -1270,29 +1385,30 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
                 (edit_top - gap - m - scale(20, dlg.dpi)).max(scale(90, dlg.dpi)),
                 1,
             );
-            field(1, 0, in_row(0), 100);
-            MoveWindow(f.host, x(104), in_row(0), cw - scale(104, dlg.dpi), line, 1);
-            field(2, 0, in_row(1), 120);
-            MoveWindow(f.dir, x(124), in_row(1), cw - scale(124, dlg.dpi), line, 1);
-            field(3, 0, in_row(2), 90);
-            MoveWindow(f.priority, x(94), in_row(2), scale(72, dlg.dpi), line, 1);
+            for (i, edit) in [f.host, f.extensions, f.dir].into_iter().enumerate() {
+                let y = in_row(i as i32);
+                field(i + 1, 0, y, 260);
+                MoveWindow(edit, x(264), y, cw - scale(264, dlg.dpi), line, 1);
+            }
+            field(4, 0, in_row(3), 90);
+            MoveWindow(f.priority, x(94), in_row(3), scale(72, dlg.dpi), line, 1);
             MoveWindow(
                 f.subdomains,
                 x(174),
-                in_row(2),
+                in_row(3),
                 scale(180, dlg.dpi),
                 line,
                 1,
             );
-            MoveWindow(f.file, x(362), in_row(2), scale(90, dlg.dpi), line, 1);
-            MoveWindow(f.video, x(460), in_row(2), scale(94, dlg.dpi), line, 1);
-            MoveWindow(f.audio, x(562), in_row(2), scale(92, dlg.dpi), line, 1);
-            move_id(dlg.hwnd, R_SAVE, x(0), in_row(3), scale(140, dlg.dpi), line);
+            MoveWindow(f.file, x(362), in_row(3), scale(90, dlg.dpi), line, 1);
+            MoveWindow(f.video, x(460), in_row(3), scale(94, dlg.dpi), line, 1);
+            MoveWindow(f.audio, x(562), in_row(3), scale(92, dlg.dpi), line, 1);
+            move_id(dlg.hwnd, R_SAVE, x(0), in_row(4), scale(140, dlg.dpi), line);
             move_id(
                 dlg.hwnd,
                 R_REMOVE,
                 x(150),
-                in_row(3),
+                in_row(4),
                 scale(140, dlg.dpi),
                 line,
             );
@@ -1300,7 +1416,7 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
                 dlg.hwnd,
                 R_NEW,
                 x(300),
-                in_row(3),
+                in_row(4),
                 scale(120, dlg.dpi),
                 line,
             );
@@ -1375,6 +1491,51 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
                 scale(90, dlg.dpi),
                 row,
             );
+        }
+        DialogKind::PageLinks(f) => {
+            let labels = child_statics(dlg.hwnd, dlg.error);
+            let label = |index: usize| labels.get(index).copied().unwrap_or(null_mut());
+            let s = |value: i32| scale(value, dlg.dpi);
+            let (line, step) = (s(22), s(26));
+            let cw = w - 2 * m;
+            let label_w = |index: usize| text_width(label(index)) + s(6);
+            // A label as wide as its text and the field after it, `width` wide together.
+            let pair = |index: usize, control: HWND, x: i32, y: i32, width: i32| {
+                let text = label_w(index);
+                MoveWindow(label(index), x, y + s(3), text, s(18), 1);
+                MoveWindow(control, x + text, y, width - text, line, 1);
+            };
+            let button_w = |id: i32, least: i32| {
+                s(least).max(text_width(GetDlgItem(dlg.hwnd, id)) + s(BUTTON_TEXT_PADDING))
+            };
+            let type_w = label_w(1) + s(110);
+            pair(0, f.filter, m, m, cw - type_w - gap);
+            pair(1, f.file_type, m + cw - type_w, m, type_w);
+            MoveWindow(f.count, m, m + step + s(3), cw, s(18), 1);
+            let list_top = m + step + s(23);
+            let choice_y = by - s(29) - gap - 2 * step;
+            let list_h = (choice_y - gap - list_top).max(s(90));
+            MoveWindow(f.list, m, list_top, cw, list_h, 1);
+            size_link_columns(f.list);
+            let queue_w = label_w(3) + s(180);
+            let all_w = text_width(f.all) + check_text_inset(dlg.dpi);
+            MoveWindow(f.all, m, choice_y, all_w, line, 1);
+            pair(3, f.queue, m + cw - queue_w, choice_y, queue_w);
+            let browse_w = button_w(D_BROWSE, 88);
+            pair(4, f.dir, m, choice_y + step, cw - browse_w - gap);
+            move_id(
+                dlg.hwnd,
+                D_BROWSE,
+                m + cw - browse_w,
+                choice_y + step,
+                browse_w,
+                line,
+            );
+            let cancel_w = button_w(D_CANCEL, 90);
+            let add_w = button_w(K_ADD, 120);
+            move_id(dlg.hwnd, D_CANCEL, w - m - cancel_w, by, cancel_w, row);
+            let add_x = w - m - cancel_w - gap - add_w;
+            move_id(dlg.hwnd, K_ADD, add_x, by, add_w, row);
         }
         DialogKind::Synchronization(f) => {
             let labels = child_statics(dlg.hwnd, dlg.error);
@@ -1659,7 +1820,7 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
                 .map(|(kind, _)| *kind)
                 == Some(DownloadKind::Audio);
             // A loaded thumbnail takes the right end of the summary row.
-            let thumb_w = if IsWindowVisible(f.thumbnail) != 0 {
+            let thumb_w = if thumbnail_shown(f) {
                 s(100) + s(ADD_GROUP_GAP)
             } else {
                 0
@@ -1688,6 +1849,7 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
                 f.external_default,
                 f.external_list,
                 f.full_verification,
+                f.embed_tags,
                 f.playlist,
                 f.playlist_items,
                 f.renew_job,
@@ -1763,7 +1925,7 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
                 }
             };
             // A loaded thumbnail takes the right end of the summary row.
-            let thumb_w = if IsWindowVisible(f.thumbnail) != 0 {
+            let thumb_w = if thumbnail_shown(f) {
                 scale(100, dlg.dpi) + gap
             } else {
                 0
@@ -1821,7 +1983,15 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
             // laid out for a 640 px window.
             field(3, m, advanced_top, cw);
             show_control(f.audio, f.advanced);
-            MoveWindow(f.audio, m, advanced_top + line, cw, line, 1);
+            MoveWindow(f.audio, m, advanced_top + line, half, line, 1);
+            MoveWindow(
+                f.embed_tags,
+                m + half + gap,
+                advanced_top + line,
+                half,
+                line,
+                1,
+            );
             let lists_y = advanced_top + scale(50, dlg.dpi);
             field(4, m, lists_y, half);
             field(5, m + half + gap, lists_y, half);
@@ -1854,6 +2024,7 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
                 f.external_default,
                 f.external_list,
                 f.full_verification,
+                f.embed_tags,
                 f.playlist,
                 GetDlgItem(dlg.hwnd, ID_MEDIA_EXTERNAL_ADD),
                 GetDlgItem(dlg.hwnd, ID_MEDIA_EXTERNAL_REMOVE),
@@ -2055,21 +2226,6 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
     };
     let offset = dlg.scroll_y.get().clamp(0, (h - actual_height).max(0));
     dlg.scroll_y.set(offset);
-    let info = SCROLLINFO {
-        cbSize: size_of::<SCROLLINFO>() as u32,
-        fMask: SIF_RANGE | SIF_PAGE | SIF_POS,
-        nMin: 0,
-        nMax: h - 1,
-        nPage: actual_height.max(1) as u32,
-        nPos: offset,
-        nTrackPos: 0,
-    };
-    // Setting the range shows a hidden bar, and the call below hides it again in the dark
-    // scheme: the client area would be resized twice, and the dialog laid out twice inside this
-    // layout. Dark mode keeps the bar hidden, so it never sets a range.
-    if !dialog_is_dark(dlg) {
-        SetScrollInfo(dlg.hwnd, SB_VERT, &info, 1);
-    }
     // The themed scroll bar has no dark form, and the compacted pages fit, so
     // the bar only shows when there is really something to scroll.
     let overflows = h > actual_height;
@@ -2093,7 +2249,21 @@ pub(super) unsafe fn layout_dialog(dlg: &DialogUi) {
     if dlg.layout_pass.get() != pass {
         return;
     }
-    if dialog_is_dark(dlg) {
+    if !dialog_is_dark(dlg) {
+        // After the bar is shown or hidden: once the theme of the window has changed, setting the
+        // range first marks a hidden bar as shown but gives it no room, and showing it then does
+        // nothing. A later change of the frame would then resize a page that is painted already.
+        let info = SCROLLINFO {
+            cbSize: size_of::<SCROLLINFO>() as u32,
+            fMask: SIF_RANGE | SIF_PAGE | SIF_POS,
+            nMin: 0,
+            nMax: h - 1,
+            nPage: actual_height.max(1) as u32,
+            nPos: offset,
+            nTrackPos: 0,
+        };
+        SetScrollInfo(dlg.hwnd, SB_VERT, &info, 1);
+    } else {
         let mut client: RECT = zeroed();
         if GetClientRect(dlg.hwnd, &mut client) != 0 {
             let strip = RECT {
@@ -2325,6 +2495,7 @@ fn follows_reading_order(kind: &DialogKind, modern: bool) -> bool {
         | DialogKind::Progress(_)
         | DialogKind::Rules(_)
         | DialogKind::Crawler(_)
+        | DialogKind::PageLinks(_)
         | DialogKind::Synchronization(_)
         | DialogKind::Logins(_)
         | DialogKind::Events(_)
@@ -2643,6 +2814,12 @@ unsafe fn bar_start(dlg: &DialogUi, h: i32, buttons: &[(i32, i32)]) {
     }
 }
 
+/// Whether the media picker has a picture. IsWindowVisible answers no while the window around it
+/// is hidden or does not paint.
+unsafe fn thumbnail_shown(f: &MediaFields) -> bool {
+    GetWindowLongPtrW(f.thumbnail, GWL_STYLE) as u32 & WS_VISIBLE != 0
+}
+
 /// The media picker's field labels, in the order they are created.
 unsafe fn media_labels(dlg: &DialogUi, f: &MediaFields) -> Vec<HWND> {
     child_statics(dlg.hwnd, dlg.error)
@@ -2735,6 +2912,7 @@ unsafe fn media_rows(dlg: &DialogUi, f: &MediaFields) -> Vec<Vec<Cell>> {
                 ),
             ],
             vec![check_cell(dlg, f.full_verification)],
+            vec![check_cell(dlg, f.embed_tags)],
             vec![
                 field(label(4), f.audio_tracks, Width::Flex, dlg.dpi).tall(lists),
                 field(label(5), f.subtitles, Width::Flex, dlg.dpi).tall(lists),

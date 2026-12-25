@@ -242,6 +242,7 @@ pub(super) unsafe fn queue_command(
 unsafe fn reset_rule_form(f: &RuleFields) {
     SendMessageW(f.list, LB_SETCURSEL, usize::MAX, 0);
     set_text(f.host, "");
+    set_text(f.extensions, "");
     set_text(f.dir, "");
     set_text(f.priority, "0");
     set_check(f.subdomains, false);
@@ -282,6 +283,7 @@ pub(super) unsafe fn rule_command(
             .find(|r| Some(&r.id) == selected.as_ref())
         {
             set_text(f.host, &rule.host);
+            set_text(f.extensions, &rule.extensions.join(", "));
             set_text(f.dir, &rule.destination.to_string_lossy());
             set_text(f.priority, &rule.priority.to_string());
             set_check(f.subdomains, rule.include_subdomains);
@@ -314,6 +316,7 @@ pub(super) unsafe fn rule_command(
                 host: text(f.host).trim().into(),
                 include_subdomains: check(f.subdomains),
                 kinds,
+                extensions: crate::validation::file_extensions(&text(f.extensions)),
                 destination: PathBuf::from(text(f.dir).trim()),
                 priority: parse_number(&text(f.priority), crate::i18n::ui("Öncelik", "Priority"))?,
                 // The dialog has no switch for it: an update keeps the rule's state.
@@ -340,7 +343,7 @@ pub(super) unsafe fn rule_command(
                 .folder_rules
                 .iter()
                 .find(|r| r.id == selected)
-                .map(|r| r.host.clone())
+                .map(rule_title)
                 .unwrap_or_default();
             if !confirm_removal(
                 hwnd,
@@ -674,8 +677,8 @@ pub(super) unsafe fn dialog_command(dlg: &mut DialogUi, id: i32, _code: u16) {
         },
         DialogKind::Add(f) => match id {
             D_BROWSE => {
-                if let Some(p) = browse_folder(dlg.hwnd, &text(f.dir)) {
-                    set_text(f.dir, &p.to_string_lossy());
+                if let Some(folder) = browse_folder(dlg.hwnd, &text(f.dir)) {
+                    put_folder(f.dir, &folder);
                 }
             }
             D_ADVANCED => {
@@ -693,10 +696,10 @@ pub(super) unsafe fn dialog_command(dlg: &mut DialogUi, id: i32, _code: u16) {
                         set_dialog_error(dlg.hwnd, dlg.error, mode_error(request.kind), f.kind);
                         return;
                     }
-                    if !skipped_lines_accepted(dlg.hwnd, f) {
+                    if f.asked.is_none() && !skipped_lines_accepted(dlg.hwnd, f) {
                         return;
                     }
-                    if add_opens_picker(&requests) {
+                    if f.asked.is_none() && add_opens_picker(&requests) {
                         let request = requests.remove(0);
                         let owner = GetWindow(dlg.hwnd, GW_OWNER);
                         let app = dlg.app.clone();
@@ -740,6 +743,10 @@ pub(super) unsafe fn dialog_command(dlg: &mut DialogUi, id: i32, _code: u16) {
                         // Only existing downloads are wanted, so their window answers.
                         let owner = GetWindow(dlg.hwnd, GW_OWNER);
                         let app = dlg.app.clone();
+                        let asked = f.asked.as_ref().and_then(|asked| asked.request_id.as_ref());
+                        if let (Some(request_id), [job]) = (asked, existing.as_slice()) {
+                            app.answer_browser_ask(request_id, job);
+                        }
                         DestroyWindow(dlg.hwnd);
                         open_job_view(owner, app, existing);
                         return;
@@ -798,6 +805,11 @@ pub(super) unsafe fn dialog_command(dlg: &mut DialogUi, id: i32, _code: u16) {
                     set_text(f.dir, &p.to_string_lossy());
                 }
             }
+            S_FILE_PROGRAM_BROWSE => {
+                if let Some(program) = program_file_dialog(dlg.hwnd) {
+                    set_text(f.file_program, &program.to_string_lossy());
+                }
+            }
             ID_SETTINGS_REOPEN_WIZARD => {
                 show_usage_wizard(dlg.hwnd, dlg.app.clone(), f.value.clone());
                 let settings = dlg.app.snapshot().settings;
@@ -838,6 +850,10 @@ pub(super) unsafe fn dialog_command(dlg: &mut DialogUi, id: i32, _code: u16) {
             ID_SETTINGS_CHECK_UPDATES => {
                 crate::update::check_now(dlg.app.clone());
             }
+            S_TAKEOVER_DEFAULT => set_text(
+                f.takeover_types,
+                &crate::model::TAKEOVER_EXTENSIONS.join(" "),
+            ),
             ID_SETTINGS_INSTALL_EXTENSION => {
                 let spawned = std::thread::Builder::new()
                     .name("extension-install".into())
@@ -999,6 +1015,7 @@ pub(super) unsafe fn dialog_command(dlg: &mut DialogUi, id: i32, _code: u16) {
                 Err(e) => set_dialog_error(dlg.hwnd, dlg.error, &format!("{e:#}"), null_mut()),
             };
         }
+        DialogKind::PageLinks(f) => page_links_command(dlg, f, id, _code),
         DialogKind::Synchronization(f) => {
             match sync_command(dlg.hwnd, &dlg.app, f, id, _code) {
                 Ok(()) => set_text(dlg.error, ""),
@@ -1355,7 +1372,7 @@ pub(super) unsafe fn dialog_command(dlg: &mut DialogUi, id: i32, _code: u16) {
                 if let Some((id, name)) = target {
                     let answer = message(
                         dlg.hwnd,
-                        &crate::i18n::ui_format!("\"{name}\" indirmesi iptal edilsin mi?\n\nParça dosyaları silinir; tamamlanmış çıktı korunur.", "Cancel the download \"{name}\"?\n\nFragment files are deleted; finished output is kept.", name = name),
+                        &crate::i18n::ui_format!("\"{name}\" indirmesi iptal edilsin mi?\n\nBitmemiş dosyalar, kayıtlar dahil silinir; tamamlanmış çıktı korunur.", "Cancel the download \"{name}\"?\n\nUnfinished files are deleted, recordings included; finished output is kept.", name = name),
                         crate::i18n::ui("İndirmeyi iptal et", "Cancel the download"),
                         MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2,
                     );
@@ -1599,7 +1616,13 @@ unsafe fn add_external_subtitle(dlg: &DialogUi, f: &mut MediaFields) -> bool {
 
 /// Runs `actions`, which add downloads, for the dialog; `downloads_added` ends it.
 unsafe fn start_adding(dlg: &mut DialogUi, actions: Vec<Action>) {
-    match Adding::start(dlg.hwnd, dlg.app.clone(), actions) {
+    let adding = Adding::start(dlg.hwnd, dlg.app.clone(), actions);
+    wait_for_additions(dlg, adding);
+}
+
+/// Has the dialog show how far `adding` is until `downloads_added` ends it.
+pub(super) unsafe fn wait_for_additions(dlg: &mut DialogUi, adding: std::io::Result<Adding>) {
+    match adding {
         Ok(adding) => {
             dlg.adding = Some(adding);
             SetTimer(dlg.hwnd, TIMER_DIALOG, 300, None);
@@ -1630,7 +1653,7 @@ pub(super) unsafe fn downloads_added(dlg: &mut DialogUi) {
         Ok(ids) => ids,
         Err(error) => {
             adding.release(dlg);
-            let reason = match &(*dlg_ptr).kind {
+            let reason = match &mut (*dlg_ptr).kind {
                 DialogKind::Add(f) => {
                     let left: Vec<&str> = adding
                         .left()
@@ -1651,6 +1674,10 @@ pub(super) unsafe fn downloads_added(dlg: &mut DialogUi) {
                     "The media could not be queued: {e:#}",
                     e = error
                 ),
+                DialogKind::PageLinks(f) => {
+                    offer_links_again(f);
+                    format!("{error:#}")
+                }
                 _ => format!("{error:#}"),
             };
             set_dialog_error(dlg.hwnd, dlg.error, &reason, null_mut());
@@ -1678,6 +1705,9 @@ pub(super) unsafe fn downloads_added(dlg: &mut DialogUi) {
             if !ids.is_empty() && IsWindow(dlg.hwnd) != 0 {
                 begin_job_view(dlg, ids);
             }
+        }
+        DialogKind::PageLinks(_) => {
+            DestroyWindow(dlg.hwnd);
         }
         _ => {
             adding.release(dlg);
@@ -1732,6 +1762,19 @@ fn merge_dialog_settings(
         }
     }
     Ok(serde_json::from_value(merged)?)
+}
+
+/// The entries of a list typed in one field, separated by spaces, commas or semicolons. A leading
+/// "." or "*." is how some write a file type or a site with its subdomains.
+fn list_entries(text: &str) -> Vec<String> {
+    let mut entries: Vec<String> = Vec::new();
+    for entry in text.split(|c: char| c.is_whitespace() || matches!(c, ',' | ';')) {
+        let entry = entry.trim_start_matches(['*', '.']).to_lowercase();
+        if !entry.is_empty() && !entries.contains(&entry) {
+            entries.push(entry);
+        }
+    }
+    entries
 }
 
 pub(super) unsafe fn collect_settings(
@@ -1931,9 +1974,19 @@ pub(super) unsafe fn collect_settings(
     value.speed_schedule_enabled = check(f.speed_schedule);
     value.speed_schedule_start = speed_start;
     value.speed_schedule_end = speed_end;
+    value.embed_tags = check(f.embed_tags);
     value.keep_awake = check(f.keep_awake);
     value.completion_sound = check(f.sound);
     value.browser_takeover = check(f.takeover);
+    value.ask_browser_downloads = check(f.ask);
+    value.file_program = PathBuf::from(text(f.file_program).trim());
+    value.file_program_arguments = text(f.file_arguments).trim().to_owned();
+    value.takeover_extensions = list_entries(&text(f.takeover_types));
+    crate::validation::validate_takeover_extensions(&value.takeover_extensions)
+        .map_err(|error| (error.to_string(), f.takeover_types))?;
+    value.takeover_excluded_hosts = list_entries(&text(f.takeover_sites));
+    crate::validation::validate_takeover_hosts(&value.takeover_excluded_hosts)
+        .map_err(|error| (error.to_string(), f.takeover_sites))?;
     value.completion_card = check(f.completion_card);
     value.pause_on_metered = check(f.metered);
     value.pause_on_battery_saver = check(f.battery_saver);

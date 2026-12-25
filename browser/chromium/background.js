@@ -19,6 +19,10 @@ const CAPABILITY_MISMATCH = "SSD-BRG-006";
 const SESSION_SAVE_DELAY = 750;
 const MANIFEST_READ_DELAY = 1500;
 const DUPLICATE_ADD_WINDOW = 10000;
+// How many links of a page one hand-over may carry, and how many bytes: the native message that
+// takes them to the desktop holds 1 MiB. The desktop refuses more links than this.
+const MAX_PAGE_LINKS = 2000;
+const PAGE_LINKS_BYTES = 768 * 1024;
 // The page markup a handoff may carry for the error report, bounded in bytes: a truncated
 // capture says so in place, and neither side of the wire ever sees more than the bound.
 const PAGE_HTML_LIMIT = 192 * 1024;
@@ -42,6 +46,10 @@ let manifestActive = 0;
 let detectionEnabled = true;
 let capabilityState = { status:"unknown", usageModes:null, sourceRefreshJobs:[], checkedAt:0, error:t("capabilitiesNotVerified") };
 let capabilityTask = null;
+// The desktop's lists for the download takeover as it last sent them: the file types it takes over,
+// null for an older app, which has none and gets TAKEOVER_EXTENSIONS, and the sites whose downloads
+// stay in the browser. The local store keeps them for a worker that starts without the app.
+let takeoverRules = { extensions: null, hosts: [] };
 // Signature of the last capability state broadcast to the tabs; a refresh that
 // computes the same signature changes nothing for them and is not re-broadcast.
 let capabilitySignature = null;
@@ -258,13 +266,20 @@ function noteNativeReply(action, response) {
   }
 }
 
-async function loadPrivacySetting() {
+async function loadStoredSettings() {
   try {
-    const saved = await invoke(api.storage.local, "get", { detectionEnabled: true });
+    const saved = await invoke(api.storage.local, "get", { detectionEnabled: true, takeoverRules: null });
+    takeoverRules = readTakeoverRules(saved.takeoverRules?.extensions, saved.takeoverRules?.hosts);
     detectionEnabled = saved.detectionEnabled !== false;
   } catch (_) {
     detectionEnabled = false;
   }
+}
+// Consent given in a private window belongs to the session store alone (see `grantSessionConsent`).
+const PRIVATE_COOKIE_STORE = isFirefoxRuntime ? "firefox-private" : "1";
+async function dropStoredPrivateConsent() {
+  const scopes = await consentScopes("local"), kept = scopes.filter(scope => scope?.storeId !== PRIVATE_COOKIE_STORE);
+  if (kept.length < scopes.length) await invoke(api.storage.local, "set", { sessionScopes: kept });
 }
 let sessionError = null;
 const sessionReady = (async () => {
@@ -272,7 +287,8 @@ const sessionReady = (async () => {
   // text produced before the desktop answers, speaks it.
   await SSDownloadI18n.load();
   refreshLanguageBoundState();
-  await loadPrivacySetting();
+  await loadStoredSettings();
+  await dropStoredPrivateConsent();
   const saved = await invoke(api.storage.session, "get", ["discovery", "downloadTickets", "browserLaunches", "completion"]);
   for (const [key, value] of (saved.downloadTickets || [])) if(validTicket(key,value))tickets.set(key,value);
   for (const [key, value] of (saved.browserLaunches || [])) if(validLaunch(key,value))launches.set(key,value);
@@ -1033,7 +1049,7 @@ function validateCapabilities(response) {
     .filter(job=>job && typeof job.id==="string" && job.id)
     .map(job=>({id:job.id.slice(0,128),title:String(job.title||"").slice(0,180),pageUrl:safeUrl(job.page_url||"")?.href||null}))
     .slice(0,32);
-  return {status:"ready",protocol:2,capabilityVersion:3,siteEntries:value.site_entries===true,browserTakeover:value.browser_takeover===true,addStatus:value.add_status===true,
+  return {status:"ready",protocol:2,capabilityVersion:3,siteEntries:value.site_entries===true,browserTakeover:value.browser_takeover===true,addStatus:value.add_status===true,pageLinks:value.page_links===true,
     usageModes:{video:modes.video,file:modes.file,audio:modes.audio},
     sourceRefreshJobs,onboardingVersion:Number(value.onboarding_version)||0,settingsRevision:Number(value.settings_revision)||0,
     completedJobs:Number.isInteger(value.completed_jobs)?value.completed_jobs:null,checkedAt:Date.now(),error:null};
@@ -1059,12 +1075,23 @@ function adoptAppLanguage(value) {
   invoke(api.storage.local, "set", { [SSDownloadI18n.STORAGE_KEY]: value }).catch(() => {});
   if (SSDownloadI18n.language() !== before) languageChanged();
 }
+function readTakeoverRules(extensions, hosts) {
+  const texts = value => value.filter(entry => typeof entry === "string").slice(0, 256);
+  return { extensions: Array.isArray(extensions) ? texts(extensions) : null, hosts: Array.isArray(hosts) ? texts(hosts) : [] };
+}
+function adoptTakeoverRules(value) {
+  const rules = readTakeoverRules(value.takeover_extensions, value.takeover_excluded_hosts);
+  if (JSON.stringify(rules) === JSON.stringify(takeoverRules)) return;
+  takeoverRules = rules;
+  invoke(api.storage.local, "set", { takeoverRules }).catch(() => {});
+}
 async function broadcastCapabilities() {
   if(!api.tabs?.query || !api.tabs?.sendMessage) return;
   try {
-    const tabs=await invoke(api.tabs,"query",{});
+    const tabs=await invoke(api.tabs,"query",{}), hiddenPrivately=await hiddenHosts("session");
     for(const tab of tabs||[]) if(Number.isInteger(tab.id)) invoke(api.tabs,"sendMessage",tab.id,{channel:"ssdownload-background",command:"usage-modes",
-      status:capabilityState.status,usageModes:capabilityState.usageModes,siteEntries:capabilityState.siteEntries===true,tabHost:urlHost(tab.url),error:capabilityState.error}).catch(()=>{});
+      status:capabilityState.status,usageModes:capabilityState.usageModes,siteEntries:capabilityState.siteEntries===true,tabHost:urlHost(tab.url),
+      hiddenInPrivate:tab.incognito===true&&hiddenPrivately.includes(urlHost(tab.url)),error:capabilityState.error}).catch(()=>{});
   } catch (_) {}
 }
 async function refreshCapabilities() {
@@ -1083,6 +1110,7 @@ async function refreshCapabilities() {
       if(response && response.ok===false) throw new Error(String(response.message||""));
       capabilityState=validateCapabilities(response);
       adoptAppLanguage(response.result.capabilities.language);
+      adoptTakeoverRules(response.result.capabilities);
       if (capabilityState.completedJobs !== null) noteCompletedJobs(capabilityState.completedJobs);
     } catch(error) {
       const raw=String(error?.message||error);
@@ -1490,6 +1518,40 @@ async function contextAdd(tabId, target, kind, pageUrl, label, frameId) {
   if (response.ok) { ticket.submitted = true; await invoke(api.storage.session, "set", { downloadTickets: Array.from(tickets) }); }
   return response;
 }
+// An older app does not know the hand-over, and the links are file downloads.
+function pageLinksOffered() { return capabilityState.pageLinks === true && modeAllows("file"); }
+function linkUrl(value) {
+  if (typeof value !== "string" || value.length > 16384) return null;
+  try {
+    const url = new URL(value);
+    if (!["http:", "https:", "ftp:"].includes(url.protocol) || !url.hostname) return null;
+    // The desktop refuses an http address with a user name in it.
+    if (url.protocol !== "ftp:" && (url.username || url.password)) return null;
+    url.hash = "";
+    return url.href;
+  } catch (_) { return null; }
+}
+// Hands the links of one document to the desktop, which lists them for the user to choose from. The
+// document is read only here, after the user's click. Only addresses and link texts travel, with the
+// page's address: no cookies, no request headers and no markup.
+async function openPageLinks(tabId, frameId, documentUrl) {
+  noteHandoff();
+  const reply = await invoke(api.tabs, "sendMessage", tabId,
+    { channel: "ssdownload-background", command: "page-links", limit: MAX_PAGE_LINKS }, { frameId }).catch(() => null);
+  if (!Array.isArray(reply?.links)) throw new Error(t("pageNotTracked"));
+  const encoder = new TextEncoder(), links = new Map();
+  let bytes = 0, truncated = reply.truncated === true;
+  for (const entry of reply.links) {
+    const url = linkUrl(entry?.url);
+    if (!url || links.has(url)) continue;
+    const link = { url, label: String(entry.label || "").slice(0, 200).toWellFormed() };
+    bytes += encoder.encode(JSON.stringify(link)).length + 1;
+    if (links.size === MAX_PAGE_LINKS || bytes > PAGE_LINKS_BYTES) { truncated = true; break; }
+    links.set(url, link);
+  }
+  if (!links.size) throw new Error(t("pageLinksNone"));
+  return sendNative({ type: "page_links", request: { page_url: documentUrl, links: [...links.values()], truncated } });
+}
 // The relay control surface stays worker-internal: relay-background.js exports it in
 // the same service-worker global and the explicit context-menu job action below is
 // the only entry point. The desktop never opens a port to this worker and content
@@ -1551,7 +1613,7 @@ async function createMenus() {
   const ownSite = siteOf(active?.url);
   const embeddedSites = [...new Set(listed.map(consentSite))].filter(site => site && site !== ownSite);
   const relays = capabilityState.status==="ready" ? (capabilityState.sourceRefreshJobs||[]) : [];
-  const signature=JSON.stringify([SSDownloadI18n.language(),capabilityState.status,capabilityState.appMissing===true,capabilityState.usageModes,capabilityState.siteEntries===true,detectionEnabled,active?.id,
+  const signature=JSON.stringify([SSDownloadI18n.language(),capabilityState.status,capabilityState.appMissing===true,capabilityState.usageModes,capabilityState.siteEntries===true,pageLinksOffered(),detectionEnabled,active?.id,
     candidates,embeddedSites.length?[ownSite,...embeddedSites]:[],relays.map(job=>[job.id,job.title,job.pageUrl])]);
   if(signature===menuSignature)return;
   menuSignature=signature;
@@ -1564,6 +1626,7 @@ async function createMenus() {
     // desktop that does not offer site entries never sees the item registered at all.
     if(capabilityState.siteEntries===true) entries.push({id:"ssdownload-page",title:t("menuDownloadPage"),contexts:PAGE_CONTEXTS});
   }
+  if(pageLinksOffered()) entries.push({id:"ssdownload-page-links",title:t("menuPageLinks"),contexts:PAGE_CONTEXTS});
   if(modeAllows("audio")) entries.push({id:"ssdownload-audio",title:t("menuDownloadAudio"),contexts:["audio"]});
   if(modeAllows("media")) entries.push({id:"ssdownload-media",title:t("menuOpenPicker"),contexts:[...PAGE_CONTEXTS,"video","audio"]});
   if(candidates.length && capabilityState.appMissing!==true) {
@@ -1757,6 +1820,12 @@ api.contextMenus.onClicked.addListener((info, tab) => {
     runGuarded(tabId, "file", () => contextAdd(tabId, target, "file", pageUrl, null, info.frameId), urlHost(target), frameId).catch(() => {});
     return;
   }
+  if (menuId === "ssdownload-page-links") {
+    // The document that was clicked: a frame's own links are the frame's.
+    const documentUrl = safeUrl(frameId ? info.frameUrl : "")?.href || pageUrl;
+    runGuarded(tabId, "file", () => openPageLinks(tabId, frameId, documentUrl), urlHost(documentUrl), frameId).catch(() => {});
+    return;
+  }
   if (menuId === "ssdownload-media") {
     runGuarded(tabId, "media", () => {
       const kind = modeAllows("video") ? "video" : "audio";
@@ -1783,7 +1852,12 @@ async function handleContentMessage(message, sender) {
   if(message.event==="usage-modes") {
     await refreshCapabilities();
     return {ok:capabilityState.status==="ready",status:capabilityState.status,usageModes:capabilityState.usageModes,
-      siteEntries:capabilityState.siteEntries===true,tabHost:urlHost(sender.tab.url),error:capabilityState.error};
+      siteEntries:capabilityState.siteEntries===true,tabHost:urlHost(sender.tab.url),
+      hiddenInPrivate:sender.tab.incognito===true&&(await hiddenHosts("session")).includes(urlHost(sender.tab.url)),error:capabilityState.error};
+  }
+  if(message.event==="hide-site") {
+    await hideSite(sender.tab,true);
+    return {ok:true};
   }
   if (!detectionEnabled) {
     if (message.event === "download-video" || message.event === "download-page") throw new Error(t("extensionOff"));
@@ -2032,8 +2106,25 @@ function isPopupSender(sender) {
   // A content script shares the extension id, so the popup is told apart by its own page address.
   return sender?.id === api.runtime.id && sender?.url === api.runtime.getURL("popup.html");
 }
-async function hiddenHosts() {
-  try { const saved = await invoke(api.storage.local, "get", { hiddenHosts: [] }); return Array.isArray(saved.hiddenHosts) ? saved.hiddenHosts : []; } catch (_) { return []; }
+// The sites that show no button. Those a private tab hides are kept in the session store: they are
+// hidden in private tabs only, until the browser closes, and never reach the disk. The pages read
+// the local list themselves; the session store is closed to them, so the worker tells them.
+async function hiddenHosts(area) {
+  try { const saved = await invoke(api.storage[area], "get", { hiddenHosts: [] }); return Array.isArray(saved.hiddenHosts) ? saved.hiddenHosts : []; } catch (_) { return []; }
+}
+async function siteHidden(tab) {
+  const host = urlHost(tab?.url);
+  return !!host && ((await hiddenHosts("local")).includes(host) || (tab.incognito === true && (await hiddenHosts("session")).includes(host)));
+}
+async function hideSite(tab, hide) {
+  const host = urlHost(tab?.url), own = tab?.incognito === true ? "session" : "local";
+  if (!host) return;
+  for (const area of hide || own === "local" ? [own] : ["session", "local"]) {
+    const hosts = await hiddenHosts(area);
+    if (hosts.includes(host) === hide) continue;
+    await invoke(api.storage[area], "set", { hiddenHosts: hide ? [...hosts, host].slice(-500) : hosts.filter(entry => entry !== host) });
+  }
+  if (own === "session") await broadcastCapabilities();
 }
 async function popupState() {
   pendingCompletions = 0;
@@ -2043,13 +2134,13 @@ async function popupState() {
   await refreshCapabilities().catch(() => {});
   const tab = await activeTab();
   if (tab) await recoverFrames(tab.id);
-  const host = safeUrl(tab?.url || "")?.hostname || "";
-  const hidden = await hiddenHosts();
+  const host = urlHost(tab?.url) || "";
   const selectable = tab ? selectableRecords(tab.id).slice(0, MAX_MEDIA_PER_TAB) : [];
   const media = selectable.map(item => ({ id: sourceId(item), label: menuCandidateLabel(item), kind: item.kind === "audio" ? "audio" : "video" }));
   const drmCue = tab ? drmCues.get(tab.id) : null;
   const drmNotice = drmCue === "license" ? t("drmCueLicense") : drmCue === "eme" ? t("drmCueEme") : null;
-  return { detectionEnabled, host, siteHidden: !!host && hidden.includes(host), media,
+  return { detectionEnabled, host, siteHidden: await siteHidden(tab), media,
+    pageLinks: detectionEnabled && !!host && pageLinksOffered(),
     notice: sessionError || drmNotice,
     capabilityError: capabilityState.status === "ready" ? null : String(capabilityState.error || ""),
     appMissing: capabilityState.status !== "ready" && capabilityState.appMissing === true };
@@ -2061,20 +2152,17 @@ async function handlePopupMessage(message) {
   switch (message.command) {
     case "state": return popupState();
     case "set-detection": await setDetectionEnabled(message.value === true); return popupState();
-    case "hide-site": {
-      const tab = await activeTab();
-      const host = safeUrl(tab?.url || "")?.hostname || "";
-      if (host) {
-        const hosts = new Set(await hiddenHosts());
-        if (message.value === true) hosts.add(host); else hosts.delete(host);
-        await invoke(api.storage.local, "set", { hiddenHosts: [...hosts].slice(-500) });
-      }
-      return popupState();
-    }
+    case "hide-site": await hideSite(await activeTab(), message.value === true); return popupState();
     case "open-media": {
       const tab = await activeTab();
       if (!tab) throw new Error(t("popupNoActiveTab"));
       await openListed(tab.id, message.id, () => t("popupListRefreshed"));
+      return { ok: true };
+    }
+    case "page-links": {
+      const tab = await activeTab();
+      if (!tab) throw new Error(t("popupNoActiveTab"));
+      await runGuarded(tab.id, "file", () => openPageLinks(tab.id, 0, tab.url), urlHost(tab.url));
       return { ok: true };
     }
     case "open-app": {
@@ -2110,27 +2198,52 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
 // desktop erases the copy as soon as it accepted the job. Firefox pauses a download by cancelling
 // its request: a file that is sent only once, or not in ranges, would be lost, so its copy goes on
 // until it is erased. Incognito, blob/data and extension-made downloads, a file whose type is not
-// known and one a form asked for always stay in the browser. Cookies leave the browser on this path
+// known or not listed, one of a listed site and one a form asked for always stay in the browser. Cookies leave the browser on this path
 // only for a site whose session consent the user recorded (`takeoverCookies`); without consent
 // none does.
 const TAKEOVER_EXTENSIONS = new Set(["7z","aac","apk","avi","bin","bz2","cab","deb","dmg","doc","docx","epub","exe","flac","gz","img","iso","jar","m4a","mkv","mov","mp3","mp4","msi","msix","ogg","pdf","pkg","ppt","pptx","rar","rpm","tar","tgz","torrent","wav","webm","xls","xlsx","xz","zip","zst"]);
-// The media types of the same files, for a download whose addresses name none.
-const TAKEOVER_TYPES = new RegExp("^(?:audio/(?!(?:x-)?mpegurl$).+|video/.+|application/(?:epub\\+zip|gzip|java-archive|msword|pdf|zip|zstd"
-  + "|vnd\\.(?:android\\.package-archive|debian\\.binary-package|microsoft\\.portable-executable|ms-cab-compressed|ms-excel|ms-powerpoint|openxmlformats-officedocument\\..+|rar)"
-  + "|x-(?:7z-compressed|apple-diskimage|bittorrent|bzip2|gzip|iso9660-image|msdownload|msi|rar-compressed|rpm|tar|xz|zip-compressed)))$");
+// The file types a media type stands for, for a download whose addresses name none. One that no
+// single file type stands for counts while every type of its kind is listed.
+const TAKEOVER_TYPES = [
+  [/^audio\/(?:mpeg|mp3)$/, "mp3"], [/^audio\/(?:mp4|(?:x-)?m4a)$/, "m4a"], [/^audio\/(?:x-)?(?:aac|aacp)$/, "aac"], [/^audio\/(?:x-)?flac$/, "flac"],
+  [/^(?:audio|video)\/(?:ogg|opus|vorbis)$/, "ogg"], [/^audio\/(?:(?:x-)?wav|wave|vnd\.wave)$/, "wav"], [/^(?:audio|video)\/webm$/, "webm"],
+  [/^audio\/(?!(?:x-)?mpegurl$).+/, "aac flac m4a mp3 ogg wav"],
+  [/^video\/mp4$/, "mp4"], [/^video\/(?:x-)?matroska$/, "mkv"], [/^video\/quicktime$/, "mov"], [/^video\/(?:x-msvideo|avi)$/, "avi"],
+  [/^video\/.+/, "avi mkv mov mp4 webm"],
+  [/^application\/epub\+zip$/, "epub"], [/^application\/(?:x-)?gzip$/, "gz"], [/^application\/java-archive$/, "jar"], [/^application\/msword$/, "doc"],
+  [/^application\/pdf$/, "pdf"], [/^application\/(?:zip|x-zip-compressed)$/, "zip"], [/^application\/zstd$/, "zst"],
+  [/^application\/vnd\.android\.package-archive$/, "apk"], [/^application\/vnd\.debian\.binary-package$/, "deb"],
+  [/^application\/(?:vnd\.microsoft\.portable-executable|x-msdownload)$/, "exe"], [/^application\/vnd\.ms-cab-compressed$/, "cab"],
+  [/^application\/vnd\.ms-excel$/, "xls"], [/^application\/vnd\.ms-powerpoint$/, "ppt"],
+  [/^application\/vnd\.openxmlformats-officedocument\.wordprocessingml\..+/, "docx"],
+  [/^application\/vnd\.openxmlformats-officedocument\.spreadsheetml\..+/, "xlsx"],
+  [/^application\/vnd\.openxmlformats-officedocument\.presentationml\..+/, "pptx"],
+  [/^application\/vnd\.openxmlformats-officedocument\..+/, "docx pptx xlsx"],
+  [/^application\/(?:vnd\.rar|x-rar-compressed)$/, "rar"], [/^application\/x-7z-compressed$/, "7z"], [/^application\/x-apple-diskimage$/, "dmg"],
+  [/^application\/x-bittorrent$/, "torrent"], [/^application\/x-bzip2$/, "bz2"], [/^application\/x-iso9660-image$/, "iso"], [/^application\/x-msi$/, "msi"],
+  [/^application\/x-rpm$/, "rpm"], [/^application\/x-tar$/, "tar"], [/^application\/x-xz$/, "xz"]
+];
 function fileExtension(name) { return /\.([a-z0-9]{1,8})$/i.exec(name)?.[1].toLowerCase() || ""; }
 // The name the browser has given the file decides. Chrome has none yet when it announces the
 // download; the final address, the one before its redirects and the media type stand in for it.
 function takeoverFile(item) {
+  const listed = takeoverRules.extensions ? new Set(takeoverRules.extensions) : TAKEOVER_EXTENSIONS;
   const named = fileExtension(String(item.filename || "").split(/[\\/]/).pop());
-  if (named) return TAKEOVER_EXTENSIONS.has(named);
-  return [item.finalUrl, item.url].some(url => TAKEOVER_EXTENSIONS.has(fileExtension(pathFilename(url || ""))))
-    || TAKEOVER_TYPES.test(String(item.mime || "").split(";", 1)[0].trim().toLowerCase());
+  if (named) return listed.has(named);
+  if ([item.finalUrl, item.url].some(url => listed.has(fileExtension(pathFilename(url || ""))))) return true;
+  const type = String(item.mime || "").split(";", 1)[0].trim().toLowerCase();
+  return TAKEOVER_TYPES.find(([pattern]) => pattern.test(type))?.[1].split(" ").every(extension => listed.has(extension)) === true;
+}
+// The user names a site by its page or by the server of its files, so the page that started the
+// download counts as well as the addresses it went through.
+function takeoverExcluded(item) {
+  const hosts = [item.referrer, item.url, item.finalUrl].map(url => (urlHost(url) || "").replace(/^\[|\]$|\.$/g, "")).filter(Boolean);
+  return takeoverRules.hosts.some(site => hosts.some(host => sameOrParentHost(host, site)));
 }
 function takeoverCandidate(item) {
   if (!item || item.incognito || item.byExtensionId || item.state !== "in_progress" || !safeUrl(item.finalUrl || item.url)) return false;
   // The app can only ask for an address, which gives another answer than the form that was sent to it.
-  return !postedAddresses.has(item.url) && !postedAddresses.has(item.finalUrl) && takeoverFile(item);
+  return !postedAddresses.has(item.url) && !postedAddresses.has(item.finalUrl) && takeoverFile(item) && !takeoverExcluded(item);
 }
 // A takeover candidate is never incognito and a DownloadItem names no tab, so its cookie store
 // cannot be read from a tab as `currentCookieStore` does. Firefox names the store of a download
@@ -2187,7 +2300,8 @@ async function takeOverDownload(item) {
   await sessionReady;
   if (!detectionEnabled || !takeoverCandidate(item)) return;
   const state = await refreshCapabilities();
-  if (state.status !== "ready" || state.browserTakeover !== true || !modeAllows("file")) return;
+  // The answer may have brought other lists than the kept ones.
+  if (state.status !== "ready" || state.browserTakeover !== true || !modeAllows("file") || !takeoverCandidate(item)) return;
   const address = safeUrl(item.finalUrl || item.url).href, original = safeUrl(item.url)?.href;
   const host = urlHost(address);
   const refused = (code, detail) => { logEvent("ext.takeover.refused", { level: "warn", outcome: "failed", code, host, detail }); };
@@ -2205,30 +2319,44 @@ async function takeOverDownload(item) {
   // A signed final address stops working after a while; the one the site linked gives a new one.
   if (original && original !== address) request.original_url = original;
   if (cookies?.length) request.session_cookies = cookies;
-  if (!isFirefoxRuntime) {
-    try { await invoke(api.downloads, "pause", item.id); } catch (_) { return; }
-  }
-  let accepted = false;
+  const offer = { downloadId: item.id, startTime: item.startTime, requestId: request.request_id, host };
+  try { await changeCopies("takeoverOffers", list => [...list, offer].slice(-TAKEOVER_LIMIT)); } catch (_) { return; }
+  if (!await claimBrowserCopy(item.id)) { await dropOffer(offer); return; }
+  let accepted = false, asked = false;
   try {
     const response = await sendNative({ type: "add", request });
     accepted = response.ok;
+    // A desktop that asks the user first names the request alone, and no job.
+    asked = typeof response.result?.request_id === "string" && !response.result.job_ids?.length;
     if (!accepted) refused(replyCode(response) || undefined);
   } catch (error) { failed(error); }
-  if (!accepted) {
-    if (!isFirefoxRuntime) try { await invoke(api.downloads, "resume", item.id); } catch (_) {}
-    return;
+  if (accepted) {
+    logEvent("ext.takeover.ok", { level: "info", outcome: "ok", host });
+    noteHandoff();
+    if (state.addStatus === true) await holdBrowserCopy(item, request.request_id, host, asked);
+    else await discardBrowserCopy(item.id);
+  } else if (!isFirefoxRuntime) {
+    try { await invoke(api.downloads, "resume", item.id); } catch (_) {}
   }
-  logEvent("ext.takeover.ok", { level: "info", outcome: "ok", host });
-  noteHandoff();
-  if (state.addStatus === true) await holdBrowserCopy(item, request.request_id, host);
-  else await discardBrowserCopy(item.id);
+  await dropOffer(offer);
+}
+// Only a download that still runs is handed over: one that has finished, or that the user
+// cancelled or paused meanwhile, is the browser's.
+async function claimBrowserCopy(downloadId) {
+  try {
+    const [item] = await invoke(api.downloads, "search", { id: downloadId });
+    if (item?.state !== "in_progress" || item.paused === true) return false;
+    if (!isFirefoxRuntime) await invoke(api.downloads, "pause", downloadId);
+    return true;
+  } catch (_) { return false; }
 }
 async function discardBrowserCopy(downloadId) {
   try { await invoke(api.downloads, "cancel", downloadId); await invoke(api.downloads, "erase", { id: downloadId }); } catch (_) {}
 }
 
 // The browser copies that wait for the desktop's job to receive the file, as
-// { downloadId, startTime, requestId, host } in storage.local, oldest first and at most
+// { downloadId, startTime, requestId, host } in storage.local, with `asked` while the desktop still
+// asks the user about the download, which it forgets when it closes; oldest first and at most
 // TAKEOVER_LIMIT, the most request ids one `add_status` question may carry: a worker restart finds
 // them again, and the one that falls off the end stays in the browser as it is. A copy waits as
 // long as its job does (queued, scheduled, held, paused). Chrome cancels its paused downloads when
@@ -2245,55 +2373,85 @@ let takeoverRunning = null;
 function validTakeover(entry) {
   return Number.isInteger(entry?.downloadId) && typeof entry.requestId === "string" && entry.requestId.length > 0 && entry.requestId.length <= 128;
 }
-// Reads, changes and writes the list in turn: two takeovers or a poll never overwrite each other.
-// `change` returns the list unchanged to leave the stored one alone.
-function updateTakeovers(change) {
+// Reads, changes and writes a stored list of copies in turn: two takeovers or a poll never overwrite
+// each other. `change` returns the list unchanged to leave the stored one alone.
+function changeCopies(key, change) {
   const run = takeoverQueue.then(async () => {
-    const saved = await invoke(api.storage.local, "get", { takeovers: [] });
-    const list = (Array.isArray(saved.takeovers) ? saved.takeovers : []).filter(validTakeover);
+    const saved = await invoke(api.storage.local, "get", { [key]: [] });
+    const list = (Array.isArray(saved[key]) ? saved[key] : []).filter(validTakeover);
     const next = change(list);
-    if (next !== list) await invoke(api.storage.local, "set", { takeovers: next });
+    if (next !== list) await invoke(api.storage.local, "set", { [key]: next });
     return next;
   });
   takeoverQueue = run.catch(() => {});
   return run;
 }
+function updateTakeovers(change) { return changeCopies("takeovers", change); }
 function releaseTakeover(downloadId) {
   return updateTakeovers(list => list.some(entry => entry.downloadId === downloadId) ? list.filter(entry => entry.downloadId !== downloadId) : list);
 }
 // Keeps the browser copy of a download the desktop accepted until its job has the file.
-async function holdBrowserCopy({ id: downloadId, startTime }, requestId, host) {
+async function holdBrowserCopy({ id: downloadId, startTime }, requestId, host, asked = false) {
   try {
-    await updateTakeovers(list => [...list.filter(entry => entry.downloadId !== downloadId), { downloadId, startTime, requestId, host }].slice(-TAKEOVER_LIMIT));
+    await rememberTakeover({ downloadId, startTime, requestId, host, ...(asked ? { asked } : {}) });
   } catch (_) {
-    // Nothing would remember a paused copy, so it follows the older desktops' way.
-    if (!isFirefoxRuntime) await discardBrowserCopy(downloadId);
+    // Nothing would remember a paused copy, and the job has not received the file yet.
+    if (!isFirefoxRuntime) await invoke(api.downloads, "resume", downloadId).catch(() => {});
     return;
   }
   wakeTakeovers();
 }
+function rememberTakeover(copy) {
+  return updateTakeovers(list => [...list.filter(entry => entry.downloadId !== copy.downloadId), copy].slice(-TAKEOVER_LIMIT));
+}
+function dropOffer({ requestId }) {
+  return changeCopies("takeoverOffers", list => list.filter(entry => entry.requestId !== requestId)).catch(() => {});
+}
+// The copies whose worker stopped before the desktop answered (`takeoverOffers`, the entries of
+// `takeovers`). One whose job the desktop knows waits for it like the others; any other goes on in
+// the browser, also when the desktop cannot be asked: a file that arrives twice is better than none.
+async function settleOffers() {
+  const offers = await changeCopies("takeoverOffers", list => list);
+  if (!offers.length) return;
+  let answers = [];
+  try {
+    const response = await sendNative({ type: "add_status", request_ids: offers.map(offer => offer.requestId) });
+    if (response.ok === true && Array.isArray(response.result?.add_status)) answers = response.result.add_status;
+  } catch (_) {}
+  for (const offer of offers) {
+    const answer = answers.find(status => status?.request_id === offer.requestId);
+    try {
+      if (answer?.found === true) await rememberTakeover(typeof answer.state === "string" ? offer : { ...offer, asked: true });
+      else if (!isFirefoxRuntime && await browserCopyHeld(offer)) await invoke(api.downloads, "resume", offer.downloadId);
+    } catch (_) {}
+    await dropOffer(offer);
+  }
+}
 // Whether the browser's copy is still as this extension left it, paused in Chrome and running in
 // Firefox: a copy that is gone, finished, cancelled, or resumed or paused by the user is theirs
 // now. A paused copy whose connection the server closed meanwhile is interrupted but resumable,
-// and still ours. An entry without a start time names a copy only in Chrome, which gives a number once.
-async function browserCopyHeld({ downloadId, startTime }) {
+// and still ours. An entry without a start time comes from version 1.12.1 or earlier, which paused
+// the copy in Firefox as well. Chrome gives a number once; in Firefox it may name another download
+// by now, so the server has to agree.
+async function browserCopyHeld({ downloadId, startTime, host }) {
   try {
     const [item] = await invoke(api.downloads, "search", { id: downloadId });
-    if (!item || (startTime ? item.startTime !== startTime : isFirefoxRuntime)) return false;
-    if (isFirefoxRuntime) return item.state === "in_progress";
+    if (!item || (startTime ? item.startTime !== startTime : isFirefoxRuntime && urlHost(item.url) !== host)) return false;
+    if (isFirefoxRuntime && startTime) return item.state === "in_progress";
     return ((item.state === "in_progress" && item.paused === true) || (item.state === "interrupted" && item.canResume === true));
   } catch (_) { return true; }
 }
 // What the desktop's answer for one copy means for the browser's copy: "wait" for an answer
-// that is missing or unreadable and for a job that has not received a byte yet; "forget" for a
-// job the user removed, which they may have cancelled on purpose; "erase" once the job has the
-// file; "resume" for a job that ended, or waits for a new address, without a byte.
-function takeoverVerdict(status) {
+// that is missing or unreadable, while the user is asked and for a job that has not received a
+// byte yet; "forget" for a job the user removed, which they may have cancelled on purpose; "erase"
+// once the job receives the file or has it; "resume" for a job that failed or waits for a new
+// address, whatever it had received, and for a question (`asked`) that ended without a job.
+function takeoverVerdict(status, asked) {
   if (typeof status?.found !== "boolean") return "wait";
-  if (!status.found || status.state === "cancelled") return "forget";
-  if (status.received === true || status.state === "completed") return "erase";
+  if (!status.found) return asked ? "resume" : "forget";
+  if (status.state === "cancelled") return "forget";
   if (status.state === "failed" || status.state === "awaiting_source") return "resume";
-  return "wait";
+  return status.received === true || status.state === "completed" ? "erase" : "wait";
 }
 async function noticeTakeoverReturned() {
   try {
@@ -2304,13 +2462,21 @@ async function noticeTakeoverReturned() {
 // The browser's copy is erased or resumed before its entry is dropped, so a worker that stops in
 // between finds the entry again and decides the same way.
 async function settleTakeover(entry, status) {
-  const verdict = takeoverVerdict(status);
-  if (verdict === "wait") return;
-  if (verdict === "erase") await discardBrowserCopy(entry.downloadId);
+  const verdict = takeoverVerdict(status, entry.asked === true);
+  if (verdict === "wait") {
+    // A state is a job's: the user has confirmed the download.
+    if (entry.asked && typeof status?.state === "string") {
+      await updateTakeovers(list => list.map(known => known.requestId === entry.requestId ? { ...known, asked: false } : known));
+    }
+    return;
+  }
+  // Without its start time a copy in Firefox is not certain enough to be deleted.
+  const certain = !isFirefoxRuntime || !!entry.startTime;
+  if (verdict === "erase" && certain) await discardBrowserCopy(entry.downloadId);
   if (verdict === "resume") {
     try {
-      if (!isFirefoxRuntime) await invoke(api.downloads, "resume", entry.downloadId);
-      logEvent("ext.takeover.returned", { level: "warn", outcome: "failed", code: status.error_code, host: entry.host, detail: `state=${status.state}` });
+      if (!isFirefoxRuntime || !certain) await invoke(api.downloads, "resume", entry.downloadId);
+      logEvent("ext.takeover.returned", { level: "warn", outcome: "failed", code: status.error_code, host: entry.host, detail: `state=${status.state ?? "unconfirmed"}` });
       await noticeTakeoverReturned();
     } catch (_) {}
   }
@@ -2327,14 +2493,17 @@ async function checkTakeovers() {
       else await releaseTakeover(entry.downloadId);
     } catch (_) {}
   }
-  let answers = null;
+  let answers = null, closed = false;
   if (held.length) {
     try {
       const response = await sendNative({ type: "add_status", request_ids: held.map(entry => entry.requestId) });
       if (response.ok === true && Array.isArray(response.result?.add_status)) answers = response.result.add_status;
+      closed = response.ok !== true && replyCode(response) === "SSD-BRG-005";
     } catch (_) {}
     for (const entry of held) {
-      try { await settleTakeover(entry, answers?.find(answer => answer?.request_id === entry.requestId)); } catch (_) {}
+      // A closed desktop keeps its jobs, but no window still asks about this download.
+      const status = closed && entry.asked ? { found: false } : answers?.find(answer => answer?.request_id === entry.requestId);
+      try { await settleTakeover(entry, status); } catch (_) {}
     }
   }
   return { waiting: (await updateTakeovers(list => list)).length, unreachable: held.length > 0 && answers === null };
@@ -2379,4 +2548,4 @@ function runTakeoverCheck() {
 if (api.downloads?.onCreated) api.downloads.onCreated.addListener(item => { takeOverDownload(item).catch(() => {}); });
 // A worker that starts with copies still waiting (after an idle suspension or a browser restart)
 // asks about them once; a pass that the alarm started at the same time is the same pass.
-sessionReady.then(() => updateTakeovers(list => list)).then(list => { if (list.length) return runTakeoverCheck(); }).catch(() => {});
+sessionReady.then(settleOffers).then(() => updateTakeovers(list => list)).then(list => { if (list.length) return runTakeoverCheck(); }).catch(() => {});

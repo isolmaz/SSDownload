@@ -234,6 +234,18 @@ pub(super) unsafe fn card_palette(hwnd: HWND) -> MainPalette {
 /// Accent shades last read from Windows, packed `dark1 << 32 | light2`; 0 until read.
 static ACCENT: AtomicU64 = AtomicU64::new(0);
 
+/// The accent shades the windows paint with.
+pub(super) unsafe fn accent_shades() -> AccentShades {
+    let packed = ACCENT.load(Ordering::Relaxed);
+    if packed == 0 {
+        return read_accent_shades();
+    }
+    AccentShades {
+        dark1: (packed >> 32) as u32 & 0x00ff_ffff,
+        light2: packed as u32 & 0x00ff_ffff,
+    }
+}
+
 /// The palette the main window paints with right now: Fluent in either scheme,
 /// system colours while high contrast is on.
 pub(super) unsafe fn main_palette(hwnd: HWND) -> MainPalette {
@@ -244,16 +256,7 @@ pub(super) unsafe fn main_palette(hwnd: HWND) -> MainPalette {
 /// been stamped with its scheme.
 pub(super) unsafe fn scheme_palette(dark: bool) -> MainPalette {
     if !high_contrast() {
-        let packed = ACCENT.load(Ordering::Relaxed);
-        let accent = if packed == 0 {
-            read_accent_shades()
-        } else {
-            AccentShades {
-                dark1: (packed >> 32) as u32 & 0x00ff_ffff,
-                light2: packed as u32 & 0x00ff_ffff,
-            }
-        };
-        return fluent_palette(dark, accent);
+        return fluent_palette(dark, accent_shades());
     }
     system_palette(&SystemColours {
         window: GetSysColor(COLOR_WINDOW),
@@ -1794,6 +1797,10 @@ pub(super) unsafe fn place_modern(control: HWND, show: bool, face: RECT, dpi: u3
             let inset = scale(LIST_INSET, dpi);
             inflate(face, -inset, -inset)
         }
+        "syslistview32" => {
+            let inset = scale(LIST_INSET, dpi);
+            inflate(face, -inset, -inset)
+        }
         "combobox" => return place_combo(control, inflate(face, ring, ring), dpi),
         "button" if is_check_box(control) => inflate(face, ring, 0),
         "button" => inflate(face, ring, ring),
@@ -2824,7 +2831,7 @@ fn add_inputs(f: &AddFields) -> [HWND; 6] {
     ]
 }
 
-pub(super) fn settings_inputs(f: &SettingsFields) -> [HWND; 16] {
+pub(super) fn settings_inputs(f: &SettingsFields) -> [HWND; 20] {
     [
         f.dir,
         f.max_active,
@@ -2842,6 +2849,10 @@ pub(super) fn settings_inputs(f: &SettingsFields) -> [HWND; 16] {
         f.speed_end,
         f.speed_kib,
         f.history,
+        f.file_program,
+        f.file_arguments,
+        f.takeover_types,
+        f.takeover_sites,
     ]
 }
 
@@ -2870,8 +2881,8 @@ pub(super) fn queue_inputs(f: &QueueFields) -> [HWND; 7] {
     ]
 }
 
-pub(super) fn rule_inputs(f: &RuleFields) -> [HWND; 3] {
-    [f.host, f.dir, f.priority]
+pub(super) fn rule_inputs(f: &RuleFields) -> [HWND; 4] {
+    [f.host, f.extensions, f.dir, f.priority]
 }
 
 pub(super) fn crawler_inputs(f: &CrawlerFields) -> [HWND; 4] {
@@ -2919,15 +2930,19 @@ unsafe fn modern_form(kind: &DialogKind) -> ModernForm {
                 S_OK,
                 D_CANCEL,
                 S_BROWSE,
+                S_FILE_PROGRAM_BROWSE,
                 ID_SETTINGS_REOPEN_WIZARD,
                 ID_SETTINGS_CHECK_UPDATES,
                 ID_SETTINGS_INSTALL_EXTENSION,
+                S_TAKEOVER_DEFAULT,
             ],
             primary: S_OK,
             card_buttons: &[
                 S_BROWSE,
+                S_FILE_PROGRAM_BROWSE,
                 ID_SETTINGS_CHECK_UPDATES,
                 ID_SETTINGS_INSTALL_EXTENSION,
+                S_TAKEOVER_DEFAULT,
             ],
             hint: f.theme_note,
         },
@@ -2989,6 +3004,16 @@ unsafe fn modern_form(kind: &DialogKind) -> ModernForm {
             buttons: &[C_SCAN, C_ADD, D_CANCEL],
             primary: C_SCAN,
             card_buttons: &[C_SCAN],
+            hint: null_mut(),
+        },
+        DialogKind::PageLinks(f) => ModernForm {
+            inputs: vec![f.filter, f.dir],
+            lists: vec![f.list],
+            texts: Vec::new(),
+            buttons: &[K_ADD, D_BROWSE, D_CANCEL],
+            // No button is the default (Enter downloads nothing), so none looks like one.
+            primary: 0,
+            card_buttons: &[D_BROWSE],
             hint: null_mut(),
         },
         DialogKind::Synchronization(f) => ModernForm {
@@ -3176,7 +3201,11 @@ pub(super) unsafe fn modern_dialog_message(
         }
         WM_CTLCOLORSTATIC | WM_CTLCOLOREDIT => {
             let dc = wparam as HDC;
-            let (text, fill) = if msg == WM_CTLCOLOREDIT {
+            let control = lparam as HWND;
+            // Windows asks about a read-only field as about a static.
+            let read_only = form.inputs.contains(&control)
+                && GetWindowLongPtrW(control, GWL_STYLE) as u32 & ES_READONLY as u32 != 0;
+            let (text, fill) = if msg == WM_CTLCOLOREDIT || read_only {
                 let (fill, text) = input_colours(&card_palette(dlg.hwnd));
                 (text, fill)
             } else if lparam as HWND == dlg.error {
@@ -3418,21 +3447,11 @@ unsafe fn paint_pinned_bar(dlg: &DialogUi, item: &DRAWITEMSTRUCT, palette: &Main
 }
 
 /// Re-applies everything that follows the scheme or the accent: the caption
-/// colour, the accent shades, the list colours and the subthemes of the list
-/// and the tooltip.
+/// colour, the list colours and the subthemes of the list and the tooltip.
 pub(super) unsafe fn refresh_main_surfaces(ui: &mut MainUi) {
-    read_accent_shades();
     let palette = main_palette(ui.hwnd);
     let dark = scheme_dark(ui.hwnd);
     let contrast = high_contrast();
-    // DWMWA_CAPTION_COLOR; Windows 10 ignores it. High contrast restores the default.
-    let caption: u32 = if contrast { 0xffff_ffff } else { palette.base };
-    DwmSetWindowAttribute(
-        ui.hwnd,
-        35,
-        &caption as *const _ as *const c_void,
-        size_of::<u32>() as u32,
-    );
     let dark_theme = wide("DarkMode_Explorer");
     if !ui.tooltip.is_null() {
         SetWindowTheme(
@@ -3460,6 +3479,14 @@ pub(super) unsafe fn refresh_main_surfaces(ui: &mut MainUi) {
     // The theme change re-measured the filter box from its font; the layout
     // brings it back to the command row's height.
     layout_main(ui);
+    // DWMWA_CAPTION_COLOR; Windows 10 ignores it. High contrast restores the default.
+    let caption: u32 = if contrast { 0xffff_ffff } else { palette.base };
+    DwmSetWindowAttribute(
+        ui.hwnd,
+        35,
+        &caption as *const _ as *const c_void,
+        size_of::<u32>() as u32,
+    );
     RedrawWindow(
         ui.hwnd,
         null(),

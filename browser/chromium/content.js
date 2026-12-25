@@ -88,9 +88,12 @@ let detectionOn = true;
 let siteHost = location.hostname;
 // The hosts whose pages show no button; null until the stored list has been read.
 let hiddenHosts = null;
+// Whether a private tab hid this site. Only the worker knows; until it has answered, a private tab shows no button.
+const inPrivateTab = extensionApi.extension?.inIncognitoContext === true;
+let hiddenInPrivate = inPrivateTab;
 // The stored switches are read and detection is on. A site without the button is observed as well.
 function observing() { return detectionOn && hiddenHosts !== null; }
-function applySwitches() { overlayEnabled = observing() && !hiddenHosts.includes(siteHost); }
+function applySwitches() { overlayEnabled = observing() && !hiddenInPrivate && !hiddenHosts.includes(siteHost); }
 let usageModes = null;
 // Page-level entries are the desktop's to grant, never this document's to assume: without
 // the negotiated capability the page tile is not drawn and no page handoff is submitted,
@@ -647,6 +650,15 @@ let hiddenPage = "";
 function pageKey() { return String(location.href).split("#")[0]; }
 function pageHidden() { return hiddenPage !== "" && hiddenPage === pageKey(); }
 async function hideOnThisSite() {
+  if (inPrivateTab) {
+    hiddenInPrivate = true;
+    applySwitches();
+    try {
+      const reply = await sendToExtension({ channel: "ssdownload-content", event: "hide-site" });
+      if (reply?.ok !== true) throw new Error(reply?.error);
+    } catch (_) { showPageStatus(t("pageUiUpdateFailed"), true); }
+    return;
+  }
   // The stored list alone decides, here a moment before it is written, so the popup's switch undoes the choice.
   hiddenHosts = [...(hiddenHosts || []), siteHost];
   applySwitches();
@@ -1130,6 +1142,27 @@ function absoluteUrl(value) {
   } catch (_) { return ""; }
 }
 
+// The http, https and ftp links of this document and its open shadow roots, each address once and
+// without its fragment, with the text the page gives it. Links to a place on this page are left out.
+function pageLinks(limit) {
+  refreshMediaRoots();
+  const links = new Map(), own = location.href.split("#", 1)[0];
+  for (const link of queryMediaRoots("a[href], area[href]")) {
+    let url;
+    try { url = new URL(link.getAttribute("href"), link.baseURI); } catch (_) { continue; }
+    if (!["http:", "https:", "ftp:"].includes(url.protocol)) continue;
+    url.hash = "";
+    if (url.href === own) continue;
+    if (!links.has(url.href) && links.size === limit) return { links: [...links.values()], truncated: true };
+    const label = [link.textContent, link.getAttribute("aria-label"), link.getAttribute("title"), link.getAttribute("alt"), link.querySelector("img[alt]")?.getAttribute("alt")]
+      .map(text => String(text || "").replace(/\s+/g, " ").trim()).find(Boolean) || "";
+    const known = links.get(url.href);
+    if (!known) links.set(url.href, { url: url.href, label: label.slice(0, 200) });
+    else if (!known.label) known.label = label.slice(0, 200);
+  }
+  return { links: [...links.values()], truncated: false };
+}
+
 function collectSources() {
   const found = new Map();
   const add = (url, contentType, explicitKind, playerId = null, tracks = []) => {
@@ -1256,6 +1289,10 @@ extensionApi.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if(sendResponse) sendResponse(html?{html}:{});
     return;
   }
+  if(message && message.channel==="ssdownload-background" && message.command==="page-links") {
+    if(sendResponse) sendResponse(pageLinks(message.limit));
+    return;
+  }
   if(message && message.channel==="ssdownload-background" && message.command==="report") reportAgain();
   if(message && message.channel==="ssdownload-background" && message.command==="status") {
     showPageStatus(message.message, message.error===true);
@@ -1264,13 +1301,13 @@ extensionApi.runtime.onMessage.addListener((message, sender, sendResponse) => {
     usageModes=message.status==="ready"&&message.usageModes?{video:message.usageModes.video===true,file:message.usageModes.file===true,audio:message.usageModes.audio===true}:null;
     siteEntries=message.status==="ready"&&message.siteEntries===true;
     usageModeError=String(message.error||"").slice(0,240);
-    applyTabHost(message.tabHost);
+    applySite(message);
     updateOverlays();
   }
 });
-function applyTabHost(host) {
-  if (typeof host !== "string" || !host || host === siteHost) return;
-  siteHost = host;
+function applySite(message) {
+  if (typeof message?.tabHost === "string" && message.tabHost) siteHost = message.tabHost;
+  hiddenInPrivate = message?.hiddenInPrivate === true;
   applySwitches();
 }
 async function refreshUsageModes() {
@@ -1279,8 +1316,8 @@ async function refreshUsageModes() {
     usageModes=result?.status==="ready"&&result.usageModes?{video:result.usageModes.video===true,file:result.usageModes.file===true,audio:result.usageModes.audio===true}:null;
     siteEntries=result?.status==="ready"&&result.siteEntries===true;
     usageModeError=String(result?.error||"").slice(0,240);
-    applyTabHost(result?.tabHost);
-  } catch(error) { usageModes=null;siteEntries=false;usageModeError=String(error?.message||error).slice(0,240); }
+    applySite(result);
+  } catch(error) { usageModes=null;siteEntries=false;usageModeError=String(error?.message||error).slice(0,240);applySite(null); }
   updateOverlays();
 }
 

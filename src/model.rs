@@ -25,6 +25,14 @@ pub const ONBOARDING_VERSION: u32 = 1;
 /// Generation of the default settings values a stored profile has been brought to.
 const DEFAULTS_VERSION: u32 = 1;
 pub const DEFAULT_QUEUE_ID: &str = "default";
+/// The file types the extension hands over unless the user lists others. The extension has the
+/// same list for an app that sends none (`TAKEOVER_EXTENSIONS` in `background.js`).
+pub const TAKEOVER_EXTENSIONS: &[&str] = &[
+    "7z", "aac", "apk", "avi", "bin", "bz2", "cab", "deb", "dmg", "doc", "docx", "epub", "exe",
+    "flac", "gz", "img", "iso", "jar", "m4a", "mkv", "mov", "mp3", "mp4", "msi", "msix", "ogg",
+    "pdf", "pkg", "ppt", "pptx", "rar", "rpm", "tar", "tgz", "torrent", "wav", "webm", "xls",
+    "xlsx", "xz", "zip", "zst",
+];
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
@@ -239,6 +247,11 @@ pub struct AddRequest {
     /// starts. Left out of the record while false, so earlier jobs keep their fingerprint.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub live_from_start: bool,
+    /// Writes the source's title, artist, album, date, page address, cover and chapters into the
+    /// finished audio or video file. `None` in a new request follows `Settings::embed_tags`, in a
+    /// job it means no.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub embed_tags: Option<bool>,
 }
 impl AddRequest {
     /// Whether the download starts as soon as it is added: it has no start time
@@ -322,6 +335,7 @@ impl Default for AddRequest {
             publish_as: None,
             full_verification: false,
             live_from_start: false,
+            embed_tags: None,
         }
     }
 }
@@ -576,9 +590,25 @@ pub struct FolderRule {
     pub include_subdomains: bool,
     /// Empty means every kind.
     pub kinds: Vec<DownloadKind>,
+    /// File name extensions without their first dot, such as `zip` or `tar.gz`; empty means every
+    /// file.
+    pub extensions: Vec<String>,
     pub destination: PathBuf,
     pub priority: i32,
     pub enabled: bool,
+}
+impl FolderRule {
+    /// Whether the rule takes a file called `name`, `None` while the name is unknown.
+    pub(crate) fn takes_name(&self, name: Option<&str>) -> bool {
+        if self.extensions.is_empty() {
+            return true;
+        }
+        let name = name.unwrap_or_default().to_lowercase();
+        self.extensions.iter().any(|extension| {
+            name.strip_suffix(&extension.to_lowercase())
+                .is_some_and(|stem| stem.len() > 1 && stem.ends_with('.'))
+        })
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -693,6 +723,18 @@ pub struct Settings {
     pub completion_sound: bool,
     /// The extension hands ordinary browser downloads over to SSDownload.
     pub browser_takeover: bool,
+    /// The file types it hands over, without the dot.
+    pub takeover_extensions: Vec<String>,
+    /// Host names, each with its subdomains, whose downloads stay in the browser.
+    pub takeover_excluded_hosts: Vec<String>,
+    /// A browser download that would start now opens the New download window instead.
+    pub ask_browser_downloads: bool,
+    /// The program started for each finished file; empty: none.
+    pub file_program: PathBuf,
+    /// The arguments of `file_program` as on a command line; `{file}` is the path of the file.
+    pub file_program_arguments: String,
+    /// Finished audio and video files get the source's tags, cover and chapters.
+    pub embed_tags: bool,
     /// Completed jobs older than this many days leave the list (files stay); 0 = never.
     pub history_days: u32,
     /// Double-click on a completed row: `open` the file or show it in its `folder`.
@@ -819,6 +861,15 @@ impl Default for Settings {
             keep_awake: true,
             completion_sound: true,
             browser_takeover: false,
+            ask_browser_downloads: false,
+            file_program: PathBuf::new(),
+            file_program_arguments: "{file}".into(),
+            takeover_extensions: TAKEOVER_EXTENSIONS
+                .iter()
+                .map(|extension| (*extension).to_owned())
+                .collect(),
+            takeover_excluded_hosts: Vec::new(),
+            embed_tags: false,
             history_days: 0,
             double_click: "open".into(),
             completion_card: true,
@@ -901,7 +952,7 @@ impl Settings {
 
 /// What holds the queue right now: a guard counts only while its setting is on and Windows reports
 /// its condition. While a guard holds, no download starts and running ones wait, except a live
-/// recording, which cannot continue once it is stopped.
+/// recording, which would miss what the stream shows meanwhile.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hold {
     pub metered: bool,
@@ -985,10 +1036,19 @@ pub struct Capabilities {
     /// Whether the extension hands ordinary browser downloads over to the desktop.
     #[serde(default)]
     pub browser_takeover: bool,
+    /// The file types the takeover covers, in lower case, and the hosts it leaves out, in their
+    /// canonical ASCII form. Absent from an app that predates them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub takeover_extensions: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub takeover_excluded_hosts: Option<Vec<String>>,
     /// The app answers `add_status`, so the extension can keep its own copy of a download until
     /// the app has received the file. Absent from an app that predates the action.
     #[serde(default)]
     pub add_status: bool,
+    /// The app takes `page_links`. Absent from an app that predates the action.
+    #[serde(default)]
+    pub page_links: bool,
     /// Number of completed jobs in the queue; the extension badges an increase.
     #[serde(default)]
     pub completed_jobs: u64,
@@ -1057,6 +1117,24 @@ pub struct SiteCrawlResult {
     pub last_failure: Option<String>,
     pub truncated: bool,
     pub expires_at: i64,
+}
+
+/// The links of a page that the user asked the browser extension for.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PageLinks {
+    pub page_url: String,
+    pub links: Vec<PageLink>,
+    /// The page has more links than the extension hands over.
+    #[serde(default)]
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PageLink {
+    pub url: String,
+    /// The text the page gives the link; empty when it has none.
+    #[serde(default)]
+    pub label: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -1166,7 +1244,8 @@ pub struct TransferResult {
 pub struct TransferControl {
     state: Arc<AtomicU8>,
     speed_limit: Arc<AtomicU64>,
-    /// The transfer records a live stream, set by the media download for the engine.
+    /// The transfer records a live stream, set by the media download for the engine. Set from the
+    /// start for a job whose last run recorded one.
     live: Arc<AtomicBool>,
     /// End a live recording now and keep what was recorded. Kept apart from the stop state,
     /// which would also stop the verification that runs on the kept file.
@@ -1209,6 +1288,10 @@ impl TransferControl {
     }
     pub fn mark_live(&self) {
         self.live.store(true, Ordering::Release);
+    }
+    /// The source of a job that has recorded a live stream is not live any more.
+    pub fn unmark_live(&self) {
+        self.live.store(false, Ordering::Release);
     }
     pub fn is_live(&self) -> bool {
         self.live.load(Ordering::Acquire)
@@ -1308,6 +1391,21 @@ mod tests {
             ..settings
         };
         crate::validation::validate_settings(&valid).unwrap();
+    }
+
+    /// The extension falls back to its own list with an app that sends none, so the default has
+    /// to be that list, also in a profile that was saved without one.
+    #[test]
+    fn the_default_takeover_types_are_the_ones_built_into_the_extension() {
+        let script = include_str!("../browser/chromium/background.js");
+        let (_, list) = script
+            .split_once("const TAKEOVER_EXTENSIONS = new Set(")
+            .unwrap();
+        let (list, _) = list.split_once(')').unwrap();
+        let built_in: Vec<String> = serde_json::from_str(list).unwrap();
+        let old: super::Settings = serde_json::from_str(r#"{"browser_takeover":true}"#).unwrap();
+        assert_eq!(old.takeover_extensions, built_in);
+        assert!(old.takeover_excluded_hosts.is_empty());
     }
 
     #[test]
@@ -1820,6 +1918,12 @@ pub enum Action {
         id: String,
         name: String,
     },
+    /// Moves the listed downloads, none of them running or complete, to another folder with what
+    /// they have downloaded.
+    ChangeFolder {
+        ids: Vec<String>,
+        folder: PathBuf,
+    },
     /// Retries every failed job.
     RetryFailed,
     /// Sets the per-job speed limit (KiB/s, 0 = global) of the listed jobs.
@@ -1877,6 +1981,10 @@ pub enum Action {
         candidate_ids: Vec<String>,
         queue_id: Option<String>,
         directory: Option<PathBuf>,
+    },
+    /// The extension's list of a page's links: the desktop shows it for the user to choose from.
+    PageLinks {
+        request: PageLinks,
     },
     BrowserTransfer {
         command: crate::browser_transfer::Command,
@@ -1985,6 +2093,7 @@ pub struct CommandResult {
 pub struct AddJobStatus {
     pub request_id: String,
     pub found: bool,
+    /// None for an unknown id, and while a New download window asks the user about the request.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<JobState>,
     /// File bytes have arrived. `Job::downloaded` only counts bytes that a transfer wrote after
@@ -2010,6 +2119,11 @@ impl AddJobStatus {
                 error_code: None,
             };
         };
+        Self::of_job(job, request_id)
+    }
+
+    /// The status of `job` as the answer to `request_id`, whichever id it carries itself.
+    pub fn of_job(job: &Job, request_id: &str) -> Self {
         let failed = matches!(job.state, JobState::Failed | JobState::AwaitingSource);
         Self {
             request_id: request_id.to_owned(),

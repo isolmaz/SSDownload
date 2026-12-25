@@ -1098,6 +1098,7 @@ fn a_status_message_keeps_the_download_and_rule_folders_of_the_user() {
         host: "files.example".into(),
         include_subdomains: true,
         kinds: Vec::new(),
+        extensions: Vec::new(),
         destination: rule_folder.clone(),
         priority: 1,
         enabled: true,
@@ -1306,6 +1307,22 @@ fn jobs_sort_by_their_values_and_not_by_the_text_shown() {
     let lower = sample_job("apple", JobState::Queued);
     assert_eq!(compare_jobs(&upper, &lower, 0), Greater);
     assert_eq!(compare_jobs(&upper, &lower, 5), Greater);
+}
+
+/// "Keep the file on disk" holds for a finished file only.
+#[test]
+fn removing_an_unfinished_job_says_that_its_recording_is_deleted() {
+    use super::removal_question;
+    use crate::model::JobState;
+    let done = sample_job("d", JobState::Completed);
+    let paused = sample_job("p", JobState::Paused);
+    let warned = |targets: &[&crate::model::Job]| {
+        let (body, _) = removal_question(targets);
+        body.contains("her iki durumda da silinir")
+    };
+    assert!(!warned(&[&done]));
+    assert!(warned(&[&paused]));
+    assert!(warned(&[&done, &paused]));
 }
 
 #[test]
@@ -2123,6 +2140,7 @@ fn the_texts_that_state_a_count_are_worded_for_one_and_for_several_in_every_lang
 
 mod dialogs;
 mod main_window;
+mod takeover;
 
 mod window_placement {
     use super::on_private_desktop;
@@ -2573,6 +2591,7 @@ fn blank_picker() -> super::DialogKind {
         external_default: null_mut(),
         external_list: null_mut(),
         full_verification: null_mut(),
+        embed_tags: null_mut(),
         playlist: null_mut(),
         renew_job: null_mut(),
         renew_restart: null_mut(),
@@ -3172,6 +3191,85 @@ fn classic_s_picker_keeps_its_creation_order_and_its_plain_playlist_field() {
     });
 }
 
+/// Whatever the picker opens with, the download gets what its check box shows.
+#[test]
+fn the_picker_asks_for_the_tags_its_check_box_shows() {
+    on_private_desktop(|| {
+        use super::*;
+        for in_modern in [false, true] {
+            for (preset, picked) in [
+                (Some(true), true),
+                (Some(true), false),
+                (Some(false), true),
+                (Some(false), false),
+            ] {
+                let mut kind = blank_picker();
+                if let DialogKind::Media(f) = &mut kind {
+                    f.base = AddRequest {
+                        url: "https://media.example.invalid/film".into(),
+                        directory: Some(std::env::temp_dir()),
+                        // Scheduled for later, so the engine does no network I/O for it.
+                        start_at: Some(4_000_000_000),
+                        embed_tags: preset,
+                        ..AddRequest::default()
+                    };
+                }
+                unsafe {
+                    let (raw, hwnd, root) = theme_test_dialog(in_modern, kind, 640, 420);
+                    let dialog = &*raw;
+                    let mut opened = None;
+                    let mut queued = None;
+                    if let DialogKind::Media(f) = &dialog.kind {
+                        opened = Some(check(f.embed_tags));
+                        set_check(f.embed_tags, picked);
+                        queued = media_request(hwnd, dialog.error, &dialog.app, f);
+                    }
+                    let request = queued.expect("the selection is a valid one");
+                    dialog.app.dispatch(Action::Add { request }).unwrap();
+                    let jobs = dialog.app.snapshot().jobs;
+                    let asked: Vec<_> = jobs.iter().map(|job| job.request.embed_tags).collect();
+                    close_test_dialog(raw, hwnd, root);
+                    assert_eq!(opened, preset, "modern {in_modern}");
+                    assert_eq!(asked, [Some(picked)], "modern {in_modern}, {preset:?}");
+                }
+            }
+        }
+    });
+}
+
+#[test]
+fn settings_show_and_store_whether_finished_files_get_tags() {
+    on_private_desktop(|| {
+        use super::*;
+        for in_modern in [false, true] {
+            for stored in [false, true] {
+                unsafe {
+                    let value = Settings {
+                        embed_tags: stored,
+                        download_dir: std::env::temp_dir(),
+                        ..Settings::default()
+                    };
+                    let simple = UiMode::parse(&value.ui_mode).is_simple();
+                    let (raw, hwnd, root) = theme_test_dialog(
+                        in_modern,
+                        DialogKind::Settings(Box::new(settings_fields(value))),
+                        settings_width(),
+                        settings_logical_height(in_modern, simple) + SETTINGS_FRAME,
+                    );
+                    let mut saved = Vec::new();
+                    if let DialogKind::Settings(f) = &(*raw).kind {
+                        saved.push(collect_settings(f).map(|value| value.embed_tags).ok());
+                        set_check(f.embed_tags, !stored);
+                        saved.push(collect_settings(f).map(|value| value.embed_tags).ok());
+                    }
+                    close_test_dialog(raw, hwnd, root);
+                    assert_eq!(saved, [Some(stored), Some(!stored)], "modern {in_modern}");
+                }
+            }
+        }
+    });
+}
+
 #[test]
 fn the_settings_theme_box_reads_and_stores_classic_first_then_modern() {
     on_private_desktop(|| {
@@ -3399,7 +3497,7 @@ fn with_download_window<T: Send>(
                 MEDIA_WIDTH,
                 media_window_height(PROGRESS_HEIGHT, 420),
             );
-            apply_dark_mode(hwnd, dark);
+            apply_scheme(hwnd, dark, || {});
             ShowWindow(hwnd, SW_SHOWNOACTIVATE);
             KillTimer(hwnd, TIMER_DIALOG);
             let error = (*raw).error;
@@ -3457,7 +3555,7 @@ fn the_block_of_a_processing_bar_keeps_moving_in_the_download_window_and_the_pic
         on_private_desktop(|| {
             with_common_controls_6(|| unsafe {
                 let (raw, hwnd, root) = theme_test_dialog(in_modern, media_kind(), 640, 420);
-                apply_dark_mode(hwnd, dark);
+                apply_scheme(hwnd, dark, || {});
                 ShowWindow(hwnd, SW_SHOWNOACTIVATE);
                 KillTimer(hwnd, TIMER_DIALOG);
                 let dlg = &*raw;
@@ -3525,7 +3623,7 @@ fn a_bar_that_stops_painting_itself_mid_sweep_stops_asking_for_frames() {
             bar,
             windows_sys::Win32::UI::WindowsAndMessaging::GA_ROOT,
         );
-        super::apply_dark_mode(root, false);
+        super::apply_scheme(root, false, || {});
         // The frame that is already scheduled still comes.
         run_message_loop(300);
         assert_eq!(
@@ -3985,6 +4083,8 @@ fn add_kind() -> super::DialogKind {
         initial: String::new(),
         analyze_first: false,
         advanced: false,
+        asked: None,
+        offered_dir: String::new(),
     })
 }
 
@@ -4106,6 +4206,7 @@ fn media_kind() -> super::DialogKind {
         external_default: null_mut(),
         external_list: null_mut(),
         full_verification: null_mut(),
+        embed_tags: null_mut(),
         playlist: null_mut(),
         renew_job: null_mut(),
         renew_restart: null_mut(),
@@ -5203,6 +5304,7 @@ fn rules_kind() -> super::DialogKind {
         list: null_mut(),
         ids: Vec::new(),
         host: null_mut(),
+        extensions: null_mut(),
         dir: null_mut(),
         subdomains: null_mut(),
         file: null_mut(),
@@ -5210,6 +5312,187 @@ fn rules_kind() -> super::DialogKind {
         audio: null_mut(),
         priority: null_mut(),
     })
+}
+
+#[test]
+fn a_folder_rule_for_file_types_is_saved_without_a_host() {
+    use super::{set_text, text, DialogKind, R_SAVE};
+
+    with_dialog(rules_kind, 700, 470, |dialog| {
+        let DialogKind::Rules(f) = dialog.kind() else {
+            unreachable!()
+        };
+        unsafe {
+            set_text(f.dir, &scratch("archives").to_string_lossy());
+            command(dialog, R_SAVE);
+            assert!(
+                !text(dialog.error_line()).is_empty(),
+                "a rule for everything is refused"
+            );
+            set_text(f.extensions, "*.ZIP; .7z");
+            command(dialog, R_SAVE);
+            let rules = dialog.app().snapshot().settings.folder_rules;
+            assert_eq!(rules.len(), 1, "{}", text(dialog.error_line()));
+            assert_eq!(rules[0].host, "");
+            assert_eq!(rules[0].extensions, ["zip", "7z"]);
+            set_text(f.extensions, "typed");
+            click_row(f.list, 0);
+            assert_eq!(text(f.extensions), "zip, 7z");
+        }
+    });
+}
+
+/// The New download windows open for a browser hand-over.
+fn ask_windows() -> Vec<super::HWND> {
+    unsafe {
+        super::owned_dialogs(std::ptr::null_mut())
+            .into_iter()
+            .filter(|&hwnd| {
+                let state = super::dialog_state(hwnd);
+                !state.is_null()
+                    && matches!(&(*state).kind, super::DialogKind::Add(f) if f.asked.is_some())
+            })
+            .collect()
+    }
+}
+
+#[test]
+fn a_browser_download_is_asked_about_in_new_download_one_window_at_a_time() {
+    use super::{set_text, text, DialogKind, D_ADD_OK, D_CANCEL};
+    use crate::model::{Action, AddRequest, DownloadKind, JobState};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{DestroyWindow, SendMessageW, WM_COMMAND};
+
+    with_dialog(add_kind, 620, 340, |dialog| {
+        let app = dialog.app().clone();
+        let mut settings = app.snapshot().settings;
+        settings.ask_browser_downloads = true;
+        app.update_settings_quiet(settings).unwrap();
+        let hand_over = |name: &str| {
+            app.dispatch_result(Action::BrowserAdd {
+                request: AddRequest {
+                    url: format!("http://127.0.0.1:9/{name}"),
+                    kind: DownloadKind::File,
+                    filename: Some(format!("{name}.zip")),
+                    referer: Some("http://127.0.0.1:9/page".into()),
+                    request_id: Some(name.into()),
+                    ..Default::default()
+                },
+            })
+            .unwrap()
+        };
+        let state = |name: &str| {
+            app.dispatch_result(Action::AddStatus {
+                request_ids: vec![name.into()],
+            })
+            .unwrap()
+            .add_status
+            .unwrap()[0]
+                .state
+        };
+        hand_over("first");
+        hand_over("second");
+        let open = || unsafe { super::open_browser_ask(std::ptr::null_mut(), &app) };
+        open();
+        open();
+        let [window] = ask_windows()[..] else {
+            panic!("one window at a time")
+        };
+        unsafe {
+            let DialogKind::Add(f) = &(*super::dialog_state(window)).kind else {
+                unreachable!()
+            };
+            assert_eq!(text(f.urls), "http://127.0.0.1:9/first");
+            assert_eq!(text(f.filename), "first.zip");
+            SendMessageW(window, WM_COMMAND, D_CANCEL as usize, 0);
+        }
+        assert_eq!(state("first"), Some(JobState::Failed), "refused");
+        assert!(app.snapshot().jobs.is_empty(), "nothing is left behind");
+
+        open();
+        let [window] = ask_windows()[..] else {
+            panic!("the next one follows")
+        };
+        let chosen = dialog.root.join("chosen");
+        unsafe {
+            let DialogKind::Add(f) = &(*super::dialog_state(window)).kind else {
+                unreachable!()
+            };
+            set_text(f.dir, &chosen.to_string_lossy());
+            SendMessageW(window, WM_COMMAND, D_ADD_OK as usize, 0);
+        }
+        // The download is added on a worker, which tells the window when it is done.
+        wait_until("OK added the download", || {
+            pump_messages();
+            ask_windows().is_empty()
+        });
+        let jobs = app.snapshot().jobs;
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0].path, chosen.join("second.zip"));
+        assert_eq!(
+            jobs[0].request.referer.as_deref(),
+            Some("http://127.0.0.1:9/page"),
+            "what the browser sent stays with the download"
+        );
+        assert!(app.browser_ask().is_none());
+        for hwnd in job_windows(&jobs[0].id) {
+            unsafe { DestroyWindow(hwnd) };
+        }
+    });
+}
+
+#[test]
+fn new_download_leaves_the_folder_to_the_rules_until_the_user_changes_it() {
+    use super::{collect_add, set_text, DialogKind};
+
+    with_dialog(add_kind, 620, 340, |dialog| {
+        let DialogKind::Add(f) = dialog.kind() else {
+            unreachable!()
+        };
+        let folder = || {
+            unsafe { collect_add(f, false) }.unwrap()[0]
+                .directory
+                .clone()
+        };
+        unsafe { set_text(f.urls, "http://127.0.0.1:9/a.zip") };
+        assert_eq!(folder(), None);
+        let chosen = dialog.root.join("chosen");
+        unsafe { set_text(f.dir, &chosen.to_string_lossy()) };
+        assert_eq!(folder(), Some(chosen));
+    });
+}
+
+#[test]
+fn settings_save_the_question_for_browser_downloads_and_the_program_for_files() {
+    use super::{collect_settings, set_check, set_text, DialogKind};
+
+    with_dialog(
+        || settings_kind(crate::model::UiMode::Advanced),
+        720,
+        463,
+        |dialog| {
+            let DialogKind::Settings(f) = dialog.kind() else {
+                unreachable!()
+            };
+            unsafe {
+                // The test profile has no download folder of its own, and Settings asks for one.
+                set_text(f.dir, &std::env::temp_dir().to_string_lossy());
+                let before = collect_settings(f).ok().unwrap();
+                assert!(!before.ask_browser_downloads);
+                assert!(before.file_program.as_os_str().is_empty());
+                assert_eq!(before.file_program_arguments, "{file}");
+                set_check(f.ask, true);
+                set_text(f.file_program, r"C:\Tools\scan.exe");
+                set_text(f.file_arguments, "-quick {file}");
+                let after = collect_settings(f).ok().unwrap();
+                assert!(after.ask_browser_downloads);
+                assert_eq!(
+                    after.file_program,
+                    std::path::Path::new(r"C:\Tools\scan.exe")
+                );
+                assert_eq!(after.file_program_arguments, "-quick {file}");
+            }
+        },
+    );
 }
 
 #[test]
@@ -5222,6 +5505,7 @@ fn folder_rules_follow_the_selected_row() {
         host: host.into(),
         include_subdomains: true,
         kinds: vec![kind],
+        extensions: Vec::new(),
         destination: scratch(host),
         priority,
         enabled: true,
@@ -5383,6 +5667,24 @@ fn crawler_kind() -> super::DialogKind {
         result: None,
         pending: None,
     })
+}
+
+fn page_links_kind() -> super::DialogKind {
+    let links = [
+        ("https://files.example/part-1.zip", "First part"),
+        ("https://files.example/My%20Notes.PDF", ""),
+        ("ftp://files.example/disc.iso", "Disc image"),
+    ];
+    super::DialogKind::PageLinks(super::PageLinksFields::new(crate::model::PageLinks {
+        page_url: "https://site.example/list".into(),
+        links: links
+            .map(|(url, label)| crate::model::PageLink {
+                url: url.into(),
+                label: label.into(),
+            })
+            .into(),
+        truncated: true,
+    }))
 }
 
 fn events_kind() -> super::DialogKind {
@@ -5837,6 +6139,7 @@ fn removing_a_rule_empties_the_form_so_save_cannot_bring_it_back() {
         host: host.into(),
         include_subdomains: true,
         kinds: vec![DownloadKind::File],
+        extensions: Vec::new(),
         destination: scratch(host),
         priority: 1,
         enabled: true,
@@ -6176,6 +6479,7 @@ fn the_error_line_of_every_dialog_has_its_own_space() {
             external_default: null_mut(),
             external_list: null_mut(),
             full_verification: null_mut(),
+            embed_tags: null_mut(),
             playlist: null_mut(),
             renew_job: null_mut(),
             renew_restart: null_mut(),
@@ -6314,6 +6618,7 @@ fn the_error_line_of_every_dialog_has_its_own_space() {
                     list: null_mut(),
                     ids: Vec::new(),
                     host: null_mut(),
+                    extensions: null_mut(),
                     dir: null_mut(),
                     subdomains: null_mut(),
                     file: null_mut(),
@@ -6341,6 +6646,7 @@ fn the_error_line_of_every_dialog_has_its_own_space() {
             700,
             470,
         ),
+        ("page links", Box::new(page_links_kind), 700, 470),
         (
             "file sync",
             Box::new(|| {
@@ -7141,7 +7447,7 @@ unsafe fn commit_row_problems(
 fn the_commit_row_of_every_dialog_follows_the_windows_order() {
     use super::{
         add_window_height, settings_logical_height, settings_width, DialogKind, C_SCAN, D_ADD_OK,
-        D_CANCEL, E_CLOSE, ID_WIZARD_START, J_CLOSE, L_ADD, L_SAVE, M_MP3, M_QUEUE,
+        D_CANCEL, E_CLOSE, ID_WIZARD_START, J_CLOSE, K_ADD, L_ADD, L_SAVE, M_MP3, M_QUEUE,
         RENAME_LOGICAL_HEIGHT, RN_OK, R_SAVE, SETTINGS_FRAME, SPEED_LOGICAL_HEIGHT, SP_OK, S_OK,
         Y_SAVE,
     };
@@ -7382,6 +7688,14 @@ fn the_commit_row_of_every_dialog_follows_the_windows_order() {
                 (700, 470),
                 (None, D_CANCEL),
                 Some(Y_SAVE),
+                nothing,
+            ),
+            case(
+                "page links",
+                page_links_kind,
+                (700, 470),
+                (Some(K_ADD), D_CANCEL),
+                None,
                 nothing,
             ),
             case(
@@ -9185,7 +9499,7 @@ mod dark_caption {
             STORED.with(|held| held.borrow_mut().clear());
             let before = (GetActiveWindow() as usize, GetFocus() as usize);
             let frame_before = frame_is_active(hwnd);
-            native::apply_dark_mode(hwnd, true);
+            native::apply_scheme(hwnd, true, || {});
             let after = (GetActiveWindow() as usize, GetFocus() as usize);
             let frame_after = frame_is_active(hwnd);
             let seen = SEEN.with(|seen| seen.borrow().clone());
@@ -9253,7 +9567,7 @@ mod dark_caption {
                 GetActiveWindow() == hwnd && !frame_is_active(hwnd),
                 "the window is the thread's active window with an inactive frame"
             );
-            native::apply_dark_mode(hwnd, true);
+            native::apply_scheme(hwnd, true, || {});
             assert!(!frame_is_active(hwnd), "the frame is still inactive");
             assert_eq!(GetActiveWindow(), hwnd, "the activation is untouched");
         });
@@ -9301,13 +9615,13 @@ mod dark_caption {
     #[test]
     fn applying_the_scheme_to_a_window_sets_its_title_bar() {
         with_dialog(rename_kind, 460, 150, |dialog| unsafe {
-            native::apply_dark_mode(dialog.hwnd, true);
+            native::apply_scheme(dialog.hwnd, true, || {});
             assert_eq!(
                 stored(dialog.hwnd),
                 Some(!native::high_contrast() as i32),
                 "dark"
             );
-            native::apply_dark_mode(dialog.hwnd, false);
+            native::apply_scheme(dialog.hwnd, false, || {});
             assert_eq!(stored(dialog.hwnd), Some(0), "light");
         });
     }
@@ -9750,7 +10064,8 @@ mod dark_buttons {
             native::scale(22, dlg.dpi),
             0,
         );
-        native::apply_dark_mode(dialog.hwnd, dark);
+        native::apply_scheme(dialog.hwnd, dark, || {});
+        native::theme_child(button, dark as isize);
         button
     }
 
@@ -9792,7 +10107,7 @@ mod dark_buttons {
         tabs: usize,
     }
 
-    fn dialogs_with_check_boxes() -> [Case; 8] {
+    fn dialogs_with_check_boxes() -> [Case; 9] {
         let case = |name, make, width, height, tabs| Case {
             name,
             make,
@@ -9818,6 +10133,7 @@ mod dark_buttons {
             case("queues", super::queues_kind, 700, 470, 1),
             case("folder rules", super::rules_kind, 700, 470, 1),
             case("file sync", super::sync_kind, 700, 470, 1),
+            case("page links", super::page_links_kind, 700, 470, 1),
             case("saved logins", super::logins_kind, 700, 470, 1),
             case("media picker", media_loaded, 640, 420, 1),
             case("job view", super::progress_kind, 700, 470, 1),
@@ -10387,9 +10703,9 @@ mod dark_buttons {
 mod text_fit {
     use super::{
         add_kind, answer_alert, crawler_kind, events_kind, job_log_kind, logins_kind, media_kind,
-        on_private_desktop, press_escape, progress_kind, queues_kind, rename_kind, rules_kind,
-        settings_kind, speed_kind, sync_kind, tools_kind, with_common_controls_6, wizard_kind,
-        HiddenDialog,
+        on_private_desktop, page_links_kind, press_escape, progress_kind, queues_kind, rename_kind,
+        rules_kind, settings_kind, speed_kind, sync_kind, tools_kind, with_common_controls_6,
+        wizard_kind, HiddenDialog,
     };
     use crate::gui::native;
     use crate::model::UiMode;
@@ -10612,6 +10928,13 @@ mod text_fit {
             case(
                 "site crawler",
                 crawler_kind,
+                form_width,
+                form_height,
+                nothing,
+            ),
+            case(
+                "page links",
+                page_links_kind,
                 form_width,
                 form_height,
                 nothing,

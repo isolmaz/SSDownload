@@ -43,6 +43,11 @@ function backgroundHarness({ native = async request => request?.action?.type==="
     headers: event(), beforeHeaders: event(), removed: event(), updated: event(), installed: event(), startup: event(),
     menu: event(), message: event(), activated: event(), alarm: event(), download: event(), suspend: event()
   };
+  // The browser lists a download before it announces it.
+  events.download.addListener = listener => events.download.listeners.push(item => {
+    if (!downloadItems.has(item.id)) downloadItems.set(item.id, { id: item.id, state: item.state, paused: false, canResume: false });
+    return listener(item);
+  });
   const storage = { session: { ...session }, local: { ...local } };
   const logs = [];
   const nativeRequests = [];
@@ -98,7 +103,6 @@ function backgroundHarness({ native = async request => request?.action?.type==="
       onCreated: events.download,
       async pause(id) {
         noteDownloadCall("pause", id);
-        if (!downloadItems.has(id)) downloadItems.set(id, { id, state: "in_progress", paused: false, canResume: false });
         const item = chromeItem(id);
         if (item.state !== "in_progress") throw new Error("Download must be in progress");
         item.paused = true;
@@ -1429,7 +1433,7 @@ for (const [label, options, expected = {}] of [
   ["several regular stores", { stores: [{ id: "0", tabIds: [7] }, { id: "2", tabIds: [8] }], tabs: [{ id: 7, incognito: false }, { id: 8, incognito: false }] }, { code: "SSD-EXT-001" }],
   ["no regular tab open", { tabs: [{ id: 9, incognito: true }] }, { code: "SSD-EXT-001" }],
   ["no store list", { stores: null }, { code: "SSD-EXT-001" }],
-  ["consent recorded for another store", { scopes: [{ site: "https://site.example", storeId: "1" }] }, { code: "SSD-EXT-001" }],
+  ["consent recorded for another store", { scopes: [{ site: "https://site.example", storeId: "2" }] }, { code: "SSD-EXT-001" }],
   ["more cookies than the app takes", { cookies: Array.from({ length: 501 }, (_, index) => cookieFor(`c${index}`)) }, { code: "SSD-EXT-001", reads: true }],
   ["a failing cookie read", { getAll: () => { throw new Error("cookie store unavailable"); } }, { reads: true }],
 ]) test(`a takeover from a consented site whose cookies cannot be verified (${label}) stays in the browser`, async () => {
@@ -1561,7 +1565,6 @@ for (const [label, reply] of [
   ["bytes have arrived", jobStatus("downloading", { received: true })],
   ["the job completed", jobStatus("completed", { received: true })],
   ["the job completed an empty file", jobStatus("completed")],
-  ["the job failed after bytes arrived", jobStatus("failed", { received: true, error_code: "SSD-NET-001" })],
 ]) {
   test(`the browser copy is cancelled and erased once ${label}`, async () => {
     const h = backgroundHarness({ native: statusNative({ answer: () => reply }) });
@@ -1606,8 +1609,10 @@ for (const [label, reply, code] of [
   ["failed with another code", jobStatus("failed", { error_code: "SSD-STO-001" }), "SSD-STO-001"],
   ["failed without a code", jobStatus("failed"), undefined],
   ["is waiting for a new source address", jobStatus("awaiting_source", { error_code: "SSD-NET-004" }), "SSD-NET-004"],
+  ["failed after bytes arrived", jobStatus("failed", { received: true, error_code: "SSD-NET-001" }), "SSD-NET-001"],
+  ["is waiting for a new source address after bytes arrived", jobStatus("awaiting_source", { received: true }), undefined],
 ]) {
-  test(`a job that ${label} before its first byte hands the download back to the browser`, async () => {
+  test(`a job that ${label} hands the download back to the browser`, async () => {
     const h = backgroundHarness({ native: statusNative({ answer: () => reply }) });
     await handOver(h);
     await poll(h);
@@ -1894,14 +1899,14 @@ test("a failing download search does not make the copy the user's: it stays trac
   assert.deepEqual(plain(h.storage.local.takeovers), []);
 });
 
-test("a copy that cannot be remembered is cancelled and erased like an older desktop's, not left paused", async () => {
+test("a copy that cannot be remembered goes on in the browser: the job has not received the file yet", async () => {
   const h = backgroundHarness({ native: statusNative() });
   h.failures.takeoverStore = true;
   h.events.download.listeners.at(-1)(takeoverItem());
-  await h.waitFor(() => h.downloadCalls.some(call => call.method === "erase"));
+  await h.waitFor(() => h.downloadCalls.length > 1);
   await h.settle();
-  assert.deepEqual(downloadMethods(h), ["pause", "cancel", "erase"]);
-  assert.equal(h.downloadItems.has(41), false);
+  assert.deepEqual(downloadMethods(h), ["pause", "resume"]);
+  assert.equal(h.downloadItems.get(41).paused, false);
   assert.equal(h.storage.local.takeovers, undefined);
   assert.deepEqual(statusRequests(h), []);
   assert.deepEqual(pendingPolls(h), []);
@@ -2479,6 +2484,7 @@ function contentHarness(options = {}) {
   const context = vm.createContext({
     browser: {
       i18n: i18nApi(options.browserLanguage),
+      extension: { inIncognitoContext: options.incognito === true },
       runtime: { get id() { return alive ? "test-extension" : undefined; }, sendMessage(value) {
         if (!alive) throw new Error("Extension context invalidated.");
         sent.push(value); const reply = options.reply; return Promise.resolve(typeof reply === "function" ? reply(value) : reply);
@@ -2565,6 +2571,33 @@ test("hiding on this site stores the host next to the popup's list", async () =>
   // The write is made in the content script's realm, so it is compared as data.
   assert.deepEqual(JSON.parse(JSON.stringify(h.storageWrites)), [{ hiddenHosts: ["site.example"] }]);
   assert.deepEqual(h.tiles(), [], "the tile goes at once, before the stored list comes back");
+});
+
+test("hiding on this site in an incognito tab is left to the worker and stores nothing itself", async () => {
+  const ready = hiddenInPrivate => ({ status: "ready", usageModes: { video: true, file: true, audio: true }, tabHost: "site.example", hiddenInPrivate });
+  const h = contentHarness({ incognito: true, reply: message => message.event === "usage-modes" ? ready(false) : { ok: true } });
+  await new Promise(resolve => setImmediate(resolve));
+  h.gesture(h.tiles()[0].options);
+  h.gesture(h.menu().childNodes[2]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(h.tiles(), []);
+  assert.deepEqual(h.storageWrites, []);
+  assert.equal(h.sent.filter(message => message.event === "hide-site").length, 1);
+  const told = value => h.runtimeMessages.listeners[0]({ channel: "ssdownload-background", command: "usage-modes", ...ready(value) });
+  told(true);
+  assert.deepEqual(h.tiles(), []);
+  told(false);
+  assert.equal(h.tiles().length, 1, "the popup's switch undoes it without a reload");
+});
+
+test("a site hidden in an incognito tab shows no button before the worker has named it", async () => {
+  let answer;
+  const h = contentHarness({ incognito: true, reply: message => message.event === "usage-modes" ? new Promise(resolve => { answer = resolve; }) : { ok: true } });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(h.tiles(), []);
+  answer({ status: "ready", usageModes: { video: true, file: true, audio: true }, tabHost: "site.example", hiddenInPrivate: true });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(h.tiles(), []);
 });
 
 test("a site hidden from the tile shows its button again once the popup's switch is turned back", async () => {
@@ -2972,6 +3005,33 @@ test("the page markup capture is bounded, leaves our own controls out, and answe
   assert.equal(truncated.endsWith("<!-- ssdownload:page-html-truncated -->"), true, "a cut capture states the cut");
   assert.ok(Buffer.byteLength(truncated, "utf8") <= 192 * 1024, "the capture never exceeds the bound");
   assert.equal(/[\uD800-\uDFFF]/.test(truncated), false, "the cut lands between two characters");
+});
+
+test("the links of a document are collected once each, resolved, with a readable label", () => {
+  const link = (href, { text = "", base = "https://site.example/list/index.html", image = null, ...attributes } = {}) => ({ baseURI: base, textContent: text,
+    getAttribute: name => name === "href" ? href : attributes[name] ?? null,
+    querySelector: selector => selector === "img[alt]" && image ? { getAttribute: () => image } : null });
+  const selector = "a[href], area[href]";
+  const root = { querySelectorAll: wanted => wanted === selector ? [link("https://cdn.example/inside.zip", { text: "In a component" })] : [], addEventListener() {} };
+  const nodes = { "*": [{ shadowRoot: root }], [selector]: [
+    link("../files/a.zip", { text: "  First\n   part " }), link("/files/a.zip#copy", { text: "again" }),
+    link("ftp://ftp.example/b.iso", { title: "Disc image" }), link("c.zip", { image: "Cover" }),
+    link("d.zip"), link("https://site.example/list/d.zip", { text: "Named later" }),
+    link("#top", { text: "Up" , base: "https://site.example/watch" }), link("javascript:void 0", { text: "Script" }), link("http://[bad", { text: "Broken" }), link("mailto:me@site.example")
+  ] };
+  const h = contentHarness({ nodes });
+  const ask = limit => {
+    const answers = [];
+    h.runtimeMessages.listeners[0]({ channel: "ssdownload-background", command: "page-links", limit }, {}, value => answers.push(value));
+    return JSON.parse(JSON.stringify(answers[0]));
+  };
+  assert.deepEqual(ask(2000), { truncated: false, links: [
+    { url: "https://site.example/files/a.zip", label: "First part" }, { url: "ftp://ftp.example/b.iso", label: "Disc image" },
+    { url: "https://site.example/list/c.zip", label: "Cover" }, { url: "https://site.example/list/d.zip", label: "Named later" },
+    { url: "https://cdn.example/inside.zip", label: "In a component" }
+  ] });
+  const cut = ask(2);
+  assert.deepEqual([cut.links.length, cut.truncated], [2, true]);
 });
 
 test("the page markup capture starts nothing in the page", () => {

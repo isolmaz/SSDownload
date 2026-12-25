@@ -77,6 +77,7 @@
     menuDownloadLink: "Download link with SSDownload",
     menuDownloadVideo: "Download video with SSDownload",
     menuDownloadPage: "Download page with SSDownload",
+    menuPageLinks: "Download all links of this page…",
     menuDownloadAudio: "Download audio with SSDownload",
     menuOpenPicker: "Open the download picker…",
     menuChooseSource: "Choose source ({0})…",
@@ -121,6 +122,7 @@
     pageNotTracked: "This page is no longer being tracked. Reload the page and try again.",
     pageNoVerifiedSource: "No source belonging to a player could be verified on this page. Play the video and try again.",
     pageNotDownloadable: "This page could not be verified as a downloadable source.",
+    pageLinksNone: "No link that can be downloaded was found on this page.",
 
     // ---- discovered source labels and notes
     kindHls: "HLS stream",
@@ -346,6 +348,7 @@
     menuDownloadLink: "Bağlantıyı SSDownload ile indir",
     menuDownloadVideo: "Videoyu SSDownload ile indir",
     menuDownloadPage: "Sayfayı SSDownload ile indir",
+    menuPageLinks: "Bu sayfanın tüm bağlantılarını indir…",
     menuDownloadAudio: "Sesi SSDownload ile indir",
     menuOpenPicker: "İndirme penceresini aç…",
     menuChooseSource: "Kaynak seç ({0})…",
@@ -390,6 +393,7 @@
     pageNotTracked: "Bu sayfa artık izlenmiyor. Sayfayı yenileyip yeniden deneyin.",
     pageNoVerifiedSource: "Bu sayfada oynatıcıya ait bir kaynak doğrulanamadı. Videoyu oynatıp yeniden deneyin.",
     pageNotDownloadable: "Bu sayfa indirilebilir bir kaynak olarak doğrulanamadı.",
+    pageLinksNone: "Bu sayfada indirilebilir bağlantı bulunamadı.",
 
     // ---- discovered source labels and notes
     kindHls: "HLS yayını",
@@ -615,6 +619,7 @@
     menuDownloadLink: "تنزيل الرابط باستخدام SSDownload",
     menuDownloadVideo: "تنزيل الفيديو باستخدام SSDownload",
     menuDownloadPage: "تنزيل الصفحة باستخدام SSDownload",
+    menuPageLinks: "تنزيل كل روابط هذه الصفحة…",
     menuDownloadAudio: "تنزيل الصوت باستخدام SSDownload",
     menuOpenPicker: "فتح منتقي التنزيل…",
     menuChooseSource: "اختيار المصدر ({0})…",
@@ -659,6 +664,7 @@
     pageNotTracked: "لم تعد هذه الصفحة قيد المتابعة. أعد تحميل الصفحة وأعد المحاولة.",
     pageNoVerifiedSource: "لم يُتحقق من وجود مصدر يتبع مشغّلًا في هذه الصفحة. شغّل الفيديو وأعد المحاولة.",
     pageNotDownloadable: "تعذّر التحقق من أن هذه الصفحة مصدر قابل للتنزيل.",
+    pageLinksNone: "لم يُعثر على رابط قابل للتنزيل في هذه الصفحة.",
 
     // ---- discovered source labels and notes
     kindHls: "بث HLS",
@@ -884,6 +890,7 @@
     menuDownloadLink: "Descargar enlace con SSDownload",
     menuDownloadVideo: "Descargar vídeo con SSDownload",
     menuDownloadPage: "Descargar página con SSDownload",
+    menuPageLinks: "Descargar todos los enlaces de esta página…",
     menuDownloadAudio: "Descargar audio con SSDownload",
     menuOpenPicker: "Abrir el selector de descargas…",
     menuChooseSource: "Elegir origen ({0})…",
@@ -928,6 +935,7 @@
     pageNotTracked: "Esta página ya no se supervisa. Volver a cargar la página e intentarlo de nuevo.",
     pageNoVerifiedSource: "No se ha podido verificar en esta página ningún origen que pertenezca a un reproductor. Reproducir el vídeo y volver a intentarlo.",
     pageNotDownloadable: "No se ha podido verificar esta página como origen descargable.",
+    pageLinksNone: "No se ha encontrado ningún enlace descargable en esta página.",
 
     // ---- discovered source labels and notes
     kindHls: "flujo HLS",
@@ -1153,6 +1161,7 @@
     menuDownloadLink: "Baixar link com o SSDownload",
     menuDownloadVideo: "Baixar vídeo com o SSDownload",
     menuDownloadPage: "Baixar página com o SSDownload",
+    menuPageLinks: "Baixar todos os links desta página…",
     menuDownloadAudio: "Baixar áudio com o SSDownload",
     menuOpenPicker: "Abrir o seletor de download…",
     menuChooseSource: "Escolher fonte ({0})…",
@@ -1197,6 +1206,7 @@
     pageNotTracked: "Esta página não está mais sendo monitorada. Recarregue a página e tente novamente.",
     pageNoVerifiedSource: "Nenhuma fonte pertencente a um reprodutor pôde ser verificada nesta página. Reproduza o vídeo e tente novamente.",
     pageNotDownloadable: "Não foi possível verificar esta página como uma fonte baixável.",
+    pageLinksNone: "Nenhum link baixável foi encontrado nesta página.",
 
     // ---- discovered source labels and notes
     kindHls: "Fluxo HLS",
@@ -1422,6 +1432,7 @@
     menuDownloadLink: "Télécharger le lien avec SSDownload",
     menuDownloadVideo: "Télécharger la vidéo avec SSDownload",
     menuDownloadPage: "Télécharger la page avec SSDownload",
+    menuPageLinks: "Télécharger tous les liens de cette page…",
     menuDownloadAudio: "Télécharger l'audio avec SSDownload",
     menuOpenPicker: "Ouvrir le sélecteur de téléchargement…",
     menuChooseSource: "Choisir la source ({0})…",
@@ -1466,6 +1477,7 @@
     pageNotTracked: "Cette page n'est plus suivie. Rechargez la page et réessayez.",
     pageNoVerifiedSource: "Aucune source appartenant à un lecteur n'a pu être vérifiée sur cette page. Lisez la vidéo et réessayez.",
     pageNotDownloadable: "Cette page n'a pas pu être vérifiée comme source téléchargeable.",
+    pageLinksNone: "Aucun lien téléchargeable n'a été trouvé sur cette page.",
 
     // ---- discovered source labels and notes
     kindHls: "Flux HLS",
@@ -1691,6 +1703,7 @@
     menuDownloadLink: "Link mit SSDownload herunterladen",
     menuDownloadVideo: "Video mit SSDownload herunterladen",
     menuDownloadPage: "Seite mit SSDownload herunterladen",
+    menuPageLinks: "Alle Links dieser Seite herunterladen…",
     menuDownloadAudio: "Audio mit SSDownload herunterladen",
     menuOpenPicker: "Download-Auswahl öffnen…",
     menuChooseSource: "Quelle auswählen ({0})…",
@@ -1735,6 +1748,7 @@
     pageNotTracked: "Diese Seite wird nicht mehr verfolgt. Laden Sie die Seite neu und versuchen Sie es erneut.",
     pageNoVerifiedSource: "Auf dieser Seite konnte keine zu einem Player gehörende Quelle geprüft werden. Spielen Sie das Video ab und versuchen Sie es erneut.",
     pageNotDownloadable: "Diese Seite konnte nicht als herunterladbare Quelle geprüft werden.",
+    pageLinksNone: "Auf dieser Seite wurde kein herunterladbarer Link gefunden.",
 
     // ---- discovered source labels and notes
     kindHls: "HLS-Stream",
@@ -1960,6 +1974,7 @@
     menuDownloadLink: "Unduh tautan dengan SSDownload",
     menuDownloadVideo: "Unduh video dengan SSDownload",
     menuDownloadPage: "Unduh halaman dengan SSDownload",
+    menuPageLinks: "Unduh semua tautan di halaman ini…",
     menuDownloadAudio: "Unduh audio dengan SSDownload",
     menuOpenPicker: "Buka pemilih unduhan…",
     menuChooseSource: "Pilih sumber ({0})…",
@@ -2004,6 +2019,7 @@
     pageNotTracked: "Halaman ini tidak lagi dilacak. Muat ulang halaman lalu coba lagi.",
     pageNoVerifiedSource: "Tidak ada sumber milik pemutar yang dapat diverifikasi di halaman ini. Putar video lalu coba lagi.",
     pageNotDownloadable: "Halaman ini tidak dapat diverifikasi sebagai sumber yang dapat diunduh.",
+    pageLinksNone: "Tidak ada tautan yang dapat diunduh di halaman ini.",
 
     // ---- discovered source labels and notes
     kindHls: "Aliran HLS",
@@ -2229,6 +2245,7 @@
     menuDownloadLink: "Descarcă linkul cu SSDownload",
     menuDownloadVideo: "Descarcă videoclipul cu SSDownload",
     menuDownloadPage: "Descarcă pagina cu SSDownload",
+    menuPageLinks: "Descarcă toate linkurile acestei pagini…",
     menuDownloadAudio: "Descarcă fișierul audio cu SSDownload",
     menuOpenPicker: "Deschide selectorul de descărcare…",
     menuChooseSource: "Alege sursa ({0})…",
@@ -2273,6 +2290,7 @@
     pageNotTracked: "Această pagină nu mai este urmărită. Reîncărcați pagina și încercați din nou.",
     pageNoVerifiedSource: "Nicio sursă aparținând unui player nu a putut fi verificată pe această pagină. Redați videoclipul și încercați din nou.",
     pageNotDownloadable: "Această pagină nu a putut fi verificată ca sursă descărcabilă.",
+    pageLinksNone: "Nu s-a găsit niciun link descărcabil pe această pagină.",
 
     // ---- discovered source labels and notes
     kindHls: "Flux HLS",
@@ -2498,6 +2516,7 @@
     menuDownloadLink: "使用 SSDownload 下载链接",
     menuDownloadVideo: "使用 SSDownload 下载视频",
     menuDownloadPage: "使用 SSDownload 下载页面",
+    menuPageLinks: "下载此页面的所有链接…",
     menuDownloadAudio: "使用 SSDownload 下载音频",
     menuOpenPicker: "打开下载选择器…",
     menuChooseSource: "选择源（{0}）…",
@@ -2542,6 +2561,7 @@
     pageNotTracked: "此页面已不再被跟踪。请重新加载页面后重试。",
     pageNoVerifiedSource: "在此页面上无法验证任何属于播放器的源。请播放视频后重试。",
     pageNotDownloadable: "无法将此页面验证为可下载的源。",
+    pageLinksNone: "此页面上未找到可下载的链接。",
 
     // ---- discovered source labels and notes
     kindHls: "HLS 流",

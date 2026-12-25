@@ -228,6 +228,8 @@ pub(super) struct RunningDownload {
     pub(super) postprocess_stall_limit: Duration,
     /// The record of what the tool's unfinished streams hold.
     pub(super) fragments: Option<FragmentRecord>,
+    /// The playlist entries that the numbers in the names of the files stand for.
+    pub(super) entries: EntryIds,
     // Drops after the owned process job and child so its loopback sockets remain
     // governed until every owned descendant has stopped.
     pub(super) _proxy: Option<ExternalProxy>,
@@ -350,6 +352,7 @@ impl RunningDownload {
             stall_limit: STALL_LIMIT,
             postprocess_stall_limit: POSTPROCESS_STALL_LIMIT,
             fragments: None,
+            entries: EntryIds::new(),
             _proxy: proxy,
         })
     }
@@ -760,8 +763,23 @@ pub(super) enum MonitorOutcome {
     Cancelled,
     /// A live recording was ended by the user to keep what it has recorded.
     Finished,
+    /// The playlist has changed since its analysis: another entry has one of the numbers.
+    Relisted,
     Exited(ExitStatus),
 }
+/// Whether the tool's line `<number>\t<extractor>\t<id>` names another entry than the one that has
+/// the number in `entries`.
+fn is_another_entry(entries: &EntryIds, line: &str) -> bool {
+    let mut fields = line.splitn(3, '\t');
+    let expected = fields.next().and_then(|number| entries.get(number));
+    let mut text = || serde_json::from_str::<String>(fields.next()?).ok();
+    let (site, id) = (text(), text());
+    match (expected, site.zip(id)) {
+        (Some(expected), Some((site, id))) => *expected != format!("{site} {id}"),
+        _ => false,
+    }
+}
+
 pub(super) fn monitor_download(
     running: &mut RunningDownload,
     control: &TransferControl,
@@ -781,7 +799,17 @@ pub(super) fn monitor_download(
     // A live recording's size comes from the recording gauge alone; the tool's own counter
     // covers one stream and would alternate with it.
     let is_live = live.is_some();
-    let ignored = move |line: &str| is_live && line.starts_with(PROGRESS_PREFIX);
+    // The tool lists a playlist anew, and what it writes under a number is taken for the entry
+    // that had it in the analysis.
+    let entries = std::mem::take(&mut running.entries);
+    let relisted = std::cell::Cell::new(false);
+    let ignored = |line: &str| {
+        if let Some(entry) = line.strip_prefix(ENTRY_PREFIX) {
+            relisted.set(relisted.get() || is_another_entry(&entries, entry));
+            return true;
+        }
+        is_live && line.starts_with(PROGRESS_PREFIX)
+    };
     loop {
         let mut active = false;
         while let Ok(line) = running.lines.try_recv() {
@@ -801,6 +829,10 @@ pub(super) fn monitor_download(
         }
         if active {
             activity.touch();
+        }
+        if relisted.get() {
+            running.terminate();
+            return Ok(MonitorOutcome::Relisted);
         }
         if let Some(update) = gauge.repeat(Instant::now()) {
             progress(update);
@@ -882,7 +914,10 @@ pub(super) fn monitor_download(
             if running.overflow.load(std::sync::atomic::Ordering::Acquire) {
                 bail!(crate::i18n::ui("Medya çıktı kuyruğu sınırı aşıldı; eksik playlist yayınlanmadı", "The media output queue limit was exceeded; the incomplete playlist was not published"))
             }
-            return Ok(MonitorOutcome::Exited(status));
+            return Ok(match relisted.get() {
+                true => MonitorOutcome::Relisted,
+                false => MonitorOutcome::Exited(status),
+            });
         }
         match running.lines.recv_timeout(Duration::from_millis(100)) {
             Ok(line) => {
@@ -961,6 +996,44 @@ pub(super) fn completed_file_bytes(files: &HashSet<PathBuf>) -> u64 {
         .filter_map(|p| fs::metadata(p).ok().map(|m| m.len()))
         .fold(0u64, u64::saturating_add)
 }
+/// What stopped a tool where that was this computer and not the file: the tool says that it was
+/// refused memory, space or access, or Windows ended it with an error of its own (an NTSTATUS).
+pub(super) fn machine_failure(result: &Captured) -> Option<String> {
+    const REFUSALS: [&str; 4] = [
+        "Cannot allocate memory",
+        "Permission denied",
+        "Input/output error",
+        "No space left on device",
+    ];
+    let refused = |line: &&str| REFUSALS.iter().any(|refusal| line.contains(*refusal));
+    if let Some(line) = result.stderr.lines().find(refused) {
+        return Some(line.trim().to_owned());
+    }
+    let status = result.status.code().unwrap_or_default() as u32;
+    (0xc000_0000..=0xc000_ffff)
+        .contains(&status)
+        .then(|| format!("NTSTATUS 0x{status:08x}"))
+}
+
+/// The error of a check that this computer did not let a tool finish, which says nothing of the
+/// file.
+pub(super) fn unchecked(reason: &str) -> anyhow::Error {
+    std::io::Error::other(crate::i18n::ui_format!(
+        "Dosya bu bilgisayardaki bir sorun yüzünden denetlenemedi: {0}",
+        "The file could not be checked because of a problem on this computer: {0}",
+        reason
+    ))
+    .into()
+}
+
+/// Reads `path` from its start to its end. A tool that is refused a part of a file can call the
+/// file damaged, or take it for a shorter one.
+pub(super) fn read_through(path: &Path) -> std::io::Result<()> {
+    let mut file = std::io::BufReader::with_capacity(1 << 20, fs::File::open(path)?);
+    std::io::copy(&mut file, &mut std::io::sink())?;
+    Ok(())
+}
+
 pub(super) fn path_bytes(path: &Path) -> Result<u64> {
     let metadata = fs::metadata(path).with_context(|| {
         crate::i18n::ui_format!(

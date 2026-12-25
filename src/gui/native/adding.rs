@@ -12,12 +12,29 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow;
 /// Tells a dialog that the downloads it adds are in the queue, or that one was refused.
 pub(super) const WM_ADDED: u32 = WM_APP + 44;
 
+/// How far a worker is, and whether the dialog still wants it.
+#[derive(Default)]
+pub(super) struct Progress {
+    done: AtomicUsize,
+    stop: AtomicBool,
+}
+
+impl Progress {
+    /// Notes that `done` downloads are through and tells whether to go on with the next one.
+    pub(super) fn reached(&self, done: usize) -> bool {
+        self.done.store(done, Ordering::Relaxed);
+        !self.stop.load(Ordering::Relaxed)
+    }
+}
+
 /// The downloads a dialog is adding. Dropping it stops the worker after the one it is at.
 pub(super) struct Adding {
+    /// What `start` runs; empty after `run`.
     actions: Vec<Action>,
-    done: Arc<AtomicUsize>,
-    stop: Arc<AtomicBool>,
+    total: usize,
+    progress: Arc<Progress>,
     outcome: Receiver<Result<Vec<String>>>,
+    worker: Option<std::thread::JoinHandle<()>>,
     /// The controls the wait disabled, and the one that had the focus.
     held: Vec<HWND>,
     focus: HWND,
@@ -26,47 +43,58 @@ pub(super) struct Adding {
 impl Adding {
     /// Runs `actions` in order up to the first that fails, then posts `WM_ADDED` to `dialog`.
     pub(super) fn start(dialog: HWND, app: App, actions: Vec<Action>) -> std::io::Result<Self> {
-        let done = Arc::new(AtomicUsize::new(0));
-        let stop = Arc::new(AtomicBool::new(false));
-        let (sender, outcome) = sync_channel(1);
-        let dialog = dialog as isize;
         let work = actions.clone();
-        let (counted, stopped) = (done.clone(), stop.clone());
-        std::thread::Builder::new()
-            .name("add-downloads".into())
-            .spawn(move || {
-                let batch = work.len() > 1;
-                let mut ids = Vec::new();
-                let mut refused = None;
-                for action in work {
-                    if stopped.load(Ordering::Relaxed) {
+        let mut adding = Self::run(dialog, actions.len(), move |progress| {
+            let batch = work.len() > 1;
+            let mut ids = Vec::new();
+            let mut refused = None;
+            for (done, action) in work.into_iter().enumerate() {
+                if !progress.reached(done) {
+                    break;
+                }
+                match app.dispatch_result(action) {
+                    Ok(result) => ids.extend(result.job_ids),
+                    Err(error) => {
+                        refused = Some(error);
                         break;
                     }
-                    match app.dispatch_result(action) {
-                        Ok(result) => {
-                            ids.extend(result.job_ids);
-                            counted.fetch_add(1, Ordering::Relaxed);
-                        }
-                        Err(error) => {
-                            refused = Some(error);
-                            break;
-                        }
-                    }
                 }
-                // Every addition posted its own "1 added" line and the last one would stay on
-                // the status bar; one line states the batch.
-                if batch && !ids.is_empty() {
-                    app.message(crate::app::downloads_added_text(ids.len()), false);
-                }
-                if sender.send(refused.map_or(Ok(ids), Err)).is_ok() {
+            }
+            // Every addition posted its own "1 added" line and the last one would stay on the
+            // status bar; one line states the batch.
+            if batch && !ids.is_empty() {
+                app.message(crate::app::downloads_added_text(ids.len()), false);
+            }
+            refused.map_or(Ok(ids), Err)
+        })?;
+        adding.actions = actions;
+        Ok(adding)
+    }
+
+    /// Runs `add`, which adds up to `total` downloads and asks its `Progress` before each, then
+    /// posts `WM_ADDED` to `dialog`.
+    pub(super) fn run(
+        dialog: HWND,
+        total: usize,
+        add: impl FnOnce(&Progress) -> Result<Vec<String>> + Send + 'static,
+    ) -> std::io::Result<Self> {
+        let progress = Arc::new(Progress::default());
+        let (sender, outcome) = sync_channel(1);
+        let dialog = dialog as isize;
+        let reached = progress.clone();
+        let worker = std::thread::Builder::new()
+            .name("add-downloads".into())
+            .spawn(move || {
+                if sender.send(add(&reached)).is_ok() {
                     unsafe { PostMessageW(dialog as HWND, WM_ADDED, 0, 0) };
                 }
             })?;
         Ok(Self {
-            actions,
-            done,
-            stop,
+            actions: Vec::new(),
+            total,
+            progress,
             outcome,
+            worker: Some(worker),
             held: Vec::new(),
             focus: null_mut(),
         })
@@ -77,9 +105,14 @@ impl Adding {
         self.outcome.try_recv().ok()
     }
 
+    /// Stops the worker after the download it is at and hands over the thread it runs on.
+    pub(super) fn stop(mut self) -> Option<std::thread::JoinHandle<()>> {
+        self.worker.take()
+    }
+
     /// The additions that are not done, the refused one first.
     pub(super) fn left(&self) -> &[Action] {
-        &self.actions[self.done.load(Ordering::Relaxed)..]
+        &self.actions[self.progress.done.load(Ordering::Relaxed)..]
     }
 
     pub(super) fn actions(&self) -> &[Action] {
@@ -104,14 +137,14 @@ impl Adding {
                 enable_control(control, false);
             }
         }
-        let total = self.actions.len();
+        let total = self.total;
         let line = if total == 1 {
             crate::i18n::ui("Ekleniyor...", "Adding...").to_string()
         } else {
             crate::i18n::ui_format!(
                 "Ekleniyor: {0} / {1}",
                 "Adding {0} of {1}...",
-                (self.done.load(Ordering::Relaxed) + 1).min(total),
+                (self.progress.done.load(Ordering::Relaxed) + 1).min(total),
                 total
             )
         };
@@ -138,6 +171,6 @@ impl Adding {
 
 impl Drop for Adding {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
+        self.progress.stop.store(true, Ordering::Relaxed);
     }
 }

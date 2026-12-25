@@ -6,7 +6,10 @@ use super::*;
 use std::{
     io::{BufRead, BufReader, Write},
     net::{TcpListener, TcpStream},
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc, Mutex,
+    },
     thread,
 };
 
@@ -363,9 +366,8 @@ impl Fixture {
             .unwrap();
         let value: Value = serde_json::from_slice(&probe.stdout).unwrap();
         let streams = value["streams"].as_array().unwrap();
-        assert_eq!(streams.len(), 2, "{value}");
         let stream = streams.iter().find(|stream| stream["codec_type"] == kind);
-        stream.unwrap()["duration"]
+        stream.unwrap_or_else(|| panic!("no {kind}: {value}"))["duration"]
             .as_str()
             .unwrap()
             .parse()
@@ -374,6 +376,12 @@ impl Fixture {
 }
 
 impl Server {
+    /// How many requests for a segment came in.
+    fn served_segments(&self) -> usize {
+        let requests = self.requests.lock().unwrap();
+        requests.iter().filter(|name| name.ends_with(".ts")).count()
+    }
+
     fn serve(&self, stream: TcpStream) {
         let mut reader = BufReader::new(stream.try_clone().unwrap());
         let mut writer = stream;
@@ -1712,6 +1720,7 @@ fn captions_with_empty_and_simultaneous_cues_mux_into_mp4() {
             &root.join(output),
             request,
             1,
+            None,
         );
         std::process::Command::new(&tools.ffmpeg)
             .args(args)
@@ -2719,9 +2728,10 @@ fn a_speed_limit_holds_for_all_segments_together_and_changes_without_a_new_run()
 }
 
 /// Turns the fixture's address into a live playlist that lists the last eight segments and moves
-/// on by one every second. It is gone for two seconds before each segment in `gone_before`, and
-/// after the last segment it says that the stream has ended.
-fn broadcast(fixture: &Fixture, segments: usize, gone_before: &'static [usize]) {
+/// on by one every second. Once `gone_after` segments have been requested it is gone for four
+/// seconds, longer than FFmpeg waits before it reads the playlist again, and after the last segment
+/// it says that the stream has ended.
+fn broadcast(fixture: &Fixture, segments: usize, gone_after: Arc<AtomicUsize>) {
     let site = fixture.server.site.clone();
     let publish = move |last: usize| {
         let first = last.saturating_sub(7);
@@ -2742,13 +2752,14 @@ fn broadcast(fixture: &Fixture, segments: usize, gone_before: &'static [usize]) 
         }
     };
     publish(3);
-    let site = fixture.server.site.clone();
+    let server = Arc::clone(&fixture.server);
     thread::spawn(move || {
         for last in 4..segments {
             thread::sleep(Duration::from_secs(1));
-            if gone_before.contains(&last) {
-                let _ = fs::remove_file(site.join("master.m3u8"));
-                thread::sleep(Duration::from_secs(2));
+            if server.served_segments() >= gone_after.load(Ordering::Relaxed) {
+                gone_after.store(usize::MAX, Ordering::Relaxed);
+                fs::remove_file(server.site.join("master.m3u8")).unwrap();
+                thread::sleep(Duration::from_secs(4));
             }
             publish(last);
         }
@@ -2790,17 +2801,19 @@ fn record(
 #[ignore = "needs the installed media tools; run explicitly"]
 fn a_live_recording_holds_every_run_after_a_pause_and_a_break_of_its_source() {
     let fixture = Fixture::new(Source {
-        video_seconds: 90,
+        video_seconds: 110,
         muxed: true,
         deep_folder: true,
         ..Source::default()
     });
-    broadcast(&fixture, 45, &[28]);
+    let gone_after = Arc::new(AtomicUsize::new(usize::MAX));
+    broadcast(&fixture, 55, Arc::clone(&gone_after));
     let control = TransferControl::default();
     pause_after(&fixture, &control, 12);
     let paused = record(&fixture, DownloadKind::Video, &control).unwrap_err();
     assert!(format!("{paused:#}").contains("SSD-TRF-009"), "{paused:#}");
 
+    gone_after.store(fixture.server.served_segments() + 5, Ordering::Relaxed);
     let result = record(&fixture, DownloadKind::Video, &TransferControl::default()).unwrap();
 
     let warning = result.warning.expect("a warning that names the gaps");
@@ -2813,7 +2826,7 @@ fn a_live_recording_holds_every_run_after_a_pause_and_a_break_of_its_source() {
     let segments = requested_segments(&fixture) as f64;
     let seconds = fixture.stream_seconds(&result.path, "video");
     assert!(
-        seconds >= segments * 2.0 - 8.0 && seconds <= 100.0,
+        seconds >= segments * 2.0 - 8.0 && seconds <= 120.0,
         "{seconds} s of {segments} requested segments"
     );
     assert!(segments >= 24.0, "{segments} requested segments");
@@ -2827,7 +2840,7 @@ fn a_live_audio_recording_that_is_finished_early_is_converted_and_kept() {
         muxed: true,
         ..Source::default()
     });
-    broadcast(&fixture, 40, &[]);
+    broadcast(&fixture, 40, Arc::new(AtomicUsize::new(usize::MAX)));
     let control = TransferControl::default();
     let (server, finishing) = (Arc::clone(&fixture.server), control.clone());
     thread::spawn(move || {
@@ -2861,6 +2874,480 @@ fn a_live_audio_recording_that_is_finished_early_is_converted_and_kept() {
     let (codec, seconds) = probe.trim().split_once('\n').unwrap();
     assert_eq!(codec.trim(), "mp3");
     assert!(seconds.trim().parse::<f64>().unwrap() >= 12.0, "{probe}");
+}
+
+/// The segments `range` of a muxed fixture as FFmpeg records them.
+fn recorded_segments(fixture: &Fixture, range: std::ops::Range<usize>) -> Vec<u8> {
+    range
+        .flat_map(|index| fs::read(fixture.server.site.join(format!("m{index}.ts"))).unwrap())
+        .collect()
+}
+
+/// Neither an error of the disk nor another program that holds a file ends FFmpeg with an error:
+/// it writes what it could read. A run stays as it was recorded until all of it can be read.
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn a_recording_is_joined_only_from_all_that_was_recorded() {
+    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+    use windows_sys::Win32::Storage::FileSystem::LockFile;
+    let fixture = Fixture::new(Source {
+        video_seconds: 60,
+        muxed: true,
+        ..Source::default()
+    });
+    let request = AddRequest {
+        url: fixture.master.clone(),
+        kind: DownloadKind::Video,
+        container: Some("mp4".into()),
+        ..AddRequest::default()
+    };
+    let output = fixture.folder.join("channel");
+    let plan = OutputPlan::new(&output, &request, None).unwrap();
+    let recorded = recorded_segments(&fixture, 0..30);
+    let part = |number: usize| {
+        plan.workspace
+            .join(format!("recording-{number:03}-now-media.mp4.part"))
+    };
+    fs::write(part(1), &recorded).unwrap();
+    fs::write(part(2), &recorded).unwrap();
+    let tools = tools::verified_toolchain(&fixture.paths, &TransferControl::default()).unwrap();
+    let join = || {
+        let job = MediaJob {
+            request: &request,
+            output: &output,
+            toolchain: &tools,
+            control: &TransferControl::default(),
+            network: &NetworkGovernor::new(2),
+            id: "join",
+        };
+        let run = LiveRun::new(&MediaInfo::default(), false, &Value::Null, false);
+        let (mut files, mut last) = (HashSet::new(), None);
+        let recording = join_recording(&job, &plan, &run, &mut files, &mut last).unwrap();
+        let names = recording.names.into_values().collect::<Vec<_>>();
+        let last = last.expect("a file");
+        (names, last)
+    };
+    let is_whole = |(names, file): (Vec<String>, PathBuf)| {
+        assert_eq!(names, Vec::<String>::new());
+        let seconds = fixture.stream_seconds(&file, "video");
+        assert!(seconds >= 116.0, "{seconds}");
+    };
+
+    // Nothing else can read a locked range, as if the disk had lost it.
+    let locked = fs::File::open(part(2)).unwrap();
+    let from = u32::try_from(recorded.len() * 2 / 5).unwrap();
+    let handle = locked.as_raw_handle();
+    assert_ne!(unsafe { LockFile(handle, from, 0, 4096, 0) }, 0);
+    assert_eq!(
+        join().0,
+        ["media - part 1.mp4", "media - part 2.ts"],
+        "the run that cannot be read is left as it is"
+    );
+    assert_eq!(fs::metadata(part(2)).unwrap().len(), recorded.len() as u64);
+    drop(locked);
+    is_whole(join());
+
+    let copy = plan.workspace.join("recording-002-now-media.cut.mkv");
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(copy)
+        .unwrap();
+    assert_eq!(join().0, ["media - part 1.mp4", "media - part 2.mkv"]);
+    drop(held);
+    is_whole(join());
+}
+
+/// What FFmpeg makes of `input` with `args`.
+fn converted(fixture: &Fixture, input: &[u8], args: &[&str]) -> Vec<u8> {
+    let [from, to] = ["convert.in", "convert.out"].map(|name| fixture.folder.join(name));
+    fs::write(&from, input).unwrap();
+    let tools = tools::verified_toolchain(&fixture.paths, &TransferControl::default()).unwrap();
+    let result = std::process::Command::new(&tools.ffmpeg)
+        .args(["-y", "-v", "error", "-i"])
+        .arg(&from)
+        .args(args)
+        .arg(&to)
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&result.stderr);
+    assert!(result.status.success(), "{said}");
+    fs::read(to).unwrap()
+}
+
+/// Lets a job whose stream has ended publish the recorded `files`.
+fn publish_recorded(fixture: &Fixture, files: &[(&str, &[u8])]) -> TransferResult {
+    let request = AddRequest {
+        url: fixture.master.clone(),
+        kind: DownloadKind::Video,
+        container: Some("mp4".into()),
+        expected_audio: Some(true),
+        ..AddRequest::default()
+    };
+    let output = fixture.folder.join("channel");
+    let plan = OutputPlan::new(&output, &request, None).unwrap();
+    LiveRun::new(&MediaInfo::default(), false, &Value::Null, false)
+        .start(&plan.workspace, false)
+        .unwrap();
+    for (name, content) in files {
+        fs::write(plan.workspace.join(name), content).unwrap();
+    }
+    download(
+        &fixture.paths,
+        &request,
+        &output,
+        &TransferControl::default(),
+        &NetworkGovernor::new(2),
+        &mut |_| {},
+        "recorded",
+    )
+    .unwrap_or_else(|error| panic!("{error:#}"))
+}
+
+fn muxed_fixture() -> Fixture {
+    Fixture::new(Source {
+        video_seconds: 60,
+        muxed: true,
+        ..Source::default()
+    })
+}
+
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn a_run_that_ended_in_its_first_moments_does_not_hold_up_the_recording() {
+    let fixture = muxed_fixture();
+    let sound = [
+        &["-map", "0:a", "-c", "copy", "-bsf:a", "aac_adtstoasc"][..],
+        &["-movflags", "+empty_moov+frag_keyframe", "-f", "mp4"],
+    ]
+    .concat();
+    let mut header = converted(&fixture, &recorded_segments(&fixture, 0..1), &sound);
+    let content = header.windows(4).position(|name| name == b"moof").unwrap();
+    header.truncate(content - 4);
+    let start = &recorded_segments(&fixture, 10..11)[..32 << 10];
+
+    let result = publish_recorded(
+        &fixture,
+        &[
+            (
+                "recording-001-now-media.mp4.part",
+                &recorded_segments(&fixture, 0..10),
+            ),
+            ("recording-002-now-media.mp4.part", &header),
+            ("recording-003-now-media.mp4.part", start),
+            (
+                "recording-004-now-media.mp4.part",
+                &recorded_segments(&fixture, 12..20),
+            ),
+        ],
+    );
+
+    assert_eq!(result.path.extension().unwrap(), "mp4");
+    let seconds = fixture.stream_seconds(&result.path, "video");
+    assert!(seconds >= 33.0, "{seconds}");
+}
+
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn runs_that_do_not_fit_into_one_file_are_published_as_parts() {
+    let fixture = muxed_fixture();
+    let sound = converted(
+        &fixture,
+        &recorded_segments(&fixture, 10..15),
+        &["-map", "0:a", "-c", "copy", "-f", "mpegts"],
+    );
+    let damaged = vec![0x55; 3 << 19];
+
+    let result = publish_recorded(
+        &fixture,
+        &[
+            (
+                "recording-001-now-media.mp4.part",
+                &recorded_segments(&fixture, 0..5),
+            ),
+            (
+                "recording-002-now-media.mp4.part",
+                &recorded_segments(&fixture, 5..10),
+            ),
+            ("recording-003-now-media.mp4.part", &sound),
+            (
+                "recording-004-now-media.mp4.part",
+                &recorded_segments(&fixture, 15..20),
+            ),
+            ("recording-005-now-media.mp4.part", &damaged),
+        ],
+    );
+
+    let names = file_names(&result.path).unwrap();
+    let expected = [1, 2, 3, 4].map(|number| format!("channel - part {number}.mp4"));
+    assert_eq!(names, expected);
+    let seconds =
+        |index: usize, kind| fixture.stream_seconds(&result.path.join(&names[index]), kind);
+    assert!(seconds(0, "video") >= 18.0);
+    assert!(seconds(1, "audio") >= 8.0);
+    assert!(seconds(2, "video") >= 8.0);
+    assert_eq!(fs::read(result.path.join(&names[3])).unwrap(), damaged);
+    let warning = result.warning.unwrap();
+    assert!(warning.contains(&names[3]), "{warning}");
+}
+
+/// The recorder lost the sound: the check misses it, and nothing brings it back.
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn a_recording_that_does_not_pass_the_check_is_published_with_a_warning() {
+    let fixture = muxed_fixture();
+    let silent = converted(
+        &fixture,
+        &recorded_segments(&fixture, 0..10),
+        &["-map", "0:v", "-c", "copy", "-f", "mpegts"],
+    );
+
+    let result = publish_recorded(&fixture, &[("recording-001-now-media.mp4.part", &silent)]);
+
+    assert!(fixture.stream_seconds(&result.path, "video") >= 18.0);
+    let warning = result.warning.unwrap();
+    assert!(warning.contains("denetimi geçemedi"), "{warning}");
+}
+
+/// Picture and sound were recorded apart, and the sound stopped early, in the middle of a frame.
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn a_recording_is_as_long_as_its_longest_stream() {
+    let fixture = muxed_fixture();
+    // The header of a fragmented file needs what only a finished one knows of the sound.
+    let whole = ["-c", "copy", "-bsf:a", "aac_adtstoasc", "-f", "mp4"];
+    let whole = converted(&fixture, &recorded_segments(&fixture, 0..20), &whole);
+    let fragmented = |stream| {
+        let args = [
+            &["-map", stream, "-c", "copy", "-frag_duration", "1000000"][..],
+            &["-movflags", "+empty_moov+frag_keyframe", "-f", "mp4"],
+        ];
+        converted(&fixture, &whole, &args.concat())
+    };
+    let (picture, sound) = (fragmented("0:v"), fragmented("0:a"));
+
+    let result = publish_recorded(
+        &fixture,
+        &[
+            ("recording-001-now-media.f1.mp4.part", &picture),
+            (
+                "recording-001-now-media.f2.m4a.part",
+                &sound[..sound.len() * 2 / 5 + 7],
+            ),
+            ("recording-002-now-media.f1.mp4.part", &picture),
+            ("recording-002-now-media.f2.m4a.part", &sound),
+        ],
+    );
+
+    let video = fixture.stream_seconds(&result.path, "video");
+    let audio = fixture.stream_seconds(&result.path, "audio");
+    assert!(video >= 76.0 && audio >= 76.0, "{video} s and {audio} s");
+}
+
+/// Version 1.12.1 was stopped in a recording, and the stream has ended since then.
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn a_recording_an_earlier_version_left_is_published() {
+    let fixture = Fixture::new(Source {
+        video_seconds: 40,
+        muxed: true,
+        ..Source::default()
+    });
+    let request = AddRequest {
+        url: fixture.master.clone(),
+        kind: DownloadKind::Video,
+        container: Some("mp4".into()),
+        ..AddRequest::default()
+    };
+    let output = fixture.folder.join("channel");
+    let plan = OutputPlan::new(&output, &request, None).unwrap();
+    let recorded = recorded_segments(&fixture, 0..15);
+    fs::write(plan.workspace.join("media.mp4.part"), recorded).unwrap();
+    let control = TransferControl::default();
+    control.mark_live();
+
+    let result = record(&fixture, DownloadKind::Video, &control).unwrap();
+
+    let seconds = fixture.stream_seconds(&result.path, "video");
+    assert!((27.0..=30.5).contains(&seconds), "{seconds}");
+    let mut missed_end = Reconnects::default();
+    missed_end.ended_unseen = true;
+    assert_eq!(result.warning, Some(missed_end.warnings().concat()));
+}
+
+/// The first item is a video and the second one a channel that is off the air when the paused job
+/// goes on.
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn a_playlist_is_published_with_the_recording_of_a_channel_that_is_gone() {
+    let fixture = Fixture::new(Source {
+        video_seconds: 40,
+        muxed: true,
+        ..Source::default()
+    });
+    broadcast(&fixture, 20, Arc::new(AtomicUsize::new(usize::MAX)));
+    let site = fixture.server.site.clone();
+    let clip = "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:2\n\
+                #EXTINF:2.0,\nm0.ts\n#EXTINF:2.0,\nm1.ts\n#EXTINF:2.0,\nm2.ts\n#EXT-X-ENDLIST\n";
+    fs::write(site.join("clip.m3u8"), clip).unwrap();
+    let items = ["clip.m3u8", "master.m3u8"].map(|name| {
+        let address = fixture.master.replace("master.m3u8", name);
+        format!("<item><title>Item</title><link>{address}</link></item>")
+    });
+    let feed = format!(
+        "<?xml version=\"1.0\"?><rss version=\"2.0\"><channel><title>Feed</title>{}</channel></rss>",
+        items.concat()
+    );
+    fs::write(site.join("feed.rss"), feed).unwrap();
+    let request = AddRequest {
+        url: fixture.master.replace("master.m3u8", "feed.rss"),
+        kind: DownloadKind::Video,
+        container: Some("mp4".into()),
+        playlist: true,
+        ..AddRequest::default()
+    };
+    let start = |control: &TransferControl| {
+        download(
+            &fixture.paths,
+            &request,
+            &fixture.folder.join("feed"),
+            control,
+            &NetworkGovernor::new(16),
+            &mut |_| {},
+            "live-playlist",
+        )
+    };
+    let control = TransferControl::default();
+    pause_after(&fixture, &control, 11);
+    let paused = start(&control).unwrap_err();
+    assert!(format!("{paused:#}").contains("SSD-TRF-009"), "{paused:#}");
+    let channel = site.join("master.m3u8");
+    while !fs::read_to_string(&channel).is_ok_and(|list| list.contains("ENDLIST")) {
+        thread::sleep(Duration::from_millis(100));
+    }
+    fs::remove_file(channel).unwrap();
+
+    let result = start(&TransferControl::default()).unwrap_or_else(|error| panic!("{error:#}"));
+
+    let mut files = fs::read_dir(&result.path)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect::<Vec<_>>();
+    files.sort();
+    let names = files
+        .iter()
+        .map(|file| file.file_name().unwrap().to_string_lossy()[..5].to_owned())
+        .collect::<Vec<_>>();
+    assert_eq!(names, ["001 -", "002 -"]);
+    let seconds = fixture.stream_seconds(&files[1], "video");
+    assert!(seconds >= 6.0, "{seconds}");
+    assert!(result.warning.is_some(), "the channel did not come back");
+}
+
+/// Subtitles that the page offers beside its video.
+fn subtitles_beside(fixture: &Fixture) -> Vec<ExternalSubtitle> {
+    let cue = "WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nA line\n";
+    fs::write(fixture.server.site.join("lines.vtt"), cue).unwrap();
+    vec![ExternalSubtitle {
+        url: fixture.master.replace("master.m3u8", "lines.vtt"),
+        language: "en".into(),
+        label: "English".into(),
+        kind: "subtitles".into(),
+        ..ExternalSubtitle::default()
+    }]
+}
+
+/// Once the source is whole again, a retry gets a file with chosen subtitles anew as well.
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn a_download_with_chosen_subtitles_that_failed_the_check_is_downloaded_again() {
+    let fixture = Fixture::new(Source {
+        video_seconds: 30,
+        muxed: true,
+        ..Source::default()
+    });
+    let request = AddRequest {
+        url: fixture.master.clone(),
+        kind: DownloadKind::Video,
+        container: Some("mp4".into()),
+        external_subtitles: subtitles_beside(&fixture),
+        ..AddRequest::default()
+    };
+    let output = fixture.folder.join("film.mp4");
+    let start = || {
+        download(
+            &fixture.paths,
+            &request,
+            &output,
+            &TransferControl::default(),
+            &NetworkGovernor::new(16),
+            &mut |_| {},
+            "subtitled",
+        )
+    };
+    // Segments of nothing but stuffing leave the last ten seconds out.
+    let mut stuffing = [0xffu8; 188];
+    stuffing[..4].copy_from_slice(&[0x47, 0x1f, 0xff, 0x10]);
+    let last = (10..15).map(|index| fixture.server.site.join(format!("m{index}.ts")));
+    let last = last.map(|path| (fs::read(&path).unwrap(), path));
+    let last = last.collect::<Vec<_>>();
+    for (_, path) in &last {
+        fs::write(path, stuffing.repeat(20)).unwrap();
+    }
+    assert!(start().is_err());
+
+    for (whole, path) in &last {
+        fs::write(path, whole).unwrap();
+    }
+    let result = start().unwrap_or_else(|error| panic!("{error:#}"));
+
+    assert_eq!(fixture.video_packets(&result.path), 30 * 25);
+}
+
+/// The label of the sound is one that MP4 does not know, and the subtitles are still added.
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn a_file_that_lacks_only_a_label_gets_its_chosen_subtitles() {
+    let fixture = Fixture::new(Source {
+        video_seconds: 10,
+        audio_seconds: 10,
+        ..Source::default()
+    });
+    let master = fixture.server.site.join("master.m3u8");
+    let listed = fs::read_to_string(&master).unwrap();
+    let relabelled = listed.replace("LANGUAGE=\"tr\"", "LANGUAGE=\"qq\"");
+    fs::write(&master, relabelled).unwrap();
+    let request = AddRequest {
+        url: fixture.master.clone(),
+        kind: DownloadKind::Video,
+        container: Some("mp4".into()),
+        audio_language: Some("qq".into()),
+        external_subtitles: subtitles_beside(&fixture),
+        ..AddRequest::default()
+    };
+
+    let result = download(
+        &fixture.paths,
+        &request,
+        &fixture.folder.join("film.mp4"),
+        &TransferControl::default(),
+        &NetworkGovernor::new(16),
+        &mut |_| {},
+        "unlabelled-subtitled",
+    )
+    .unwrap_or_else(|error| panic!("{error:#}"));
+
+    let warning = result.warning.expect("a warning");
+    assert!(warning.contains("SSD-MED-016"), "{warning}");
+    let tools = tools::verified_toolchain(&fixture.paths, &TransferControl::default()).unwrap();
+    let probe = std::process::Command::new(&tools.ffprobe)
+        .args(["-v", "error", "-show_entries", "stream=codec_type"])
+        .args(["-of", "csv=p=0"])
+        .arg(&result.path)
+        .output()
+        .unwrap();
+    let kinds = String::from_utf8_lossy(&probe.stdout).into_owned();
+    assert!(kinds.contains("subtitle"), "{kinds}");
 }
 
 /// A stop while yt-dlp rewrites the joined segments as MP4 leaves them under the name of the
@@ -3026,4 +3513,322 @@ fn a_playlist_is_published_without_the_item_its_source_refuses() {
     let warning = result.warning.expect("a warning that names the item");
     assert!(warning.contains(": 2 ("), "{warning}");
     assert!(warning.contains("404"), "{warning}");
+}
+
+/// A title that would be an option, a comment or a second value if it were not taken as text.
+const TITLE: &str = "-y A film = #1; \\ ü";
+const CHAPTERS: [(f64, &str); 2] = [(0.0, "Intro"), (3.0, "The = rest")];
+
+/// Adds a page that describes the fixture's video as sites do, with an author, a day, a cover and
+/// two chapters. Returns its address.
+fn page_about(fixture: &Fixture) -> String {
+    let tools = tools::verified_toolchain(&fixture.paths, &TransferControl::default()).unwrap();
+    let site = &fixture.server.site;
+    let drawn = run_ffmpeg(
+        &tools,
+        site,
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=640x360",
+            "-frames:v",
+            "1",
+            "cover.png",
+        ],
+    );
+    assert!(drawn.status.success());
+    let address = |name: &str| fixture.master.replace("master.m3u8", name);
+    let video = serde_json::json!({
+        "@context": "https://schema.org",
+        "@type": "VideoObject",
+        "name": TITLE,
+        "author": {"@type": "Person", "name": "An author"},
+        "uploadDate": "2024-05-06T07:08:09Z",
+        "thumbnailUrl": address("cover.png"),
+        "contentUrl": address("master.m3u8"),
+        "hasPart": [
+            {"@type": "Clip", "name": CHAPTERS[0].1, "startOffset": 0, "endOffset": 3},
+            {"@type": "Clip", "name": CHAPTERS[1].1, "startOffset": 3, "endOffset": 10},
+        ],
+    });
+    let page =
+        format!("<html><head><script type=\"application/ld+json\">{video}</script></head></html>");
+    fs::write(site.join("watch.html"), page).unwrap();
+    address("watch.html")
+}
+
+/// What ffprobe reads back of a finished file.
+struct Described {
+    tags: serde_json::Map<String, Value>,
+    /// The start and the title of each.
+    chapters: Vec<(f64, String)>,
+    /// The width of each picture that is a cover.
+    covers: Vec<u64>,
+    /// The streams that are none.
+    streams: Vec<String>,
+}
+
+impl Described {
+    fn read(file: &Path) -> Self {
+        let tools = tools::verified_toolchain(&shared_profile(), &TransferControl::default())
+            .expect("the installed media tools");
+        let probe = std::process::Command::new(&tools.ffprobe)
+            .args(["-v", "error", "-show_streams", "-show_format"])
+            .args(["-show_chapters", "-of", "json"])
+            .arg(file)
+            .output()
+            .unwrap();
+        let probe: Value = serde_json::from_slice(&probe.stdout).unwrap();
+        let streams = probe["streams"].as_array().unwrap();
+        // An Ogg file keeps its tags with the sound.
+        let tags = probe["format"]["tags"]
+            .as_object()
+            .or_else(|| streams[0]["tags"].as_object());
+        let tags = tags.unwrap().iter();
+        let chapters = probe["chapters"].as_array().unwrap().iter();
+        let (covers, streams): (Vec<_>, Vec<_>) = streams.iter().partition(|s| is_cover(s));
+        Self {
+            tags: tags
+                .map(|(name, text)| (name.to_lowercase(), text.clone()))
+                .collect(),
+            chapters: chapters
+                .map(|chapter| {
+                    let title = chapter["tags"]["title"].as_str().unwrap();
+                    let start = numeric_seconds(&chapter["start_time"]).unwrap();
+                    (start, title.to_owned())
+                })
+                .collect(),
+            covers: covers
+                .iter()
+                .map(|cover| cover["width"].as_u64().unwrap())
+                .collect(),
+            streams: streams
+                .iter()
+                .filter_map(|stream| stream["codec_type"].as_str())
+                .filter(|kind| matches!(*kind, "video" | "audio"))
+                .map(str::to_owned)
+                .collect(),
+        }
+    }
+
+    /// Fails unless the file holds what `page_about` says of the video.
+    fn assert_complete(&self, page: &str, covers: &[u64], label: &str) {
+        for (name, text) in [
+            ("title", TITLE),
+            ("artist", "An author"),
+            ("date", "2024-05-06"),
+            ("comment", page),
+        ] {
+            assert_eq!(self.tags[name], text, "{label}: {name}");
+        }
+        let chapters = CHAPTERS.map(|(start, title)| (start, title.to_owned()));
+        assert_eq!(self.chapters, chapters, "{label}");
+        assert_eq!(self.covers, covers, "{label}");
+    }
+}
+
+/// Every container the app writes keeps the tags, the chapters and, but for WebM, the cover, and
+/// passes the full check with them. A file that has them already, as after a stop just before it
+/// was published, stays the same.
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn every_container_holds_the_tags_the_cover_and_the_chapters_of_its_source() {
+    let fixture = Fixture::new(Source {
+        video_seconds: 2,
+        muxed: true,
+        ..Source::default()
+    });
+    let page = page_about(&fixture);
+    let tools = tools::verified_toolchain(&fixture.paths, &TransferControl::default()).unwrap();
+    let document = serde_json::json!({
+        "title": TITLE,
+        "uploader": "An author",
+        "upload_date": "20240506",
+        "webpage_url": page,
+        "thumbnail": fixture.master.replace("master.m3u8", "cover.png"),
+        "chapters": [
+            {"title": CHAPTERS[0].1, "start_time": 0, "end_time": 3},
+            // Longer than the file, which must not become longer.
+            {"title": CHAPTERS[1].1, "start_time": 3, "end_time": 60},
+        ],
+    });
+    let info = MediaInfo {
+        duration: Some(10.0),
+        ..MediaInfo::default()
+    };
+    let picture = "testsrc=size=320x180:rate=25:duration=10";
+    let files: [(&str, &[&str]); 8] = [
+        ("song.mp3", &["-vn"]),
+        ("song.m4a", &["-vn"]),
+        ("song.opus", &["-vn"]),
+        ("song.ogg", &["-vn", "-c:a", "libvorbis"]),
+        ("song.flac", &["-vn"]),
+        ("film.mp4", &["-c:v", "libopenh264", "-c:a", "aac"]),
+        ("film.mkv", &["-c:v", "libopenh264", "-c:a", "aac"]),
+        ("film.webm", &["-c:v", "libvpx", "-c:a", "libopus"]),
+    ];
+    for (name, codecs) in files {
+        let mut args = vec!["-f", "lavfi", "-i", picture];
+        args.extend(["-f", "lavfi", "-i", "sine=duration=10"]);
+        args.extend(codecs);
+        args.push(name);
+        let made = run_ffmpeg(&tools, &fixture.folder, &args);
+        assert!(made.status.success(), "{name}");
+        let file = fixture.folder.join(name);
+        let is_video = name.starts_with("film");
+        let request = AddRequest {
+            kind: if is_video {
+                DownloadKind::Video
+            } else {
+                DownloadKind::Audio
+            },
+            embed_tags: Some(true),
+            full_verification: true,
+            ..AddRequest::default()
+        };
+        let job = MediaJob {
+            request: &request,
+            output: &file,
+            toolchain: &tools,
+            control: &TransferControl::default(),
+            network: &NetworkGovernor::new(2),
+            id: "containers",
+        };
+        let tags = tags_of(&request, &document);
+        for run in 1..=2 {
+            let label = format!("{name}, run {run}");
+            let checked = check_file(&job, &request, &info, tags.get(""), &file, None);
+            let Check::Passed(warnings) = checked.unwrap() else {
+                panic!("{label}: rejected");
+            };
+            assert!(warnings.is_empty(), "{label}: {warnings:?}");
+            let described = Described::read(&file);
+            let covers: &[u64] = if name == "film.webm" { &[] } else { &[640] };
+            described.assert_complete(&page, covers, &label);
+            let streams: &[&str] = if is_video {
+                &["video", "audio"]
+            } else {
+                &["audio"]
+            };
+            assert_eq!(described.streams, streams, "{label}");
+        }
+    }
+}
+
+/// The app's own download, the tool's and a conversion describe the file alike, also after a
+/// pause.
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn a_resumed_download_is_described_like_its_page_whichever_way_it_takes() {
+    for muxed in [false, true] {
+        let fixture = Fixture::new(Source {
+            video_seconds: 30,
+            audio_seconds: 30,
+            muxed,
+            segment_delay: Duration::from_millis(250),
+            ..Source::default()
+        });
+        let page = page_about(&fixture);
+        for kind in [DownloadKind::Video, DownloadKind::Audio] {
+            let label = format!("muxed: {muxed}, {kind:?}");
+            let request = AddRequest {
+                url: page.clone(),
+                kind,
+                container: (kind == DownloadKind::Video).then(|| "mp4".into()),
+                audio_format: (kind == DownloadKind::Audio).then(|| "mp3".into()),
+                connections: Some(2),
+                embed_tags: Some(true),
+                ..AddRequest::default()
+            };
+            let run = |control: &TransferControl| {
+                download(
+                    &fixture.paths,
+                    &request,
+                    &fixture.folder.join(format!("{kind:?}")),
+                    control,
+                    &NetworkGovernor::new(16),
+                    &mut |_| {},
+                    "described",
+                )
+            };
+            fixture.server.requests.lock().unwrap().clear();
+            let control = TransferControl::default();
+            pause_after(&fixture, &control, 4);
+            let paused = run(&control).unwrap_err();
+            assert!(format!("{paused:#}").contains("SSD-TRF-009"), "{paused:#}");
+
+            let result = run(&TransferControl::default())
+                .unwrap_or_else(|error| panic!("{label}: {error:#}"));
+
+            assert_eq!(result.warning, None, "{label}");
+            Described::read(&result.path).assert_complete(&page, &[640], &label);
+        }
+    }
+}
+
+/// Each item has its own title and cover. The cover that is gone costs its item nothing else.
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn each_item_of_a_playlist_is_described_by_what_its_source_says_of_it() {
+    let fixture = Fixture::new(Source {
+        video_seconds: 6,
+        muxed: true,
+        ..Source::default()
+    });
+    page_about(&fixture);
+    let site = &fixture.server.site;
+    let mut items = String::new();
+    for (index, cover) in [(1, "cover.png"), (2, "gone.png")] {
+        fs::copy(
+            site.join("muxed.m3u8"),
+            site.join(format!("item{index}.m3u8")),
+        )
+        .unwrap();
+        let address = |name: &str| fixture.master.replace("master.m3u8", name);
+        items.push_str(&format!(
+            "<item><title>Item {index}</title><link>{}</link><itunes:image href=\"{}\"/></item>",
+            address(&format!("item{index}.m3u8")),
+            address(cover)
+        ));
+    }
+    let feed = format!(
+        "<?xml version=\"1.0\"?><rss version=\"2.0\" \
+         xmlns:itunes=\"http://www.itunes.com/dtds/podcast-1.0.dtd\">\
+         <channel><title>Feed</title>{items}</channel></rss>"
+    );
+    fs::write(site.join("feed.rss"), feed).unwrap();
+    let request = AddRequest {
+        url: fixture.master.replace("master.m3u8", "feed.rss"),
+        page_url: Some("https://site.example/feed".into()),
+        kind: DownloadKind::Video,
+        container: Some("mp4".into()),
+        playlist: true,
+        embed_tags: Some(true),
+        ..AddRequest::default()
+    };
+
+    let result = download(
+        &fixture.paths,
+        &request,
+        &fixture.folder.join("feed"),
+        &TransferControl::default(),
+        &NetworkGovernor::new(16),
+        &mut |_| {},
+        "described-playlist",
+    )
+    .unwrap_or_else(|error| panic!("{error:#}"));
+
+    let uncovered = crate::i18n::ui(
+        "Kapak resmi dosyaya eklenemedi",
+        "The cover image could not be added to the file",
+    );
+    assert_eq!(result.warning.as_deref(), Some(uncovered));
+    for (index, covers) in [(1, vec![640]), (2, Vec::new())] {
+        let name = format!("00{index} - Item {index}.mp4");
+        let described = Described::read(&result.path.join(&name));
+        assert_eq!(described.tags["title"], format!("Item {index}"));
+        assert_eq!(described.tags["comment"], "https://site.example/feed");
+        assert_eq!(described.covers, covers, "{name}");
+    }
 }

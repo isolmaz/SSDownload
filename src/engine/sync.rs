@@ -314,6 +314,7 @@ pub(super) fn perform_synchronization(
             last_modified: headers.last_modified,
             content_sha256: policy.content_sha256.clone(),
             changed: false,
+            file: None,
             warning: None,
         });
     }
@@ -363,12 +364,14 @@ pub(super) fn perform_synchronization(
             last_modified: headers.last_modified,
             content_sha256: Some(sha256),
             changed: false,
+            file: None,
             warning: None,
         });
     }
 
     // The mark moves with the file, so the file never stands at its place without it.
     let warning = finalize_file(temporary.path(), &policy.url, crate::logging::record);
+    let mut file = Some(destination.clone());
     if policy.overwrite {
         let _lock = crate::output::OutputLock::acquire(destination)?;
         move_file(temporary.path(), destination, true).context(crate::i18n::ui(
@@ -378,9 +381,8 @@ pub(super) fn perform_synchronization(
         temporary.published();
     } else if publish_if_absent(&mut temporary, destination)? == Publication::AlreadyPresent {
         let version = synchronized_version_path(destination, &sha256)?;
-        if publish_if_absent(&mut temporary, &version)? == Publication::AlreadyPresent
-            && (!version.is_file() || digest_file(&version)? != sha256)
-        {
+        let present = publish_if_absent(&mut temporary, &version)? == Publication::AlreadyPresent;
+        if present && (!version.is_file() || digest_file(&version)? != sha256) {
             bail!(
                 "{}",
                 crate::i18n::ui(
@@ -389,12 +391,14 @@ pub(super) fn perform_synchronization(
                 )
             );
         }
+        file = (!present).then_some(version);
     }
     Ok(SyncOutcome {
         etag: headers.etag,
         last_modified: headers.last_modified,
         content_sha256: Some(sha256),
         changed: true,
+        file,
         warning,
     })
 }

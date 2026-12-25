@@ -1,6 +1,8 @@
 use super::*;
 use std::fs;
 
+mod folders;
+mod program;
 mod resilience;
 
 static LIVE_JOBS: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
@@ -307,6 +309,54 @@ fn a_refresh_keeps_the_pages_the_job_was_handed_off_from() {
         next.top_page_url, None,
         "a job handed off without a top page keeps none"
     );
+}
+
+/// The setting stands in for a choice the request leaves open, once: a job that is resumed or
+/// refreshed after the setting changed gives the file it was added for.
+#[test]
+fn a_job_keeps_the_choice_of_tags_it_was_added_with() {
+    let root = std::env::temp_dir().join(format!("ssdownload-engine-tags-{}", Uuid::new_v4()));
+    let engine = Engine::open(AppPaths::new(root.clone()).unwrap()).unwrap();
+    let embed_by_default = |embed_tags| {
+        let mut settings = engine.snapshot().settings.clone();
+        settings.embed_tags = embed_tags;
+        engine.update_settings(settings).unwrap();
+    };
+    let request = |name: &str, embed_tags| AddRequest {
+        request_id: Some(name.into()),
+        directory: Some(root.join("out")),
+        start_at: Some(4_000_000_000),
+        embed_tags,
+        ..refresh_request("https://media.example.test/film.mp4".into())
+    };
+    let add = |name: &str, embed_tags| engine.add(request(name, embed_tags)).unwrap().remove(0);
+
+    let plain = add("plain", None);
+    embed_by_default(true);
+    let followed = add("followed", None);
+    let refused = add("refused", Some(false));
+    // A request that is sent again finds its job whatever the setting says by now.
+    assert_eq!(add("plain", None), plain);
+    embed_by_default(false);
+    assert_eq!(add("followed", None), followed);
+    let asked = add("asked", Some(true));
+
+    assert!(engine.add(request("refused", Some(true))).is_err());
+    let jobs = engine.snapshot().jobs;
+    let embeds = |id: &String| {
+        let job = jobs.iter().find(|job| job.id == *id).unwrap();
+        job.request.embed_tags == Some(true)
+    };
+    assert_eq!(
+        [&plain, &followed, &refused, &asked].map(embeds),
+        [false, true, false, true]
+    );
+    let followed = jobs.iter().find(|job| job.id == followed).unwrap();
+    let mut refreshed = refresh_request("https://media.example.test/film.mp4?new".into());
+    preserve_refresh_contract(&followed.request, &mut refreshed);
+    assert_eq!(refreshed.embed_tags, Some(true));
+    engine.shutdown();
+    fs::remove_dir_all(root).unwrap();
 }
 
 fn refresh_request(url: String) -> AddRequest {
@@ -627,13 +677,15 @@ fn folder_rule_subdomains_require_a_label_boundary() {
     assert!(matching_folder(
         std::slice::from_ref(&rule),
         &Url::parse("https://cdn.example.com/file").unwrap(),
-        DownloadKind::File
+        DownloadKind::File,
+        None
     )
     .is_some());
     assert!(matching_folder(
         &[rule],
         &Url::parse("https://fakeexample.com/file").unwrap(),
-        DownloadKind::File
+        DownloadKind::File,
+        None
     )
     .is_none());
 }
@@ -2894,7 +2946,7 @@ fn a_job_whose_destination_folder_was_deleted_recreates_it_before_starting() {
     let error = run_job(
         &paths,
         &job,
-        &output,
+        &Settings::default,
         &TransferControl::default(),
         &NetworkGovernor::new(2),
         allocation,
@@ -2968,7 +3020,7 @@ fn a_finished_file_left_in_the_work_folder_is_published_instead_of_downloaded_ag
     let done = run_job(
         &paths,
         &job,
-        &output,
+        &Settings::default,
         &TransferControl::default(),
         &NetworkGovernor::new(2),
         allocation,
@@ -3012,7 +3064,13 @@ fn an_auto_job_whose_file_is_whole_on_disk_is_finished_when_its_link_has_died() 
         };
         let network = NetworkGovernor::new(2);
         run_job(
-            &paths, &job, &output, control, &network, allocation, progress,
+            &paths,
+            &job,
+            &Settings::default,
+            control,
+            &network,
+            allocation,
+            progress,
         )
     };
     // The last byte is in when the first attempt is paused, and the file is not published yet.
@@ -3098,7 +3156,7 @@ fn the_archive_of_a_restarted_browser_transfer_is_not_published_as_the_file() {
     let done = run_job(
         &paths,
         &job,
-        &output,
+        &Settings::default,
         &TransferControl::default(),
         &NetworkGovernor::new(2),
         allocation,
@@ -4777,8 +4835,8 @@ fn a_media_run_that_starts_again_counts_only_the_bytes_beyond_where_the_last_run
 
 #[test]
 fn every_run_of_a_live_recording_counts_in_full() {
-    // A stopped live recording cannot continue its file, so the run that resumes it records new
-    // content. The reports stand in for yt-dlp's, which start every run of a recording at zero.
+    // Every run of a live recording records new content. The reports stand in for those of a live
+    // entry of a playlist, which begin at zero in every run.
     let root = std::env::temp_dir().join(format!("ssdownload-engine-quota-{}", Uuid::new_v4()));
     let server = FileServer::start(vec![("/live.bin".into(), vec![4; 4096], true)]);
     let engine = Engine::open(AppPaths::new(root.clone()).unwrap()).unwrap();

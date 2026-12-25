@@ -13,9 +13,13 @@
   const MAX_CHUNK_BYTES = 512 * 1024;
   const MAX_NATIVE_FRAME_BYTES = 1024 * 1024;
   const MAX_NATIVE_QUEUE_BYTES = 8 * 1024 * 1024;
-  // The desktop may first have to write a large file to a slow disk; a host that is silent for
-  // longer than this will not answer any more.
+  // The desktop may first have to wait for a slow disk; a host that is silent for longer than
+  // this will not answer any more.
   const NATIVE_REPLY_LIMIT = 120000;
+  // These take as long as the file needs: the desktop hashes a whole stream, or merges and
+  // verifies the file. No limit ends them. A host that is gone is noticed by its closed port, and
+  // a desktop that is gone by the host's answer.
+  const UNLIMITED_OPERATIONS = new Set(["seal_stream", "finish"]);
   const nativeEncoder = new TextEncoder();
   const MAX_CHECKPOINT_BYTES = 4096;
   const MAX_SAVED_BYTES = 512 * 1024;
@@ -70,7 +74,7 @@
     const reason = t("relayPausedNativeDisconnect", failure.message).slice(0, 500);
     for (const state of jobs.values()) {
       if (state.paused || state.stopping) continue;
-      abortAndPause(state, reason).catch(error => {
+      pauseWithoutHost(state, reason).catch(error => {
         state.stopping = true;
         state.autoResume = false;
         state.reason = t("relayStopUnverified", String(error?.message || error)).slice(0, 500);
@@ -121,7 +125,9 @@
     try {
       nativeCurrent = next;
       connectPort().postMessage(next.message);
-      next.deadline = setTimeout(() => resetPort(new Error(t("relayNativeNoReply"))), NATIVE_REPLY_LIMIT);
+      if (!UNLIMITED_OPERATIONS.has(next.message.action.command?.operation)) {
+        next.deadline = setTimeout(() => resetPort(new Error(t("relayNativeNoReply"))), NATIVE_REPLY_LIMIT);
+      }
     } catch (error) {
       nativeCurrent = null;
       nativeQueueBytes -= next.bytes;
@@ -352,8 +358,7 @@
     }
   }
 
-  async function completePause(state, reason, automatic = false) {
-    await transferCommand({ operation: "pause", id: state.jobId, token: state.token });
+  async function recordPause(state, reason, automatic = false) {
     state.paused = true;
     state.stopping = false;
     state.autoResume = automatic;
@@ -367,7 +372,21 @@
     if (!state || state.paused) return;
     await abortContent(state, reason);
     await endTrackedRequests(state);
-    await completePause(state, reason);
+    await transferCommand({ operation: "pause", id: state.jobId, token: state.token });
+    await recordPause(state, reason);
+  }
+
+  // For a page that has stopped and ended its requests. The desktop ends a transfer by itself when
+  // it refuses one of its commands or when its host is gone, and then refuses the pause.
+  async function settlePause(state, reason, automatic = false) {
+    await transferCommand({ operation: "pause", id: state.jobId, token: state.token }).catch(() => {});
+    await recordPause(state, reason, automatic);
+  }
+
+  async function pauseWithoutHost(state, reason) {
+    await abortContent(state, reason);
+    await endTrackedRequests(state);
+    await settlePause(state, reason);
   }
 
   async function pauseState(state, reason) {
@@ -378,7 +397,7 @@
     for (const state of jobs.values()) {
       if (state.paused || !state.stopping) continue;
       try {
-        await abortAndPause(state, state.reason || t("relayRestarted"));
+        await pauseWithoutHost(state, state.reason || t("relayRestarted"));
       } catch (error) {
         state.stopping = true;
         state.reason = t("relayStopUnverified", String(error?.message || error)).slice(0, 500);
@@ -527,7 +546,16 @@
       case "finish": {
         state.stopping = true;
         await endTrackedRequests(state);
-        const result = await transferCommand({ operation: "finish", id: state.jobId, token: state.token, source_duration: message.sourceDuration ?? null });
+        let result;
+        try {
+          result = await transferCommand({ operation: "finish", id: state.jobId, token: state.token, source_duration: message.sourceDuration ?? null });
+        } catch (error) {
+          // The page has nothing left to send, and the desktop ends a transfer whose finish it
+          // refuses or whose host is gone.
+          const reason = String(error?.message || error);
+          await recordPause(state, reason, policyPaused(reason));
+          throw error;
+        }
         jobs.delete(state.jobId); await saveJobs(); relayStage("complete", state); return result;
       }
       case "failed": {
@@ -536,7 +564,7 @@
         const reason = String(message.error || t("relayPageTransferFailed"));
         state.stopping = true;
         await endTrackedRequests(state);
-        await completePause(state, reason, policyPaused(reason));
+        await settlePause(state, reason, policyPaused(reason));
         return { job_id: state.jobId, paused: true, automatic_resume: state.autoResume === true };
       }
       default: throw new Error(t("relayUnknownInternalCommand"));
@@ -556,7 +584,8 @@
     if (message.command === "pause" || message.command === "cancel") {
       const state = jobs.get(message.jobId);
       if (!state) return {ok:true,state:"inactive"};
-      if (state.paused && state.autoResume) {
+      // The desktop holds no transfer of a paused job, so there is nothing to stop there.
+      if (state.paused) {
         state.autoResume = false;
         state.reason = message.command === "cancel" ? t("relayUserCancelled") : t("relayUserPaused");
         if (message.command === "cancel") jobs.delete(state.jobId);
@@ -594,7 +623,7 @@
     // Unlike native/service-worker death, this is browser-confirmed request termination.
     state.stopping = true;
     await endTrackedRequests(state);
-    await completePause(state, reason);
+    await settlePause(state, reason);
   }
 
   function tabJobs(tabId) { return [...jobs.values()].filter(state => state.tabId === tabId); }
@@ -637,7 +666,7 @@
           if (!await documentGone(state)) { await saveJobs().catch(() => {}); return; }
           try {
             await endTrackedRequests(state);
-            await completePause(state, reason);
+            await settlePause(state, reason);
             if (jobs.get(state.jobId) === state) jobs.delete(state.jobId);
             await saveJobs();
           } catch (stopError) {

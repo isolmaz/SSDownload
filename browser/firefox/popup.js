@@ -1,5 +1,5 @@
 // Toolbar popup: detection switch, the per-site overlay switch, the current tab's
-// selectable media and a way to open the desktop. Every action goes through the
+// selectable media, its links and a way to open the desktop. Every action goes through the
 // service worker ("ssdownload-popup" channel); the popup holds no state of its own.
 // Its texts come from i18n.js in the desktop app's language (stored by the worker, followed live).
 "use strict";
@@ -80,6 +80,7 @@ function show(state) {
   const hide = document.getElementById("hide-site");
   hide.checked = state.siteHidden === true;
   hide.disabled = !state.host;
+  document.getElementById("page-links").hidden = state.pageLinks !== true;
   drawLabels();
   list.textContent = "";
   for (const item of state.media || []) {
@@ -148,6 +149,11 @@ document.getElementById("hide-site").addEventListener("change", async (event) =>
 document.getElementById("setup-download").addEventListener("click", () => {
   popupApi.tabs.create({ url: DOWNLOAD_PAGE });
   window.close();
+});
+document.getElementById("page-links").addEventListener("click", async () => {
+  const reply = await ask("page-links");
+  if (reply.error) document.getElementById("status").textContent = reply.error;
+  else window.close();
 });
 document.getElementById("open-app").addEventListener("click", async () => {
   const reply = await ask("open-app");

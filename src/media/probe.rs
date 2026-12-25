@@ -11,7 +11,7 @@ use super::*;
 const STREAM_END_GAP: f64 = 1.5;
 
 /// Whether a stream is an embedded cover, which FFmpeg lists as a video stream of one picture.
-fn is_cover(stream: &Value) -> bool {
+pub(super) fn is_cover(stream: &Value) -> bool {
     stream["disposition"]["attached_pic"].as_i64() == Some(1)
 }
 
@@ -734,6 +734,7 @@ pub(super) fn codec_equivalent(expected: &str, actual: &str) -> bool {
             "mp4a" | "aac" => "aac",
             "ac3" | "ac-3" => "ac3",
             "eac3" | "ec-3" => "eac3",
+            "dts" | "dtsc" | "dtse" | "dtsh" | "dtsl" => "dts",
             name => name,
         };
         family.to_owned()
@@ -970,6 +971,9 @@ pub(super) fn verify_media_output(
         Duration::from_secs(60),
         control,
     )?;
+    if let Some(reason) = machine_failure(&result) {
+        return Err(unchecked(&reason));
+    }
     if !result.status.success() {
         bail!(crate::i18n::ui(
             "Medya doğrulaması: çıktı okunamadı",
@@ -1003,6 +1007,9 @@ pub(super) fn verify_media_output(
             Duration::from_secs(24 * 60 * 60),
             control,
         )?;
+        if let Some(reason) = machine_failure(&decoded) {
+            return Err(unchecked(&reason));
+        }
         if !decoded.status.success() || decode_errors(&decoded.stderr) {
             bail!(crate::i18n::ui(
                 "Tam medya doğrulaması: ses/görüntü baştan sona çözülemedi",
@@ -1015,7 +1022,11 @@ pub(super) fn verify_media_output(
     let mut run = |tool: &Path, args: &[String]| {
         // A sample is two seconds; the decode that judges its messages starts well before it.
         let limit = if tool == tools.ffprobe { 10 * 60 } else { 60 };
-        run_capture(tool, args, b"", Duration::from_secs(limit), control)
+        let result = run_capture(tool, args, b"", Duration::from_secs(limit), control)?;
+        match machine_failure(&result) {
+            Some(reason) => Err(unchecked(&reason)),
+            None => Ok(result),
+        }
     };
     if !samples_decode(path, &streams, span, tools, &mut run)? {
         bail!(crate::i18n::ui(
@@ -1187,6 +1198,12 @@ struct Hole {
     between_segments: bool,
 }
 
+impl Hole {
+    fn seconds(&self) -> f64 {
+        self.to - self.from
+    }
+}
+
 /// When the packets of an audio or video stream are shown.
 struct StreamTimes {
     video: bool,
@@ -1267,15 +1284,39 @@ fn stream_times(listing: &str) -> Vec<StreamTimes> {
 }
 
 /// Whether `hole` is a run of whole segments of `timeline`, which lasts as long as `stream`.
+///
+/// A list says nothing of a gap in its own source: the segments go on behind it, and the stream
+/// lasts longer than they do together. Only a hole that the listed segments leave no other way to
+/// explain is a run of them.
 fn is_run_of_segments(hole: &Hole, stream: &StreamTimes, timeline: &SegmentTimeline) -> bool {
     let listed = timeline.segments.iter().sum::<f64>();
     // Nominal lengths drift from the stream evenly.
+    let even = 0.95..1.05;
     let scale = (stream.end - stream.start) / listed;
-    if !(0.95..1.05).contains(&scale) {
+    if !even.contains(&scale) {
+        return false;
+    }
+    let missing = stream.holes.iter().map(Hole::seconds).sum::<f64>();
+    let held = stream.end - stream.start - missing;
+    // What the listed segments last beyond what the stream holds.
+    let lost = listed - held;
+    if lost < hole.seconds() / 2.0 {
         return false;
     }
     let average = listed / timeline.segments.len() as f64;
     let near = SEGMENT_EDGE * average.min(1.0);
+    // Whole seconds, and lengths that explain more than what is missing, are not exact enough to
+    // tell a lost segment from a gap: the hole can also follow a segment as they are without one.
+    let exact = !timeline.whole_seconds && lost <= missing + hole.seconds() / 2.0;
+    if !exact && even.contains(&(held / listed)) {
+        let mut edge = stream.start;
+        for segment in &timeline.segments {
+            edge += segment * held / listed;
+            if (edge - hole.from).abs() <= near {
+                return false;
+            }
+        }
+    }
     let mut edge = stream.start;
     let mut opened = false;
     for segment in &timeline.segments {
@@ -1465,6 +1506,8 @@ mod tests {
             ("mp4a.40.2", "aac"),
             ("mp4a.a5", "ac3"),
             ("mp4a.a6", "eac3"),
+            ("dtsc", "dts"),
+            ("dtse", "dts"),
         ] {
             assert!(codec_equivalent(listed, found), "{listed} is {found}");
         }
@@ -1820,6 +1863,44 @@ mod tests {
             .map(|index| (index as f64 * step, !video || index % 50 == 0))
             .filter(|(time, _)| !(from - 0.001..to - 0.001).contains(time))
             .collect()
+    }
+
+    /// A stream of `count` segments of `frames` frames each, after the fourth of which nothing
+    /// follows for `gap` frames.
+    fn with_a_gap(count: usize, frames: usize, gap: usize) -> [Option<Packets>; 2] {
+        [true, false].map(|video| {
+            let step = if video { 0.04 } else { 0.02 };
+            let scale = if video { 1 } else { 2 };
+            let times = (0..count * frames * scale).map(|index| {
+                let behind = if index < 4 * frames * scale {
+                    0
+                } else {
+                    gap * scale
+                };
+                let key = !video || index % frames == 0;
+                ((index + behind) as f64 * step, key)
+            });
+            Some(times.collect())
+        })
+    }
+
+    #[test]
+    fn a_gap_of_the_source_that_its_list_does_not_show_does_not_refuse_the_file() {
+        let listed = |count, whole_seconds| {
+            [true, false].map(|video| SegmentTimeline {
+                segments: vec![2.0; count],
+                whole_seconds,
+                ..segments(video, !video)
+            })
+        };
+        // The streams last as long as all listed segments and the gap together.
+        let remark = judged(with_a_gap(150, 50, 50), &listed(150, false)).unwrap();
+        assert!(remark.expect("a remark").contains("0:00:08"));
+        // Whole seconds leave open how long the segments are.
+        let remark = judged(with_a_gap(150, 49, 49), &listed(150, true)).unwrap();
+        assert!(remark.expect("a remark").contains("0:00:08"));
+        // Here one of the listed segments is what is missing.
+        assert!(judged(with_a_gap(149, 50, 50), &listed(150, false)).is_err());
     }
 
     /// Thirty segments of two seconds.

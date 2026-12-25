@@ -148,18 +148,19 @@ async function openBrowser({ firefox = false, running = true, language = "en", f
   const failures = { takeoverStore: false };
   let focusedWindow = 1, documents = 0, requests = 0, cookiesGranted = false, events = null;
   // The desktop's answers; a test replaces one to make it refuse, fail or finish a job.
-  const desktop = { running, refreshJobs: [], add: () => ({ ok: true, message: "OK" }), media: () => ({ ok: true, message: "OK" }),
+  // `capabilities` is what it reports beside the fields every app since 1.6.1 has.
+  const desktop = { running, capabilities: {}, refreshJobs: [], add: () => ({ ok: true, message: "OK" }), media: () => ({ ok: true, message: "OK" }),
     status: () => ({ found: true, state: "queued", received: false }) };
 
   function addTab({ id, url, title = "", active = true, windowId = 1, incognito = false, cookieStoreId, frames = [] }) {
     const tree = new Map([[0, { frameId: 0, parentFrameId: -1, url, documentId: `doc-${id}` }]]);
     for (const frame of frames) tree.set(frame.frameId, { parentFrameId: 0, documentId: `doc-${id}-${frame.frameId}`, ...frame });
     const store = cookieStoreId ?? (firefox ? "firefox-default" : undefined);
-    tabList.set(id, { id, title, active, windowId, incognito, frames: tree, reports: new Map(), ...(store ? { cookieStoreId: store } : {}) });
+    tabList.set(id, { id, title, active, windowId, incognito, frames: tree, reports: new Map(), links: new Map(), ...(store ? { cookieStoreId: store } : {}) });
   }
   for (const tab of tabs) addTab(tab);
   const frameOf = (tab, frame) => tabList.get(tab).frames.get(frame);
-  const tabInfo = ({ frames, reports, ...tab }) => ({ ...tab, url: frames.get(0).url });
+  const tabInfo = ({ frames, reports, links, ...tab }) => ({ ...tab, url: frames.get(0).url });
 
   const downloads = downloadsDouble({ firefox, clock, onCreated: item => events.download.fire(item) });
 
@@ -183,7 +184,7 @@ async function openBrowser({ firefox = false, running = true, language = "en", f
     switch (action.type) {
       case "capabilities": return { ok: true, result: { capabilities: { protocol: 2, capability_version: 3, site_entries: true, browser_takeover: true,
         add_status: true, usage_modes: { video: true, file: true, audio: true }, language, onboarding_version: 1, settings_revision: 1,
-        source_refresh_jobs: desktop.refreshJobs } } };
+        source_refresh_jobs: desktop.refreshJobs, ...desktop.capabilities } } };
       case "add": return desktop.add(action.request);
       case "browser_media": return desktop.media(action.request);
       case "add_status": return { ok: true, message: "OK", result: { add_status: action.request_ids.map(id => ({ request_id: id, ...desktop.status(id) })) } };
@@ -225,7 +226,7 @@ async function openBrowser({ firefox = false, running = true, language = "en", f
     const browser = {
       i18n: i18nApi(language),
       runtime: { id: EXTENSION_ID, lastError: null, getURL, getManifest: () => ({ version: "1.0.0" }),
-        async sendNativeMessage(_host, request) { return plain(native(plain(request.action))); },
+        async sendNativeMessage(_host, request) { return plain(await native(plain(request.action))); },
         connectNative() { throw new Error("This test has no browser transfer"); },
         onMessage: events.message, onInstalled: events.installed, onStartup: events.startup, onSuspend: events.suspend },
       storage: { local: area("local"), session: area("session"), onChanged: events.storage },
@@ -268,6 +269,11 @@ async function openBrowser({ firefox = false, running = true, language = "en", f
           const tab = tabList.get(tabId);
           if (!tab) throw new Error("Could not establish connection. Receiving end does not exist.");
           tabMessages.push({ tabId, ...plain(message), ...(options ?? {}) });
+          if (message.command === "page-links") {
+            const links = tab.links.get(options.frameId);
+            if (!links) throw new Error("Could not establish connection. Receiving end does not exist.");
+            return plain({ links, truncated: false });
+          }
           if (message.command !== "report") return undefined;
           for (const [frameId, fields] of tab.reports) {
             if (options?.frameId === undefined || options.frameId === frameId) await send(reportMessage(tabId, frameId, { ...fields, event: "scan" }), tabId, frameId);
@@ -313,6 +319,10 @@ async function openBrowser({ firefox = false, running = true, language = "en", f
     return {
       labels: () => buttons().map(button => button.children[0].textContent),
       status: () => element("status").textContent,
+      offersPageLinks: () => element("page-links").hidden === false,
+      async pageLinks() { await element("page-links").listeners.click(); await settle(); },
+      siteHidden: () => element("hide-site").checked,
+      async hideSite(value) { await element("hide-site").listeners.change({ target: { checked: value } }); await settle(); },
       async click(index) { await buttons()[index].listeners.click(); await settle(); }
     };
   }
@@ -342,6 +352,8 @@ async function openBrowser({ firefox = false, running = true, language = "en", f
       await settle();
       return reply;
     },
+    // The links content.js finds in a document; one without them has no content script.
+    links(links, { tab = 7, frame = 0 } = {}) { tabList.get(tab).links.set(frame, links); },
     // The click on a player's tile.
     async tile(playerId, { tab = 7, frame = 0, mediaKind = "video" } = {}) {
       const fields = tabList.get(tab).reports.get(frame);

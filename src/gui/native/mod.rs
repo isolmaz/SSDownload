@@ -67,6 +67,7 @@ mod commands;
 mod dialog_commands;
 mod dialog_controls;
 mod dialog_layout;
+mod dialog_links;
 mod dialog_refresh;
 mod fluent;
 mod focus;
@@ -81,6 +82,7 @@ use commands::*;
 use dialog_commands::*;
 use dialog_controls::*;
 use dialog_layout::*;
+use dialog_links::*;
 use dialog_refresh::*;
 use fluent::*;
 use focus::*;
@@ -345,6 +347,7 @@ pub const ID_START_NOW: i32 = 1115;
 pub const ID_OPEN_WHEN_DONE: i32 = 1116;
 pub const ID_MINI_PANEL: i32 = 1117;
 pub const ID_FINISH_RECORDING: i32 = 1118;
+pub const ID_CHANGE_FOLDER: i32 = 1119;
 pub const ID_INSTALL_UPDATE: i32 = 1217;
 const ID_TRAY_ADD: i32 = 1304;
 const ID_TRAY_CLIPBOARD: i32 = 1305;
@@ -463,6 +466,7 @@ const R_PRIORITY: i32 = 2527;
 const R_SAVE: i32 = 2528;
 const R_REMOVE: i32 = 2529;
 const R_NEW: i32 = 2530;
+const R_EXTENSIONS: i32 = 2535;
 const C_URL: i32 = 2540;
 const C_DEPTH: i32 = 2541;
 const C_PAGES: i32 = 2542;
@@ -1930,11 +1934,9 @@ unsafe extern "system" fn main_proc(
             0
         }
         WM_SETTINGCHANGE => {
-            refresh_apps_use_light_theme();
-            apply_dark_mode(hwnd, settings_dark(&ui.snapshot.settings));
-            if modern() {
-                refresh_main_surfaces(ui);
-            }
+            read_windows_colours();
+            let dark = settings_dark(&ui.snapshot.settings);
+            apply_main_scheme(ui, dark);
             0
         }
         WM_DISPLAYCHANGE => {
@@ -3096,13 +3098,19 @@ unsafe fn create_main_controls(ui: &mut MainUi) {
     AddClipboardFormatListener(ui.hwnd);
     add_tray(ui);
     SetTimer(ui.hwnd, TIMER_REFRESH, 350, None);
-    apply_dark_mode(ui.hwnd, settings_dark(&ui.snapshot.settings));
-    if modern() {
-        refresh_main_surfaces(ui);
-    }
+    let dark = settings_dark(&ui.snapshot.settings);
+    apply_main_scheme(ui, dark);
     layout_main(ui);
     name_main_controls(ui);
     refresh(ui, true);
+}
+
+unsafe fn apply_main_scheme(ui: &mut MainUi, dark: bool) {
+    apply_scheme(ui.hwnd, dark, || {
+        if modern() {
+            refresh_main_surfaces(ui);
+        }
+    });
 }
 
 /// The Classic main window: system buttons, a labelled search box, the
@@ -3467,6 +3475,11 @@ unsafe fn create_main_menu(mode: UiMode, debug: bool) -> HMENU {
         jobs,
         ID_SPEED_LIMIT,
         crate::i18n::ui("&Hız sınırı...", "Speed &limit..."),
+    );
+    append(
+        jobs,
+        ID_CHANGE_FOLDER,
+        crate::i18n::ui("Klasörü d&eğiştir...", "Cha&nge folder..."),
     );
     AppendMenuW(jobs, MF_SEPARATOR, 0, null());
     append(
@@ -4247,18 +4260,16 @@ unsafe fn main_command(ui: &mut MainUi, id: i32, notify_code: u16) {
             }
         }
         ID_REDOWNLOAD => {
-            let requests: Vec<AddRequest> = selected_jobs(ui)
+            let batch = selected_jobs(ui)
                 .iter()
                 .map(|job| {
                     let mut request = job.request.idempotency_view();
                     request.request_id = None;
                     request.directory = job.path.parent().map(Path::to_path_buf);
-                    request
+                    Action::Add { request }
                 })
                 .collect();
-            for request in requests {
-                dispatch(ui, Action::Add { request });
-            }
+            ui.commands.send(batch);
         }
         ID_RENAME => {
             if let [job] = selected_jobs(ui)[..] {
@@ -4267,6 +4278,7 @@ unsafe fn main_command(ui: &mut MainUi, id: i32, notify_code: u16) {
                 }
             }
         }
+        ID_CHANGE_FOLDER => change_folder(ui),
         ID_MOVE_TOP | ID_MOVE_BOTTOM => {
             let ids = selected_ids(ui);
             if !ids.is_empty() {
@@ -5036,8 +5048,51 @@ unsafe fn show_about(ui: &MainUi) {
     }
 }
 
+/// Moves the selected downloads that neither run nor are complete to a folder the user picks.
+unsafe fn change_folder(ui: &MainUi) {
+    let mut jobs = selected_jobs(ui);
+    jobs.retain(|job| movable(job));
+    let Some(first) = jobs.first() else {
+        return;
+    };
+    let current = first
+        .path
+        .parent()
+        .map(|folder| folder.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let ids = jobs.iter().map(|job| job.id.clone()).collect();
+    let app = ui.app.clone();
+    if let Some(folder) = browse_folder(ui.hwnd, &current) {
+        // A copy to another drive takes long. The app posts a message when a download stays.
+        std::thread::spawn(move || {
+            let _ = app.dispatch(Action::ChangeFolder { ids, folder });
+        });
+    }
+}
+
 /// The common open/save file dialog for plain-text URL lists.
 unsafe fn text_file_dialog(owner: HWND, save: bool, default_name: &str) -> Option<PathBuf> {
+    let filter = crate::i18n::ui(
+        "Metin dosyaları (*.txt)|*.txt|Tüm dosyalar (*.*)|*.*|",
+        "Text files (*.txt)|*.txt|All files (*.*)|*.*|",
+    );
+    file_dialog(owner, save, default_name, filter, "txt")
+}
+
+/// The open dialog for a program.
+unsafe fn program_file_dialog(owner: HWND) -> Option<PathBuf> {
+    let filter = crate::i18n::ui("Programlar (*.exe)|*.exe|", "Programs (*.exe)|*.exe|");
+    file_dialog(owner, false, "", filter, "exe")
+}
+
+/// The common open/save file dialog. `filter` has a `|` after each of its parts.
+unsafe fn file_dialog(
+    owner: HWND,
+    save: bool,
+    default_name: &str,
+    filter: &str,
+    extension: &str,
+) -> Option<PathBuf> {
     use windows_sys::Win32::UI::Controls::Dialogs::{
         GetOpenFileNameW, GetSaveFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR,
         OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST, OPENFILENAMEW,
@@ -5046,15 +5101,12 @@ unsafe fn text_file_dialog(owner: HWND, save: bool, default_name: &str) -> Optio
     for (index, unit) in default_name.encode_utf16().take(260).enumerate() {
         buffer[index] = unit;
     }
-    let filter: Vec<u16> = crate::i18n::ui(
-        "Metin dosyaları (*.txt)|*.txt|Tüm dosyalar (*.*)|*.*|",
-        "Text files (*.txt)|*.txt|All files (*.*)|*.*|",
-    )
-    .encode_utf16()
-    .map(|unit| if unit == u16::from(b'|') { 0 } else { unit })
-    .chain(Some(0))
-    .collect();
-    let extension = wide("txt");
+    let filter: Vec<u16> = filter
+        .encode_utf16()
+        .map(|unit| if unit == u16::from(b'|') { 0 } else { unit })
+        .chain(Some(0))
+        .collect();
+    let extension = wide(extension);
     let mut dialog: OPENFILENAMEW = zeroed();
     dialog.lStructSize = size_of::<OPENFILENAMEW>() as u32;
     dialog.hwndOwner = owner;
@@ -5562,12 +5614,17 @@ unsafe fn refresh(ui: &mut MainUi, force_rows: bool) {
         }
         _ => None,
     };
-    if launch.is_some() {
-        // A browser handoff opens only its picker. The main window keeps its state;
-        // a minimized owner would hide the picker it owns, so it goes to the tray
+    let page_links = if ui.exiting {
+        None
+    } else {
+        ui.app.take_page_links()
+    };
+    if launch.is_some() || page_links.is_some() {
+        // A browser handoff opens only its own window. The main window keeps its state;
+        // a minimized owner would hide the window it owns, so it goes to the tray
         // instead of coming forward.
         // Without a tray icon a hidden window could not be brought back, so it
-        // stays on the taskbar and the picker gets its own taskbar button instead.
+        // stays on the taskbar and the other window gets its own taskbar button instead.
         if IsIconic(ui.hwnd) != 0 && ui.tray_added {
             ShowWindow(ui.hwnd, SW_HIDE);
         }
@@ -5578,6 +5635,14 @@ unsafe fn refresh(ui: &mut MainUi, force_rows: bool) {
     }
     if !ui.exiting {
         open_handed_over_job_views(ui.hwnd, &ui.app);
+        // As for the picker: a minimized owner would hide the window it owns.
+        if ui.tray_added && IsIconic(ui.hwnd) != 0 && ui.app.browser_ask().is_some() {
+            ShowWindow(ui.hwnd, SW_HIDE);
+        }
+        open_browser_ask(ui.hwnd, &ui.app);
+    }
+    if let Some((page, origin)) = page_links {
+        show_page_links(ui.hwnd, ui.app.clone(), page, origin);
     }
     let seen_messages = ui.seen_messages;
     for item in snapshot.messages.iter().filter(|m| m.id > seen_messages) {
@@ -5605,10 +5670,7 @@ unsafe fn refresh(ui: &mut MainUi, force_rows: bool) {
         show_countdown(ui.hwnd, &ui.app);
     }
     if snapshot.settings.color_mode() != ui.snapshot.settings.color_mode() {
-        apply_dark_mode(ui.hwnd, settings_dark(&snapshot.settings));
-        if modern() {
-            refresh_main_surfaces(ui);
-        }
+        apply_main_scheme(ui, settings_dark(&snapshot.settings));
     }
     if link_on_watching_turned_on(
         &ui.snapshot.settings,
@@ -6086,6 +6148,14 @@ fn startable(job: &Job) -> bool {
 fn renamable(job: &Job) -> bool {
     job.state == JobState::Completed && job.remove_requested.is_none()
 }
+/// Whether the folder of `job` can change: it neither runs nor is complete, and no browser keeps
+/// parts of it.
+fn movable(job: &Job) -> bool {
+    job.remove_requested.is_none()
+        && !job.browser_transfer_authorized
+        && !job.state.is_active()
+        && job.state != JobState::Completed
+}
 fn can_pause_or_resume(job: &Job) -> bool {
     job.remove_requested.is_none()
         && job.state != JobState::Completed
@@ -6183,8 +6253,9 @@ unsafe fn update_details(ui: &MainUi) {
             ID_FINISH_RECORDING,
             jobs.iter().any(|job| recording_live(job)),
         ),
+        (ID_CHANGE_FOLDER, jobs.iter().any(|job| movable(job))),
     ] {
-        // Job log and source refresh only exist in the menu.
+        // Job log, source refresh and change folder only exist in the menu.
         let control = GetDlgItem(ui.hwnd, id);
         if !control.is_null() {
             // A disabled button would keep the keyboard and answer to no key.
@@ -6415,15 +6486,11 @@ unsafe fn pause_resume_selected(ui: &MainUi) {
     }
     ui.commands.send(batch);
 }
-unsafe fn remove_selected(ui: &MainUi) {
-    let snapshot = ui.app.snapshot();
-    let mut targets = selected_in(ui, &snapshot);
-    targets.retain(|job| job.remove_requested.is_none());
-    let Some(first) = targets.first() else {
-        return;
-    };
-    let (body, title) = if targets.len() == 1 {
-        let name = first.name.as_str();
+/// What the user is asked before `targets` are removed from the queue, and the title of the
+/// question. The work files of an unfinished job go with it whatever the answer is.
+fn removal_question(targets: &[&Job]) -> (String, &'static str) {
+    let (mut body, title) = if let [job] = targets {
+        let name = job.name.as_str();
         (
             crate::i18n::ui_format!("\"{name}\" kuyruktan kaldırılsın mı?\n\nEvet: indirilen/parça dosyasını da sil\nHayır: dosyayı diskte bırak\nİptal: işlem yapma", "Remove \"{name}\" from the queue?\n\nYes: also delete the downloaded/partial file\nNo: keep the file on disk\nCancel: do nothing", name = name),
             crate::i18n::ui("İndirmeyi kaldır", "Remove download"),
@@ -6434,6 +6501,23 @@ unsafe fn remove_selected(ui: &MainUi) {
             crate::i18n::ui("İndirmeleri kaldır", "Remove downloads"),
         )
     };
+    if targets.iter().any(|job| job.state != JobState::Completed) {
+        body.push_str("\n\n");
+        body.push_str(crate::i18n::ui(
+            "Bitmemiş indirmeler ve kayıtlar her iki durumda da silinir. Bir kaydı saklamak için önce onu bitirin.",
+            "Unfinished downloads and recordings are deleted in either case. To keep a recording, finish it first.",
+        ));
+    }
+    (body, title)
+}
+unsafe fn remove_selected(ui: &MainUi) {
+    let snapshot = ui.app.snapshot();
+    let mut targets = selected_in(ui, &snapshot);
+    targets.retain(|job| job.remove_requested.is_none());
+    if targets.is_empty() {
+        return;
+    }
+    let (body, title) = removal_question(&targets);
     let answer = message(
         ui.hwnd,
         &body,
@@ -6524,10 +6608,21 @@ struct PopupSearch {
 
 unsafe extern "system" fn popup_search(hwnd: HWND, lparam: LPARAM) -> BOOL {
     let search = &mut *(lparam as *mut PopupSearch);
-    if IsWindowVisible(hwnd) != 0 && GetWindow(hwnd, GW_OWNER) == search.owner {
+    if GetWindow(hwnd, GW_OWNER) == search.owner {
         search.found.push(hwnd);
     }
     1
+}
+
+/// Every window owned by `owner`, topmost first, also one that Windows hid when the owner was
+/// minimized.
+unsafe fn owned_windows(owner: HWND) -> Vec<HWND> {
+    let mut search = PopupSearch {
+        owner,
+        found: Vec::new(),
+    };
+    EnumWindows(Some(popup_search), &mut search as *mut _ as LPARAM);
+    search.found
 }
 
 /// Every visible dialog owned by `owner`, topmost first (EnumWindows walks the
@@ -6536,12 +6631,9 @@ unsafe extern "system" fn popup_search(hwnd: HWND, lparam: LPARAM) -> BOOL {
 /// with the owner itself once the owner is enabled again (a nested dialog
 /// re-enables it), which hid a dialog that was still open.
 unsafe fn owned_dialogs(owner: HWND) -> Vec<HWND> {
-    let mut search = PopupSearch {
-        owner,
-        found: Vec::new(),
-    };
-    EnumWindows(Some(popup_search), &mut search as *mut _ as LPARAM);
-    search.found
+    let mut found = owned_windows(owner);
+    found.retain(|&hwnd| IsWindowVisible(hwnd) != 0);
+    found
 }
 
 /// Closes the main window's topmost dialog through WM_CLOSE, so its own teardown
@@ -6725,9 +6817,10 @@ unsafe fn show_selected_job_log(ui: &MainUi) {
 }
 
 /// Glyphs of the job menu's commands (Segoe Fluent Icons): OpenFile,
-/// FolderOpen, LightningBolt, Stop, Refresh, Copy, Download, Rename, Up,
-/// Down, Document, Error, Delete. Pause and resume take Pause or Play.
-const JOB_MENU_GLYPHS: [(i32, u16); 13] = [
+/// FolderOpen, LightningBolt, Stop, Refresh, Copy, Download, Rename,
+/// MoveToFolder, Up, Down, Document, Error, Delete. Pause and resume take
+/// Pause or Play.
+const JOB_MENU_GLYPHS: [(i32, u16); 14] = [
     (ID_OPEN_FILE, 0xe8e5),
     (ID_OPEN_FOLDER, 0xe838),
     (ID_START_NOW, 0xe945),
@@ -6736,6 +6829,7 @@ const JOB_MENU_GLYPHS: [(i32, u16); 13] = [
     (ID_REDOWNLOAD, 0xe896),
     (ID_COPY_URL, 0xe8c8),
     (ID_RENAME, 0xe8ac),
+    (ID_CHANGE_FOLDER, 0xe8de),
     (ID_MOVE_TOP, 0xe74a),
     (ID_MOVE_BOTTOM, 0xe74b),
     (ID_JOB_LOG, 0xe8a5),
@@ -6962,6 +7056,13 @@ unsafe fn classic_job_menu(ui: &MainUi, menu: HMENU, jobs: &[&Job]) -> Option<St
                 ),
             );
         }
+        if movable(job) {
+            append(
+                menu,
+                ID_CHANGE_FOLDER,
+                crate::i18n::ui("Klasörü değiştir...", "Change folder..."),
+            );
+        }
         if !job.state.is_terminal() && job.remove_requested.is_none() {
             AppendMenuW(
                 menu,
@@ -7087,6 +7188,17 @@ unsafe fn classic_job_menu(ui: &MainUi, menu: HMENU, jobs: &[&Job]) -> Option<St
                 crate::i18n::ui("Adresleri kopyala", "Copy addresses")
             ),
         );
+        let moving = jobs.iter().filter(|job| movable(job)).count();
+        if moving > 0 {
+            append(
+                menu,
+                ID_CHANGE_FOLDER,
+                &format!(
+                    "{} ({moving})",
+                    crate::i18n::ui("Klasörü değiştir...", "Change folder...")
+                ),
+            );
+        }
         let starting = jobs.iter().filter(|job| startable(job)).count();
         if starting > 0 {
             append(
@@ -7229,6 +7341,13 @@ unsafe fn modern_job_menu(
                 ),
             );
         }
+        if movable(job) {
+            append(
+                menu,
+                ID_CHANGE_FOLDER,
+                crate::i18n::ui("Klasörü değiştir...", "Change folder..."),
+            );
+        }
         separate(menu);
         append(
             menu,
@@ -7339,6 +7458,17 @@ unsafe fn modern_job_menu(
                 crate::i18n::ui("Adresleri kopyala", "Copy addresses")
             ),
         );
+        let moving = jobs.iter().filter(|job| movable(job)).count();
+        if moving > 0 {
+            append(
+                menu,
+                ID_CHANGE_FOLDER,
+                &format!(
+                    "{} ({moving})",
+                    crate::i18n::ui("Klasörü değiştir...", "Change folder...")
+                ),
+            );
+        }
         separate(menu);
         append(
             menu,
@@ -7849,6 +7979,7 @@ const S_PER_HOST: i32 = 2105;
 const S_SPEED: i32 = 2106;
 const S_RETRY: i32 = 2107;
 const S_MEDIA_FRAGMENTS: i32 = 2108;
+const S_EMBED_TAGS: i32 = 2109;
 const S_CLIPBOARD: i32 = 2110;
 const S_TRAY: i32 = 2111;
 const S_STARTUP: i32 = 2112;
@@ -7888,6 +8019,13 @@ const S_THEME: i32 = 2142;
 /// The entries of the colour mode box on the Genel page, in the order it lists them.
 const COLOR_MODES: [ColorMode; 3] = [ColorMode::Light, ColorMode::Dark, ColorMode::System];
 const S_BAR: i32 = 2143;
+const S_ASK: i32 = 2180;
+const S_FILE_PROGRAM: i32 = 2181;
+const S_FILE_PROGRAM_BROWSE: i32 = 2182;
+const S_FILE_ARGUMENTS: i32 = 2183;
+const S_TAKEOVER_TYPES: i32 = 2144;
+const S_TAKEOVER_DEFAULT: i32 = 2145;
+const S_TAKEOVER_SITES: i32 = 2146;
 const SP_EDIT: i32 = 2701;
 const RN_EDIT: i32 = 2703;
 const RN_OK: i32 = 2704;
@@ -7925,6 +8063,7 @@ const M_REMEMBER: i32 = 2314;
 const M_PLAYLIST_ITEMS: i32 = 2315;
 const M_THUMBNAIL: i32 = 2316;
 const M_FROM_START: i32 = 2317;
+const M_EMBED_TAGS: i32 = 2318;
 /// A background thumbnail load hands its bitmap to the picker (lparam = HBITMAP).
 pub(super) const WM_THUMBNAIL: u32 = WM_APP + 40;
 
@@ -7967,6 +8106,10 @@ struct AddFields {
     initial: String,
     analyze_first: bool,
     advanced: bool,
+    /// The browser hand-over this window asks about: its address and its type are fixed.
+    asked: Option<Box<AddRequest>>,
+    /// The folder the window opened with. Left as it is, it is no choice of the user.
+    offered_dir: String,
 }
 struct WizardFields {
     modes: UsageModes,
@@ -8030,15 +8173,25 @@ struct SettingsFields {
     speed_start: HWND,
     speed_end: HWND,
     speed_kib: HWND,
+    embed_tags: HWND,
     keep_awake: HWND,
     sound: HWND,
     takeover: HWND,
+    ask: HWND,
+    takeover_types: HWND,
+    takeover_types_label: HWND,
+    takeover_sites: HWND,
+    takeover_sites_label: HWND,
     completion_card: HWND,
     metered: HWND,
     battery_saver: HWND,
     hotkey: HWND,
     double_click: HWND,
     history: HWND,
+    file_program_label: HWND,
+    file_program: HWND,
+    file_arguments_label: HWND,
+    file_arguments: HWND,
 }
 struct ToolsFields {
     status: HWND,
@@ -8069,6 +8222,7 @@ struct RuleFields {
     list: HWND,
     ids: Vec<String>,
     host: HWND,
+    extensions: HWND,
     dir: HWND,
     subdomains: HWND,
     file: HWND,
@@ -8141,6 +8295,7 @@ struct MediaFields {
     external_default: HWND,
     external_list: HWND,
     full_verification: HWND,
+    embed_tags: HWND,
     playlist: HWND,
     /// Pending source-retry jobs this handoff can rebind, in combo order.
     renew_job: HWND,
@@ -8312,6 +8467,7 @@ enum DialogKind {
     Queues(QueueFields),
     Rules(RuleFields),
     Crawler(CrawlerFields),
+    PageLinks(Box<PageLinksFields>),
     Synchronization(SyncFields),
     Events(EventFields),
     JobLog(JobLogFields),
@@ -8896,12 +9052,14 @@ unsafe fn center_window(hwnd: HWND, owner: HWND) {
     } else {
         own_main_window()
     };
-    let mut or: RECT = zeroed();
-    let anchored = !anchor.is_null() && GetWindowRect(anchor, &mut or) != 0;
     let monitor = MonitorFromWindow(
-        if anchored { anchor } else { hwnd },
+        if anchor.is_null() { hwnd } else { anchor },
         MONITOR_DEFAULTTONEAREST,
     );
+    // The rectangle of a minimized window lies outside every monitor.
+    let mut or: RECT = zeroed();
+    let anchored =
+        !anchor.is_null() && IsIconic(anchor) == 0 && GetWindowRect(anchor, &mut or) != 0;
     let mut info: MONITORINFO = zeroed();
     info.cbSize = size_of::<MONITORINFO>() as u32;
     GetMonitorInfoW(monitor, &mut info);
@@ -9008,20 +9166,64 @@ unsafe fn show_add_dialog(owner: HWND, app: App, initial: String, analyze_first:
         crate::i18n::ui("Yeni indirme", "New download"),
         620,
         add_window_height(false),
-        DialogKind::Add(AddFields {
-            urls: null_mut(),
-            dir: null_mut(),
-            filename: null_mut(),
-            kind: null_mut(),
-            kind_values: Vec::new(),
-            connections: null_mut(),
-            checksum: null_mut(),
-            schedule: null_mut(),
-            initial,
-            analyze_first,
-            advanced: false,
-        }),
+        add_fields(initial, analyze_first, None),
     );
+}
+fn add_fields(initial: String, analyze_first: bool, asked: Option<Box<AddRequest>>) -> DialogKind {
+    DialogKind::Add(AddFields {
+        urls: null_mut(),
+        dir: null_mut(),
+        filename: null_mut(),
+        kind: null_mut(),
+        kind_values: Vec::new(),
+        connections: null_mut(),
+        checksum: null_mut(),
+        schedule: null_mut(),
+        initial,
+        analyze_first,
+        advanced: false,
+        asked,
+        offered_dir: String::new(),
+    })
+}
+
+/// Opens New download for the oldest browser hand-over that waits for the user, one window after
+/// the other.
+unsafe fn open_browser_ask(owner: HWND, app: &App) {
+    let Some((request, origin)) = app.browser_ask() else {
+        return;
+    };
+    let asking = owned_windows(owner).into_iter().find(|&hwnd| {
+        let state = dialog_state(hwnd);
+        !state.is_null() && matches!(&(*state).kind, DialogKind::Add(f) if f.asked.is_some())
+    });
+    if let Some(asking) = asking {
+        // Minimizing the owner hides the window with it. It comes back on its own and with a
+        // taskbar button, as one that opens then.
+        if IsWindowVisible(asking) == 0 {
+            let style = GetWindowLongPtrW(asking, GWL_EXSTYLE);
+            SetWindowLongPtrW(asking, GWL_EXSTYLE, style | WS_EX_APPWINDOW as isize);
+            ShowWindow(asking, SW_SHOWNA);
+        }
+        return;
+    }
+    let request_id = request.request_id.clone();
+    let window = show_modeless(
+        owner,
+        app.clone(),
+        DialogRequest {
+            title: crate::i18n::ui("Yeni indirme", "New download"),
+            width: 620,
+            height: add_window_height(false),
+            kind: add_fields(request.url.clone(), false, Some(Box::new(request))),
+            origin,
+            launch: None,
+            modeless: true,
+        },
+    );
+    if window.is_null() {
+        app.end_browser_ask(request_id.as_deref());
+    }
 }
 /// Logical content height of the settings dialog for one surface depth: the
 /// rows that depth shows plus the shared button and error rows above the
@@ -9030,7 +9232,7 @@ unsafe fn show_add_dialog(owner: HWND, app: App, initial: String, analyze_first:
 /// toggles a row each and is as tall as the advanced one.
 fn settings_logical_height(modern: bool, simple: bool) -> i32 {
     match (modern, simple) {
-        (true, _) => 624,
+        (true, _) => 632,
         (false, true) => 398,
         (false, false) => 424,
     }
@@ -9128,15 +9330,25 @@ fn settings_fields(value: Settings) -> SettingsFields {
         speed_start: null_mut(),
         speed_end: null_mut(),
         speed_kib: null_mut(),
+        embed_tags: null_mut(),
         keep_awake: null_mut(),
         sound: null_mut(),
         takeover: null_mut(),
+        ask: null_mut(),
+        takeover_types: null_mut(),
+        takeover_types_label: null_mut(),
+        takeover_sites: null_mut(),
+        takeover_sites_label: null_mut(),
         completion_card: null_mut(),
         metered: null_mut(),
         battery_saver: null_mut(),
         hotkey: null_mut(),
         double_click: null_mut(),
         history: null_mut(),
+        file_program_label: null_mut(),
+        file_program: null_mut(),
+        file_arguments_label: null_mut(),
+        file_arguments: null_mut(),
     }
 }
 /// Logical content height of Classic's one-field dialogs: the label and the
@@ -9201,7 +9413,7 @@ pub(super) unsafe fn open_job_view(owner: HWND, app: App, ids: Vec<String>) {
     if ids.is_empty() {
         return;
     }
-    let open = owned_dialogs(owner).into_iter().find(|&hwnd| {
+    let open = owned_windows(owner).into_iter().find(|&hwnd| {
         let state = dialog_state(hwnd);
         !state.is_null() && matches!(&(*state).kind, DialogKind::Progress(f) if f.ids == ids)
     });
@@ -9335,6 +9547,7 @@ unsafe fn show_rule_editor(owner: HWND, app: App) {
             list: null_mut(),
             ids: Vec::new(),
             host: null_mut(),
+            extensions: null_mut(),
             dir: null_mut(),
             subdomains: null_mut(),
             file: null_mut(),
@@ -9475,6 +9688,7 @@ unsafe fn show_media_picker(
     if base.max_height.is_none() {
         base.max_height = settings.last_video_height;
     }
+    base.embed_tags = base.embed_tags.or(Some(settings.embed_tags));
     if base.request_id.is_none() {
         base.request_id = Some(uuid::Uuid::new_v4().to_string());
     }
@@ -9506,6 +9720,7 @@ unsafe fn show_media_picker(
                 external_default: null_mut(),
                 external_list: null_mut(),
                 full_verification: null_mut(),
+                embed_tags: null_mut(),
                 playlist: null_mut(),
                 renew_job: null_mut(),
                 renew_restart: null_mut(),
@@ -9737,6 +9952,11 @@ unsafe extern "system" fn dialog_proc(
                 dlg.tab.set(selected);
                 show_dialog_page(dlg);
             }
+            if header.code == LVN_ITEMCHANGED {
+                if let DialogKind::PageLinks(f) = &dlg.kind {
+                    link_row_changed(f, &*(lparam as *const NMLISTVIEW));
+                }
+            }
             0
         }
         WM_VSCROLL => {
@@ -9778,9 +9998,7 @@ unsafe extern "system" fn dialog_proc(
             0
         }
         WM_SETTINGCHANGE => {
-            // The scroll bar shows only in the light scheme, so a new scheme lays the page out
-            // again.
-            refresh_apps_use_light_theme();
+            read_windows_colours();
             apply_dialog_scheme(dlg, settings_dark(&dlg.app.snapshot().settings));
             0
         }
@@ -9833,7 +10051,17 @@ unsafe extern "system" fn dialog_proc(
             0
         }
         WM_DESTROY => {
-            dlg.adding = None;
+            let adding = dlg.adding.take().and_then(Adding::stop);
+            if let DialogKind::Add(AddFields {
+                asked: Some(asked), ..
+            }) = &dlg.kind
+            {
+                let request_id = asked.request_id.as_deref();
+                match adding {
+                    Some(adding) => dlg.app.end_browser_ask_after(request_id, adding),
+                    None => dlg.app.end_browser_ask(request_id),
+                }
+            }
             if let DialogKind::Crawler(CrawlerFields {
                 pending: Some((scan, _)),
                 ..
@@ -9900,13 +10128,12 @@ unsafe fn paint_again(hwnd: HWND) {
     );
 }
 
-/// The layout goes by the settings and comes first, so the one repaint in the new colours is the
-/// last.
 unsafe fn apply_dialog_scheme(dlg: &DialogUi, dark: bool) {
-    if dark != scheme_dark(dlg.hwnd) {
+    apply_scheme(dlg.hwnd, dark, || {
+        colour_link_list(dlg);
+        // The scroll bar shows only in the light scheme and takes room from the page.
         layout_dialog(dlg);
-    }
-    apply_dark_mode(dlg.hwnd, dark);
+    });
 }
 
 /// Fluent's field labels carry no colon, so Modern drops a trailing one.
@@ -10144,8 +10371,7 @@ unsafe fn create_dialog_controls(dlg: &mut DialogUi) {
     } else if matches!(dlg.kind, DialogKind::Wizard(_)) {
         fit_first_label(dlg);
     }
-    apply_dark_mode(dlg.hwnd, settings_dark(&dlg.app.snapshot().settings));
-    layout_dialog(dlg);
+    apply_dialog_scheme(dlg, settings_dark(&dlg.app.snapshot().settings));
     if let DialogKind::Rename(f) = &dlg.kind {
         // Selected once the field has its width: an edit control scrolls the
         // caret into view, and in the 10 px field the controls are created with
@@ -10358,9 +10584,34 @@ unsafe fn refresh_rule_list(f: &mut RuleFields, rules: &[FolderRule]) {
     f.ids = rules.iter().map(|r| r.id.clone()).collect();
     SendMessageW(f.list, LB_RESETCONTENT, 0, 0);
     for rule in rules {
-        let value = wide(&format!("{} → {}", rule.host, rule.destination.display()));
+        let value = wide(&format!(
+            "{} → {}",
+            rule_title(rule),
+            rule.destination.display()
+        ));
         SendMessageW(f.list, LB_ADDSTRING, 0, value.as_ptr() as isize);
     }
+}
+/// What a folder rule takes: its host, its file types, or else its download types.
+fn rule_title(rule: &FolderRule) -> String {
+    let title = [rule.host.clone(), rule.extensions.join(", ")]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ");
+    if !title.is_empty() {
+        return title;
+    }
+    [
+        (DownloadKind::File, crate::i18n::ui("Dosya", "File")),
+        (DownloadKind::Video, crate::i18n::ui("Video", "Video")),
+        (DownloadKind::Audio, crate::i18n::ui("Ses", "Audio")),
+    ]
+    .into_iter()
+    .filter(|(kind, _)| rule.kinds.contains(kind))
+    .map(|(_, label)| label)
+    .collect::<Vec<_>>()
+    .join(", ")
 }
 unsafe fn refresh_sync_list(f: &mut SyncFields, policies: &[SyncPolicy]) {
     f.ids = policies.iter().map(|p| p.id.clone()).collect();
@@ -10683,10 +10934,11 @@ unsafe fn dialog_own_text(dlg: &DialogUi) -> OwnText {
                 .extend(text(f.urls).lines().map(|line| line.trim().to_owned()));
             own.strings.extend([typed(f.dir), typed(f.filename)]);
         }
-        DialogKind::Settings(f) => own.strings.push(typed(f.dir)),
+        DialogKind::Settings(f) => own.strings.extend([typed(f.dir), typed(f.file_program)]),
         DialogKind::Rules(f) => own.strings.push(typed(f.dir)),
         DialogKind::Synchronization(f) => own.strings.extend([typed(f.url), typed(f.dir)]),
         DialogKind::Crawler(f) => own.strings.push(typed(f.url)),
+        DialogKind::PageLinks(f) => own.strings.push(typed(f.dir)),
         DialogKind::Media(f) => {
             own.strings.extend([f.base.url.clone(), typed(f.name)]);
             own.strings
@@ -10753,7 +11005,7 @@ fn add_opens_picker(requests: &[AddRequest]) -> bool {
 /// Modern's label for New download's OK: the verb of what OK does once the
 /// other fields pass their checks. Only the links and the type decide it.
 unsafe fn add_ok_label(f: &AddFields) -> &'static str {
-    if add_links_open_picker(&text(f.urls), add_kind(f)) {
+    if f.asked.is_none() && add_links_open_picker(&text(f.urls), add_kind(f)) {
         crate::i18n::ui("Devam", "Continue")
     } else {
         crate::i18n::ui("İndir", "Download")
@@ -10819,11 +11071,26 @@ fn add_urls(raw: &str) -> std::result::Result<Vec<String>, String> {
     }
     Ok(urls)
 }
+/// The folder the user put into the field `dir`. `None` while it is the one the window offered and
+/// nobody touched it: the folder rules decide then.
+unsafe fn chosen_folder(dir: HWND, offered: &str) -> Option<PathBuf> {
+    let touched = SendMessageW(dir, EM_GETMODIFY, 0, 0) != 0;
+    let folder = text(dir).trim().to_owned();
+    (!folder.is_empty() && (touched || folder != offered)).then(|| PathBuf::from(folder))
+}
+/// Puts the folder the user picked into the field `dir`, where it counts as typed.
+unsafe fn put_folder(dir: HWND, folder: &Path) {
+    set_text(dir, &folder.to_string_lossy());
+    SendMessageW(dir, EM_SETMODIFY, 1, 0);
+}
 unsafe fn collect_add(
     f: &AddFields,
     single_required: bool,
 ) -> std::result::Result<Vec<AddRequest>, (String, HWND)> {
-    let urls = add_urls(&text(f.urls)).map_err(|error| (error, f.urls))?;
+    let urls = match &f.asked {
+        Some(asked) => vec![asked.url.clone()],
+        None => add_urls(&text(f.urls)).map_err(|error| (error, f.urls))?,
+    };
     if single_required && urls.len() != 1 {
         return Err((
             crate::i18n::ui(
@@ -10909,18 +11176,19 @@ unsafe fn collect_add(
         )
     };
     let kind = add_kind(f);
-    let dir = text(f.dir).trim().to_string();
+    let directory = chosen_folder(f.dir, &f.offered_dir);
+    let base = f.asked.as_deref().cloned().unwrap_or_default();
     Ok(urls
         .into_iter()
         .map(|url| AddRequest {
             url,
             kind,
             filename: (!filename.is_empty()).then(|| filename.clone()),
-            directory: (!dir.is_empty()).then(|| PathBuf::from(&dir)),
+            directory: directory.clone(),
             connections: conn,
             checksum: (!checksum.is_empty()).then(|| checksum.clone()),
             start_at,
-            ..Default::default()
+            ..base.clone()
         })
         .collect())
 }

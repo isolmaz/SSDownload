@@ -13,6 +13,8 @@ const MEDIA_NAME_EXTENSIONS: &[&str] = &[
 /// profile's private cookie-jar folder so the start-up sweep removes what a hard kill left.
 pub(super) const INFO_LEASE_PREFIX: &str = "ssdownload-source-info-";
 pub(super) const PINNED_LEASE_PREFIX: &str = "ssdownload-pinned-source-";
+/// The folder of a workspace that holds the files of a job with several until it is published.
+pub(super) const READY_DIR: &str = "ready";
 
 pub(super) fn without_media_extension(output: &Path) -> PathBuf {
     let known = output
@@ -133,43 +135,53 @@ impl OutputPlan {
     pub(super) fn publish(
         &self,
         output: &Path,
-        playlist: bool,
+        folder: bool,
         completed: &HashSet<PathBuf>,
+        names: &BTreeMap<PathBuf, String>,
         last: Option<&Path>,
     ) -> Result<PathBuf> {
         verify_workspace(&self.workspace, &self.owner)?;
-        let final_path = if playlist {
-            if completed.is_empty() {
+        let final_path = if folder {
+            if completed.is_empty() && !self.has_ready_files() {
                 bail!(crate::i18n::ui(
                     "Tamamlanan playlist dosyası bulunamadı",
                     "The completed playlist file was not found"
                 ));
             }
-            let ready = self.workspace.join("ready");
+            let ready = self.workspace.join(READY_DIR);
             fs::create_dir_all(&ready)?;
             for path in completed {
+                let given = names.get(path);
                 let path = self.checked_output(path)?;
                 let name = path.file_name().context(crate::i18n::ui(
                     "Dosya adı eksik",
                     "The file name is missing",
                 ))?;
-                let target = ready.join(crate::engine::safe_filename(
-                    &name.to_string_lossy(),
-                    "item",
-                ));
+                let name = given
+                    .cloned()
+                    .unwrap_or_else(|| name.to_string_lossy().into());
+                let mut target = ready.join(crate::engine::safe_filename(&name, "item"));
+                if given.is_some() && target.exists() {
+                    // The parts were counted anew after a publication that was cut off, so the file
+                    // that is there can be another one.
+                    let mut free = (1..).map(|index| crate::output::numbered(&target, index));
+                    target = free.find(|free| !free.exists()).unwrap_or(target);
+                }
                 if !target.exists() {
                     fs::rename(&path, &target)?;
                 }
             }
             crate::output::publish(&ready, &without_media_extension(output))?
         } else {
-            let path = self.checked_output(last.context(crate::i18n::ui(
+            let last = last.context(crate::i18n::ui(
                 "Tamamlanan medya dosyası bulunamadı",
                 "The completed media file was not found",
-            ))?)?;
+            ))?;
+            let path = self.checked_output(last)?;
+            let named = names.get(last).map_or(path.as_path(), Path::new);
             let target = with_media_extension(
                 output,
-                path.extension().context(crate::i18n::ui(
+                named.extension().context(crate::i18n::ui(
                     "Medya dosya türü eksik",
                     "The media file type is missing",
                 ))?,
@@ -180,6 +192,11 @@ impl OutputPlan {
         // A cleanup failure must not turn an already published video into a duplicate retry.
         let _ = remove_workspace(&self.workspace, &self.owner);
         Ok(final_path)
+    }
+
+    /// Whether a publication that was cut off, or `keep_unexplained_parts`, has left finished files.
+    pub(super) fn has_ready_files(&self) -> bool {
+        file_names(&self.workspace.join(READY_DIR)).is_ok_and(|names| !names.is_empty())
     }
 
     pub(super) fn install_pinned_source(&self, source: &PinnedMediaSource) -> Result<()> {

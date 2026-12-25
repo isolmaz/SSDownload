@@ -31,6 +31,17 @@ for (const [label, download] of [
   assert.deepEqual([h.adds(), h.downloads.calls], [[], []]);
 });
 
+test("a download the user paused while the desktop was asked what it takes stays the browser's", async () => {
+  const h = await openBrowser();
+  await h.advance(120000);
+  Object.defineProperty(h.desktop, "capabilities", { get() { for (const { id } of h.downloads.list()) h.downloads.change(id, { paused: true, canResume: true }); return {}; } });
+  h.desktop.add = refuse;
+  await h.downloads.start({ url: "https://files.example/film.mkv" });
+  assert.deepEqual(h.adds(), []);
+  assert.deepEqual(h.downloads.calls, []);
+  assert.deepEqual(states(h), [["https://files.example/film.mkv", "in_progress", true]]);
+});
+
 test("a taken-over download names the address it was redirected from beside the final one", async () => {
   const h = await openBrowser();
   await h.downloads.start({ url: "https://files.example/get?id=7", finalUrl: "https://cdn.example/clip.mkv?sig=a" });
@@ -39,6 +50,84 @@ test("a taken-over download names the address it was redirected from beside the 
     ["https://cdn.example/clip.mkv?sig=a", "https://files.example/get?id=7"],
     ["https://cdn.example/other.mkv", undefined]
   ]);
+});
+
+// ---- the desktop's lists
+
+const taken = async (h, download) => {
+  const before = h.adds().length;
+  await h.downloads.start(download);
+  return h.adds().length > before;
+};
+async function openWith(capabilities, options) {
+  const h = await openBrowser({ ...options, running: false });
+  Object.assign(h.desktop, { running: true, capabilities });
+  await h.advance(6000);
+  await h.focusWindow(1);
+  return h;
+}
+
+test("the desktop's file types decide by the name, the address and the media type", async () => {
+  const h = await openWith({ takeover_extensions: ["ts", "zip", "mkv"] });
+  for (const [download, expected] of [
+    [{ url: "https://files.example/clip.ts" }, true],
+    [{ url: "https://files.example/get", filename: "C:\\Users\\me\\Downloads\\CLIP.TS" }, true],
+    [{ url: "https://files.example/manual.pdf" }, false],
+    [{ url: "https://files.example/get?id=1", mime: "application/zip" }, true],
+    [{ url: "https://files.example/get?id=2", mime: "application/pdf" }, false],
+    [{ url: "https://files.example/get?id=3", mime: "video/x-matroska" }, true],
+    [{ url: "https://files.example/get?id=4", mime: "video/mp4" }, false],
+    // The type names no file type, and the list leaves videos out.
+    [{ url: "https://files.example/get?id=5", mime: "video/3gpp" }, false]
+  ]) assert.equal(await taken(h, download), expected, JSON.stringify(download));
+});
+
+test("a media type that names no single file type counts while the list has every type of its kind", async () => {
+  const h = await openBrowser();
+  assert.equal(await taken(h, { url: "https://files.example/get?id=1", mime: "video/3gpp" }), true);
+  assert.equal(await taken(h, { url: "https://files.example/get?id=2", mime: "audio/amr" }), true);
+  assert.equal(await taken(h, { url: "https://files.example/get?id=3", mime: "audio/x-mpegurl" }), false);
+});
+
+test("the downloads of a listed site and its subdomains stay in the browser", async () => {
+  const h = await openWith({ takeover_excluded_hosts: ["bank.example", "xn--bcher-kva.example", "::1"] });
+  for (const [download, expected] of [
+    [{ url: "https://bank.example/statement.pdf" }, false],
+    [{ url: "https://files.bank.example/statement.pdf" }, false],
+    [{ url: "https://cdn.example/statement.pdf", referrer: "https://www.bank.example/account" }, false],
+    [{ url: "https://bank.example/get?id=1", finalUrl: "https://cdn.example/statement.pdf" }, false],
+    [{ url: "https://bücher.example/book.epub" }, false],
+    [{ url: "http://[::1]/book.epub" }, false],
+    [{ url: "https://notbank.example/statement.pdf" }, true],
+    [{ url: "https://cdn.example/statement.pdf", referrer: "https://site.example/bank.example" }, true]
+  ]) assert.equal(await taken(h, download), expected, JSON.stringify(download));
+  assert.equal(h.downloads.calls.some(([method]) => method === "resume"), false, "a download that stays is not touched");
+});
+
+test("a new worker knows the desktop's lists before the desktop answers", async () => {
+  const h = await openWith({ takeover_extensions: ["ts"], takeover_excluded_hosts: ["bank.example"] });
+  h.desktop.running = false;
+  await h.restart();
+  await h.settle();
+  const asked = () => h.calls("capabilities").length;
+  for (const [url, asks] of [["https://files.example/manual.pdf", false], ["https://bank.example/clip.ts", false], ["https://files.example/clip.ts", true]]) {
+    await h.advance(6000);
+    const before = asked();
+    await h.downloads.start({ url });
+    assert.equal(asked() > before, asks, url);
+  }
+});
+
+test("lists that changed in the desktop, or are gone with an older one, replace the kept ones", async () => {
+  const h = await openWith({ takeover_extensions: ["ts", "pdf"] });
+  h.desktop.capabilities = { takeover_extensions: ["ts"] };
+  await h.advance(61000);
+  assert.equal(await taken(h, { url: "https://files.example/manual.pdf" }), false);
+  h.desktop.capabilities = {};
+  await h.advance(61000);
+  await h.focusWindow(1);
+  assert.equal(await taken(h, { url: "https://files.example/manual.pdf" }), true);
+  assert.equal(await taken(h, { url: "https://files.example/clip.ts" }), false);
 });
 
 test("a file that answers a form stays in the browser, also behind a redirect", async () => {
@@ -51,6 +140,109 @@ test("a file that answers a form stays in the browser, also behind a redirect", 
   await h.downloads.start({ url: "https://site.example/export", finalUrl: "https://site.example/files/result.xlsx", mime: xlsx });
   assert.deepEqual(h.adds(), []);
   assert.deepEqual(h.downloads.calls, [], "the browser's downloads are not touched");
+});
+
+// ---- a worker that stops before the desktop has answered
+
+const FILM = { url: "https://files.example/film.mkv", filename: "C:\\Users\\me\\Downloads\\film.mkv", bytesReceived: 4096 };
+// The desktop is still starting, say, when the browser ends the worker that asked it.
+async function stoppedWhileAsking(options) {
+  const h = await openBrowser(options);
+  h.desktop.add = () => new Promise(() => {});
+  await h.downloads.start(FILM);
+  assert.equal(h.adds().length, 1, "the desktop was asked");
+  return h;
+}
+
+for (const [label, prepare] of [
+  ["never got it", h => { h.desktop.status = () => ({ found: false }); }],
+  ["is not running", h => { h.desktop.running = false; }]
+]) test(`a paused download goes on in the browser when the desktop ${label}`, async () => {
+  const h = await stoppedWhileAsking();
+  assert.deepEqual(states(h), [[FILM.url, "in_progress", true]]);
+  prepare(h);
+  await h.restart();
+  await h.settle();
+  assert.deepEqual(states(h), [[FILM.url, "in_progress", false]]);
+  const calls = h.downloads.calls.length;
+  await h.restart();
+  await h.settle();
+  assert.equal(h.downloads.calls.length, calls, "it is the browser's download from then on");
+});
+
+for (const firefox of [false, true]) test(`a download the desktop took over goes from ${firefox ? "Firefox" : "Chrome"} although its worker never heard the answer`, async () => {
+  const h = await stoppedWhileAsking({ firefox });
+  await h.restart();
+  await h.settle();
+  assert.deepEqual(states(h), [[FILM.url, "in_progress", !firefox]], "the job has no byte yet");
+  h.desktop.status = received;
+  await h.advance(60000);
+  assert.deepEqual(states(h), []);
+});
+
+// ---- a download the user is asked about in the app first
+
+// The app's window ends with the app: only a job survives it.
+const askFirst = ({ request_id }) => ({ ok: true, message: "OK", result: { request_id } });
+const windowOpen = () => ({ found: true, received: false });
+const queued = () => ({ found: true, state: "queued", received: false });
+const unknown = () => ({ found: false, received: false });
+const RETURNED = ["SSDownload could not receive this file, so the browser continues the download."];
+async function askedAbout(options) {
+  const h = await openBrowser(options);
+  Object.assign(h.desktop, { add: askFirst, status: windowOpen });
+  await h.downloads.start(FILM);
+  assert.equal(h.adds().length, 1);
+  return h;
+}
+
+for (const [label, end] of [
+  ["was closed and started again", h => { h.desktop.status = unknown; }],
+  ["is closed", h => { h.desktop.running = false; }]
+]) for (const [when, wait] of [["at once", 0], ["after a while", 60000]]) test(`a download the app was asking about goes on in the browser when the app ${label} ${when}`, async () => {
+  const h = await askedAbout();
+  await h.advance(wait);
+  assert.deepEqual(states(h), [[FILM.url, "in_progress", true]], "the window is open");
+  end(h);
+  await h.advance(60000);
+  assert.deepEqual(states(h), [[FILM.url, "in_progress", false]]);
+  assert.deepEqual(h.notices(), RETURNED);
+  assert.deepEqual(h.storage.local.takeovers, []);
+});
+
+test("a download the user confirmed in the app waits for its job like any other", async () => {
+  const h = await askedAbout();
+  await h.advance(5000);
+  h.desktop.status = queued;
+  await h.advance(60000);
+  h.desktop.running = false;
+  await h.advance(120000);
+  assert.deepEqual(states(h), [[FILM.url, "in_progress", true]], "a closed app keeps its jobs");
+  Object.assign(h.desktop, { running: true, status: unknown });
+  await h.advance(60000);
+  assert.deepEqual(states(h), [[FILM.url, "in_progress", true]], "the user removed the job, perhaps on purpose");
+  assert.deepEqual(h.notices(), []);
+});
+
+test("a job that the app named at once and that is gone leaves the copy as it is", async () => {
+  const h = await openBrowser();
+  h.desktop.add = ({ request_id }) => ({ ok: true, message: "OK", result: { request_id, job_ids: ["job"] } });
+  h.desktop.status = unknown;
+  await h.downloads.start(FILM);
+  await h.advance(60000);
+  assert.deepEqual(states(h), [[FILM.url, "in_progress", true]]);
+  assert.deepEqual(h.notices(), []);
+});
+
+test("a worker that never heard that the app asks the user learns it from the first question", async () => {
+  const h = await stoppedWhileAsking();
+  h.desktop.status = windowOpen;
+  await h.restart();
+  await h.settle();
+  assert.deepEqual(states(h), [[FILM.url, "in_progress", true]]);
+  h.desktop.status = unknown;
+  await h.advance(60000);
+  assert.deepEqual(states(h), [[FILM.url, "in_progress", false]]);
 });
 
 // ---- Firefox
@@ -112,4 +304,51 @@ test("a download in a Firefox container is handed over with that container's coo
   await h.click(h.entry("Allow session cookies for this site"));
   await h.downloads.start({ ...ONCE, referrer: "https://site.example/page", cookieStoreId: "firefox-container-1" });
   assert.deepEqual(h.adds().map(({ session_cookies: jar }) => jar?.map(value => value.value)), [["firefox-container-1"]]);
+});
+
+for (const [label, change] of [
+  ["finished", { state: "complete" }],
+  ["was cancelled", { state: "interrupted", canResume: false, error: "USER_CANCELED" }],
+  ["was paused by the user", { state: "interrupted", paused: true, canResume: true, error: "USER_CANCELED" }]
+]) test(`in Firefox a download that ${label} while the desktop was asked what it takes is not handed over`, async () => {
+  const h = await openBrowser({ firefox: true });
+  await h.advance(120000);
+  Object.defineProperty(h.desktop, "capabilities", { get() { for (const { id } of h.downloads.list()) h.downloads.change(id, change); return {}; } });
+  await h.downloads.start({ ...ONCE, bytesReceived: 4096 });
+  assert.equal(h.downloads.list()[0].state, change.state, "the desktop was asked");
+  assert.deepEqual(h.adds(), []);
+  await h.advance(60000);
+  assert.deepEqual(h.downloads.calls, []);
+});
+
+// Version 1.12.1 paused its copy in Firefox as well, and its entries name no start time.
+async function withEarlierEntry(status, host = "files.example") {
+  const h = await openBrowser({ firefox: true });
+  const downloadId = await h.downloads.start({ url: "https://files.example/film.raw", filename: "film.raw", bytesReceived: 4096 });
+  h.downloads.change(downloadId, { state: "interrupted", paused: true, canResume: true, error: "USER_CANCELED" });
+  h.storage.local.takeovers = [{ downloadId, requestId: "earlier", host }];
+  h.desktop.status = status;
+  await h.restart();
+  await h.settle();
+  return h;
+}
+
+test("in Firefox a paused copy of an earlier version goes on when its job failed", async () => {
+  let status = () => ({ found: true, state: "queued", received: false });
+  const h = await withEarlierEntry(id => status(id));
+  assert.deepEqual(states(h), [["https://files.example/film.raw", "interrupted", true]], "its job still waits");
+  status = failed;
+  await h.advance(60000);
+  assert.deepEqual(states(h), [["https://files.example/film.raw", "in_progress", false]]);
+  assert.deepEqual(h.notices(), ["SSDownload could not receive this file, so the browser continues the download."]);
+  assert.deepEqual(h.storage.local.takeovers, []);
+});
+
+test("in Firefox an entry of an earlier version never touches a download of another server nor deletes one", async () => {
+  for (const [status, host] of [[failed, "other.example"], [received, "files.example"]]) {
+    const h = await withEarlierEntry(status, host);
+    await h.advance(60000);
+    assert.deepEqual(states(h), [["https://files.example/film.raw", "interrupted", true]]);
+    assert.deepEqual(h.storage.local.takeovers, []);
+  }
 });

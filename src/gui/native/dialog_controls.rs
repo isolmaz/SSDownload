@@ -307,10 +307,12 @@ pub(super) unsafe fn create_kind_controls(dlg: &mut DialogUi) {
                 0,
             );
             f.dir = dialog_edit(dlg.hwnd, dlg.font, D_DIR, false, false);
-            set_text(
-                f.dir,
-                &dlg.app.snapshot().settings.download_dir.to_string_lossy(),
-            );
+            let folder = match &f.asked {
+                Some(asked) => dlg.app.folder_for(asked),
+                None => dlg.app.snapshot().settings.download_dir,
+            };
+            f.offered_dir = folder.to_string_lossy().trim().to_owned();
+            set_text(f.dir, &f.offered_dir);
             dialog_button(
                 dlg.hwnd,
                 dlg.font,
@@ -339,23 +341,25 @@ pub(super) unsafe fn create_kind_controls(dlg: &mut DialogUi) {
                 subclass(f.kind, combo_proc);
             }
             let modes = dlg.app.snapshot().settings.usage_modes;
+            let asked_kind = f.asked.as_ref().map(|asked| asked.kind);
+            let offered = |kind: DownloadKind| asked_kind.is_none_or(|asked| asked == kind);
             f.kind_values.clear();
-            if modes.allows(DownloadKind::Auto) {
+            if modes.allows(DownloadKind::Auto) && offered(DownloadKind::Auto) {
                 combo_add(
                     f.kind,
                     crate::i18n::ui("Otomatik algıla", "Detect automatically"),
                 );
                 f.kind_values.push(DownloadKind::Auto);
             }
-            if modes.file {
+            if modes.file && offered(DownloadKind::File) {
                 combo_add(f.kind, crate::i18n::ui("Dosya", "File"));
                 f.kind_values.push(DownloadKind::File);
             }
-            if modes.video {
+            if modes.video && offered(DownloadKind::Video) {
                 combo_add(f.kind, crate::i18n::ui("Video", "Video"));
                 f.kind_values.push(DownloadKind::Video);
             }
-            if modes.audio {
+            if modes.audio && offered(DownloadKind::Audio) {
                 combo_add(f.kind, crate::i18n::ui("Yalnız ses", "Audio only"));
                 f.kind_values.push(DownloadKind::Audio);
             }
@@ -390,6 +394,14 @@ pub(super) unsafe fn create_kind_controls(dlg: &mut DialogUi) {
                 0,
             );
             f.schedule = dialog_edit(dlg.hwnd, dlg.font, D_SCHEDULE, false, false);
+            if let Some(asked) = &f.asked {
+                SendMessageW(f.urls, EM_SETREADONLY, 1, 0);
+                set_text(f.filename, asked.filename.as_deref().unwrap_or_default());
+                set_text(f.checksum, asked.checksum.as_deref().unwrap_or_default());
+                if let Some(connections) = asked.connections {
+                    set_text(f.connections, &connections.to_string());
+                }
+            }
             // Modern: cue banners in the empty fields.
             if modern() {
                 for (index, (tr, en)) in ADD_CUES.iter().enumerate() {
@@ -409,7 +421,7 @@ pub(super) unsafe fn create_kind_controls(dlg: &mut DialogUi) {
             dialog_button(
                 dlg.hwnd,
                 dlg.font,
-                if modern() {
+                if modern() || f.asked.is_some() {
                     crate::i18n::ui("İndir", "Download")
                 } else {
                     crate::i18n::ui("Devam / İndir", "Continue / Download")
@@ -672,6 +684,16 @@ pub(super) unsafe fn create_kind_controls(dlg: &mut DialogUi) {
             );
             f.retry = dialog_edit(dlg.hwnd, dlg.font, S_RETRY, false, true);
             set_text(f.retry, &f.value.retry_limit.to_string());
+            f.embed_tags = dialog_check(
+                dlg.hwnd,
+                dlg.font,
+                crate::i18n::ui(
+                    "Başlık, kapak ve bölümleri medya dosyasına yaz",
+                    "Write title, cover and chapters into media files",
+                ),
+                S_EMBED_TAGS,
+            );
+            set_check(f.embed_tags, f.value.embed_tags);
             f.browser_transfer = dialog_check_wrapped(
                 dlg.hwnd,
                 dlg.font,
@@ -887,6 +909,16 @@ pub(super) unsafe fn create_kind_controls(dlg: &mut DialogUi) {
                 S_TAKEOVER,
             );
             set_check(f.takeover, f.value.browser_takeover);
+            f.ask = dialog_check(
+                dlg.hwnd,
+                dlg.font,
+                crate::i18n::ui(
+                    "Tarayıcıdan gelen indirmelerin klasörünü sor",
+                    "Ask for the folder of downloads from the browser",
+                ),
+                S_ASK,
+            );
+            set_check(f.ask, f.value.ask_browser_downloads);
             // Davranış: labels 22 and 23 in creation order.
             f.completion_card = dialog_check(
                 dlg.hwnd,
@@ -957,6 +989,35 @@ pub(super) unsafe fn create_kind_controls(dlg: &mut DialogUi) {
             );
             f.history = dialog_edit(dlg.hwnd, dlg.font, S_HISTORY, false, true);
             set_text(f.history, &f.value.history_days.to_string());
+            f.file_program_label = dialog_label(
+                dlg.hwnd,
+                dlg.font,
+                crate::i18n::ui(
+                    "Biten her dosya için program:",
+                    "Program for each finished file:",
+                ),
+                0,
+            );
+            f.file_program = dialog_edit(dlg.hwnd, dlg.font, S_FILE_PROGRAM, false, false);
+            set_text(f.file_program, &f.value.file_program.to_string_lossy());
+            dialog_button(
+                dlg.hwnd,
+                dlg.font,
+                crate::i18n::ui("Gözat...", "Browse..."),
+                S_FILE_PROGRAM_BROWSE,
+                false,
+            );
+            f.file_arguments_label = dialog_label(
+                dlg.hwnd,
+                dlg.font,
+                crate::i18n::ui(
+                    "Argümanları ({file} = dosya):",
+                    "Its arguments ({file} = the file):",
+                ),
+                0,
+            );
+            f.file_arguments = dialog_edit(dlg.hwnd, dlg.font, S_FILE_ARGUMENTS, false, false);
+            set_text(f.file_arguments, &f.value.file_program_arguments);
             // Genel: the theme row. Its statics are created last so the label
             // indexes above stay as they are.
             f.theme_label = dialog_label(dlg.hwnd, dlg.font, crate::i18n::ui("Tema:", "Theme:"), 0);
@@ -993,6 +1054,47 @@ pub(super) unsafe fn create_kind_controls(dlg: &mut DialogUi) {
                     .iter()
                     .position(|item| *item == mode)
                     .unwrap_or(0) as i32,
+            );
+            f.takeover_types_label = dialog_label(
+                dlg.hwnd,
+                dlg.font,
+                crate::i18n::ui("Devralınacak dosya türleri:", "File types to take over:"),
+                0,
+            );
+            f.takeover_types = dialog_edit(dlg.hwnd, dlg.font, S_TAKEOVER_TYPES, false, false);
+            set_text(f.takeover_types, &f.value.takeover_extensions.join(" "));
+            let default_types = dialog_button(
+                dlg.hwnd,
+                dlg.font,
+                crate::i18n::ui("Varsayılan", "Default"),
+                S_TAKEOVER_DEFAULT,
+                false,
+            );
+            f.takeover_sites_label = dialog_label(
+                dlg.hwnd,
+                dlg.font,
+                crate::i18n::ui(
+                    "Tarayıcıya bırakılacak siteler:",
+                    "Sites left to the browser:",
+                ),
+                0,
+            );
+            f.takeover_sites = dialog_edit(dlg.hwnd, dlg.font, S_TAKEOVER_SITES, false, false);
+            set_text(f.takeover_sites, &f.value.takeover_excluded_hosts.join(" "));
+            // The takeover, its two lists and the folder question are the last rows of the
+            // Behaviour page. A field's label stays in front of it: screen readers name the field by
+            // it.
+            tab_order(
+                f.history,
+                &[
+                    f.takeover,
+                    f.takeover_types_label,
+                    f.takeover_types,
+                    default_types,
+                    f.takeover_sites_label,
+                    f.takeover_sites,
+                    f.ask,
+                ],
             );
             dialog_button(
                 dlg.hwnd,
@@ -1325,10 +1427,23 @@ pub(super) unsafe fn create_kind_controls(dlg: &mut DialogUi) {
             dialog_label(
                 dlg.hwnd,
                 dlg.font,
-                crate::i18n::ui("Tam host:", "Exact host:"),
+                crate::i18n::ui(
+                    "Tam host (boş = her host):",
+                    "Exact host (empty = every host):",
+                ),
                 0,
             );
             f.host = dialog_edit(dlg.hwnd, dlg.font, R_HOST, false, false);
+            dialog_label(
+                dlg.hwnd,
+                dlg.font,
+                crate::i18n::ui(
+                    "Dosya türleri (zip, pdf; boş = hepsi):",
+                    "File types (zip, pdf; empty = all):",
+                ),
+                0,
+            );
+            f.extensions = dialog_edit(dlg.hwnd, dlg.font, R_EXTENSIONS, false, false);
             dialog_label(
                 dlg.hwnd,
                 dlg.font,
@@ -1456,6 +1571,7 @@ pub(super) unsafe fn create_kind_controls(dlg: &mut DialogUi) {
                 false,
             );
         }
+        DialogKind::PageLinks(f) => create_page_links(dlg, f),
         DialogKind::Synchronization(f) => {
             dialog_label(
                 dlg.hwnd,
@@ -1812,6 +1928,16 @@ pub(super) unsafe fn create_kind_controls(dlg: &mut DialogUi) {
                 combo_add(f.audio, a);
             }
             combo_select(f.audio, 0);
+            f.embed_tags = dialog_check(
+                dlg.hwnd,
+                dlg.font,
+                crate::i18n::ui(
+                    "Başlık, kapak ve bölümleri medya dosyasına yaz",
+                    "Write title, cover and chapters into media files",
+                ),
+                M_EMBED_TAGS,
+            );
+            set_check(f.embed_tags, f.base.embed_tags == Some(true));
             dialog_label(
                 dlg.hwnd,
                 dlg.font,
