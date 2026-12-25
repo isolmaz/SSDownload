@@ -1197,7 +1197,7 @@ fn rename_folder(from: &Path, to: &Path) -> std::io::Result<()> {
     rename_patiently(from, to)
 }
 /// `fs::rename` that waits for a scanner or indexer to let go.
-fn rename_patiently(from: &Path, to: &Path) -> std::io::Result<()> {
+pub(crate) fn rename_patiently(from: &Path, to: &Path) -> std::io::Result<()> {
     let mut attempt = 0u32;
     loop {
         match fs::rename(from, to) {
