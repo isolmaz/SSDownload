@@ -1008,23 +1008,39 @@ impl App {
                 open_path(&job.path)?;
             }
             Action::ExportDiagnostics => {
-                let jobs = self
-                    .snapshot()
-                    .jobs
-                    .iter()
-                    .map(diagnostic_job)
-                    .collect::<Vec<_>>();
-                let package = crate::diagnose::package(self.paths(), &jobs, 24)?;
-                self.message(
-                    crate::i18n::ui_format!(
-                        "Teşhis paketi hazır. Klasör: {0} · ZIP: {1}",
-                        "Diagnostic package ready. Folder: {0} · ZIP: {1}",
-                        package.folder.display(),
-                        package.zip.display()
-                    ),
-                    false,
-                );
-                open_path(&package.folder)?;
+                let snapshot = self.snapshot();
+                let jobs = snapshot.jobs.iter().map(diagnostic_job).collect::<Vec<_>>();
+                let sites = job_sites(&snapshot.jobs);
+                let app = self.clone();
+                std::thread::Builder::new()
+                    .name("diagnostics".into())
+                    .spawn(move || {
+                        let package = crate::diagnose::package(app.paths(), &jobs, &sites, 24);
+                        match package {
+                            Ok(package) => {
+                                app.message(
+                                    crate::i18n::ui_format!(
+                                        "Teşhis paketi hazır. Klasör: {0} · ZIP: {1}",
+                                        "Diagnostic package ready. Folder: {0} · ZIP: {1}",
+                                        package.folder.display(),
+                                        package.zip.display()
+                                    ),
+                                    false,
+                                );
+                                if let Err(error) = open_path(&package.folder) {
+                                    app.message(format!("{error:#}"), true);
+                                }
+                            }
+                            Err(error) => app.message(
+                                crate::i18n::ui_format!(
+                                    "Teşhis paketi oluşturulamadı: {e:#}",
+                                    "The diagnostic package could not be created: {e:#}",
+                                    e = error
+                                ),
+                                true,
+                            ),
+                        }
+                    })?;
             }
             Action::Report { job_id } => {
                 let snapshot = self.snapshot();
@@ -1042,7 +1058,10 @@ impl App {
                             )?;
                             (
                                 job.error.clone().unwrap_or_default(),
-                                snapshot.inspect_error_code.clone(),
+                                job.error
+                                    .as_deref()
+                                    .and_then(crate::error_codes::from_text)
+                                    .map(|code| code.to_string()),
                                 Some(job.id.clone()),
                                 Some(job.name.clone()),
                                 job.request.clone(),
@@ -1102,6 +1121,8 @@ impl App {
                         public_page_url(value).unwrap_or_else(|| crate::logging::sanitize(value))
                     });
                 let jobs = snapshot.jobs.iter().map(diagnostic_job).collect::<Vec<_>>();
+                let mut sites = job_sites(&snapshot.jobs);
+                sites.extend(request_sites(&request));
                 // The report may have to read the page itself, so it runs off
                 // the window thread: a click must never freeze the interface,
                 // and the folder opens when the files are written.
@@ -1134,7 +1155,7 @@ impl App {
                             page_html_source,
                             page_html_status,
                         };
-                        match crate::diagnose::report(&paths, &jobs, 24, &context) {
+                        match crate::diagnose::report(&paths, &jobs, &sites, 24, &context) {
                             Ok(package) => {
                                 app.message(
                                     crate::i18n::ui_format!(
@@ -1307,6 +1328,13 @@ impl App {
             }
             if let Some(detail) = &relayed.detail {
                 event = event.detail(detail.clone());
+            }
+            if relayed.event.starts_with("ext.")
+                && !HAND_OVER_EVENTS
+                    .iter()
+                    .any(|name| relayed.event.starts_with(name))
+            {
+                event = event.without_site();
             }
             match relayed.job.as_deref() {
                 Some(job) if !job.is_empty() => crate::logging::record_job(job, event),
@@ -1870,6 +1898,38 @@ fn open_path(path: &Path) -> Result<()> {
         );
     }
     Ok(())
+}
+/// How the names of the extension's events begin that are about something the user handed to the
+/// app. Its other events come from any page that is open, so the log does not keep their site.
+const HAND_OVER_EVENTS: [&str; 6] = [
+    "ext.submit",
+    "ext.inspect.",
+    "ext.media.",
+    "ext.menu.",
+    "ext.relay.",
+    "ext.takeover.",
+];
+
+/// The hosts of the addresses a download came with: its own and those of its pages.
+fn request_sites(request: &AddRequest) -> impl Iterator<Item = String> + '_ {
+    [
+        Some(request.url.as_str()),
+        request.page_url.as_deref(),
+        request.top_page_url.as_deref(),
+        request.referer.as_deref(),
+        request
+            .source_identity
+            .as_ref()
+            .map(|identity| identity.page_url.as_str()),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(crate::logging::host_of)
+}
+fn job_sites(jobs: &[Job]) -> std::collections::BTreeSet<String> {
+    jobs.iter()
+        .flat_map(|job| request_sites(&job.request))
+        .collect()
 }
 fn diagnostic_job(job: &Job) -> serde_json::Value {
     let context = job
