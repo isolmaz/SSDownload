@@ -712,19 +712,19 @@ fn recorded_runs(
 /// it where none comes before.
 fn keep_longest_from_start(runs: &mut Vec<Run>) {
     let mut broadcasts = Vec::<(String, Vec<Run>)>::new();
+    let mut current = 0;
     for run in runs.drain(..) {
-        let id = match broadcasts.last() {
-            Some((last, _)) if run.broadcast.is_empty() => last.clone(),
-            _ => run.broadcast.clone(),
-        };
-        let mut known = broadcasts.iter_mut();
-        match known.find(|(known, _)| known.is_empty() || *known == id) {
-            Some((known, runs)) => {
-                *known = id;
-                runs.push(run);
+        if !run.broadcast.is_empty() || broadcasts.is_empty() {
+            let mut known = broadcasts.iter().map(|(known, _)| known);
+            current = known
+                .position(|known| known.is_empty() || *known == run.broadcast)
+                .unwrap_or(broadcasts.len());
+            if current == broadcasts.len() {
+                broadcasts.push(Default::default());
             }
-            None => broadcasts.push((id, vec![run])),
+            broadcasts[current].0.clone_from(&run.broadcast);
         }
+        broadcasts[current].1.push(run);
     }
     for (_, mut broadcast) in broadcasts {
         keep_longest_of_broadcast(&mut broadcast);
@@ -1792,6 +1792,16 @@ mod tests {
         assert_eq!(there_and_back(true, BROKEN_OFF, [30, 10, 20]), [1, 2]);
         assert_eq!(there_and_back(true, ENDED, [20, 90, 30]), [3, 2]);
         assert_eq!(there_and_back(false, BROKEN_OFF, [20, 10, 30]), [1, 3, 2]);
+        // The run without an id goes on with the broadcast before it, not with the newest one.
+        assert_eq!(
+            kept(&[
+                ("monday", true, BROKEN_OFF, 20),
+                ("tuesday", true, BROKEN_OFF, 10),
+                ("monday", true, BROKEN_OFF, 30),
+                ("", true, BROKEN_OFF, 40),
+            ]),
+            [4, 2]
+        );
         assert_eq!(
             kept(&[
                 ("monday", false, BROKEN_OFF, 20),
