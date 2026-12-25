@@ -104,9 +104,19 @@ impl Receipt {
     }
 
     /// Whether the file or folder at `path`, for which `is_at` holds, may be deleted: a file that
-    /// only its size names can be another.
+    /// only its size names can be another. So can one in a folder where an index does not last,
+    /// unless its files have the size of all of them together.
     fn is_proven_at(&self, path: &Path) -> Result<bool> {
-        Ok(self.stamp.is_some() || self.directory || look(path)?.identity == self.identity)
+        if self.stamp.is_some() {
+            return Ok(true);
+        }
+        let found = look(path)?;
+        if !self.directory {
+            return Ok(found.identity == self.identity);
+        }
+        let size =
+            |entry: &Entry| fs::metadata(path.join(&entry.relative)).map_or(0, |of| of.len());
+        Ok(found.lasting || self.files.iter().map(size).sum::<u64>() == self.bytes)
     }
 }
 fn wide(path: &Path) -> Vec<u16> {
@@ -2370,6 +2380,43 @@ pub(crate) mod tests {
 
         fs::remove_dir_all(&job.path).unwrap();
         fs::rename(&aside, &job.path).unwrap();
+        remove(&paths, &job, true).unwrap();
+        assert!(!job.path.exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_playlist_of_version_1_12_1_on_fat_goes_only_while_its_files_have_their_size() {
+        let _fat = OnFat::new();
+        let (paths, root) = fixture();
+        let job = job(&root, uuid::Uuid::new_v4().to_string(), "Playlist");
+        claim(&job.path, &job.id).unwrap();
+        let scratch = prepare_work(&job).unwrap();
+        fs::create_dir(&scratch).unwrap();
+        fs::write(scratch.join("1.mp4"), b"first").unwrap();
+        fs::write(scratch.join("2.mp4"), b"second").unwrap();
+        let result = TransferResult {
+            path: scratch,
+            bytes: 11,
+            warning: None,
+        };
+        publish(&paths, &job, result).unwrap();
+        edit_journal(&paths, &job.id, |journal| {
+            journal.as_object_mut().unwrap().remove("stamp").unwrap();
+            for file in journal["files"].as_array_mut().unwrap() {
+                file.as_object_mut().unwrap().remove("stamp").unwrap();
+            }
+        });
+
+        // Another file in the same place of the folder has the same index.
+        let item = job.path.join("1.mp4");
+        fs::write(&item, b"the user's own").unwrap();
+        let refusal = remove(&paths, &job, true).unwrap_err().to_string();
+        assert_eq!(refusal, unproven_text());
+        assert_eq!(fs::read(&item).unwrap(), b"the user's own");
+        assert!(job.path.join("2.mp4").exists());
+
+        fs::write(&item, b"first").unwrap();
         remove(&paths, &job, true).unwrap();
         assert!(!job.path.exists());
         fs::remove_dir_all(root).unwrap();
