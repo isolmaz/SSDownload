@@ -24,6 +24,22 @@ pub(super) fn playlist_entries(root: &Value) -> impl Iterator<Item = (String, &V
         .chain(single)
 }
 
+/// The entries `numbers` as the tool takes them: `1-3,5`.
+pub(super) fn item_list<'a>(numbers: impl Iterator<Item = &'a String>) -> String {
+    let mut ranges = Vec::<(u64, u64)>::new();
+    for number in numbers.filter_map(|number| number.parse::<u64>().ok()) {
+        match ranges.last_mut() {
+            Some((_, last)) if *last + 1 == number => *last = number,
+            _ => ranges.push((number, number)),
+        }
+    }
+    let ranges = ranges.iter().map(|(first, last)| match first == last {
+        true => first.to_string(),
+        false => format!("{first}-{last}"),
+    });
+    ranges.collect::<Vec<_>>().join(",")
+}
+
 pub(super) fn entry_infos(inspection: &Value) -> Entries {
     playlist_entries(inspection)
         .map(|(number, entry)| (number, media_info_from_json(entry).ok()))
@@ -128,6 +144,9 @@ mod tests {
             ["001", "002"]
         );
         assert_eq!(numbers(json!({"id": "a film"})), ["NA"]);
+
+        let left = ["001", "002", "003", "005", "1000", "NA"].map(String::from);
+        assert_eq!(item_list(left.iter()), "1-3,5,1000");
     }
 
     #[test]

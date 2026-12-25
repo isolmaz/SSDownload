@@ -504,6 +504,8 @@ struct Finished<'a> {
     fragments: Option<Option<&'a PinnedMediaSource>>,
     /// What a playlist was to give.
     entries: Entries,
+    /// The entries that were recorded live; the empty text stands for a job of one stream.
+    recorded: BTreeSet<String>,
     /// Why the tool left entries out.
     errors: Vec<String>,
     /// What the source says of each file, to be written into it.
@@ -572,17 +574,15 @@ fn attempt(
         id: job_id,
     } = *job;
     refuse_when_stopped(control)?;
-    let earlier = if request.playlist {
-        None
-    } else {
-        LiveRun::earlier(output)?
-    };
-    if let Some((run, _)) = &earlier {
+    let earlier = LiveRun::earlier(output, request.playlist)?;
+    // A playlist has other entries that are still to be downloaded.
+    let alone = earlier.as_ref().filter(|_| !request.playlist);
+    if let Some((run, _)) = alone {
         if reconnects.given_up || control.finish_requested() {
             return publish_recording(job, run, reconnects, progress).map(Some);
         }
     }
-    let earlier_bytes = earlier.as_ref().map_or(0, |(_, bytes)| *bytes);
+    let earlier_bytes = alone.map_or(0, |(_, bytes)| *bytes);
 
     let effective_referer = request.referer.as_deref();
     let items = request
@@ -590,7 +590,7 @@ fn attempt(
         .as_deref()
         .filter(|_| request.playlist);
     let mut entries = Entries::new();
-    let (mut info, source_capture, selector, failure_stages, from_start, live_run, tags) =
+    let (mut info, source_capture, selector, failure_stages, from_start, mut live_run, tags) =
         if let Some((pinned, evidence)) = load_pinned_source_for_request(output, request)? {
             let info = media_info_from_json(&pinned.inspection)?;
             let from_start = from_start_formats(&pinned.inspection);
@@ -651,13 +651,13 @@ fn attempt(
             }
             if let Some((run, bytes)) = &earlier {
                 let over = match &inspected {
-                    Ok((_, info)) => !info.is_live,
+                    Ok((_, info)) => alone.is_some() && !info.is_live,
                     Err(error) => stream_is_over(error),
                 };
                 if over {
                     return publish_recording(job, run, reconnects, progress).map(Some);
                 }
-                if inspected.is_err() && !control.stop_requested() {
+                if alone.is_some() && inspected.is_err() && !control.stop_requested() {
                     reconnects.wait(Duration::ZERO, control, progress, *bytes);
                     return Ok(None);
                 }
@@ -680,8 +680,7 @@ fn attempt(
                 entries = entry_infos(&inspection);
             }
             let tags = tags_of(request, &inspection);
-            let mut live_run = info
-                .is_live
+            let mut live_run = (info.is_live || earlier.is_some())
                 .then(|| LiveRun::new(&info, from_start, &inspection, request.playlist));
             if let Some(run) = &mut live_run {
                 run.keep_tags(&tags)?;
@@ -759,6 +758,22 @@ fn attempt(
     if let Some(pinned) = source_capture.pinned.as_ref() {
         output_plan.install_pinned_source(pinned)?;
     }
+    let ended = match &mut live_run {
+        Some(run) if request.playlist => run.end_recordings(&output_plan.workspace)?,
+        Some(_) => BTreeSet::new(),
+        None => {
+            LiveRun::forget(&output_plan.workspace);
+            BTreeSet::new()
+        }
+    };
+    let items = if ended.is_empty() {
+        items.map(str::to_owned)
+    } else {
+        Some(item_list(
+            entries.keys().filter(|number| !ended.contains(*number)),
+        ))
+    };
+    let nothing_left = !ended.is_empty() && items.as_deref() == Some("");
     let source_info = if source_capture.pinned.is_some() {
         Some(SourceInfoLease::from_pinned_workspace(
             &output_plan.workspace,
@@ -787,7 +802,7 @@ fn attempt(
         request.playlist,
     );
     if let Some(items) = items {
-        base_args.extend(["--playlist-items".into(), items.to_owned()]);
+        base_args.extend(["--playlist-items".into(), items]);
     }
     // Retain the tool's request trace only in bounded, redacted failure output so
     // an HTTP status can be tied to the selected media graph node.
@@ -976,6 +991,9 @@ fn attempt(
     let mut stall_restarts = 0u32;
     let mut errors = Vec::new();
     loop {
+        if nothing_left {
+            break;
+        }
         if let Some(path) = native_output.take() {
             completed_files.insert(path.clone());
             last_path = Some(path);
@@ -1171,8 +1189,8 @@ fn attempt(
                     // The tool goes on behind an entry of a playlist that fails. What a failed
                     // connection cost is left to the next attempt, and what the source refuses
                     // stays out.
-                    let recorded =
-                        live && recorded_bytes(&output_plan.workspace, request.playlist) > 0;
+                    let recorded = live_run.is_some()
+                        && recorded_bytes(&output_plan.workspace, request.playlist) > 0;
                     if request.playlist && (recorded || !completed_files.is_empty()) {
                         errors = tool_errors(&stderr, &secrets.redactions);
                         if !errors.iter().any(|error| connection_failed(error)) {
@@ -1232,6 +1250,10 @@ fn attempt(
         progress(processing_recording(bytes.saturating_sub(earlier_bytes)));
         warnings = join_recording(job, &output_plan, run, &mut completed_files, &mut last_path)?;
         warnings.extend(reconnects.warnings());
+        let unknown = |number: &String| entries.get(number).is_none_or(Option::is_none);
+        if ended.iter().any(unknown) {
+            warnings.push(source_gone());
+        }
     }
     // The app's own downloader has every listed segment, so a hole there is the source's.
     let pinned = source_capture.pinned.as_ref().filter(|_| !request.playlist);
@@ -1242,6 +1264,7 @@ fn attempt(
         warnings,
         fragments,
         entries,
+        recorded: live_run.map_or_else(BTreeSet::new, |run| run.entries),
         errors,
         tags,
     };
@@ -1271,8 +1294,15 @@ fn publish_recording(
 ) -> Result<TransferResult> {
     job.control.mark_live();
     let plan = OutputPlan::new(job.output, job.request, None)?;
-    progress(processing_recording(recorded_bytes(&plan.workspace, false)));
+    let playlist = job.request.playlist;
+    progress(processing_recording(recorded_bytes(
+        &plan.workspace,
+        playlist,
+    )));
     let mut files = HashSet::new();
+    if playlist {
+        files.extend(finished_entries(&plan.workspace, &run.entries)?);
+    }
     let mut last = None;
     let mut warnings = join_recording(job, &plan, run, &mut files, &mut last)?;
     warnings.extend(reconnects.warnings());
@@ -1284,6 +1314,7 @@ fn publish_recording(
         files,
         last,
         warnings,
+        recorded: run.entries.clone(),
         tags,
         ..Finished::default()
     };
@@ -1310,7 +1341,20 @@ fn publish_files(
         let file = plan.checked_output(&path)?;
         let name = file.file_name().unwrap_or_default().to_string_lossy();
         let number = entry_of(&name).to_owned();
-        let entry = missing.remove(&number).flatten();
+        let recorded = finished.recorded.contains(&number);
+        // A recording is as long as it is, whatever the source offers by now.
+        let as_recorded = |info: MediaInfo| MediaInfo {
+            is_live: true,
+            duration: None,
+            ..info
+        };
+        let mut entry = missing.remove(&number).flatten();
+        let mut own = None;
+        if recorded {
+            entry = entry.map(as_recorded);
+            own = Some(as_recorded(info.clone()));
+        }
+        let info = own.as_ref().unwrap_or(info);
         let tags = finished.tags.get(&number);
         let checked = match &entry {
             Some(entry) => {
@@ -1332,7 +1376,7 @@ fn publish_files(
                 passed.insert(path);
             }
             // What was recorded of a live stream cannot be downloaded again.
-            Check::Rejected(error) if info.is_live => return Err(error),
+            Check::Rejected(error) if recorded => return Err(error),
             Check::Rejected(error) if request.playlist => {
                 fs::remove_file(&file)?;
                 rejected.push((number, error));
@@ -1728,7 +1772,9 @@ fn complete_finished_files(job: &MediaJob, plan: &OutputPlan) -> Result<()> {
     const AUDIO: [&str; 6] = ["mp3", "m4a", "opus", "ogg", "flac", "aac"];
     let request = job.request;
     let mut files = recorded_files(&plan.workspace, request.playlist)?;
-    files.retain(|name| !name.ends_with(".part"));
+    // A recording is completed when its runs are joined.
+    let recorded = LiveRun::recorded_entries(&plan.workspace);
+    files.retain(|name| !name.ends_with(".part") && !recorded.contains(entry_of(name)));
     let conversion = audio_conversion(request)?;
     let is_result = |extension: &str| match (request.kind == DownloadKind::Audio, conversion) {
         (true, Some(target)) => extension == target,

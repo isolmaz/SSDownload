@@ -102,18 +102,49 @@ impl LiveRun {
         serde_json::from_slice(&record).ok()
     }
 
-    /// The last live run that left something in the work folder of `output`, a job of one stream,
-    /// and the size of everything recorded there.
-    pub(super) fn earlier(output: &Path) -> Result<Option<(Self, u64)>> {
+    /// The entries the last live run recorded.
+    pub(super) fn recorded_entries(workspace: &Path) -> BTreeSet<String> {
+        Self::read(workspace).map_or_else(BTreeSet::new, |run| run.entries)
+    }
+
+    /// Drops the record of a live run that left nothing: what comes into the work folder from now
+    /// on is no recording.
+    pub(super) fn forget(workspace: &Path) {
+        let _ = fs::remove_file(workspace.join(LIVE_RUN_FILE));
+    }
+
+    /// The last live run that left something in the work folder of `output` and the size of
+    /// everything recorded there.
+    pub(super) fn earlier(output: &Path, playlist: bool) -> Result<Option<(Self, u64)>> {
         let owner = crate::output::identity(output)?;
         let workspace = workspace_path(output, &owner);
         if !workspace.exists() {
             return Ok(None);
         }
         verify_workspace(&workspace, &owner)?;
-        let bytes = recorded_bytes(&workspace, false);
+        let bytes = recorded_bytes(&workspace, playlist);
         let run = Self::read(&workspace).filter(|_| bytes > 0);
         Ok(run.map(|run| (run, bytes)))
+    }
+
+    /// Adds the playlist entries that earlier runs recorded and the source does not offer live any
+    /// more, and returns them: their recordings are over, and a download of such an entry would
+    /// write to the same names.
+    pub(super) fn end_recordings(&mut self, workspace: &Path) -> Result<BTreeSet<String>> {
+        let earlier = Self::recorded_entries(workspace);
+        let mut recorded = recorded_files(workspace, true)?;
+        recorded.retain(|name| earlier.contains(entry_of(name)));
+        let names = file_names(workspace)?;
+        let aside = names.iter().filter_map(|name| set_aside_name(name));
+        let ended = recorded
+            .iter()
+            .map(String::as_str)
+            .chain(aside.map(|(_, _, original)| original))
+            .map(|name| entry_of(name).to_owned())
+            .filter(|entry| !self.entries.contains(entry))
+            .collect::<BTreeSet<_>>();
+        self.entries.extend(ended.iter().cloned());
+        Ok(ended)
     }
 
     /// Prepares the work folder for this run: sets aside what the run before it recorded.
@@ -316,16 +347,19 @@ impl Reconnects {
             ));
         }
         if self.given_up {
-            warnings.push(
-                crate::i18n::ui(
-                    "Canlı kaynak geri gelmedi; dosya o ana kadar kaydedileni içeriyor",
-                    "The live source did not come back; the file holds what was recorded until then",
-                )
-                .into(),
-            );
+            warnings.push(source_gone());
         }
         warnings
     }
+}
+
+/// What the user has to know of a recording whose source is gone without a word of its end.
+pub(super) fn source_gone() -> String {
+    crate::i18n::ui(
+        "Canlı kaynak geri gelmedi; dosya o ana kadar kaydedileni içeriyor",
+        "The live source did not come back; the file holds what was recorded until then",
+    )
+    .into()
 }
 
 /// Whether the analysis failed because the site no longer has the stream, and not because the
@@ -421,13 +455,19 @@ fn recorded_runs(
             ));
         }
     }
+    let conversion = audio_conversion(request)?;
     let number = next_number(workspace)?;
     for name in recorded_files(workspace, request.playlist)? {
         let entry = entry_of(&name);
         if !last.entries.contains(entry) {
-            // The tool leaves the sound of a live job as it came, so every file of an audio job is
-            // still to be converted, one that is not live among them. It is complete by itself.
-            if request.kind != DownloadKind::Audio || is_part(&name) {
+            // The tool leaves the sound of a live job as it came, so what is not in the chosen
+            // format is still to be converted, an item that is not live too. That one is complete
+            // by itself.
+            let converted = conversion.is_some_and(|format| {
+                let extension = Path::new(&name).extension();
+                extension.is_some_and(|extension| extension == format)
+            });
+            if request.kind != DownloadKind::Audio || is_part(&name) || converted {
                 continue;
             }
             files.retain(|(_, _, original, _)| entry_of(original) != entry);
@@ -471,6 +511,21 @@ pub(super) fn outgrew_earlier_runs(workspace: &Path, request: &AddRequest, last:
             runs.last().is_some_and(|run| run.number == current)
         })
     })
+}
+
+/// The playlist entries that the tool finished and that are not among the `recordings`. A stream
+/// that still waits for its other half (`<title>.f<format>.<type>`) is not one.
+pub(super) fn finished_entries(
+    workspace: &Path,
+    recordings: &BTreeSet<String>,
+) -> Result<Vec<PathBuf>> {
+    let half = |name: &str| {
+        let format = name.rsplit('.').nth(1);
+        format.is_some_and(|format| format.starts_with('f') && !format.contains(' '))
+    };
+    let mut names = recorded_files(workspace, true)?;
+    names.retain(|name| !is_part(name) && !half(name) && !recordings.contains(entry_of(name)));
+    Ok(names.iter().map(|name| workspace.join(name)).collect())
 }
 
 /// Joins what all runs recorded, each playlist entry for itself, and puts the joined files among
