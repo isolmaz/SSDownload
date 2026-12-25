@@ -10161,12 +10161,22 @@ unsafe fn show_dialog_page(dlg: &DialogUi) {
     paint_again(dlg.hwnd);
 }
 
-/// Opens the settings page that holds `field`. The layout alone knows which one that is, so the
-/// pages are laid out in turn until the field is placed.
-unsafe fn open_page_of(dlg: &DialogUi, field: HWND) {
+/// Brings out a `field` that is not on the open page of Settings or that lies in the folded options
+/// of New download. The layout alone knows the page of a field, so the pages are laid out in turn
+/// until it is placed.
+unsafe fn uncover_field(dlg: &DialogUi, field: HWND) {
     let placed = || GetWindowLongPtrW(field, GWL_STYLE) as u32 & WS_VISIBLE != 0;
-    if placed() || !matches!(dlg.kind, DialogKind::Settings(_)) {
+    if placed() {
         return;
+    }
+    match dlg.kind {
+        DialogKind::Settings(_) => {}
+        DialogKind::Add(_) => {
+            // As a press on the button does it.
+            SendMessageW(dlg.hwnd, WM_COMMAND, D_ADVANCED as usize, 0);
+            return;
+        }
+        _ => return,
     }
     let shown = IsWindowVisible(dlg.hwnd) != 0;
     if shown {
@@ -11034,7 +11044,7 @@ unsafe fn set_dialog_error(hwnd: HWND, error: HWND, value: &str, focus: HWND) {
     }
     if !focus.is_null() {
         if !state.is_null() {
-            open_page_of(&*state, focus);
+            uncover_field(&*state, focus);
         }
         SetFocus(focus);
         if !state.is_null() {
