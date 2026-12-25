@@ -28,7 +28,7 @@
     try { return document.documentElement?.getAttribute?.("data-ssdownload-observer-token") || ""; }
     catch (_) { return ""; }
   }
-  window.addEventListener("message", event => {
+  function control(event) {
     if (event.source !== window || event.data?.channel !== "ssdownload-observer-control") return;
     const expected = controlToken();
     if (!expected || typeof event.data.token !== "string" || event.data.token !== expected) return;
@@ -37,7 +37,11 @@
     if (!enabled) seen.clear();
     setObserved(enabled);
     if(changed) send({channel:"ssdownload-observer-ready",capabilities},"*");
-  });
+  }
+  window.addEventListener("message", control);
+  // document.open() drops the window's listeners and gives the document another root; without the
+  // controls the page would keep the wrapped functions. Adding a listener twice changes nothing.
+  new MutationObserver(() => window.addEventListener("message", control)).observe(document, {childList:true});
   function hlsRelations(text, base) {
     const relations=[];
     let variant=false;
@@ -129,11 +133,11 @@
   // restored the moment it is turned off: with detection off the page sees its own
   // Response and XMLHttpRequest exactly as it left them. Both wrappers lean on
   // observe()'s own enabled check, so an in-flight promise from before a disable
-  // still reports nothing.
+  // still reports nothing. A proxy keeps the name, the length and the native look of the
+  // function behind it, so a page that inspects its own functions finds nothing changed.
   function responseWrapper(method, original) {
-    return function(...args) {
-      const response = this;
-      return Reflect.apply(original, response, args).then(value => {
+    return new Proxy(original, {apply(target, response, args) {
+      return Reflect.apply(target, response, args).then(value => {
         try {
           const type=response.headers.get("content-type") || "";
           if (method === "text") observe(value, response.url, type);
@@ -141,19 +145,21 @@
         } catch (_) {}
         return value;
       });
-    };
+    }});
   }
   function sendWrapper(original) {
-    return function(...args) {
-      this.addEventListener("load", () => {
+    return new Proxy(original, {apply(target, request, args) {
+      const loaded = () => {
         try {
-          const type=this.getResponseHeader("content-type") || "";
-          if (!this.responseType || this.responseType === "text") observe(this.responseText, this.responseURL, type);
-          else if (this.responseType === "arraybuffer" && this.response?.byteLength <= LIMIT && /mpegurl|dash\+xml|\.(?:m3u8|mpd)(?:$|[?#])/i.test(`${type} ${this.responseURL}`)) observe(new TextDecoder().decode(this.response), this.responseURL, type);
+          const type=request.getResponseHeader("content-type") || "";
+          if (!request.responseType || request.responseType === "text") observe(request.responseText, request.responseURL, type);
+          else if (request.responseType === "arraybuffer" && request.response?.byteLength <= LIMIT && /mpegurl|dash\+xml|\.(?:m3u8|mpd)(?:$|[?#])/i.test(`${type} ${request.responseURL}`)) observe(new TextDecoder().decode(request.response), request.responseURL, type);
         } catch (_) {}
-      }, {once:true});
-      return Reflect.apply(original, this, args);
-    };
+      };
+      // Called on anything but a request, the function itself says so.
+      try { request.addEventListener("load", loaded, {once:true}); } catch (_) {}
+      return Reflect.apply(target, request, args);
+    }});
   }
   function setObserved(next) {
     if (next === installed) return;

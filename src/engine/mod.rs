@@ -1017,16 +1017,7 @@ impl Actor {
     }
 
     fn record_panic(&mut self, panic: &(dyn std::any::Any + Send)) {
-        let detail = panic
-            .downcast_ref::<&str>()
-            .map(|value| (*value).to_owned())
-            .or_else(|| panic.downcast_ref::<String>().cloned())
-            .unwrap_or_else(|| "unknown panic".into());
-        crate::logging::record(
-            crate::logging::Event::warn("engine.panic")
-                .outcome(crate::logging::Outcome::Failed)
-                .detail(crate::logging::sanitize(&detail)),
-        );
+        crate::logging::record(crate::logging::Event::panic("engine.panic", panic));
         self.warning = Some(
             crate::i18n::ui(
                 "İndirme motorunda beklenmeyen bir hata oluştu; motor çalışmaya devam ediyor. Tanılama paketi oluşturup bildirin.",
@@ -2238,7 +2229,11 @@ impl Actor {
                         .map(PreparedSourceRefresh::Direct)
                     }
                 }))
-                .unwrap_or_else(|_| {
+                .unwrap_or_else(|panic| {
+                    crate::logging::record(crate::logging::Event::panic(
+                        "refresh.panic",
+                        panic.as_ref(),
+                    ));
                     Err(anyhow!(
                         "{}",
                         crate::i18n::ui(
@@ -3478,7 +3473,11 @@ impl Actor {
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     perform_synchronization(&policy, &network, &thread_control)
                 }))
-                .unwrap_or_else(|_| {
+                .unwrap_or_else(|panic| {
+                    crate::logging::record(crate::logging::Event::panic(
+                        "sync.panic",
+                        panic.as_ref(),
+                    ));
                     Err(anyhow!(
                         "{}",
                         crate::i18n::ui(
@@ -4394,16 +4393,25 @@ impl Actor {
     }
 
     /// Pauses a job that would start on a destination without room for it: the known
-    /// remaining size, or at least `MIN_FREE_SPACE` when the size is unknown.
+    /// remaining size, or at least `MIN_FREE_SPACE` when the size is unknown. What its
+    /// unfinished file occupies is not needed again: a volume without sparse files gives it all
+    /// of its size at once.
     fn hold_for_disk_space(&mut self, id: &str) -> bool {
         let Some(job) = self.jobs.get(id) else {
             return false;
         };
-        let remaining = job
+        let output = match (&job.work_dir, job.path.file_name()) {
+            (Some(work), Some(name)) => work.join(name),
+            _ => job.path.clone(),
+        };
+        let occupied = transfer::allocated_part(&output);
+        let needed = job
             .total
-            .map(|total| total.saturating_sub(job.downloaded))
-            .unwrap_or(0)
-            .max(MIN_FREE_SPACE);
+            .map(|total| total.saturating_sub(job.downloaded.max(occupied)));
+        if occupied > 0 && needed == Some(0) {
+            return false;
+        }
+        let remaining = needed.unwrap_or(0).max(MIN_FREE_SPACE);
         let Some(free) = free_space(&job.path) else {
             return false;
         };
@@ -4542,7 +4550,11 @@ impl Actor {
                         &mut progress,
                     )
                 }))
-                .unwrap_or_else(|_| {
+                .unwrap_or_else(|panic| {
+                    crate::logging::record_job(
+                        &job_copy.id,
+                        crate::logging::Event::panic("job.panic", panic.as_ref()),
+                    );
                     Err(anyhow!(
                         "{}",
                         crate::i18n::ui(
@@ -5037,6 +5049,7 @@ fn run_job(
     let (use_media, prepared) = match request.kind {
         DownloadKind::Video | DownloadKind::Audio => (true, None),
         DownloadKind::File => (transfer::request_requires_media_pipeline(&request), None),
+        DownloadKind::Auto if transfer::holds_whole_file(&request, output) => (false, None),
         DownloadKind::Auto => transfer::prepare_auto(&request, control, network)?,
     };
     if request.kind == DownloadKind::Auto

@@ -504,9 +504,10 @@ pub(super) unsafe fn crawler_command(
                 crate::i18n::ui("En fazla aday", "Maximum candidates"),
             )?;
             crate::validation::validate_crawler_policy(&policy)?;
+            let scan = uuid::Uuid::new_v4().to_string();
             let request = SiteCrawlRequest {
                 url: text(f.url).trim().into(),
-                request_id: Some(uuid::Uuid::new_v4().to_string()),
+                request_id: Some(scan.clone()),
                 policy: Some(policy),
             };
             let (sender, receiver) = std::sync::mpsc::sync_channel(1);
@@ -527,7 +528,7 @@ pub(super) unsafe fn crawler_command(
                         .map_err(|e| format!("{e:#}"));
                     let _ = sender.send(result);
                 })?;
-            f.pending = Some(receiver);
+            f.pending = Some((scan, receiver));
             f.result = None;
             SendMessageW(f.list, LB_RESETCONTENT, 0, 0);
             EnableWindow(GetDlgItem(hwnd, C_SCAN), 0);
