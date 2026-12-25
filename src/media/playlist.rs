@@ -235,15 +235,13 @@ pub(super) fn connection_failed(error: &str) -> bool {
     !refused && (network_media_failure(error) || lower.contains("connection"))
 }
 
-/// Whether the analysis failed because of what the source answered, and not because it could not be
-/// reached or because of this computer.
-pub(super) fn source_refuses(error: &anyhow::Error) -> bool {
-    use crate::error_codes::{MED_001, MED_002, MED_003, MED_004, MED_006, MED_007, MED_008};
-    const ANSWERS: [crate::error_codes::Code; 7] = [
-        MED_001, MED_002, MED_003, MED_004, MED_006, MED_007, MED_008,
-    ];
-    crate::error_codes::code_of(error).is_some_and(|code| ANSWERS.contains(&code))
-        && !connection_failed(&format!("{error:#}"))
+/// Whether the analysis failed because the address leads nowhere any more. Every other refusal can
+/// pass: a login, a limit of the site or a tool that has to be updated.
+pub(super) fn source_is_gone(error: &anyhow::Error) -> bool {
+    let text = format!("{error:#}").to_ascii_lowercase();
+    ["http error 404", "http error 410"]
+        .iter()
+        .any(|answer| text.contains(answer))
 }
 
 /// The entries `numbers` as the user counts them, with the reasons where there is one for each.

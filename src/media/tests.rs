@@ -6431,6 +6431,26 @@ fn a_playlist_whose_page_is_gone_is_published_with_its_recordings() {
     assert!(start_scripted(&job).is_err());
 }
 
+#[test]
+fn a_playlist_whose_page_refuses_for_now_keeps_everything_for_another_try() {
+    for refusal in [
+        "[site] list: Unable to download webpage: HTTP Error 403: Forbidden",
+        "[site] list: Sign in to confirm you are not a bot",
+        "[site] list: Unable to extract the list; please report this issue",
+    ] {
+        let answer = format!(">&2 echo ERROR: {refusal}\r\nexit /b 1\r\n");
+        let job = recorded_playlist(&vec![answer; 12]);
+        let workspace = OutputPlan::new(&job.2, &job.1, None).unwrap().workspace;
+        fs::write(workspace.join("001 - Entry.mp4"), "finished").unwrap();
+
+        assert!(start_scripted(&job).is_err(), "{refusal}");
+
+        for name in ["001 - Entry.mp4", "002 - Entry.mp4.part"] {
+            assert!(workspace.join(name).exists(), "{refusal}: {name}");
+        }
+    }
+}
+
 /// The page is gone, so nothing says which of the chosen subtitles an item was to have.
 #[test]
 fn a_finished_item_of_a_playlist_that_is_gone_is_kept_when_it_does_not_pass_the_check() {

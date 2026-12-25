@@ -666,7 +666,7 @@ fn attempt(
                     return publish_recording(job, run, reconnects, progress).map(Some);
                 }
                 // What a playlist still offers is downloaded once its page can be reached again.
-                let wait = |error: &anyhow::Error| alone.is_some() || source_refuses(error);
+                let wait = |error: &anyhow::Error| alone.is_some() || source_is_gone(error);
                 if inspected.as_ref().err().is_some_and(wait) && !control.stop_requested() {
                     reconnects.wait(Duration::ZERO, control, progress, *bytes);
                     return Ok(None);
