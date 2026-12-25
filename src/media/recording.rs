@@ -198,6 +198,9 @@ impl LiveRun {
             return Ok(None);
         }
         verify_workspace(&workspace, &owner)?;
+        if playlist {
+            finish_moves(&workspace)?;
+        }
         let bytes = recorded_bytes(&workspace, playlist);
         let run = match Self::read(&workspace) {
             None if was_live => Self::unrecorded(&workspace, playlist)?,
@@ -402,6 +405,8 @@ pub(super) struct Reconnects {
     pub(super) skipped: BTreeSet<u64>,
     /// A run has begun since the job was started.
     pub(super) recorded: bool,
+    /// How often the tool found other entries in the playlist than the analysis.
+    pub(super) relisted: u32,
     /// The stream ended while nothing recorded it.
     pub(super) ended_unseen: bool,
 }
@@ -1555,6 +1560,31 @@ mod tests {
         keep_longest_from_start(runs);
 
         assert_eq!(runs[0].number, 2);
+    }
+
+    #[test]
+    fn a_recording_is_found_when_a_change_of_the_numbers_was_cut_off() {
+        let folder = TempDir::new("recording");
+        let output = folder.0.join("list");
+        let request = AddRequest {
+            url: "https://site.example/list".into(),
+            kind: DownloadKind::Video,
+            playlist: true,
+            ..AddRequest::default()
+        };
+        let plan = OutputPlan::new(&output, &request, None).unwrap();
+        let inspection = json!({"requested_entries": [2], "entries": [{"is_live": true}]});
+        LiveRun::new(&MediaInfo::default(), false, &inspection, true)
+            .start(&plan.workspace, true)
+            .unwrap();
+        let moving = ".moving-1-002-recording-001-now-003 - Channel.mp4.part";
+        fs::write(plan.workspace.join(moving), "recorded").unwrap();
+
+        let earlier = LiveRun::earlier(&output, true, false).unwrap();
+
+        assert_eq!(earlier.map(|(_, bytes)| bytes), Some(8));
+        let name = "recording-001-now-002 - Channel.mp4.part";
+        assert!(plan.workspace.join(name).exists());
     }
 
     #[test]

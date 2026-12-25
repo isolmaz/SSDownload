@@ -6358,6 +6358,97 @@ fn a_recording_is_deleted_only_for_a_copy_that_holds_all_of_it() {
     }
 }
 
+/// A playlist whose second entry is a channel, on tools that answer with `answers`, and the work
+/// folder an interrupted recording of the channel left.
+fn recorded_playlist(answers: &[String]) -> (ScriptedTools, AddRequest, PathBuf) {
+    let scripted = ScriptedTools::new(answers);
+    let entries = [1, 2].map(|number| {
+        json!({
+            "id": format!("entry-{number}"), "title": "Entry", "extractor_key": "Site",
+            "is_live": number == 2,
+            "formats": [{
+                "format_id": "18", "ext": "mp4", "protocol": "https",
+                "url": "https://media.example/film.mp4", "vcodec": "avc1", "acodec": "mp4a",
+            }],
+        })
+    });
+    let list = json!({
+        "_type": "playlist", "id": "list", "title": "List", "extractor_key": "Site",
+        "webpage_url": FRAME, "entries": entries,
+    });
+    fs::write(scripted.root.join("analysis.json"), list.to_string()).unwrap();
+    let request = AddRequest {
+        url: FRAME.into(),
+        kind: DownloadKind::Video,
+        playlist: true,
+        ..AddRequest::default()
+    };
+    let output = scripted.root.join("list");
+    let plan = OutputPlan::new(&output, &request, None).unwrap();
+    LiveRun::new(&MediaInfo::default(), false, &list, true)
+        .start(&plan.workspace, true)
+        .unwrap();
+    let recorded = plan.workspace.join("002 - Entry.mp4.part");
+    fs::write(recorded, unreadable_recording()).unwrap();
+    (scripted, request, output)
+}
+
+fn start_scripted(
+    (scripted, request, output): &(ScriptedTools, AddRequest, PathBuf),
+) -> Result<TransferResult> {
+    download_with(
+        |_| Ok(scripted.tools.clone()),
+        request,
+        output,
+        &TransferControl::default(),
+        &NetworkGovernor::new(2),
+        &mut |_| {},
+        "job-1",
+    )
+}
+
+#[test]
+fn a_playlist_whose_page_is_gone_is_published_with_its_recordings() {
+    let answer = |error: &str| format!(">&2 echo ERROR: {error}\r\nexit /b 1\r\n");
+    let gone = answer("[site] list: Unable to download webpage: HTTP Error 404: Not Found");
+    let job = recorded_playlist(&vec![gone; 12]);
+
+    let result = start_scripted(&job).unwrap_or_else(|error| panic!("{error:#}"));
+
+    let names = file_names(&result.path).unwrap();
+    assert_eq!(names, ["002 - Entry.mp4"]);
+    let recorded = fs::read_to_string(result.path.join(&names[0])).unwrap();
+    assert!(recorded == unreadable_recording());
+    assert!(result.warning.is_some());
+
+    // Without a connection nothing is known of the page, and the next start asks it again.
+    let offline = answer("[site] list: Unable to download webpage: Failed to resolve host name");
+    let job = recorded_playlist(&vec![offline; 12]);
+    assert!(start_scripted(&job).is_err());
+}
+
+/// An item was added in front of the others after the analysis: the tool numbers the entries by its
+/// own look at the list.
+#[test]
+fn a_playlist_that_changed_since_its_analysis_is_analysed_again() {
+    let run = |id: &str| {
+        format!(
+            "echo SSDOWNLOAD_ENTRY\t001\t\"Site\"\t\"{id}\"\r\n\
+             >&2 echo ERROR: the tool was ended\r\nexit /b 1\r\n"
+        )
+    };
+    let started = |ids: &[&str]| {
+        let runs = ids.iter().flat_map(|id| [analysis_answer(), run(id)]);
+        let job = recorded_playlist(&runs.collect::<Vec<_>>());
+        let _ = start_scripted(&job);
+        job.0.calls().len()
+    };
+    assert_eq!(started(&["entry-0", "entry-1"]), 4);
+    assert_eq!(started(&["entry-1", "entry-1"]), 2);
+    // A list that never stays the same is downloaded as it comes.
+    assert_eq!(started(&["entry-0"; 6]), 8);
+}
+
 /// A publication that was cut off has moved the first part of a recording.
 #[test]
 fn a_recording_whose_publication_was_cut_off_loses_no_part() {

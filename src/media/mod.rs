@@ -83,6 +83,9 @@ const STALL_RESTARTS: u32 = 3;
 const PROGRESS_PREFIX: &str = "SSDOWNLOAD_PROGRESS\t";
 const POSTPROCESS_PREFIX: &str = "SSDOWNLOAD_POSTPROCESS\t";
 const FILE_PREFIX: &str = "SSDOWNLOAD_FILE\t";
+const ENTRY_PREFIX: &str = "SSDOWNLOAD_ENTRY\t";
+/// How often a playlist that changed between its analysis and its download is analysed again.
+const RELISTINGS: u32 = 3;
 
 /// yt-dlp's wording for a tunnel the application's own loopback proxy refused.
 fn local_tunnel_refused(stderr: &str) -> bool {
@@ -580,8 +583,8 @@ fn attempt(
     let earlier = LiveRun::earlier(output, request.playlist, was_live)?;
     // A playlist has other entries that are still to be downloaded.
     let alone = earlier.as_ref().filter(|_| !request.playlist);
-    if let Some((run, _)) = alone {
-        if reconnects.given_up || control.finish_requested() {
+    if let Some((run, _)) = &earlier {
+        if reconnects.given_up || (alone.is_some() && control.finish_requested()) {
             return publish_recording(job, run, reconnects, progress).map(Some);
         }
     }
@@ -662,7 +665,9 @@ fn attempt(
                     reconnects.ended_unseen = !reconnects.recorded;
                     return publish_recording(job, run, reconnects, progress).map(Some);
                 }
-                if alone.is_some() && inspected.is_err() && !control.stop_requested() {
+                // What a playlist still offers is downloaded once its page can be reached again.
+                let wait = |error: &anyhow::Error| alone.is_some() || source_refuses(error);
+                if inspected.as_ref().err().is_some_and(wait) && !control.stop_requested() {
                     reconnects.wait(Duration::ZERO, control, progress, *bytes);
                     return Ok(None);
                 }
@@ -1083,6 +1088,9 @@ fn attempt(
             live,
         )?;
         running.fragments = Some(fragments);
+        if reconnects.relisted < RELISTINGS {
+            running.entries = ids.clone();
+        }
         let mut live_gauge = live.then(|| LiveRecordingGauge::new(&output_plan.workspace));
         let outcome = monitor_download(
             &mut running,
@@ -1148,6 +1156,10 @@ fn attempt(
             MonitorOutcome::Paused => crate::bail_code!(crate::error_codes::TRF_009),
             MonitorOutcome::Cancelled => crate::bail_code!(crate::error_codes::TRF_008),
             MonitorOutcome::Finished => break,
+            MonitorOutcome::Relisted => {
+                reconnects.relisted += 1;
+                return Ok(None);
+            }
             MonitorOutcome::Exited(status) => {
                 if status.success() {
                     if let Some(error) = running.input_error.take() {
@@ -2561,7 +2573,8 @@ fn ensure_helpers_startable(deno: &Path, ffmpeg: &Path, ffprobe: &Path) -> Resul
 }
 
 /// The arguments that make yt-dlp report its progress, its post-processors and the finished
-/// file as the marker lines the download monitor reads.
+/// file as the marker lines the download monitor reads, and each entry of a playlist before it is
+/// downloaded.
 fn marker_args() -> Vec<String> {
     vec![
         "--newline".into(),
@@ -2572,6 +2585,8 @@ fn marker_args() -> Vec<String> {
         format!("postprocess:{POSTPROCESS_PREFIX}%(progress.status)s"),
         "--print".into(),
         format!("after_move:{FILE_PREFIX}%(filepath)j"),
+        "--print".into(),
+        format!("pre_process:{ENTRY_PREFIX}%(playlist_index)03d\t%(extractor_key)j\t%(id)j"),
     ]
 }
 
