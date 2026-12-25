@@ -770,11 +770,11 @@ fn attempt(
             last.adopt(&output_plan.workspace, true)?;
             run.end_recordings(&output_plan.workspace)?
         }
-        (Some(_), _) => BTreeSet::new(),
-        (None, _) => {
+        (None, None) => {
             LiveRun::forget(&output_plan.workspace);
             BTreeSet::new()
         }
+        _ => BTreeSet::new(),
     };
     let items = if ended.is_empty() {
         items.map(str::to_owned)
