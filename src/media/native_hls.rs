@@ -165,27 +165,62 @@ fn stream_headers(format: &Value, request: &AddRequest) -> Option<Vec<(String, S
 }
 
 /// Whether every cookie yt-dlp holds for the format is one of the browser session's, which the
-/// app sends itself. A cookie the extractor received from the site would be missing from the
-/// segment requests, so such a source stays with yt-dlp.
+/// app sends itself. A cookie the extractor received from the site, or a new value for one of the
+/// session's, would be missing from the segment requests, so such a source stays with yt-dlp.
 fn extractor_cookies_are_known(format: &Value, request: &AddRequest) -> bool {
     let Some(cookies) = format.get("cookies").and_then(Value::as_str) else {
         return true;
     };
-    cookies
-        .split(';')
-        .filter_map(|part| part.split_once('='))
-        .map(|(name, _)| name.trim())
-        .filter(|name| {
-            !["domain", "path", "expires", "version"]
-                .iter()
-                .any(|attribute| name.eq_ignore_ascii_case(attribute))
+    // Each cookie is followed by its own attributes.
+    let mut held = Vec::<(&str, String, &str, &str)>::new();
+    for (name, value) in cookies.split(';').filter_map(|part| part.split_once('=')) {
+        let (name, value) = (name.trim(), value.trim());
+        match (name.to_ascii_lowercase().as_str(), held.last_mut()) {
+            ("domain", Some((_, _, domain, _))) => *domain = value,
+            ("path", Some((_, _, _, path))) => *path = value,
+            ("domain" | "path" | "expires" | "version", _) => {}
+            _ => held.push((name, unquoted_cookie(value), "", "/")),
+        }
+    }
+    held.iter().all(|(name, value, domain, path)| {
+        let scope = format!("https://{}{path}", domain.trim_start_matches('.'));
+        Url::parse(&scope).is_ok_and(|scope| {
+            request.session_cookies.iter().any(|cookie| {
+                cookie.name == *name
+                    && cookie.value == *value
+                    && scoped_cookie_applies(cookie, &scope)
+            })
         })
-        .all(|name| {
-            request
-                .session_cookies
-                .iter()
-                .any(|cookie| cookie.name == name)
-        })
+    })
+}
+
+/// The cookie value that yt-dlp wrote as `text`: one with a character that a header cannot hold as
+/// it is stands in quotes, and such a character as `\054` or behind a `\`.
+fn unquoted_cookie(text: &str) -> String {
+    let quoted = text
+        .strip_prefix('"')
+        .and_then(|text| text.strip_suffix('"'));
+    let Some(quoted) = quoted else {
+        return text.to_owned();
+    };
+    let mut value = String::with_capacity(quoted.len());
+    let mut rest = quoted.chars();
+    while let Some(character) = rest.next() {
+        if character != '\\' {
+            value.push(character);
+            continue;
+        }
+        let digits = rest.as_str().get(..3);
+        let code = digits.and_then(|digits| u8::from_str_radix(digits, 8).ok());
+        match code {
+            Some(code) => {
+                value.push(char::from(code));
+                rest = rest.as_str()[3..].chars();
+            }
+            None => value.extend(rest.next()),
+        }
+    }
+    value
 }
 
 /// Segment addresses of a finished media playlist, its initialization section first. `None`
@@ -1996,14 +2031,27 @@ mod tests {
         site_cookie.inspection["formats"][1]["cookies"] =
             json!("sid=1; Domain=.cdn.example; Path=/; Secure; Expires=1900000000");
         assert!(declined(&site_cookie, &video));
-        let session = AddRequest {
+        let session = |value: &str, domain: &str| AddRequest {
             session_cookies: vec![ScopedCookie {
                 name: "sid".into(),
+                value: value.into(),
+                domain: domain.into(),
+                path: "/".into(),
                 ..ScopedCookie::default()
             }],
             ..video.clone()
         };
-        assert!(!declined(&site_cookie, &session));
+        assert!(!declined(&site_cookie, &session("1", "cdn.example")));
+        // The site gave the extractor a new value, or the session has that one for another site.
+        assert!(declined(&site_cookie, &session("2", "cdn.example")));
+        assert!(declined(&site_cookie, &session("1", "other.example")));
+        site_cookie.inspection["formats"][1]["cookies"] =
+            json!(r#"sid="a\054\"b\\ 1"; Domain=cdn.example; Path=/"#);
+        assert!(!declined(
+            &site_cookie,
+            &session("a,\"b\\ 1", "cdn.example")
+        ));
+        assert!(declined(&site_cookie, &session("a", "cdn.example")));
         assert!(!declined(&separate(), &video));
     }
 
