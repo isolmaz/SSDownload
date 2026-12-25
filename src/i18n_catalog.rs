@@ -8879,7 +8879,7 @@ static ID: &[(&str, &str)] = &[
     ("The local network proxy was stopped", "Proxy jaringan lokal dihentikan"),
     ("The log folder could not be opened.", "Folder log tidak dapat dibuka."),
     ("The log folder could not be read", "Folder log tidak dapat dibaca"),
-    ("The logging level must be off, error, normal or detailed.", "Tingkat pencatatan harus nonaktif, error, normal, atau rinci."),
+    ("The logging level must be off, error, normal or detailed.", "Tingkat pencatatan harus off, error, normal, atau detailed."),
     ("The main manifest URL is invalid", "URL manifest utama tidak valid"),
     ("The main window class could not be registered", "Kelas jendela utama tidak dapat didaftarkan"),
     ("The main window could not be created", "Jendela utama tidak dapat dibuat"),
@@ -9422,7 +9422,7 @@ static RO: &[(&str, &str)] = &[
     ("&Mini panel", "&Mini panou"),
     ("&New download", "Descărcare &nouă"),
     ("&New download...\tCtrl+N", "Descărcare &nouă...\tCtrl+N"),
-    ("&Open file\tEnter", "Deschideți fi&șierul\tEnter"),
+    ("&Open file\tEnter", "Deschideți f&ișierul\tEnter"),
     ("&Pause", "&Pauză"),
     ("&Pause / Resume", "&Pauză / Reluare"),
     ("&Pause / resume selected\tSpace", "&Pauzați / reluați selecția\tSpace"),
@@ -9609,7 +9609,7 @@ static RO: &[(&str, &str)] = &[
     ("Create a diagnostic package", "Creați un pachet de diagnostic"),
     ("Create a diagnostic package and report this error", "Creați un pachet de diagnostic și raportați această eroare"),
     ("Credentials in HTTP addresses are not supported; use the authorization header", "Datele de autentificare din adresele HTTP nu sunt acceptate; folosiți antetul de autorizare"),
-    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+C  Copy address\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF2  Rename\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom", "Ctrl+N  Descărcare nouă\nCtrl+Shift+N  Descărcați video\nCtrl+V  Adăugați URL-uri din clipboard\nCtrl+C  Copiați adresa\nCtrl+F  Căutare\nCtrl+A  Selectați tot\nDelete  Eliminați selecția\nF2  Redenumiți\nF5  Reîmprospătați\nEnter  Deschideți fișierul\nSpace  Pauză / reluare\nAlt+Home / Alt+End  În sus / în jos"),
+    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+C  Copy address\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF2  Rename\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom", "Ctrl+N  Descărcare nouă\nCtrl+Shift+N  Descărcați video\nCtrl+V  Adăugați URL-uri din clipboard\nCtrl+C  Copiați adresa\nCtrl+F  Căutare\nCtrl+A  Selectați tot\nDelete  Eliminați selecția\nF2  Redenumiți\nF5  Reîmprospătați\nEnter  Deschideți fișierul\nSpace  Pauză / reluare\nAlt+Home / Alt+End  Mutați la început / la sfârșit"),
     ("Custom...", "Personalizat..."),
     ("DRM-protected content is not supported.", "Conținutul protejat prin DRM nu este acceptat."),
     ("Dark", "Întunecat"),
@@ -9845,9 +9845,9 @@ static RO: &[(&str, &str)] = &[
     ("Modern", "Modern"),
     ("Modern - the Windows 11 look", "Modern - aspectul Windows 11"),
     ("Move selected job", "Mutați"),
-    ("Move to bottom\tAlt+End", "Mutați în jos\tAlt+End"),
-    ("Move to queue", "Mutați în coadă"),
-    ("Move to top\tAlt+Home", "Mutați în sus\tAlt+Home"),
+    ("Move to bottom\tAlt+End", "Mutați la sfârșit\tAlt+End"),
+    ("Move to queue", "Mutați într-o coadă"),
+    ("Move to top\tAlt+Home", "Mutați la început\tAlt+Home"),
     ("Moving to quarantine failed", "Mutarea în carantină a eșuat"),
     ("Multiple audio selection cannot be used together with the legacy single audio fields", "Selecția multiplă audio nu poate fi folosită împreună cu câmpurile vechi pentru un singur audio"),
     ("Multiple audio selection cannot be used together with the legacy single audio selection", "Selecția multiplă audio nu poate fi folosită împreună cu selecția veche pentru un singur audio"),
@@ -10102,7 +10102,7 @@ static RO: &[(&str, &str)] = &[
     ("Shut down when done", "Opriți calculatorul la finalizare"),
     ("Single and multiple audio selections cannot be combined.", "Selecțiile audio simple și multiple nu pot fi combinate."),
     ("Site e&xplorer...", "E&xplorator de site..."),
-    ("Site lo&gins...", "Conectări pe site... (&G)"),
+    ("Site lo&gins...", "Autentificări pe site... (&G)"),
     ("Site logins", "Autentificări pe site"),
     ("Site permission is required; allow this site in the browser extension.", "Este necesară permisiunea pentru site; permiteți acest site în extensia de browser."),
     ("Site session: included", "Sesiune de site: inclusă"),
@@ -10441,7 +10441,7 @@ static RO: &[(&str, &str)] = &[
     ("The local network proxy was stopped", "Proxy-ul de rețea local a fost oprit"),
     ("The log folder could not be opened.", "Dosarul de jurnale nu a putut fi deschis."),
     ("The log folder could not be read", "Dosarul de jurnale nu a putut fi citit"),
-    ("The logging level must be off, error, normal or detailed.", "Nivelul de jurnalizare trebuie să fie oprit, eroare, normal sau detaliat."),
+    ("The logging level must be off, error, normal or detailed.", "Nivelul de jurnalizare trebuie să fie off, error, normal sau detailed."),
     ("The main manifest URL is invalid", "URL-ul manifestului principal este invalid"),
     ("The main window class could not be registered", "Clasa ferestrei principale nu a putut fi înregistrată"),
     ("The main window could not be created", "Fereastra principală nu a putut fi creată"),
@@ -12003,7 +12003,7 @@ static ZH: &[(&str, &str)] = &[
     ("The local network proxy was stopped", "本地网络代理已停止"),
     ("The log folder could not be opened.", "无法打开日志文件夹。"),
     ("The log folder could not be read", "无法读取日志文件夹"),
-    ("The logging level must be off, error, normal or detailed.", "日志级别必须为关闭、错误、普通或详细。"),
+    ("The logging level must be off, error, normal or detailed.", "日志级别必须为 off、error、normal 或 detailed。"),
     ("The main manifest URL is invalid", "主清单 URL 无效"),
     ("The main window class could not be registered", "无法注册主窗口类"),
     ("The main window could not be created", "无法创建主窗口"),
@@ -12539,22 +12539,22 @@ static PL: &[(&str, &str)] = &[
     ("&File", "&Plik"),
     ("&Help", "Pomo&c"),
     ("&Import list...", "&Importuj listę..."),
-    ("&Install or update media support...", "Zainstaluj lub zaktualizuj obsługę multimedi&ów..."),
+    ("&Install or update media support...", "Zain&staluj lub zaktualizuj obsługę multimediów..."),
     ("&Keyboard shortcuts", "Skróty &klawiaturowe"),
     ("&Larger details pane", "&Większy panel szczegółów"),
     ("&Media tools...", "&Narzędzia multimedialne..."),
     ("&Mini panel", "&Minipanel"),
-    ("&New download", "&Nowe pobieranie"),
+    ("&New download", "Now&e pobieranie"),
     ("&New download...\tCtrl+N", "&Nowe pobieranie...\tCtrl+N"),
     ("&Open file\tEnter", "&Otwórz plik\tEnter"),
-    ("&Pause", "&Wstrzymaj"),
-    ("&Pause / Resume", "&Wstrzymaj / Wznów"),
+    ("&Pause", "W&strzymaj"),
+    ("&Pause / Resume", "W&strzymaj / Wznów"),
     ("&Pause / resume selected\tSpace", "&Wstrzymaj / wznów zaznaczone\tSpace"),
     ("&Queue manager...", "&Menedżer kolejek..."),
     ("&Queue order", "&Kolejność kolejki"),
-    ("&Refresh source address...", "Odśwież adres &źródła..."),
-    ("&Resume", "&Wznów"),
-    ("&Settings", "&Ustawienia"),
+    ("&Refresh source address...", "Odśwież &adres źródła..."),
+    ("&Resume", "W&znów"),
+    ("&Settings", "Us&tawienia"),
     ("&Settings...", "&Ustawienia..."),
     ("&Sort by", "&Sortuj według"),
     ("&Tools", "&Narzędzia"),
@@ -12569,7 +12569,7 @@ static PL: &[(&str, &str)] = &[
     ("1 quarantined job record could be read again and was restored.", "1 rekord zadania w kwarantannie udało się ponownie odczytać i przywrócono go."),
     ("512 KB/s", "512 KB/s"),
     ("<li>Open <b>about:debugging#/runtime/this-firefox</b>.</li><li>Choose <b>Load Temporary Add-on</b>.</li><li>Select the manifest file shown below.</li>", "<li>Otwórz <b>about:debugging#/runtime/this-firefox</b>.</li><li>Wybierz <b>Tymczasowo wczytaj dodatek…</b>.</li><li>Wybierz plik manifestu pokazany poniżej.</li>"),
-    ("<li>Open <b>chrome://extensions</b> (Edge: <b>edge://extensions</b>) in the address bar.</li><li>Turn on <b>Developer mode</b>.</li><li>Choose <b>Load unpacked</b> and select the folder below.</li>", "<li>Otwórz <b>chrome://extensions</b> (Edge: <b>edge://extensions</b>) w pasku adresu.</li><li>Włącz <b>Tryb programisty</b>.</li><li>Wybierz <b>Wczytaj rozpakowane</b> i wskaż folder poniżej.</li>"),
+    ("<li>Open <b>chrome://extensions</b> (Edge: <b>edge://extensions</b>) in the address bar.</li><li>Turn on <b>Developer mode</b>.</li><li>Choose <b>Load unpacked</b> and select the folder below.</li>", "<li>Otwórz <b>chrome://extensions</b> (Edge: <b>edge://extensions</b>) w pasku adresu.</li><li>Włącz <b>Tryb dewelopera</b>.</li><li>Wybierz <b>Załaduj rozpakowane</b> i wskaż folder poniżej.</li>"),
     ("A Chrome/Edge policy entry written by an older SSDownload version blocks the browser extension.\n\nRemove it with administrator approval?", "Wpis zasad Chrome/Edge utworzony przez starszą wersję SSDownload blokuje rozszerzenie przeglądarki.\n\nUsunąć go za zgodą administratora?"),
     ("A Chrome/Edge policy entry written by an older SSDownload version blocks the extension.\n\nRemove it with administrator approval?", "Wpis zasad Chrome/Edge utworzony przez starszą wersję SSDownload blokuje rozszerzenie.\n\nUsunąć go za zgodą administratora?"),
     ("A batch pattern can produce at most 1000 addresses and a range cannot start after its end.", "Wzorzec wsadowy może wygenerować co najwyżej 1000 adresów, a zakres nie może zaczynać się po swoim końcu."),
@@ -12815,7 +12815,7 @@ static PL: &[(&str, &str)] = &[
     ("External subtitle language", "Język napisów zewnętrznych"),
     ("External subtitles", "Napisy zewnętrzne"),
     ("External subtitles cannot be used together with extractor subtitle selections", "Zewnętrznych napisów nie można używać razem z wyborem napisów ekstraktora"),
-    ("F&older", "F&older"),
+    ("F&older", "&Folder"),
     ("FTP exceeded the limit of two concurrent sockets", "FTP przekroczył limit dwóch równoczesnych gniazd"),
     ("Failed", "Nie powiodło się"),
     ("Fetching current version information", "Pobieranie informacji o bieżącej wersji"),
@@ -13565,7 +13565,7 @@ static PL: &[(&str, &str)] = &[
     ("The local network proxy was stopped", "Lokalne proxy sieciowe zostało zatrzymane"),
     ("The log folder could not be opened.", "Nie udało się otworzyć folderu dzienników."),
     ("The log folder could not be read", "Nie udało się odczytać folderu dzienników"),
-    ("The logging level must be off, error, normal or detailed.", "Poziom rejestrowania musi być: wyłączony, błąd, normalny lub szczegółowy."),
+    ("The logging level must be off, error, normal or detailed.", "Poziom rejestrowania musi być: off, error, normal lub detailed."),
     ("The main manifest URL is invalid", "Główny adres URL manifestu jest nieprawidłowy"),
     ("The main window class could not be registered", "Nie udało się zarejestrować klasy okna głównego"),
     ("The main window could not be created", "Nie udało się utworzyć okna głównego"),
@@ -13814,7 +13814,7 @@ static PL: &[(&str, &str)] = &[
     ("The source refresh worker stopped unexpectedly", "Proces odświeżania źródła zatrzymał się nieoczekiwanie"),
     ("The source request ID is missing", "Brak identyfikatora żądania źródła"),
     ("The source selection changed. Select the source again.", "Wybór źródła się zmienił. Wybierz źródło ponownie."),
-    ("The source was refreshed; the download was rescheduled.", "Źródło odświeżono; pobieranie przełożono."),
+    ("The source was refreshed; the download was rescheduled.", "Źródło odświeżono; pobieranie zaplanowano ponownie."),
     ("The source was refreshed; the previous parts were archived and the download will start over", "Odświeżono źródło; poprzednie części zarchiwizowano, a pobieranie rozpocznie się od nowa"),
     ("The source's playlist uses variables in its addresses (EXT-X-DEFINE), which is not supported", "Playlista źródła używa zmiennych w adresach (EXT-X-DEFINE), co nie jest obsługiwane"),
     ("The source-refresh grant is invalid or expired.", "Zezwolenie na odświeżenie źródła jest nieprawidłowe lub wygasło."),
@@ -14055,7 +14055,7 @@ static PL: &[(&str, &str)] = &[
     ("runtime", "środowisko uruchomieniowe"),
     ("selected", "zazn."),
     ("selected audio", "wybrany dźwięk"),
-    ("source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.", "str. odświeżania źródła otwarto. Przycisk SSDownload w przeglądarce bezpiecznie powiąże je z oczekującymi zadaniami."),
+    ("source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.", "× otwarto stronę odświeżania źródła. Przycisk SSDownload w przeglądarce bezpiecznie powiąże je z oczekującymi zadaniami."),
     ("ssdownload-list.txt", "ssdownload-list.txt"),
     ("ssdownload.exe was not found next to this program", "nie znaleziono ssdownload.exe obok tego programu"),
     ("sub-playlist", "podplaylista"),
@@ -18825,7 +18825,7 @@ macro_rules! __ui_template_de {
         "{id}: nicht in der Warteschlange\r\n"
     };
     ("{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.") => {
-        "{kind}-Downloads sind für Ihren Verwendungszweck deaktiviert. Aktivieren Sie sie unter Einstellungen > Verwendungszweck."
+        "Downloads der Art „{kind}“ sind für Ihren Verwendungszweck deaktiviert. Aktivieren Sie sie unter Einstellungen > Verwendungszweck."
     };
     ("{label} HTTPS download failed") => {
         "{label}: HTTPS-Download fehlgeschlagen"
@@ -19685,7 +19685,7 @@ macro_rules! __ui_template_id {
         "Pengaturan tidak dikenal: {key}"
     };
     ("Unsupported audio output: {other}. Available options: original, MP3, M4A, Opus, FLAC") => {
-        "Keluaran audio tidak didukung: {other}. Opsi yang tersedia: asli, MP3, M4A, Opus, FLAC"
+        "Keluaran audio tidak didukung: {other}. Opsi yang tersedia: original, MP3, M4A, Opus, FLAC"
     };
     ("Verifying: {0}%") => {
         "Memverifikasi: {0}%"
@@ -20107,13 +20107,13 @@ macro_rules! __ui_template_ro {
         "Nu s-a găsit nicio valoare SHA-256 validă pentru {filename} în fișierul de sume de control upstream"
     };
     ("Not enough free space: {0} MiB needed, {1} MiB available. The downloaded parts were kept.") => {
-        "Spațiu liber insuficient: sunt necesare {0} MiB, sunt disponibili {1} MiB. Părțile descărcate au fost păstrate."
+        "Spațiu liber insuficient: sunt necesari {0} MiB, sunt disponibili {1} MiB. Părțile descărcate au fost păstrate."
     };
     ("Not enough space on the destination disk: {0} MiB needed, {1} MiB free, and running downloads will use {2} MiB of it. Free some space or let them finish, then resume.") => {
-        "Spațiu insuficient pe discul destinație: sunt necesare {0} MiB, sunt liberi {1} MiB, din care descărcările în curs vor folosi {2} MiB. Eliberați spațiu sau așteptați să se termine, apoi reluați."
+        "Spațiu insuficient pe discul destinație: sunt necesari {0} MiB, sunt liberi {1} MiB, din care descărcările în curs vor folosi {2} MiB. Eliberați spațiu sau așteptați să se termine, apoi reluați."
     };
     ("Not enough space on the destination disk: {0} MiB needed, {1} MiB free. Free some space and resume.") => {
-        "Spațiu insuficient pe discul destinație: sunt necesare {0} MiB, sunt liberi {1} MiB. Eliberați spațiu și reluați."
+        "Spațiu insuficient pe discul destinație: sunt necesari {0} MiB, sunt liberi {1} MiB. Eliberați spațiu și reluați."
     };
     ("Old tool files kept: {error}") => {
         "Fișierele vechi ale uneltei au fost păstrate: {error}"
@@ -21615,7 +21615,7 @@ macro_rules! __ui_template_zh {
         "未知设置：{key}"
     };
     ("Unsupported audio output: {other}. Available options: original, MP3, M4A, Opus, FLAC") => {
-        "不支持的音频输出：{other}。可用选项：原始、MP3、M4A、Opus、FLAC"
+        "不支持的音频输出：{other}。可用选项：original、MP3、M4A、Opus、FLAC"
     };
     ("Verifying: {0}%") => {
         "正在校验：{0}%"
@@ -22580,7 +22580,7 @@ macro_rules! __ui_template_pl {
         "Nieznane ustawienie: {key}"
     };
     ("Unsupported audio output: {other}. Available options: original, MP3, M4A, Opus, FLAC") => {
-        "Nieobsługiwany format pliku audio: {other}. Dostępne opcje: oryginalny, MP3, M4A, Opus, FLAC"
+        "Nieobsługiwany format pliku audio: {other}. Dostępne opcje: original, MP3, M4A, Opus, FLAC"
     };
     ("Verifying: {0}%") => {
         "Weryfikowanie: {0}%"
@@ -22673,7 +22673,7 @@ macro_rules! __ui_template_pl {
         "Dodano pobrań: {count}"
     };
     ("{count} downloads added to the queue.") => {
-        "Dodano do kolejki pobierania: {count}."
+        "Dodano pobrań do kolejki: {count}."
     };
     ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
         "Adresy już na liście pobierania: {duplicates}.\n\nUżyć istniejących zadań czy pobrać nowe kopie?"

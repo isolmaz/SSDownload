@@ -9,12 +9,16 @@ English text in `i18n/<code>.json`, a JSON object from English text to translati
     python scripts/i18n.py build     compiles i18n/*.json into src/i18n_catalog.rs
     python scripts/i18n.py check     fails on an untranslated or stale catalog entry, a
                                      placeholder or menu marker a translation changes, two items
-                                     of one menu that share an access letter in any language, a
-                                     text the extractor cannot read, a window text written as a
-                                     bare literal instead of through ui(), an em dash in a
-                                     string of the sources or a catalog, a media tool name in a
-                                     text the user reads, or an out-of-date i18n_catalog.rs
+                                     of one menu, or a menu and a button of the main window,
+                                     that share an access letter in any language, an access
+                                     letter that needs AltGr, a translated value that a setting
+                                     takes only as it is written, a text the extractor cannot
+                                     read, a window text written as a bare literal instead of
+                                     through ui(), an em dash in a string of the sources or a
+                                     catalog, a media tool name in a text the user reads, or an
+                                     out-of-date i18n_catalog.rs
 """
+import functools
 import json
 import pathlib
 import re
@@ -394,11 +398,23 @@ def access_letter(text):
     return match.group(1).casefold() if match else None
 
 
+def ui_pairs(text):
+    """The (tr, en) pairs of the literal `ui` and `ui_format!` calls in `text`."""
+    pairs = []
+    for ui in re.finditer(r"(?:crate::i18n::)?\b(ui|ui_format!)\s*\(", text):
+        parts = split_top(text[ui.end():closing(text, ui.end())])
+        if len(parts) >= 2 and literal_value(parts[0]) is not None and literal_value(parts[1]) is not None:
+            pairs.append((literal_value(parts[0]), literal_value(parts[1])))
+    return pairs
+
+
+@functools.cache
 def menus():
     """The items of every window menu: {(place, menu): [(line, [(tr, en), ...])]}.
 
     A menu is the variable `append()` and `AppendMenuW()` add to inside one function; an item is
-    one call, and a label chosen by a condition (Pause or Resume) lists each of its pairs."""
+    one call, and a label chosen by a condition (Pause or Resume) lists each of its pairs. The
+    menu bar comes once more with the buttons of the main window in each theme."""
     found = {}
     for path in sorted((SOURCE / "gui" / "native").glob("*.rs")):
         text = code_only(path.read_text(encoding="utf-8"))
@@ -406,18 +422,31 @@ def menus():
         for call in re.finditer(r"(?<![\w.])(append|AppendMenuW)\s*\(", text):
             arguments = split_top(text[call.end():closing(text, call.end())])
             label = arguments[2] if call.group(1) == "append" and len(arguments) == 3 else arguments[3] if len(arguments) == 4 else ""
-            items = []
-            for ui in re.finditer(r"(?:crate::i18n::)?\b(ui|ui_format!)\s*\(", label):
-                parts = split_top(label[ui.end():closing(label, ui.end())])
-                if len(parts) >= 2 and literal_value(parts[0]) is not None and literal_value(parts[1]) is not None:
-                    items.append((literal_value(parts[0]), literal_value(parts[1])))
+            items = ui_pairs(label)
             if not items:
                 continue
             function = next((name for start, name in reversed(functions) if start < call.start()), "")
             place = f"{path.relative_to(ROOT).as_posix()} fn {function}"
             line = text[:call.start()].count("\n") + 1
             found.setdefault((place, arguments[0]), []).append((line, items))
-    return found
+    return found | main_window(found)
+
+
+def main_window(found):
+    """The items of the menu bar together with the buttons of each theme: Alt and a letter reaches
+    both. The pause button answers to the letter of every label it can show, so it is one item."""
+    path = SOURCE / "gui" / "native" / "mod.rs"
+    text = code_only(path.read_text(encoding="utf-8"))
+    place = path.relative_to(ROOT).as_posix()
+    start = text.index("{", text.index("fn pause_button_label(")) + 1
+    pause = ui_pairs(text[start:closing(text, start)])
+    windows = {}
+    for table in ("MAIN_BUTTONS", "CLASSIC_BUTTONS"):
+        line = text[:text.index(f"const {table}")].count("\n") + 1
+        pairs = table_pairs(text, table, "tr", "en", "id, tr, en")
+        buttons = [(line, pause if pair in pause else [pair]) for pair in pairs]
+        windows[(place, f"bar with {table}")] = found[(f"{place} fn create_main_menu", "bar")] + buttons
+    return windows
 
 
 def menu_letter_clashes(catalogs):
@@ -437,6 +466,62 @@ def menu_letter_clashes(catalogs):
                 if len(owners) > 1:
                     names = ", ".join(json.dumps(en, ensure_ascii=False) for _, en in owners)
                     problems.append(f"{place}, menu {menu} ({code}): access letter {letter!r} is shared by {names}")
+    return problems
+
+
+# The letters outside ASCII that have a key of their own on the usual keyboard of a language. Alt
+# with any other one, which needs AltGr or a dead key there, chooses nothing. Polish has none, and
+# the Romanian ones have no key on two of the three keyboards.
+OWN_KEYS = {
+    "tr": "çğıi\u0307öşü", "ar": "".join(map(chr, range(0x621, 0x64B))), "es": "çñ", "pt": "ç",
+    "fr": "àçèéù", "de": "äöüß",
+}
+
+
+def untyped_letters(extraction, catalogs):
+    """The access letters the usual keyboard of a language has no key for."""
+    problems = []
+    for en, entry in extraction.entries.items():
+        if not mnemonics(en):
+            continue
+        texts = [("en", en), *(("tr", tr) for tr in entry["tr"])]
+        texts += [(code, catalog[en]) for code, catalog in catalogs.items() if en in catalog]
+        for code, text in texts:
+            letter = access_letter(text)
+            if letter and not letter.isascii() and letter not in OWN_KEYS.get(code, ""):
+                problems.append(f"{json.dumps(text, ensure_ascii=False)[:80]} ({code}): the usual keyboard has no key for the access letter {letter!r}")
+    return problems
+
+
+def access_letter_scan_problems():
+    """The scans of the access letters find what they must: a button of the main window that takes
+    the letter of a menu or of another label of the pause button, and a letter that needs AltGr."""
+    clashes = menu_letter_clashes({"pl": {"&File": "&Plik", "&New download": "&Pobierz", "&Resume": "W&znów", "Re&move": "&Zabierz"}})
+    letters = sorted(re.search(r"letter '(.)'", clash).group(1) for clash in clashes if "with MAIN_BUTTONS (pl)" in clash)
+    sample = Extraction()
+    sample.add("&Open", "A&ç", "text", "")
+    untyped = untyped_letters(sample, {"pl": {"&Open": "&Źródło"}, "de": {"&Open": "&Öffnen"}, "ro": {"&Open": "&Șterge"}})
+    if letters == ["p", "z"] and [re.search(r"\((..)\)", text).group(1) for text in untyped] == ["pl", "ro"]:
+        return []
+    return [f"the scans of the access letters misread their samples: {clashes} {untyped}"]
+
+
+# Values the program takes as they are written, which no message that lists them may translate.
+LITERAL_VALUES = {
+    "The logging level must be off, error, normal or detailed.": ("off", "error", "normal", "detailed"),
+    "Unsupported audio output: {other}. Available options: original, MP3, M4A, Opus, FLAC": ("original", "MP3", "M4A", "Opus", "FLAC"),
+}
+
+
+def translated_values(extraction, catalogs):
+    problems = []
+    for en, values in LITERAL_VALUES.items():
+        texts = [("en", en), *(("tr", tr) for tr in extraction.entries[en]["tr"])]
+        texts += [(code, catalog[en]) for code, catalog in catalogs.items() if en in catalog]
+        for code, text in texts:
+            missing = [value for value in values if not re.search(rf"\b{value}\b", text, re.A)]
+            if missing:
+                problems.append(f"{json.dumps(text, ensure_ascii=False)[:80]} ({code}): the accepted values {', '.join(missing)} are translated")
     return problems
 
 
@@ -580,6 +665,7 @@ def forbidden_scan_problems():
 
 def check(extraction):
     problems = list(extraction.problems) + bare_texts() + bare_text_scan_problems() + forbidden_scan_problems()
+    problems += access_letter_scan_problems()
     catalogs = {}
     for code, _ in LANGUAGES:
         catalog = catalogs[code] = load_catalog(code)
@@ -603,6 +689,8 @@ def check(extraction):
             if en.endswith("\n") != translation.endswith("\n") or en.startswith("\n") != translation.startswith("\n"):
                 problems.append(f"{label}: leading or trailing line breaks differ")
     problems += menu_letter_clashes(catalogs)
+    problems += untyped_letters(extraction, catalogs)
+    problems += translated_values(extraction, catalogs)
     problems += forbidden_text_problems(extraction, catalogs)
     if not GENERATED.exists() or GENERATED.read_text(encoding="utf-8") != generate(extraction):
         problems.append("src/i18n_catalog.rs is out of date: run python scripts/i18n.py build")
