@@ -78,7 +78,13 @@ test("the desktop's file types decide by the name, the address and the media typ
     [{ url: "https://files.example/get?id=3", mime: "video/x-matroska" }, true],
     [{ url: "https://files.example/get?id=4", mime: "video/mp4" }, false],
     // The type names no file type, and the list leaves videos out.
-    [{ url: "https://files.example/get?id=5", mime: "video/3gpp" }, false]
+    [{ url: "https://files.example/get?id=5", mime: "video/3gpp" }, false],
+    // The address the file comes from decides before the linked one, and both before the media type.
+    [{ url: "https://files.example/a.zip", finalUrl: "https://files.example/login.html", mime: "text/html; charset=utf-8" }, false],
+    [{ url: "https://files.example/a.zip", finalUrl: "https://files.example/login", mime: "text/html" }, false],
+    [{ url: "https://files.example/get?id=6", finalUrl: "https://cdn.example/a.rar", mime: "application/zip" }, false],
+    [{ url: "https://files.example/a.zip", finalUrl: "https://cdn.example/a.pdf", mime: "application/octet-stream" }, false],
+    [{ url: "https://files.example/a.zip", finalUrl: "https://files.example/get.php?id=7", mime: "application/octet-stream" }, true]
   ]) assert.equal(await taken(h, download), expected, JSON.stringify(download));
 });
 
@@ -140,6 +146,15 @@ test("a file that answers a form stays in the browser, also behind a redirect", 
   await h.downloads.start({ url: "https://site.example/export", finalUrl: "https://site.example/files/result.xlsx", mime: xlsx });
   assert.deepEqual(h.adds(), []);
   assert.deepEqual(h.downloads.calls, [], "the browser's downloads are not touched");
+});
+
+test("a file that answers a form stays in the browser when the worker stopped before the download began", async () => {
+  // Firefox announces a download only once the user has chosen where to save it.
+  const h = await openBrowser({ firefox: true });
+  await h.network({ type: "main_frame", method: "POST", url: "https://site.example/export.pdf", mime: "application/pdf" });
+  await h.restart();
+  await h.downloads.start({ url: "https://site.example/export.pdf", mime: "application/pdf" });
+  assert.deepEqual([h.adds(), h.downloads.calls], [[], []]);
 });
 
 for (const firefox of [false, true]) test(`a download carries SameSite=Strict cookies only within its page's site (${firefox ? "Firefox" : "Chrome"})`, async () => {

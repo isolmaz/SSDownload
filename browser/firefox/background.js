@@ -142,6 +142,7 @@ async function applyActionState() {
 }
 function clearDiscoveries() {
   mediaByTab.clear();
+  postedAddresses.clear();
   frames.clear();
   evictedTabs.clear();
   pendingCapabilities.clear();
@@ -301,6 +302,7 @@ const sessionReady = (async () => {
   if (!saved.discovery || !detectionEnabled) return;
   for (const [tabId, entries] of saved.discovery.media) mediaByTab.set(tabId, new Map(entries.map(([,item])=>[sourceKey(item),item])));
   for (const [tabId, cue] of saved.discovery.drm || []) drmCues.set(tabId, cue);
+  for (const url of saved.discovery.posted || []) postedAddresses.add(url);
   for (const [key, frame] of saved.discovery.frames || []) frames.set(key, frame);
   for (const tabId of saved.discovery.evicted || []) evictedTabs.add(tabId);
   for (const [key, children] of saved.discovery.links || []) manifestLinks.set(key, normalizeRelations(children));
@@ -350,6 +352,7 @@ function writeSession() {
     const discovery = { media, drm: Array.from(drmCues),
       frames:boundedEntries(Array.from(frames),1024*1024), evicted: Array.from(evictedTabs),
       links:boundedEntries(Array.from(manifestLinks),1024*1024),
+      posted:boundedEntries(Array.from(postedAddresses),256*1024),
       contexts:boundedEntries(Array.from(requestContexts).filter(([,context])=>Date.now()-context.observedAt<=REQUEST_CONTEXT_MAX_AGE),512*1024) };
     sessionWrite = sessionWrite
       .then(() => invoke(api.storage.session, "set", { discovery }))
@@ -917,6 +920,7 @@ api.webRequest.onHeadersReceived.addListener(async (details) => {
     if(details.method && details.method!=="GET") {
       postedAddresses.delete(details.url);postedAddresses.add(details.url);
       while(postedAddresses.size>100)postedAddresses.delete(postedAddresses.values().next().value);
+      saveSession();
     }
   }
   let requestContext=requestContexts.get(`${details.tabId}\n${details.requestId}`);
@@ -2253,13 +2257,19 @@ const TAKEOVER_TYPES = [
 ];
 function fileExtension(name) { return /\.([a-z0-9]{1,8})$/i.exec(name)?.[1].toLowerCase() || ""; }
 // The name the browser has given the file decides. Chrome has none yet when it announces the
-// download; the final address, the one before its redirects and the media type stand in for it.
+// download: the address the file comes from stands in for it, then the one before its redirects
+// unless the answer is a web page, then the media type. An address that ends in no common file
+// type (a script's) says nothing.
 function takeoverFile(item) {
   const listed = takeoverRules.extensions ? new Set(takeoverRules.extensions) : TAKEOVER_EXTENSIONS;
   const named = fileExtension(String(item.filename || "").split(/[\\/]/).pop());
   if (named) return listed.has(named);
-  if ([item.finalUrl, item.url].some(url => listed.has(fileExtension(pathFilename(url || ""))))) return true;
   const type = String(item.mime || "").split(";", 1)[0].trim().toLowerCase();
+  for (const url of type === "text/html" ? [item.finalUrl || item.url] : [item.finalUrl, item.url]) {
+    const ending = fileExtension(pathFilename(url || ""));
+    if (listed.has(ending)) return true;
+    if (TAKEOVER_EXTENSIONS.has(ending)) return false;
+  }
   return TAKEOVER_TYPES.find(([pattern]) => pattern.test(type))?.[1].split(" ").every(extension => listed.has(extension)) === true;
 }
 // The user names a site by its page or by the server of its files, so the page that started the
