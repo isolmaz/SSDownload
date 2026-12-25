@@ -34,6 +34,7 @@ LANGUAGES = [
     ("id", "Indonesian"),
     ("ro", "Romanian"),
     ("zh", "Chinese"),
+    ("pl", "Polish"),
 ]
 
 ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "\\": "\\", '"': '"', "'": "'", "0": "\0"}

@@ -13,6 +13,7 @@ pub(crate) fn texts(language: Language) -> &'static [(&'static str, &'static str
         Language::Indonesian => ID,
         Language::Romanian => RO,
         Language::Chinese => ZH,
+        Language::Polish => PL,
         Language::Turkish | Language::English => &[],
     }
 }
@@ -12513,6 +12514,1508 @@ static ZH: &[(&str, &str)] = &[
     ("video", "视频"),
 ];
 
+static PL: &[(&str, &str)] = &[
+    ("\n<!-- page markup truncated -->", "\n<!-- obcięto kod strony -->"),
+    (" (off)", " (wył.)"),
+    (" (stopped at the limit)", " (zatrzymano na limicie)"),
+    (" [line truncated]", " [wiersz obcięty]"),
+    (" · Duration unknown", " · Czas trwania nieznany"),
+    (" · FPS unknown", " · FPS nieznane"),
+    (" · Live", " · Na żywo"),
+    (" · default", " · domyślna"),
+    (" · error", " · błąd"),
+    ("&About SSDownload", "O programie SSD&ownload"),
+    ("&Ascending", "&Rosnąco"),
+    ("&Audio download...\tCtrl+Shift+N", "Pobieranie &audio...\tCtrl+Shift+N"),
+    ("&Batch download...", "Pobieranie wsadow&e..."),
+    ("&Browser setup...", "&Konfiguracja przeglądarki..."),
+    ("&Check for updates...", "&Sprawdź aktualizacje..."),
+    ("&Clear completed", "Wyczyść &ukończone"),
+    ("&Columns", "&Kolumny"),
+    ("&Descending", "&Malejąco"),
+    ("&Diagnostics...", "&Diagnostyka..."),
+    ("&Downloads", "P&obrane"),
+    ("&Event log...", "Dziennik &zdarzeń..."),
+    ("&File", "&Plik"),
+    ("&Help", "Pomo&c"),
+    ("&Import list...", "&Importuj listę..."),
+    ("&Keyboard shortcuts", "Skróty &klawiszowe"),
+    ("&Larger details pane", "&Większy panel szczegółów"),
+    ("&Media tools...", "&Narzędzia multimedialne..."),
+    ("&Mini panel", "&Mini panel"),
+    ("&New download", "&Nowe pobieranie"),
+    ("&New download...\tCtrl+N", "&Nowe pobieranie...\tCtrl+N"),
+    ("&Open file\tEnter", "&Otwórz plik\tEnter"),
+    ("&Pause", "&Wstrzymaj"),
+    ("&Pause / Resume", "&Wstrzymaj / Wznów"),
+    ("&Pause / resume selected\tSpace", "&Wstrzymaj / wznów zaznaczone\tSpace"),
+    ("&Queue manager...", "&Menedżer kolejek..."),
+    ("&Queue order", "&Kolejność kolejki"),
+    ("&Refresh source address...", "Odśwież adres &źródła..."),
+    ("&Resume", "&Wznów"),
+    ("&Settings", "&Ustawienia"),
+    ("&Settings...", "&Ustawienia..."),
+    ("&Sort by", "&Sortuj według"),
+    ("&Tools", "&Narzędzia"),
+    ("&Video download...\tCtrl+Shift+N", "Pobieranie &wideo...\tCtrl+Shift+N"),
+    ("&View", "&Widok"),
+    ("/s", "/s"),
+    ("1 MB/s", "1 MB/s"),
+    ("1 address is already in the list", "1 adres jest już na liście"),
+    ("1 connection", "1 połączenie"),
+    ("1 download added", "Dodano 1 pobieranie"),
+    ("1 download added to the queue.", "1 pobieranie dodano do kolejki."),
+    ("1 quarantined job record could be read again and was restored.", "1 rekord zadania w kwarantannie udało się ponownie odczytać i przywrócono go."),
+    ("512 KB/s", "512 KB/s"),
+    ("<li>Open <b>about:debugging#/runtime/this-firefox</b>.</li><li>Choose <b>Load Temporary Add-on</b>.</li><li>Select the manifest file shown below.</li>", "<li>Otwórz <b>about:debugging#/runtime/this-firefox</b>.</li><li>Wybierz <b>Load Temporary Add-on</b>.</li><li>Wybierz plik manifestu pokazany poniżej.</li>"),
+    ("<li>Open <b>chrome://extensions</b> (Edge: <b>edge://extensions</b>) in the address bar.</li><li>Turn on <b>Developer mode</b>.</li><li>Choose <b>Load unpacked</b> and select the folder below.</li>", "<li>Otwórz <b>chrome://extensions</b> (Edge: <b>edge://extensions</b>) w pasku adresu.</li><li>Włącz <b>Tryb programisty</b>.</li><li>Wybierz <b>Wczytaj rozpakowane</b> i wskaż folder poniżej.</li>"),
+    ("A Chrome/Edge policy entry written by an older SSDownload version blocks the browser extension.\n\nRemove it with administrator approval?", "Wpis zasad Chrome/Edge utworzony przez starszą wersję SSDownload blokuje rozszerzenie przeglądarki.\n\nUsunąć go za zgodą administratora?"),
+    ("A Chrome/Edge policy entry written by an older SSDownload version blocks the extension.\n\nRemove it with administrator approval?", "Wpis zasad Chrome/Edge utworzony przez starszą wersję SSDownload blokuje rozszerzenie.\n\nUsunąć go za zgodą administratora?"),
+    ("A batch pattern can produce at most 1000 addresses and a range cannot start after its end.", "Wzorzec wsadowy może wygenerować co najwyżej 1000 adresów, a zakres nie może zaczynać się po swoim końcu."),
+    ("A custom file name cannot be used for multiple URLs.", "Niestandardowej nazwy pliku nie można użyć dla wielu adresów URL."),
+    ("A download cannot start before the analysis loads into this window.", "Pobierania nie można rozpocząć, zanim analiza nie wczyta się do tego okna."),
+    ("A download worker closed unexpectedly", "Proces pobierania zakończył się nieoczekiwanie"),
+    ("A file with this name already exists.", "Plik o tej nazwie już istnieje."),
+    ("A folder rule must contain only a complete host name.", "Reguła folderu może zawierać tylko pełną nazwę hosta."),
+    ("A format id and a separate quality/audio selection cannot be used together", "Nie można jednocześnie używać identyfikatora formatu i osobnego wyboru jakości/dźwięku"),
+    ("A fragment was skipped; the stream will be downloaded from the start", "Pominięto fragment; strumień zostanie pobrany od początku"),
+    ("A live HLS/DASH timeline can change over time, so the existing segments cannot be combined with the refreshed source; work files were kept. An explicit restart is required", "Oś czasu transmisji na żywo HLS/DASH może zmieniać się w czasie, więc istniejących segmentów nie można połączyć z odświeżonym źródłem; pliki robocze zachowano. Wymagane jest jawne ponowne uruchomienie"),
+    ("A local speed limit is in effect", "Obowiązuje lokalny limit prędkości"),
+    ("A media segment could not be downloaded", "Nie udało się pobrać segmentu multimediów"),
+    ("A partial piece was found and kept", "Znaleziono i zachowano fragment częściowy"),
+    ("A password cannot be saved unprotected.", "Hasła nie można zapisać bez zabezpieczenia."),
+    ("A queue can have no more than 16 time windows.", "Kolejka może mieć co najwyżej 16 okien czasowych."),
+    ("A queue that contains jobs cannot be removed from Settings; use the Delete Queue action.", "Kolejki zawierającej zadania nie można usunąć w Ustawieniach; użyj akcji Usuń kolejkę."),
+    ("A raw file request cannot be turned into a multi-stream media job", "Żądania surowego pliku nie można przekształcić w zadanie multimedialne z wieloma strumieniami"),
+    ("A separate audio track can only be merged with a video format that has no audio", "Osobną ścieżkę dźwiękową można połączyć tylko z formatem wideo bez dźwięku"),
+    ("A sign-in or web page came instead of the file; download it in the browser, or allow session cookies for this site in the extension and add the link again from the browser.", "Zamiast pliku otrzymano stronę logowania lub stronę internetową; pobierz go w przeglądarce albo zezwól na ciasteczka sesji dla tej witryny w rozszerzeniu i dodaj link ponownie z przeglądarki."),
+    ("A single job exceeds the allowed message size", "Jedno zadanie przekracza dozwolony rozmiar komunikatu"),
+    ("A source refresh cannot change the selected video/audio/subtitle identity", "Odświeżenie źródła nie może zmienić wybranej tożsamości wideo/audio/napisów"),
+    ("A source-refresh check for this job is already running.", "Sprawdzanie odświeżenia źródła dla tego zadania już trwa."),
+    ("A subtitle type was selected but no subtitle language was selected", "Wybrano typ napisów, ale nie wybrano języka napisów"),
+    ("A temporary add-on is removed when Firefox closes.", "Tymczasowy dodatek jest usuwany po zamknięciu Firefox."),
+    ("A web page (such as a sign-in page) arrived instead of the file", "Zamiast pliku dotarła strona internetowa (np. strona logowania)"),
+    ("Abort", "Przerwij"),
+    ("About SSDownload", "O programie SSDownload"),
+    ("Acknowledged browser data is missing; resuming was stopped", "Brakuje potwierdzonych danych przeglądarki; wstrzymano wznawianie"),
+    ("Active", "Aktywne"),
+    ("Active job count", "Liczba aktywnych zadań"),
+    ("Active jobs must be paused before moving them between queues.", "Aktywne zadania trzeba wstrzymać przed przeniesieniem ich między kolejkami."),
+    ("Add / update", "Dodaj / zaktualizuj"),
+    ("Add from clipboard", "Dodaj ze schowka"),
+    ("Add only the selected candidates", "Dodaj tylko zaznaczonych kandydatów"),
+    ("Add subtitle", "Dodaj napisy"),
+    ("Add the clipboard's link from anywhere with Ctrl+Shift+D", "Dodawaj link ze schowka z dowolnego miejsca skrótem Ctrl+Shift+D"),
+    ("Address copied to the clipboard.", "Adres skopiowano do schowka."),
+    ("Advanced", "Zaawansowane"),
+    ("Advanced - queues, rules, crawler, sync, logs", "Zaawansowane - kolejki, reguły, crawler, synchronizacja, dzienniki"),
+    ("Advanced options", "Opcje zaawansowane"),
+    ("All", "Wszystkie"),
+    ("All download workers closed unexpectedly", "Wszystkie procesy pobierania zamknęły się nieoczekiwanie"),
+    ("Also send over unencrypted HTTP", "Wysyłaj także przez nieszyfrowane HTTP"),
+    ("An Authorization or Cookie header cannot be safely limited to the main source, sub-playlist and segment servers with a single media header block. Use source-scoped session cookies or a signed link.", "Nagłówka Authorization lub Cookie nie można bezpiecznie ograniczyć do głównego źródła, serwerów podplaylist i segmentów jednym blokiem nagłówków mediów. Użyj ciasteczek sesji ograniczonych do źródła albo podpisanego łącza."),
+    ("An FTP transfer needs a control and a data socket at the same time; the per-server connection limit must be at least 2", "Transfer FTP wymaga jednocześnie gniazda sterującego i danych; limit połączeń na serwer musi wynosić co najmniej 2"),
+    ("An event batch must contain 1–50 events", "Partia zdarzeń musi zawierać 1–50 zdarzeń"),
+    ("An explicit restart is required for a cancelled transfer", "Wymagane jest jawne ponowne uruchomienie anulowanego transferu"),
+    ("An update check is already running.", "Sprawdzanie aktualizacji już trwa."),
+    ("App and extension bridge protocol or capability versions differ", "Wersje protokołu lub możliwości pomostu aplikacji i rozszerzenia różnią się"),
+    ("Apply", "Zastosuj"),
+    ("Archives", "Archiwa"),
+    ("Audio", "Dźwięk"),
+    ("Audio - audio only from pages and links", "Audio - tylko dźwięk ze stron i linków"),
+    ("Audio conversion format:", "Format konwersji audio:"),
+    ("Audio downloads are disabled in Settings.", "Pobieranie dźwięku jest wyłączone w Ustawieniach."),
+    ("Audio format id", "Identyfikator formatu audio"),
+    ("Audio language", "Język dźwięku"),
+    ("Audio only", "Tylko audio"),
+    ("Audio tracks (Ctrl/Shift; empty = original):", "Ścieżki dźwiękowe (Ctrl/Shift; puste = oryginalne):"),
+    ("Automatic", "Automatyczne"),
+    ("Awaiting source", "Oczekiwanie na źródło"),
+    ("Basic", "Podstawowe"),
+    ("Basic - essential downloads and settings", "Podstawowy - najważniejsze pobierania i ustawienia"),
+    ("Batch download...", "Pobieranie wsadowe..."),
+    ("Battery saver is on: downloads are on hold", "Włączono oszczędzanie baterii: pobieranie wstrzymane"),
+    ("Behaviour", "Zachowanie"),
+    ("Best quality (automatic)", "Najlepsza jakość (automatycznie)"),
+    ("Browse...", "Przeglądaj..."),
+    ("Browser connection...", "Połączenie z przeglądarką..."),
+    ("Browser relay is not available for this player", "Przekaźnik przeglądarki jest niedostępny dla tego odtwarzacza"),
+    ("Browser transfer SHA-256 verification failed", "Weryfikacja SHA-256 transferu z przeglądarki nie powiodła się"),
+    ("Browser transfer can only complete the job's own work file.", "Transfer z przeglądarki może ukończyć tylko własny plik roboczy zadania."),
+    ("Browser transfer must be authorized on the desktop for this job first.", "Transfer z przeglądarki musi najpierw zostać autoryzowany na komputerze dla tego zadania."),
+    ("Browser transfer progress cannot go backwards or exceed the total.", "Postęp transferu z przeglądarki nie może się cofać ani przekraczać całości."),
+    ("Browser transfer sender process is invalid", "Proces nadawcy transferu z przeglądarki jest nieprawidłowy"),
+    ("Browser transfer stopped at the queue quota, time, or concurrency limit", "Transfer z przeglądarki zatrzymano z powodu limitu kolejki, czasu lub równoczesności"),
+    ("Cancel", "Anuluj"),
+    ("Cancel countdown", "Anuluj odliczanie"),
+    ("Cancel refresh and pause", "Anuluj odświeżanie i wstrzymaj"),
+    ("Cancel the download", "Anuluj pobieranie"),
+    ("Cancellable countdown (seconds):", "Odliczanie z możliwością anulowania (sekundy):"),
+    ("Cancellation requested.", "Zażądano anulowania."),
+    ("Cancelled", "Anulowano"),
+    ("Check for updates at startup (at most once a day)", "Sprawdzaj aktualizacje przy starcie (najwyżej raz dziennie)"),
+    ("Check for updates now...", "Sprawdź aktualizacje teraz..."),
+    ("Check for updates...", "Sprawdź aktualizacje..."),
+    ("Check interval", "Interwał sprawdzania"),
+    ("Check interval (minutes):", "Interwał sprawdzania (minuty):"),
+    ("Check now", "Sprawdź teraz"),
+    ("Checking release information…", "Sprawdzanie informacji o wydaniu…"),
+    ("Choose an absolute download directory.", "Wybierz bezwzględną ścieżkę folderu pobierania."),
+    ("Choose file, video or audio rather than automatic for a folder rule.", "Dla reguły folderu wybierz plik, wideo lub audio zamiast automatycznego."),
+    ("Choose format and resolution", "Wybierz format i rozdzielczość"),
+    ("Choose how you want to use it. You can change this later in Settings.", "Wybierz sposób korzystania. Możesz to później zmienić w Ustawieniach."),
+    ("Choose only one operation per call.", "Wybierz tylko jedną operację na wywołanie."),
+    ("Classic", "Klasyczny"),
+    ("Classic - the plain Windows look", "Klasyczny - zwykły wygląd Windows"),
+    ("Cleanup", "Czyszczenie"),
+    ("Close", "Zamknij"),
+    ("Close the browser completely and reopen it, or add the extension from the Chrome Web Store. Edge installs Chrome Web Store extensions too.", "Zamknij przeglądarkę całkowicie i otwórz ją ponownie albo dodaj rozszerzenie z Chrome Web Store. Edge również instaluje rozszerzenia z Chrome Web Store."),
+    ("Closing does not stop the download; use Cancel to abort it.", "Zamknięcie nie zatrzymuje pobierania; aby je przerwać, użyj Anuluj."),
+    ("Color mode:", "Tryb kolorów:"),
+    ("Completed", "Ukończono"),
+    ("Completed (recovered)", "Ukończono (odzyskano)"),
+    ("Completing", "Kończenie"),
+    ("Completion action:", "Czynność po ukończeniu:"),
+    ("Concurrency", "Współbieżność"),
+    ("Concurrency (1–16):", "Równoległość (1–16):"),
+    ("Concurrent active jobs (1–16):", "Jednoczesne aktywne zadania (1–16):"),
+    ("Concurrent downloads (1–16):", "Równoczesne pobierania (1–16):"),
+    ("Confirm deletion", "Potwierdź usunięcie"),
+    ("Connecting", "Łączenie"),
+    ("Connection count", "Liczba połączeń"),
+    ("Connection count (1–16):", "Liczba połączeń (1–16):"),
+    ("Connection count (empty = type default):", "Liczba połączeń (puste = domyślna dla typu):"),
+    ("Connection count must be between 1 and 16", "Liczba połączeń musi mieścić się w zakresie od 1 do 16"),
+    ("Connection lost; resuming the download", "Utracono połączenie; wznawianie pobierania"),
+    ("Connection to the app", "Połączenie z aplikacją"),
+    ("Connections per file", "Połączenia na plik"),
+    ("Connections per file (1–16):", "Połączenia na plik (1–16):"),
+    ("Connections:", "Połączenia:"),
+    ("Continue", "Kontynuuj"),
+    ("Continue / Download", "Kontynuuj / Pobierz"),
+    ("Continues from the previous session", "Kontynuowane z poprzedniej sesji"),
+    ("Cookie permission was not granted", "Nie udzielono uprawnienia do plików cookie"),
+    ("Cookies from different browser cookie stores cannot be combined in one media request", "Plików cookie z różnych magazynów przeglądarki nie można łączyć w jednym żądaniu multimediów"),
+    ("Cookies from different partitions cannot be combined in one media request", "Ciasteczek z różnych partycji nie można łączyć w jednym żądaniu mediów"),
+    ("Copy", "Kopiuj"),
+    ("Copy address", "Kopiuj adres"),
+    ("Copy addresses", "Kopiuj adresy"),
+    ("Could not be deleted; try again", "Nie udało się usunąć; spróbuj ponownie"),
+    ("Could not capture the media component's error output", "Nie udało się przechwycić wyjścia błędów komponentu multimediów"),
+    ("Could not capture the media component's output", "Nie udało się przechwycić wyjścia komponentu multimedialnego"),
+    ("Could not download the external subtitle", "Nie udało się pobrać zewnętrznych napisów"),
+    ("Could not move the browser media output to its target", "Nie udało się przenieść wyniku mediów z przeglądarki do miejsca docelowego"),
+    ("Could not move the selected stream output into the working file", "Nie udało się przenieść wybranego strumienia wyjściowego do pliku roboczego"),
+    ("Could not open the media standard input", "Nie udało się otworzyć standardowego wejścia multimediów"),
+    ("Could not open the synchronization network connection", "Nie udało się otworzyć połączenia sieciowego synchronizacji"),
+    ("Could not open the verified media source bundle", "Nie udało się otworzyć zweryfikowanego pakietu źródła multimediów"),
+    ("Could not reach the SSDownload application", "Nie udało się połączyć z aplikacją SSDownload"),
+    ("Could not read the media source/segment identity record", "Nie udało się odczytać rekordu tożsamości źródła/segmentu mediów"),
+    ("Could not read the verified media source bundle", "Nie udało się odczytać zweryfikowanego pakietu źródła multimediów"),
+    ("Could not resolve the HLS segment URL", "Nie udało się rozpoznać adresu URL segmentu HLS"),
+    ("Could not send the media request", "Nie udało się wysłać żądania multimediów"),
+    ("Could not start", "Nie udało się uruchomić"),
+    ("Could not tell which download the temporary files for this target belong to. Choose a new file name.", "Nie udało się ustalić, do którego pobierania należą pliki tymczasowe dla tego celu. Wybierz nową nazwę pliku."),
+    ("Could not verify that the working folder belongs to SSDownload", "Nie udało się zweryfikować, czy folder roboczy należy do SSDownload"),
+    ("Could not write the external subtitle to the working file", "Nie udało się zapisać zewnętrznych napisów do pliku roboczego"),
+    ("Countdown", "Odliczanie"),
+    ("Create", "Utwórz"),
+    ("Create a diagnostic package", "Utwórz pakiet diagnostyczny"),
+    ("Create a diagnostic package and report this error", "Utwórz pakiet diagnostyczny i zgłoś ten błąd"),
+    ("Credentials in HTTP addresses are not supported; use the authorization header", "Dane logowania w adresach HTTP nie są obsługiwane; użyj nagłówka autoryzacji"),
+    ("Custom...", "Niestandardowe..."),
+    ("DRM-protected content is not supported.", "Treści chronione DRM nie są obsługiwane."),
+    ("Dark", "Ciemny"),
+    ("Day number", "Numer dnia"),
+    ("Default", "Domyślne"),
+    ("Default download folder:", "Domyślny folder pobierania:"),
+    ("Define between 1 and 64 queues.", "Zdefiniuj od 1 do 64 kolejek."),
+    ("Delete", "Usuń"),
+    ("Depth", "Głębia"),
+    ("Depth:", "Głębokość:"),
+    ("Detailed", "Szczegółowe"),
+    ("Details", "Szczegóły"),
+    ("Detect automatically", "Wykryj automatycznie"),
+    ("Detect new URLs from the clipboard", "Wykrywaj nowe adresy URL ze schowka"),
+    ("Didn't see the notice?", "Nie widziałeś powiadomienia?"),
+    ("Do nothing", "Nic nie rób"),
+    ("Documents", "Dokumenty"),
+    ("Double-click on a completed row:", "Dwukrotne kliknięcie ukończonego wiersza:"),
+    ("Download", "Pobierz"),
+    ("Download Manager", "Menedżer pobierania"),
+    ("Download a copy", "Pobierz kopię"),
+    ("Download again to the same folder", "Pobierz ponownie do tego samego folderu"),
+    ("Download as MP3", "Pobierz jako MP3"),
+    ("Download complete", "Pobieranie ukończone"),
+    ("Download directory not found", "Nie znaleziono katalogu pobierania"),
+    ("Download from the stream's beginning", "Pobierz od początku transmisji"),
+    ("Download not found", "Nie znaleziono pobrania"),
+    ("Download speed limit", "Limit prędkości pobierania"),
+    ("Download stopped", "Pobieranie zatrzymane"),
+    ("Download the playlist", "Pobierz playlistę"),
+    ("Download type:", "Typ pobierania:"),
+    ("Downloaded:", "Pobrano:"),
+    ("Downloading", "Pobieranie"),
+    ("Downloading media", "Pobieranie multimediów"),
+    ("Downloading media; the server is limiting requests", "Pobieranie multimediów; serwer ogranicza żądania"),
+    ("Downloading over FTP", "Pobieranie przez FTP"),
+    ("Downloading required dependencies", "Pobieranie wymaganych zależności"),
+    ("Downloading the update", "Pobieranie aktualizacji"),
+    ("Downloads", "Pobierania"),
+    ("Downloads keep running in the background. Click the notification area icon to open the window.", "Pobieranie trwa w tle. Kliknij ikonę w obszarze powiadomień, aby otworzyć okno."),
+    ("Drag and drop", "Przeciągnij i upuść"),
+    ("Dry run: the installation was not started.", "Próba na sucho: instalacja nie została rozpoczęta."),
+    ("E&xit", "Zakoń&cz"),
+    ("Earliest start (local time, YYYY-MM-DD HH:MM):", "Najwcześniejszy początek (czas lokalny, RRRR-MM-DD HH:MM):"),
+    ("Embedded and external subtitles cannot be mixed in one request.", "Nie można mieszać napisów osadzonych i zewnętrznych w jednym żądaniu."),
+    ("Embedded subtitles (Ctrl/Shift, multiple):", "Osadzone napisy (Ctrl/Shift, wiele):"),
+    ("Enable experimental browser transfer: memory and integrity limits apply to large files", "Włącz eksperymentalny transfer z przeglądarki: dla dużych plików obowiązują limity pamięci i integralności"),
+    ("End (HH:MM):", "Koniec (GG:MM):"),
+    ("End:", "Koniec:"),
+    ("Enter a single URL to download a video.", "Wpisz jeden adres URL, aby pobrać wideo."),
+    ("Enter a valid HTTP/HTTPS URL for the external subtitle.", "Podaj prawidłowy adres URL HTTP/HTTPS zewnętrznych napisów."),
+    ("Enter a valid URL", "Podaj prawidłowy adres URL"),
+    ("Enter a valid host name for the site login (e.g. files.example.com).", "Wprowadź prawidłową nazwę hosta dla logowania do witryny (np. files.example.com)."),
+    ("Enter a valid media URL", "Wpisz prawidłowy adres URL multimediów"),
+    ("Enter at least one valid HTTP/HTTPS/FTP URL.", "Podaj co najmniej jeden prawidłowy adres URL HTTP/HTTPS/FTP."),
+    ("Error", "Błąd"),
+    ("Error details", "Szczegóły błędu"),
+    ("Errors", "Błędy"),
+    ("Errors only", "Tylko błędy"),
+    ("Event details are too long or contain multiple lines", "Szczegóły zdarzenia są zbyt długie lub zawierają wiele wierszy"),
+    ("Event log", "Dziennik zdarzeń"),
+    ("Event log:", "Dziennik zdarzeń:"),
+    ("Ex&port list...", "E&ksportuj listę..."),
+    ("Exactly one audio track can be selected for audio-only output.", "Dla wyjścia tylko audio można wybrać dokładnie jedną ścieżkę audio."),
+    ("Exit", "Zakończ"),
+    ("Expand", "Rozwiń"),
+    ("Experimental browser transfer is not enabled for this profile.", "Eksperymentalny transfer z przeglądarki nie jest włączony dla tego profilu."),
+    ("Explicit subtitle selection cannot be used together with the legacy subtitle fields", "Jawnego wyboru napisów nie można łączyć ze starymi polami napisów"),
+    ("Explicit subtitle selection cannot be used together with the legacy subtitle selection", "Jawnego wyboru napisów nie można łączyć z dotychczasowym wyborem napisów"),
+    ("Explicitly select the candidates to add", "Zaznacz jawnie kandydatów do dodania"),
+    ("Export list", "Eksportuj listę"),
+    ("Extension ID", "Identyfikator rozszerzenia"),
+    ("Extension identity could not be verified; request rejected", "Nie udało się zweryfikować tożsamości rozszerzenia; żądanie odrzucono"),
+    ("External subtitle URL (VTT/SRT):", "Adres URL zewnętrznych napisów (VTT/SRT):"),
+    ("External subtitle language", "Język napisów zewnętrznych"),
+    ("External subtitles cannot be used together with extractor subtitle selections", "Zewnętrznych napisów nie można używać razem z wyborem napisów ekstraktora"),
+    ("F&older", "F&older"),
+    ("FTP exceeded the limit of two concurrent sockets", "FTP przekroczył limit dwóch równoczesnych gniazd"),
+    ("Failed", "Nie powiodło się"),
+    ("Fetching current version information", "Pobieranie informacji o bieżącej wersji"),
+    ("File", "Plik"),
+    ("File - regular file links", "Plik - zwykłe linki do plików"),
+    ("File and media download manager for Windows.", "Menedżer pobierania plików i multimediów dla Windows."),
+    ("File downloads are disabled in Settings.", "Pobieranie plików jest wyłączone w Ustawieniach."),
+    ("File name (optional, for a single URL):", "Nazwa pliku (opcjonalnie, dla jednego adresu URL):"),
+    ("File name:", "Nazwa pliku:"),
+    ("File size:", "Rozmiar pliku:"),
+    ("Filter", "Filtr"),
+    ("Finish live recordin&g and keep it", "Zakończ na&grywanie na żywo i zachowaj je"),
+    ("Finish live recording and keep it", "Zakończ nagrywanie na żywo i zachowaj je"),
+    ("Finish the scan first", "Najpierw ukończ skanowanie"),
+    ("Firefox", "Firefox"),
+    ("Folder", "Folder"),
+    ("Folder &rules...", "Reguły &folderów..."),
+    ("Folder rule IDs must be unique.", "Identyfikatory reguł folderów muszą być unikatowe."),
+    ("Folder rule types must be unique.", "Typy reguł folderów muszą być unikalne."),
+    ("Folder rules", "Reguły folderów"),
+    ("Follow Windows", "Zgodnie z Windows"),
+    ("Found candidates", "Znalezieni kandydaci"),
+    ("Full media verification: the audio/video could not be decoded from start to end", "Pełna weryfikacja multimediów: audio/wideo nie dało się zdekodować od początku do końca"),
+    ("Full program path (program action only):", "Pełna ścieżka programu (tylko akcja programu):"),
+    ("Gaps remained in the permanent range map", "Pozostały luki w trwałej mapie zakresów"),
+    ("General", "Ogólne"),
+    ("HTML track subtitles and extractor subtitles cannot be mixed in one request", "Napisy ze ścieżki HTML i napisy ekstraktora nie mogą być mieszane w jednym żądaniu"),
+    ("HTTP Basic logins sent to exactly these hosts for file downloads:", "Dane logowania HTTP Basic wysyłane dokładnie do tych hostów przy pobieraniu plików:"),
+    ("Hide details", "Ukryj szczegóły"),
+    ("Hold downloads on a metered connection", "Wstrzymuj pobieranie przy połączeniu taryfowym"),
+    ("Hold downloads while Windows Battery saver is on", "Wstrzymuj pobieranie, gdy włączone jest Oszczędzanie baterii systemu Windows"),
+    ("Host:", "Host:"),
+    ("Hours must be a number", "Godziny muszą być liczbą"),
+    ("Ignore", "Ignoruj"),
+    ("Import list", "Importuj listę"),
+    ("Include subdomains", "Uwzględnij subdomeny"),
+    ("Install", "Zainstaluj"),
+    ("Install missing", "Zainstaluj brakujące"),
+    ("Install the extension in browsers...", "Zainstaluj rozszerzenie w przeglądarkach..."),
+    ("Installed", "Zainstalowane"),
+    ("Interface language:", "Język interfejsu:"),
+    ("Interface level:", "Poziom interfejsu:"),
+    ("Invalid AddRequest JSON", "Nieprawidłowy JSON AddRequest"),
+    ("Invalid HTTP header", "Nieprawidłowy nagłówek HTTP"),
+    ("Invalid action JSON", "Nieprawidłowy JSON akcji"),
+    ("Invalid bridge message (frame or size)", "Nieprawidłowa wiadomość pomostu (ramka lub rozmiar)"),
+    ("Invalid browser network request id", "Nieprawidłowy identyfikator żądania sieciowego przeglądarki"),
+    ("Invalid browser transfer generation", "Nieprawidłowa generacja transferu z przeglądarki"),
+    ("Invalid completion program argument.", "Nieprawidłowy argument programu po ukończeniu."),
+    ("Invalid event outcome", "Nieprawidłowy wynik zdarzenia"),
+    ("Invalid executable path", "Nieprawidłowa ścieżka pliku wykonywalnego"),
+    ("Invalid file name", "Nieprawidłowa nazwa pliku"),
+    ("Invalid folder rule ID or host name.", "Nieprawidłowy identyfikator reguły folderu lub nazwa hosta."),
+    ("Invalid job ID", "Nieprawidłowy identyfikator zadania"),
+    ("Invalid or excessively long URL", "Nieprawidłowy lub zbyt długi adres URL"),
+    ("Invalid proxy mode.", "Nieprawidłowy tryb proxy."),
+    ("Invalid queue ID or name.", "Nieprawidłowy identyfikator lub nazwa kolejki."),
+    ("Invalid queue quota period.", "Nieprawidłowy okres limitu kolejki."),
+    ("Invalid request ID", "Nieprawidłowy identyfikator żądania"),
+    ("Invalid request id", "Nieprawidłowy identyfikator żądania"),
+    ("Invalid settings schema", "Nieprawidłowy schemat ustawień"),
+    ("Invalid site crawler limits.", "Nieprawidłowe limity robota witryny."),
+    ("Invalid site-crawl id.", "Nieprawidłowy identyfikator przeszukiwania witryny."),
+    ("Invalid synchronization ID or interval.", "Nieprawidłowy identyfikator synchronizacji lub interwał."),
+    ("Invalid synchronization content digest.", "Nieprawidłowy skrót treści synchronizacji."),
+    ("Invalid tool destination", "Nieprawidłowe miejsce docelowe narzędzia"),
+    ("Invalid tools operation id", "Nieprawidłowy identyfikator operacji narzędzi"),
+    ("Invalid video format or resolution preference", "Nieprawidłowa preferencja formatu lub rozdzielczości wideo"),
+    ("Job &log...", "Dziennik zadani&a..."),
+    ("Job and connection limits must be between 1 and 16.", "Limity zadań i połączeń muszą mieścić się w zakresie od 1 do 16."),
+    ("Job details", "Szczegóły zadania"),
+    ("Job log", "Dziennik zadania"),
+    ("Job not found", "Nie znaleziono zadania"),
+    ("Jobs must be paused before deleting a queue that has active jobs.", "Zadania muszą być wstrzymane przed usunięciem kolejki z aktywnymi zadaniami."),
+    ("Keep on top", "Zawsze na wierzchu"),
+    ("Keep the computer awake while downloads run", "Nie usypiaj komputera podczas pobierania"),
+    ("Keyboard shortcuts", "Skróty klawiaturowe"),
+    ("Label:", "Etykieta:"),
+    ("Language code:", "Kod języka:"),
+    ("Later", "Później"),
+    ("Latest events (newest at bottom):", "Ostatnie zdarzenia (najnowsze na dole):"),
+    ("Legacy subtitle selection and explicit subtitle tracks cannot be combined.", "Starszego wyboru napisów i jawnych ścieżek napisów nie można łączyć."),
+    ("Licenses", "Licencje"),
+    ("Light", "Jasny"),
+    ("Limit daily working hours", "Ogranicz dzienne godziny pracy"),
+    ("Link found", "Znaleziono link"),
+    ("Live recording finished; processing the recorded part", "Nagrywanie na żywo zakończone; przetwarzanie nagranej części"),
+    ("Live stream support is limited", "Obsługa transmisji na żywo jest ograniczona"),
+    ("Loading without the store", "Ładowanie bez sklepu"),
+    ("Location", "Lokalizacja"),
+    ("Log site names", "Zapisuj nazwy witryn w dzienniku"),
+    ("Logs for this download (newest at bottom):", "Dziennik tego pobierania (najnowsze na dole):"),
+    ("MKV video", "Wideo MKV"),
+    ("MP4 video", "Wideo MP4"),
+    ("Manual", "Ręcznie"),
+    ("Maximum candidates", "Maksymalna liczba kandydatów"),
+    ("Maximum candidates:", "Maksymalna liczba kandydatów:"),
+    ("Maximum pages", "Maksymalna liczba stron"),
+    ("Maximum pages:", "Maksymalna liczba stron:"),
+    ("Media analysis", "Analiza multimediów"),
+    ("Media analysis stopped because of an unexpected error.", "Analizę multimediów zatrzymano z powodu nieoczekiwanego błędu."),
+    ("Media analysis timed out", "Analiza mediów przekroczyła limit czasu"),
+    ("Media components", "Komponenty multimediów"),
+    ("Media fragment concurrency", "Współbieżność fragmentów multimediów"),
+    ("Media fragment concurrency (1–16):", "Równoczesne fragmenty multimediów (1–16):"),
+    ("Media output is disabled for this usage profile.", "Wynik mediów jest wyłączony dla tego profilu użytkowania."),
+    ("Media support installation could not be started", "Nie udało się rozpocząć instalacji obsługi multimediów"),
+    ("Media support is ready", "Obsługa multimediów jest gotowa"),
+    ("Media tools", "Narzędzia multimedialne"),
+    ("Media verification: no streams found", "Weryfikacja multimediów: nie znaleziono strumieni"),
+    ("Media verification: not all selected audio tracks are in the output", "Weryfikacja multimediów: nie wszystkie wybrane ścieżki audio są w wyniku"),
+    ("Media verification: not all selected external subtitles are in the output", "Weryfikacja mediów: nie wszystkie wybrane zewnętrzne napisy są w wyniku"),
+    ("Media verification: not all selected subtitle streams are in the output", "Weryfikacja multimediów: nie wszystkie wybrane strumienie napisów są w pliku wynikowym"),
+    ("Media verification: the actual codec does not meet the MP4 compatibility requirement; choose MKV. No re-encoding was done", "Weryfikacja multimediów: rzeczywisty kodek nie spełnia wymogu zgodności z MP4; wybierz MKV. Nie wykonano ponownego kodowania"),
+    ("Media verification: the audio language does not match the selected language", "Weryfikacja multimediów: język audio nie odpowiada wybranemu językowi"),
+    ("Media verification: the audio track order/codec does not match the selected stream", "Weryfikacja multimediów: kolejność/kodek ścieżki dźwiękowej nie pasuje do wybranego strumienia"),
+    ("Media verification: the audio track order/language does not match the selected stream", "Weryfikacja multimediów: kolejność/język ścieżek audio nie zgadza się z wybranym strumieniem"),
+    ("Media verification: the default-stream flag of the multiple audio tracks could not be verified", "Weryfikacja mediów: nie udało się zweryfikować flagi strumienia domyślnego wielu ścieżek dźwiękowych"),
+    ("Media verification: the external subtitle default flag does not match", "Weryfikacja multimediów: flaga domyślnych napisów zewnętrznych nie pasuje"),
+    ("Media verification: the external subtitle language/order does not match the selected track", "Weryfikacja multimediów: język/kolejność napisów zewnętrznych nie odpowiada wybranej ścieżce"),
+    ("Media verification: the output could not be read", "Weryfikacja multimediów: nie udało się odczytać pliku wyjściowego"),
+    ("Media verification: the sampled start/middle/end section could not be decoded", "Weryfikacja mediów: nie udało się zdekodować próbkowanego fragmentu początkowego/środkowego/końcowego"),
+    ("Media verification: the selected HDR/dynamic range could not be verified in the output", "Weryfikacja multimediów: nie udało się zweryfikować wybranego HDR/zakresu dynamicznego w pliku wyjściowym"),
+    ("Media verification: the selected audio codec does not match in the output", "Weryfikacja multimediów: wybrany kodek audio nie zgadza się w pliku wyjściowym"),
+    ("Media verification: the selected audio codec is not in the output", "Weryfikacja multimediów: wybranego kodeka dźwięku nie ma w pliku wynikowym"),
+    ("Media verification: the selected audio language tag is not in the output", "Weryfikacja multimediów: wybranego znacznika języka audio nie ma w wyniku"),
+    ("Media verification: the selected audio stream is missing; it could not be confirmed that the source is truly silent. Pick the main HLS/DASH playlist", "Weryfikacja mediów: brakuje wybranego strumienia dźwięku; nie udało się potwierdzić, że źródło jest naprawdę ciche. Wybierz główną playlistę HLS/DASH"),
+    ("Media verification: the selected exact resolution is not in the output", "Weryfikacja multimediów: wybranej dokładnej rozdzielczości nie ma w pliku wynikowym"),
+    ("Media verification: the selected single audio track could not be verified", "Weryfikacja multimediów: nie udało się zweryfikować wybranej pojedynczej ścieżki audio"),
+    ("Media verification: the selected video codec does not match in the output", "Weryfikacja multimediów: wybrany kodek wideo nie zgadza się w wyniku"),
+    ("Media verification: the selected video format is not in the metadata", "Weryfikacja mediów: wybranego formatu wideo nie ma w metadanych"),
+    ("Media verification: the selected video frame rate does not match in the output", "Weryfikacja multimediów: wybrana liczba klatek wideo nie pasuje w pliku wynikowym"),
+    ("Media verification: the selected video height does not match in the output", "Weryfikacja multimediów: wybrana wysokość wideo nie zgadza się w pliku wyjściowym"),
+    ("Media verification: the selected video stream is not in the output", "Weryfikacja multimediów: wybranego strumienia wideo nie ma w pliku wyjściowym"),
+    ("Media verification: the source duration is known but the output timestamps could not be read", "Weryfikacja multimediów: czas trwania źródła jest znany, ale nie udało się odczytać znaczników czasu pliku wynikowego"),
+    ("Media verification: the video stream is missing", "Weryfikacja multimediów: brakuje strumienia wideo"),
+    ("Media verification: unexpected video stream in an audio-only output", "Weryfikacja multimediów: nieoczekiwany strumień wideo w pliku tylko z audio"),
+    ("Media workspace ownership could not be verified; artifacts were kept", "Nie udało się zweryfikować własności obszaru roboczego multimediów; artefakty zachowano"),
+    ("Metered connection and Battery saver: downloads are on hold", "Połączenie taryfowe i oszczędzanie baterii: pobrania wstrzymane"),
+    ("Metered connection: downloads are on hold", "Połączenie taryfowe: pobieranie wstrzymane"),
+    ("Mini panel", "Mini panel"),
+    ("Minimize", "Minimalizuj"),
+    ("Minimize to the notification area when closing the window", "Minimalizuj do obszaru powiadomień przy zamykaniu okna"),
+    ("Missing components are installed.", "Brakujące komponenty są zainstalowane."),
+    ("Modern", "Nowoczesny"),
+    ("Modern - the Windows 11 look", "Nowoczesny - wygląd Windows 11"),
+    ("Move selected job", "Przenieś zaznaczone zadanie"),
+    ("Move to bottom\tAlt+End", "Przenieś na dół\tAlt+End"),
+    ("Move to queue", "Przenieś do kolejki"),
+    ("Move to top\tAlt+Home", "Przenieś na górę\tAlt+Home"),
+    ("Moving to quarantine failed", "Przenoszenie do kwarantanny nie powiodło się"),
+    ("Multiple audio selection cannot be used together with the legacy single audio fields", "Wielokrotnego wyboru dźwięku nie można łączyć ze starymi polami pojedynczego dźwięku"),
+    ("Multiple audio selection cannot be used together with the legacy single audio selection", "Wielokrotnego wyboru audio nie można łączyć ze starym pojedynczym wyborem audio"),
+    ("Multiple audio selection is only available for video output", "Wybór wielu ścieżek audio jest dostępny tylko dla wyjścia wideo"),
+    ("Multiple video format IDs cannot be used together.", "Nie można używać razem wielu identyfikatorów formatów wideo."),
+    ("Mute notifications for 1 hour", "Wycisz powiadomienia na 1 godzinę"),
+    ("Name", "Nazwa"),
+    ("Name from the server", "Nazwa z serwera"),
+    ("Name resolution failed (DNS)", "Rozpoznawanie nazwy nie powiodło się (DNS)"),
+    ("Name:", "Nazwa:"),
+    ("Native Messaging registration completed.", "Rejestracja Native Messaging została ukończona."),
+    ("Native Messaging registration removed.", "Rejestracja Native Messaging usunięta."),
+    ("Network", "Sieć"),
+    ("Network connection capacity is full", "Wydajność połączeń sieciowych jest wyczerpana"),
+    ("New download", "Nowe pobieranie"),
+    ("New download...", "Nowe pobieranie..."),
+    ("New file name:", "Nowa nazwa pliku:"),
+    ("New record", "Nowy rekord"),
+    ("New rule", "Nowa reguła"),
+    ("Next", "Dalej"),
+    ("No", "Nie"),
+    ("No HTTP/HTTPS link was found in the dropped items.", "W upuszczonych elementach nie znaleziono linku HTTP/HTTPS."),
+    ("No HTTP/HTTPS link was found in the dropped text.", "W upuszczonym tekście nie znaleziono linku HTTP/HTTPS."),
+    ("No MP4-compatible audio codec was found in the selected language; choose MKV", "Nie znaleziono kodeka audio zgodnego z MP4 w wybranym języku; wybierz MKV"),
+    ("No MP4-compatible video codec was found at the selected resolution; choose MKV", "Nie znaleziono kodeka wideo zgodnego z MP4 w wybranej rozdzielczości; wybierz MKV"),
+    ("No Windows x64 LGPL converter release-branch ZIP asset was found in the latest upstream release", "Nie znaleziono zasobu ZIP wydania gałęzi LGPL konwertera Windows x64 w najnowszym wydaniu upstream"),
+    ("No active completion countdown.", "Brak aktywnego odliczania zakończenia."),
+    ("No active downloads.", "Brak aktywnych pobrań."),
+    ("No capacity for the network connection became free in time", "Wolna pojemność połączenia sieciowego nie zwolniła się na czas"),
+    ("No countdown is active", "Nie ma aktywnego odliczania"),
+    ("No download is attached to this window.", "Do tego okna nie jest podpięte żadne pobieranie."),
+    ("No downloadable media format found", "Nie znaleziono formatu multimediów do pobrania"),
+    ("No entries for this download yet.", "Brak wpisów dla tego pobierania."),
+    ("No error was recorded for this download.", "Nie zapisano żadnego błędu dla tego pobierania."),
+    ("No failure was found to report", "Nie znaleziono błędu do zgłoszenia"),
+    ("No free output name was found", "Nie znaleziono wolnej nazwy pliku wynikowego"),
+    ("No free output name was found in this folder.", "W tym folderze nie znaleziono wolnej nazwy pliku wyjściowego."),
+    ("No jobs were selected to move.", "Nie zaznaczono zadań do przeniesienia."),
+    ("No legacy extension policy entry was found.", "Nie znaleziono starego wpisu zasad rozszerzenia."),
+    ("No more than 128 synchronizations can be defined.", "Nie można zdefiniować więcej niż 128 synchronizacji."),
+    ("No more than 256 folder rules can be defined.", "Można zdefiniować co najwyżej 256 reguł folderów."),
+    ("No more than 64 site logins can be defined.", "Można zdefiniować co najwyżej 64 loginy do witryn."),
+    ("No pending job", "Brak oczekującego zadania"),
+    ("No proxy", "Bez proxy"),
+    ("No refreshable source page was saved for this job.", "Dla tego zadania nie zapisano strony źródłowej możliwej do odświeżenia."),
+    ("No running SSDownload instance was found", "Nie znaleziono uruchomionej instancji SSDownload"),
+    ("No suitable stable media component release was found", "Nie znaleziono odpowiedniego stabilnego wydania składnika mediów"),
+    ("No tool information yet. The install button downloads safe upstream versions for anything missing.", "Brak jeszcze informacji o narzędziach. Przycisk instalacji pobiera bezpieczne wersje źródłowe wszystkiego, czego brakuje."),
+    ("Normal", "Normalne"),
+    ("Not all selected audio streams were found in the browser transfer", "Nie wszystkie wybrane strumienie audio znaleziono w transferze z przeglądarki"),
+    ("Not all selected subtitle streams were found in the browser transfer", "Nie znaleziono wszystkich wybranych strumieni napisów w transferze z przeglądarki"),
+    ("Not enough disk space", "Brak miejsca na dysku"),
+    ("Not installed", "Nie zainstalowano"),
+    ("Notification", "Powiadomienie"),
+    ("OK", "OK"),
+    ("Off", "Wyłączone"),
+    ("Only HTTP, HTTPS and FTP addresses are supported", "Obsługiwane są tylko adresy HTTP, HTTPS i FTP"),
+    ("Only HTTP/HTTPS media addresses are supported", "Obsługiwane są tylko adresy multimediów HTTP/HTTPS"),
+    ("Only a completed file that exists on disk can be opened.", "Otworzyć można tylko ukończony plik istniejący na dysku."),
+    ("Only completed files can be renamed.", "Zmienić nazwę można tylko ukończonych plików."),
+    ("Only one external subtitle can be the default", "Tylko jedne zewnętrzne napisy mogą być domyślne"),
+    ("Only one inspection can run at a time", "Jednocześnie może działać tylko jedna inspekcja"),
+    ("Only one site login can be defined per host.", "Na jeden host można zdefiniować tylko jeden login do witryny."),
+    ("Open", "Otwórz"),
+    ("Open SSDownload", "Otwórz SSDownload"),
+    ("Open SSDownload and check its status", "Otwórz SSDownload i sprawdź jego status"),
+    ("Open download folder", "Otwórz folder pobierania"),
+    ("Open file", "Otwórz plik"),
+    ("Open fol&der", "Otwórz fol&der"),
+    ("Open in Firefox Add-ons", "Otwórz w dodatkach Firefoksa"),
+    ("Open in the Chrome Web Store", "Otwórz w Chrome Web Store"),
+    ("Open log folder", "Otwórz folder dzienników"),
+    ("Open page", "Otwórz stronę"),
+    ("Open the error details.", "Otwórz szczegóły błędu."),
+    ("Open the extension folder", "Otwórz folder rozszerzenia"),
+    ("Open the file", "Otwórz plik"),
+    ("Open the manifest file", "Otwórz plik manifestu"),
+    ("Open when done", "Otwórz po zakończeniu"),
+    ("Open window", "Otwórz okno"),
+    ("Operation stopped while collecting manifest source evidence", "Operację zatrzymano podczas zbierania dowodów źródła manifestu"),
+    ("Original audio", "Oryginalne audio"),
+    ("Output:", "Wynik:"),
+    ("Overall speed limit (KiB/s, 0 = unlimited):", "Ogólny limit prędkości (KiB/s, 0 = bez limitu):"),
+    ("Ownership of the work folder could not be proven; files were kept", "Nie udało się potwierdzić własności folderu roboczego; pliki zachowano"),
+    ("Pa&use all", "Wstrzymaj wszystk&ie"),
+    ("Page size must be between 1 and 500", "Rozmiar strony musi wynosić od 1 do 500"),
+    ("Partitioned and unpartitioned values for the same cookie cannot be combined safely", "Wartości podzielonych i niepodzielonych plików cookie o tej samej nazwie nie można bezpiecznie łączyć"),
+    ("Password (empty = keep):", "Hasło (puste = zachowaj):"),
+    ("Pause", "Wstrzymaj"),
+    ("Pause / Resume", "Wstrzymaj / Wznów"),
+    ("Pause active downloads before changing video/audio support.", "Wstrzymaj aktywne pobierania przed zmianą obsługi wideo/audio."),
+    ("Pause all", "Wstrzymaj wszystkie"),
+    ("Paused", "Wstrzymano"),
+    ("Per-item format/audio/external subtitle selection cannot be used for a playlist", "Wyboru formatu/audio/napisów zewnętrznych dla poszczególnych elementów nie można używać dla playlisty"),
+    ("Per-server limit", "Limit na serwer"),
+    ("Per-server limit (1–16):", "Limit na serwer (1–16):"),
+    ("Periodic check enabled", "Okresowe sprawdzanie włączone"),
+    ("Periodic file sync", "Okresowa synchronizacja plików"),
+    ("Pin", "Przypnij"),
+    ("Play a sound when a download completes", "Odtwórz dźwięk po ukończeniu pobierania"),
+    ("Play the video on the page and try again", "Odtwórz wideo na stronie i spróbuj ponownie"),
+    ("Playlist items must be in the form 1-10,15", "Elementy playlisty muszą mieć postać 1-10,15"),
+    ("Playlist items must look like 1-10,15.", "Elementy playlisty muszą mieć postać 1-10,15."),
+    ("Preparing resolutions...", "Przygotowywanie rozdzielczości..."),
+    ("Preparing the download...", "Przygotowywanie pobierania..."),
+    ("Press Ctrl+N for a new download.", "Naciśnij Ctrl+N, aby rozpocząć nowe pobieranie."),
+    ("Priority", "Priorytet"),
+    ("Priority:", "Priorytet:"),
+    ("Processing", "Przetwarzanie"),
+    ("Processing media", "Przetwarzanie multimediów"),
+    ("Program arguments (JSON)", "Argumenty programu (JSON)"),
+    ("Programs", "Programy"),
+    ("Progress", "Postęp"),
+    ("Proxy address:", "Adres proxy:"),
+    ("Proxy authentication was rejected (HTTP 407)", "Uwierzytelnianie proxy zostało odrzucone (HTTP 407)"),
+    ("Proxy password (empty = keep):", "Hasło proxy (puste = zachowaj):"),
+    ("Proxy user name:", "Nazwa użytkownika proxy:"),
+    ("Proxy:", "Proxy:"),
+    ("Quality (full format; codec/FPS/HDR details listed):", "Jakość (pełny format; szczegóły kodeka/FPS/HDR na liście):"),
+    ("Quarantine folder", "Folder kwarantanny"),
+    ("Queue IDs must be unique.", "Identyfikatory kolejek muszą być unikalne."),
+    ("Queue concurrency must be between 1 and 16.", "Współbieżność kolejki musi wynosić od 1 do 16."),
+    ("Queue database error", "Błąd bazy danych kolejki"),
+    ("Queue enabled", "Kolejka włączona"),
+    ("Queue manager", "Menedżer kolejek"),
+    ("Queue not found", "Nie znaleziono kolejki"),
+    ("Queue not found.", "Nie znaleziono kolejki."),
+    ("Queue time windows must not overlap.", "Okna czasowe kolejek nie mogą się nakładać."),
+    ("Queue weekdays must be unique.", "Dni tygodnia kolejki muszą być unikatowe."),
+    ("Queued", "W kolejce"),
+    ("Queued because of a limit", "W kolejce z powodu limitu"),
+    ("Queues:", "Kolejki:"),
+    ("Quota", "Limit"),
+    ("Quota (bytes; 0: unlimited):", "Limit (bajty; 0: bez limitu):"),
+    ("R&emove selected\tDelete", "U&suń zaznaczone\tDelete"),
+    ("Re&move", "&Usuń"),
+    ("Re&sume all", "W&znów wszystkie"),
+    ("Reading status...", "Odczytywanie stanu..."),
+    ("Ready", "Gotowe"),
+    ("Receiving the browser transfer securely", "Bezpieczne odbieranie transferu z przeglądarki"),
+    ("Record filename is missing", "Brakuje nazwy pliku zapisu"),
+    ("Recording a live stream; it runs until the stream ends", "Nagrywanie transmisji na żywo; trwa do końca transmisji"),
+    ("Recovery ownership conflicted", "Konflikt własności odzyskiwania"),
+    ("Redirecting an HTTPS connection to an insecure address was rejected.", "Odrzucono przekierowanie połączenia HTTPS do niezabezpieczonego adresu."),
+    ("Refresh source", "Odśwież źródło"),
+    ("Refresh source address", "Odśwież adres źródłowy"),
+    ("Refresh source address...", "Odśwież adres źródła..."),
+    ("Refresh the source and try again", "Odśwież źródło i spróbuj ponownie"),
+    ("Refreshing a direct source requires a strong HTTP content identity", "Odświeżenie bezpośredniego źródła wymaga silnej tożsamości zawartości HTTP"),
+    ("Release notes", "Informacje o wydaniu"),
+    ("Remaining", "Pozostało"),
+    ("Remove", "Usuń"),
+    ("Remove completed from the list (days, 0 = never):", "Usuwaj ukończone z listy (dni, 0 = nigdy):"),
+    ("Remove download", "Usuń pobieranie"),
+    ("Remove downloads", "Usuń pobrania"),
+    ("Remove selected", "Usuń zaznaczone"),
+    ("Remove, Pause / Resume and Open actions apply to all selected jobs.", "Czynności Usuń, Wstrzymaj / Wznów i Otwórz dotyczą wszystkich zaznaczonych zadań."),
+    ("Remove...", "Usuń..."),
+    ("Removing", "Usuwanie"),
+    ("Rename", "Zmień nazwę"),
+    ("Rename...", "Zmień nazwę..."),
+    ("Reopen the wizard...", "Otwórz kreatora ponownie..."),
+    ("Replace the old file (default: keep versions)", "Zastąp stary plik (domyślnie: zachowuj wersje)"),
+    ("Report problem", "Zgłoś problem"),
+    ("Request accepted", "Żądanie przyjęte"),
+    ("Required media components are not installed", "Wymagane składniki multimedialne nie są zainstalowane"),
+    ("Resource not found (404)", "Nie znaleziono zasobu (404)"),
+    ("Restart the download", "Uruchom pobieranie od nowa"),
+    ("Resume", "Wznów"),
+    ("Resume all", "Wznów wszystkie"),
+    ("Resume support:", "Obsługa wznawiania:"),
+    ("Resume this job from the browser transfer on its source tab; the transfer method was not changed.", "Wznów to zadanie z transferu przeglądarki na jego karcie źródłowej; metoda transferu nie została zmieniona."),
+    ("Retries in a row without progress", "Ponowienia z rzędu bez postępu"),
+    ("Retries in a row without progress:", "Ponowne próby z rzędu bez postępu:"),
+    ("Retries without progress", "Ponowne próby bez postępu"),
+    ("Retry", "Ponów"),
+    ("Retry &failed", "Ponów &nieudane"),
+    ("Review the settings", "Przejrzyj ustawienia"),
+    ("Right away when empty", "Od razu, gdy pusto"),
+    ("Right-click the icon at the bottom right: speed limit, shut down when done, quiet mode and the mini panel live there. The Network and Behaviour settings tabs manage proxy, sleep prevention and notifications.", "Kliknij prawym przyciskiem ikonę w prawym dolnym rogu: są tam limit prędkości, zamykanie po zakończeniu, tryb cichy i minipanel. Zakładki ustawień Sieć i Zachowanie zarządzają proxy, zapobieganiem uśpieniu i powiadomieniami."),
+    ("Rules (edit the selected row; with no selection a new rule is added):", "Reguły (edytuj zaznaczony wiersz; bez zaznaczenia dodawana jest nowa reguła):"),
+    ("Run the selected program", "Uruchom wybrany program"),
+    ("S&maller details pane", "&Mniejszy panel szczegółów"),
+    ("SHA-256 (optional, 64 hexadecimal characters):", "SHA-256 (opcjonalnie, 64 znaki szesnastkowe):"),
+    ("SHA-256 verification failed", "Weryfikacja SHA-256 nie powiodła się"),
+    ("SHA-256 verification failed; the partial file was deleted and a retry downloads it again", "Weryfikacja SHA-256 nie powiodła się; plik częściowy usunięto, a ponowna próba pobierze go od nowa"),
+    ("SHA-256 verified", "Zweryfikowano SHA-256"),
+    ("SOCKS5 authentication was rejected", "Uwierzytelnianie SOCKS5 zostało odrzucone"),
+    ("SSD-TOL-002 The tool archive exceeds the 1 GiB limit", "SSD-TOL-002 Archiwum narzędzi przekracza limit 1 GiB"),
+    ("SSDownload - Download Manager", "SSDownload - Menedżer pobierania"),
+    ("SSDownload adds the extension to Chrome and Edge itself. The next time you open the browser, click <b>Enable extension</b> on the <b>New extension added</b> notice.", "SSDownload sam dodaje rozszerzenie do Chrome i Edge. Przy następnym otwarciu przeglądarki kliknij <b>Włącz rozszerzenie</b> w powiadomieniu <b>Dodano nowe rozszerzenie</b>."),
+    ("SSDownload browser extension", "Rozszerzenie SSDownload do przeglądarki"),
+    ("SSDownload could not be started in the background", "Nie udało się uruchomić SSDownload w tle"),
+    ("SSDownload error", "Błąd SSDownload"),
+    ("SSDownload has registered the connection to Firefox. Add the add-on from Firefox Add-ons (addons.mozilla.org).", "SSDownload zarejestrował połączenie z przeglądarką Firefox. Dodaj dodatek z Firefox Add-ons (addons.mozilla.org)."),
+    ("SSDownload is running", "SSDownload jest uruchomiony"),
+    ("SSDownload page markup", "Kod strony SSDownload"),
+    ("SSDownload settings", "Ustawienia SSDownload"),
+    ("SSDownload setup", "Instalacja SSDownload"),
+    ("SSDownload update", "Aktualizacja SSDownload"),
+    ("SSDownload update error", "Błąd aktualizacji SSDownload"),
+    ("Safely extracting the verified archive", "Bezpieczne rozpakowywanie zweryfikowanego archiwum"),
+    ("Save", "Zapisz"),
+    ("Save policy", "Zapisz zasady"),
+    ("Scan site links", "Skanuj łącza witryny"),
+    ("Scan within limits", "Skanuj w granicach limitów"),
+    ("Schedule", "Harmonogram"),
+    ("Scheduled", "Zaplanowane"),
+    ("Scheduled limit (KiB/s):", "Limit zaplanowany (KiB/s):"),
+    ("Scheduled speed limit", "Zaplanowany limit prędkości"),
+    ("Search", "Szukaj"),
+    ("Search downloads", "Szukaj pobrań"),
+    ("Search:", "Szukaj:"),
+    ("Select &all\tCtrl+A", "Zaznacz wsz&ystko\tCtrl+A"),
+    ("Select a completion action", "Wybierz akcję po ukończeniu"),
+    ("Select a download job. Press Ctrl+N to add a URL or drag a link onto the window.", "Wybierz zadanie pobierania. Naciśnij Ctrl+N, aby dodać adres URL, lub przeciągnij link na okno."),
+    ("Select a job.", "Wybierz zadanie."),
+    ("Select a queue", "Wybierz kolejkę"),
+    ("Select a single download.", "Zaznacz jedno pobieranie."),
+    ("Select at least one usage mode.", "Wybierz co najmniej jeden tryb użytkowania."),
+    ("Select at least one usage purpose.", "Wybierz co najmniej jeden cel użycia."),
+    ("Select one or more downloads in the list first.", "Najpierw zaznacz jedno lub więcej pobierań na liście."),
+    ("Select the job to move in the main list first", "Najpierw wybierz zadanie do przeniesienia na głównej liście"),
+    ("Select the queue to update", "Wybierz kolejkę do zaktualizowania"),
+    ("Select the record to check", "Wybierz rekord do sprawdzenia"),
+    ("Select the record to remove", "Wybierz rekord do usunięcia"),
+    ("Select the rule to delete", "Wybierz regułę do usunięcia"),
+    ("Select the target queue", "Wybierz kolejkę docelową"),
+    ("Separate audio tracks can only be merged with a video format that has no audio", "Oddzielne ścieżki dźwiękowe można łączyć tylko z formatem wideo bez dźwięku"),
+    ("Server busy (429/503)", "Serwer zajęty (429/503)"),
+    ("Settings", "Ustawienia"),
+    ("Settings saved.", "Ustawienia zapisane."),
+    ("Settings...", "Ustawienia..."),
+    ("Show a notification when a download completes", "Pokaż powiadomienie po ukończeniu pobierania"),
+    ("Show an open card at the bottom right when a download completes", "Pokaż otwartą kartę w prawym dolnym rogu po zakończeniu pobierania"),
+    ("Show details", "Pokaż szczegóły"),
+    ("Show in folder", "Pokaż w folderze"),
+    ("Show job log...", "Pokaż dziennik zadania..."),
+    ("Show site download entries in the browser", "Pokazuj wpisy pobierania witryn w przeglądarce"),
+    ("Show the &tour", "Pokaż &przewodnik"),
+    ("Shut down the computer", "Zamknij komputer"),
+    ("Shut down when done", "Zamknij system po zakończeniu"),
+    ("Single and multiple audio selections cannot be combined.", "Pojedynczego i wielokrotnego wyboru audio nie można łączyć."),
+    ("Site e&xplorer...", "Eksplo&rator witryn..."),
+    ("Site lo&gins...", "Loginy do &witryn..."),
+    ("Site logins", "Logowania do witryn"),
+    ("Site permission is required; allow this site in the browser extension.", "Wymagane jest uprawnienie witryny; zezwól na tę witrynę w rozszerzeniu przeglądarki."),
+    ("Site session: included", "Sesja witryny: dołączona"),
+    ("Site session: none", "Sesja witryny: brak"),
+    ("Site-crawl session not found", "Nie znaleziono sesji przeszukiwania witryny"),
+    ("Size or SHA-256 verification failed", "Weryfikacja rozmiaru lub SHA-256 nie powiodła się"),
+    ("Skip", "Pomiń"),
+    ("Skip this version", "Pomiń tę wersję"),
+    ("Source preparation was stopped", "Zatrzymano przygotowywanie źródła"),
+    ("Source refresh stopped", "Zatrzymano odświeżanie źródła"),
+    ("Space", "Spacja"),
+    ("Speed", "Prędkość"),
+    ("Speed &limit...", "&Limit prędkości..."),
+    ("Speed limit", "Limit prędkości"),
+    ("Speed limit (KiB/s, 0 = unlimited):", "Limit prędkości (KiB/s, 0 = bez limitu):"),
+    ("Speed limit for the selected download (KiB/s, 0 = global limit):", "Limit prędkości wybranego pobierania (KiB/s, 0 = limit globalny):"),
+    ("Start", "Start"),
+    ("Start (HH:MM):", "Początek (HH:MM):"),
+    ("Start at Windows sign-in", "Uruchamiaj przy logowaniu do Windows"),
+    ("Start now", "Rozpocznij teraz"),
+    ("Start:", "Start:"),
+    ("Starting URL:", "Początkowy adres URL:"),
+    ("Starting now", "Rozpoczynanie teraz"),
+    ("Starting the installation; the application will reopen", "Rozpoczynanie instalacji; aplikacja otworzy się ponownie"),
+    ("State", "Stan"),
+    ("States", "Stany"),
+    ("Status of the media components for video/audio downloads:", "Stan komponentów multimedialnych do pobierania wideo/audio:"),
+    ("Status:", "Stan:"),
+    ("Stream integrity could not be verified", "Nie udało się zweryfikować integralności strumienia"),
+    ("Subtitle embedding is only supported for video output", "Osadzanie napisów jest obsługiwane tylko dla wyjścia wideo"),
+    ("Subtitle language", "Język napisów"),
+    ("Syn&c manager...", "Menadżer syn&chronizacji..."),
+    ("Sync policies:", "Zasady synchronizacji:"),
+    ("Synchronization IDs must be unique.", "Identyfikatory synchronizacji muszą być unikalne."),
+    ("Synchronization is already running.", "Synchronizacja już trwa."),
+    ("Synchronization not found", "Nie znaleziono synchronizacji"),
+    ("Synchronization requires an HTTP/HTTPS URL without user credentials.", "Synchronizacja wymaga adresu URL HTTP/HTTPS bez danych logowania użytkownika."),
+    ("Take over browser downloads (by file type)", "Przejmuj pobierania z przeglądarki (według typu pliku)"),
+    ("Takes effect after a restart", "Obowiązuje po ponownym uruchomieniu"),
+    ("Target file:", "Plik docelowy:"),
+    ("Target folder:", "Folder docelowy:"),
+    ("Target queue not found.", "Nie znaleziono kolejki docelowej."),
+    ("Text files (*.txt)|*.txt|All files (*.*)|*.*|", "Pliki tekstowe (*.txt)|*.txt|Wszystkie pliki (*.*)|*.*|"),
+    ("The Chrome Native Messaging manifest could not be written", "Nie udało się zapisać manifestu Native Messaging Chrome"),
+    ("The Chrome extension folder could not be converted to a URL", "Nie udało się przekonwertować folderu rozszerzenia Chrome na adres URL"),
+    ("The FTP connection was stopped while waiting for capacity", "Połączenie FTP zatrzymano podczas oczekiwania na wolną pojemność"),
+    ("The FTP partial file's identity could not be proven; it cannot be reused and the next attempt restarts the download from the beginning", "Nie udało się potwierdzić tożsamości częściowego pliku FTP; nie można go ponownie użyć, a następna próba rozpocznie pobieranie od początku"),
+    ("The FTP server information could not be retrieved", "Nie udało się pobrać informacji o serwerze FTP"),
+    ("The FTP server refused to resume; the next attempt restarts the download from the beginning", "Serwer FTP odmówił wznowienia; kolejna próba rozpocznie pobieranie od początku"),
+    ("The FTP transfer did not complete", "Transfer FTP nie został ukończony"),
+    ("The Firefox Native Messaging manifest could not be written", "Nie udało się zapisać manifestu Native Messaging przeglądarki Firefox"),
+    ("The Firefox add-on manifest could not be converted to a URL", "Nie udało się przekonwertować manifestu dodatku Firefox na adres URL"),
+    ("The HLS URI attribute is not closed", "Atrybut URI HLS nie jest zamknięty"),
+    ("The HLS segment URL is outside the safe HTTP/HTTPS scope", "Adres URL segmentu HLS jest poza bezpiecznym zakresem HTTP/HTTPS"),
+    ("The HLS/DASH source refresh handover record does not match the existing workspace", "Rekord przekazania odświeżenia źródła HLS/DASH nie pasuje do istniejącego obszaru roboczego"),
+    ("The HTTPS protocol limit could not be applied", "Nie udało się zastosować limitu protokołu HTTPS"),
+    ("The HTTPS transfer failed", "Transfer HTTPS nie powiódł się"),
+    ("The Native Messaging folder could not be created", "Nie udało się utworzyć folderu Native Messaging"),
+    ("The Native Messaging input could not be read", "Nie udało się odczytać danych wejściowych Native Messaging"),
+    ("The Native Messaging length header was cut off", "Nagłówek długości Native Messaging został ucięty"),
+    ("The Native Messaging message was cut off", "Komunikat Native Messaging został obcięty"),
+    ("The Native Messaging sender start time could not be read", "Nie udało się odczytać czasu startu nadawcy Native Messaging"),
+    ("The Retry-After delay exceeds the supported time range", "Opóźnienie Retry-After przekracza obsługiwany zakres czasu"),
+    ("The Retry-After duration exceeds the supported time range", "Czas Retry-After przekracza obsługiwany zakres"),
+    ("The SHA-256 checksum must be 64 hexadecimal characters", "Suma kontrolna SHA-256 musi mieć 64 znaki szesnastkowe"),
+    ("The SHA-256 value must be exactly 64 hexadecimal characters.", "Wartość SHA-256 musi mieć dokładnie 64 znaki szesnastkowe."),
+    ("The SOCKS5 credentials are too long", "Dane uwierzytelniające SOCKS5 są zbyt długie"),
+    ("The SOCKS5 reply is invalid", "Odpowiedź SOCKS5 jest nieprawidłowa"),
+    ("The SOCKS5 server offered no supported authentication method", "Serwer SOCKS5 nie zaproponował obsługiwanej metody uwierzytelniania"),
+    ("The SOCKS5 server sent an invalid reply", "Serwer SOCKS5 wysłał nieprawidłową odpowiedź"),
+    ("The SOCKS5 target host name is too long", "Nazwa hosta docelowego SOCKS5 jest za długa"),
+    ("The SSDownload desktop interface is available only on Windows", "Interfejs desktopowy SSDownload jest dostępny tylko w systemie Windows"),
+    ("The SSDownload executable was not found", "Nie znaleziono pliku wykonywalnego SSDownload"),
+    ("The SSDownload local communication channel could not be created", "Nie udało się utworzyć lokalnego kanału komunikacji SSDownload"),
+    ("The SSDownload local communication reply is invalid", "Odpowiedź komunikacji lokalnej SSDownload jest nieprawidłowa"),
+    ("The SSDownload local pipe is served by a process of another user; nothing was sent", "Lokalny potok SSDownload obsługuje proces innego użytkownika; nic nie wysłano"),
+    ("The URL contains an invalid line character", "Adres URL zawiera nieprawidłowy znak końca wiersza"),
+    ("The URL does not contain a host name", "Adres URL nie zawiera nazwy hosta"),
+    ("The URL is invalid", "Adres URL jest nieprawidłowy"),
+    ("The Windows Job could not be created", "Nie udało się utworzyć zadania Windows (Job)"),
+    ("The Windows Job limit could not be set", "Nie udało się ustawić limitu Windows Job"),
+    ("The Windows message loop failed", "Pętla komunikatów systemu Windows zakończyła się błędem"),
+    ("The Zone.Identifier data could not be saved", "Nie udało się zapisać danych Zone.Identifier"),
+    ("The Zone.Identifier data could not be written", "Nie udało się zapisać danych Zone.Identifier"),
+    ("The action JSON file could not be read", "Nie udało się odczytać pliku JSON akcji"),
+    ("The active tool manifest could not be replaced atomically", "Nie udało się atomowo zastąpić aktywnego manifestu narzędzia"),
+    ("The active-job limit for this server is reached.", "Osiągnięto limit aktywnych zadań dla tego serwera."),
+    ("The active-job or queue concurrency limit is reached.", "Osiągnięto limit aktywnych zadań lub równoczesności kolejki."),
+    ("The address is invalid or unsupported", "Adres jest nieprawidłowy lub nieobsługiwany"),
+    ("The alert window class could not be registered", "Nie udało się zarejestrować klasy okna alertu"),
+    ("The analysis has no resolution information.", "Analiza nie zawiera informacji o rozdzielczości."),
+    ("The application data folder could not be created", "Nie udało się utworzyć folderu danych aplikacji"),
+    ("The application is closing; waiting for the running downloads to stop.", "Aplikacja jest zamykana; oczekiwanie na zatrzymanie trwających pobrań."),
+    ("The application is shutting down", "Aplikacja jest zamykana"),
+    ("The application path could not be found", "Nie udało się znaleźć ścieżki aplikacji"),
+    ("The application's shutdown could not be monitored", "Nie udało się monitorować zamykania aplikacji"),
+    ("The archive contains a path that escapes the target folder", "Archiwum zawiera ścieżkę wychodzącą poza folder docelowy"),
+    ("The archive contains too many entries", "Archiwum zawiera zbyt wiele wpisów"),
+    ("The archive size overflowed", "Rozmiar archiwum przekroczył zakres"),
+    ("The archive's expanded size exceeds the security limit", "Rozmiar archiwum po wypakowaniu przekracza limit bezpieczeństwa"),
+    ("The atomic handover record of the refreshed HLS/DASH source is corrupt", "Atomowy zapis przekazania odświeżonego źródła HLS/DASH jest uszkodzony"),
+    ("The atomic handover record of the refreshed HLS/DASH source was not found; work files were kept", "Nie znaleziono rekordu atomowego przekazania odświeżonego źródła HLS/DASH; pliki robocze zachowano"),
+    ("The automatic source resolved to a download type that is not allowed by your usage purpose settings", "Automatyczne źródło wskazało typ pobierania niedozwolony przez ustawienia celu użytkowania"),
+    ("The browser Native Messaging registration could not be made", "Nie udało się zarejestrować Native Messaging przeglądarki"),
+    ("The browser Native Messaging registration could not be removed", "Nie udało się usunąć rejestracji Native Messaging przeglądarki"),
+    ("The browser audio stream does not match the selected format id", "Strumień audio z przeglądarki nie pasuje do wybranego identyfikatora formatu"),
+    ("The browser audio stream does not match the selected language", "Strumień audio z przeglądarki nie odpowiada wybranemu językowi"),
+    ("The browser chunk hash or size is not valid", "Skrót lub rozmiar fragmentu z przeglądarki jest nieprawidłowy"),
+    ("The browser chunk sequence or offset does not match", "Sekwencja fragmentów z przeglądarki lub przesunięcie nie pasuje"),
+    ("The browser connection could not be registered", "Nie udało się zarejestrować połączenia przeglądarki"),
+    ("The browser connection permit does not match the transfer generation", "Zezwolenie na połączenie przeglądarki nie odpowiada generacji transferu"),
+    ("The browser connection permit is not valid", "Zezwolenie na połączenie przeglądarki jest nieprawidłowe"),
+    ("The browser connection was lost; resume it explicitly", "Utracono połączenie z przeglądarką; wznów je ręcznie"),
+    ("The browser data exceeds the expected size", "Dane z przeglądarki przekraczają oczekiwany rozmiar"),
+    ("The browser extension could not be registered for Chrome/Edge", "Nie udało się zarejestrować rozszerzenia przeglądarki dla Chrome/Edge"),
+    ("The browser extension files were not found. Repair the installation or unpack the portable package again.", "Nie znaleziono plików rozszerzenia przeglądarki. Napraw instalację albo wypakuj ponownie pakiet przenośny."),
+    ("The browser extension registration could not be removed", "Nie udało się usunąć rejestracji rozszerzenia przeglądarki"),
+    ("The browser job ID is not valid", "Identyfikator zadania przeglądarki jest nieprawidłowy"),
+    ("The browser manifest duration is not valid", "Czas trwania manifestu przeglądarki jest nieprawidłowy"),
+    ("The browser media output to verify was not found", "Nie znaleziono wyniku multimediów z przeglądarki do weryfikacji"),
+    ("The browser media stream was not found in the working file", "Strumienia multimediów z przeglądarki nie znaleziono w pliku roboczym"),
+    ("The browser media target already exists; the existing user file was not overwritten", "Docelowy plik multimediów z przeglądarki już istnieje; istniejącego pliku użytkownika nie nadpisano"),
+    ("The browser media target folder is missing", "Brakuje folderu docelowego multimediów z przeglądarki"),
+    ("The browser request id cannot be reused.", "Identyfikatora żądania przeglądarki nie można użyć ponownie."),
+    ("The browser request no longer belongs to this job.", "Żądanie przeglądarki nie należy już do tego zadania."),
+    ("The browser resume checkpoint is too large", "Punkt kontrolny wznawiania przeglądarki jest zbyt duży"),
+    ("The browser sent a video stream in an audio-only transfer", "Przeglądarka wysłała strumień wideo w transferze tylko dźwięku"),
+    ("The browser sent an unknown media stream role", "Przeglądarka wysłała nieznaną rolę strumienia multimediów"),
+    ("The browser setup page could not be opened", "Nie udało się otworzyć strony konfiguracji przeglądarki"),
+    ("The browser setup page could not be placed atomically", "Nie udało się atomowo umieścić strony konfiguracji przeglądarki"),
+    ("The browser setup page could not be prepared", "Nie udało się przygotować strony konfiguracji przeglądarki"),
+    ("The browser stream definition is not valid", "Definicja strumienia przeglądarki jest nieprawidłowa"),
+    ("The browser stream failed SHA-256 verification", "Strumień z przeglądarki nie przeszedł weryfikacji SHA-256"),
+    ("The browser stream is incomplete", "Strumień z przeglądarki jest niekompletny"),
+    ("The browser transfer authorization is not valid or was cancelled", "Autoryzacja transferu z przeglądarki jest nieprawidłowa lub została anulowana"),
+    ("The browser transfer can no longer write to this job.", "Transfer z przeglądarki nie może już zapisywać do tego zadania."),
+    ("The browser transfer chunk exceeds its size limit", "Fragment transferu z przeglądarki przekracza limit rozmiaru"),
+    ("The browser transfer does not contain exactly one selected video stream", "Transfer z przeglądarki nie zawiera dokładnie jednego wybranego strumienia wideo"),
+    ("The browser transfer does not match the verified size", "Transfer z przeglądarki nie odpowiada zweryfikowanemu rozmiarowi"),
+    ("The browser transfer file was not found", "Nie znaleziono pliku transferu z przeglądarki"),
+    ("The browser transfer record is too large", "Zapis transferu z przeglądarki jest zbyt duży"),
+    ("The browser transfer record version is not valid", "Wersja rekordu transferu z przeglądarki jest nieprawidłowa"),
+    ("The browser transfer sender exited; 1 network permit is kept safely until the Chrome request is confirmed", "Nadawca transferu z przeglądarki zakończył działanie; 1 zezwolenie sieciowe jest bezpiecznie zachowane do potwierdzenia żądania Chrome"),
+    ("The browser transfer sender exited; a new request cannot be authorized.", "Nadawca transferu z przeglądarki zakończył działanie; nie można autoryzować nowego żądania."),
+    ("The browser transfer sender exited; the authorization was revoked", "Nadawca transferu z przeglądarki zakończył działanie; autoryzacja została cofnięta"),
+    ("The browser transfer sender identity is missing", "Brakuje tożsamości nadawcy transferu z przeglądarki"),
+    ("The browser transfer sender identity is not exposed to the extension", "Tożsamość nadawcy transferu z przeglądarki nie jest udostępniana rozszerzeniu"),
+    ("The browser transfer sender is no longer the same process", "Nadawca transferu z przeglądarki nie jest już tym samym procesem"),
+    ("The browser transfer sender process could not be opened", "Nie udało się otworzyć procesu nadawcy transferu z przeglądarki"),
+    ("The browser transfer sender release command is not exposed to the extension", "Polecenie zwolnienia nadawcy transferu z przeglądarki nie jest udostępnione rozszerzeniu"),
+    ("The browser transfer sender start time could not be read", "Nie udało się odczytać czasu uruchomienia nadawcy transferu z przeglądarki"),
+    ("The browser transfer size could not be verified.", "Nie udało się zweryfikować rozmiaru transferu z przeglądarki."),
+    ("The browser transfer stopped at the queue quota, time, or concurrency limit", "Transfer z przeglądarki zatrzymał się na limicie kolejki, czasu lub równoczesności"),
+    ("The browser transfer was paused", "Transfer z przeglądarki wstrzymano"),
+    ("The browser video stream does not match the selected format id", "Strumień wideo z przeglądarki nie zgadza się z wybranym identyfikatorem formatu"),
+    ("The browser work folder contains a reparse point", "Folder roboczy przeglądarki zawiera punkt ponownej analizy"),
+    ("The candidate selection is empty or contains duplicates.", "Wybór kandydatów jest pusty lub zawiera duplikaty."),
+    ("The card window class could not be registered", "Nie udało się zarejestrować klasy okna karty"),
+    ("The child process stderr could not be captured", "Nie udało się przechwycić stderr procesu potomnego"),
+    ("The child process stdout could not be captured", "Nie udało się przechwycić stdout procesu potomnego"),
+    ("The chunk encoding is not valid", "Kodowanie fragmentów (chunk) jest nieprawidłowe"),
+    ("The chunk offset overflowed", "Przesunięcie fragmentu przekroczyło zakres"),
+    ("The chunk sequence overflowed", "Sekwencja fragmentów przekroczyła zakres"),
+    ("The client access token could not be read", "Nie udało się odczytać tokenu dostępu klienta"),
+    ("The clipboard does not contain a valid HTTP/HTTPS link.", "Schowek nie zawiera prawidłowego łącza HTTP/HTTPS."),
+    ("The command-line output could not be written", "Nie udało się zapisać danych wyjściowych wiersza poleceń"),
+    ("The completed file could not be moved safely", "Nie udało się bezpiecznie przenieść ukończonego pliku"),
+    ("The completed media file was not found", "Nie znaleziono ukończonego pliku multimediów"),
+    ("The completed playlist file has changed", "Ukończony plik listy odtwarzania zmienił się"),
+    ("The completed playlist file was not found", "Nie znaleziono ukończonego pliku playlisty"),
+    ("The completion action countdown cannot exceed one hour.", "Odliczanie czynności po ukończeniu nie może przekraczać godziny."),
+    ("The completion action was cancelled by the user.", "Akcja po zakończeniu została anulowana przez użytkownika."),
+    ("The completion program must use an absolute path and accept no more than 64 arguments.", "Program po ukończeniu musi używać ścieżki bezwzględnej i przyjmować co najwyżej 64 argumenty."),
+    ("The completion record owner does not match", "Właściciel zapisu ukończenia nie pasuje"),
+    ("The connection count must be a number", "Liczba połączeń musi być liczbą"),
+    ("The connection timed out", "Połączenie przekroczyło limit czasu"),
+    ("The connection was reset by the peer", "Połączenie zostało zresetowane przez drugą stronę"),
+    ("The converter archive could not be extracted", "Nie udało się rozpakować archiwum konwertera"),
+    ("The converter version information could not be retrieved", "Nie udało się pobrać informacji o wersji konwertera"),
+    ("The converter was not found in its archive", "Nie znaleziono konwertera w jego archiwum"),
+    ("The cookie folder could not be created", "Nie udało się utworzyć folderu plików cookie"),
+    ("The cookie limit for the selected source chain was exceeded", "Przekroczono limit plików cookie dla wybranego łańcucha źródeł"),
+    ("The cookie partition key does not match the source page context", "Klucz partycji plików cookie nie pasuje do kontekstu strony źródłowej"),
+    ("The cookie partition key is not a complete URL", "Klucz partycji pliku cookie nie jest pełnym adresem URL"),
+    ("The daily check gate is in effect", "Obowiązuje blokada codziennego sprawdzania"),
+    ("The default queue cannot be deleted.", "Domyślnej kolejki nie można usunąć."),
+    ("The default queue is missing or duplicated.", "Kolejki domyślnej brakuje lub jest zduplikowana."),
+    ("The destination file is locked", "Plik docelowy jest zablokowany"),
+    ("The deterministic synchronization version target carries different content; files were kept", "Docelowa wersja synchronizacji deterministycznej ma inną zawartość; pliki zachowano"),
+    ("The diagnostics package could not be completed", "Nie udało się ukończyć pakietu diagnostycznego"),
+    ("The dialog window class could not be registered", "Nie udało się zarejestrować klasy okna dialogowego"),
+    ("The digest did not match; downloading the file again", "Skrót się nie zgadzał; ponowne pobieranie pliku"),
+    ("The download database was created by a newer SSDownload; install the current version.", "Baza pobrań została utworzona przez nowszy SSDownload; zainstaluj bieżącą wersję."),
+    ("The download directory could not be created", "Nie udało się utworzyć katalogu pobierania"),
+    ("The download engine could not be started", "Nie udało się uruchomić silnika pobierania"),
+    ("The download engine did not respond", "Silnik pobierania nie odpowiada"),
+    ("The download engine hit an unexpected error and keeps running. Create a diagnostic package and report it.", "Silnik pobierania napotkał nieoczekiwany błąd i działa dalej. Utwórz pakiet diagnostyczny i zgłoś to."),
+    ("The download engine is closed", "Silnik pobierania jest zamknięty"),
+    ("The download folder cannot be empty.", "Folder pobierania nie może być pusty."),
+    ("The download folder is not accessible. Choose a new destination in Settings; the current destination was unchanged.", "Folder pobierania jest niedostępny. Wybierz nowy folder docelowy w Ustawieniach; bieżący folder docelowy pozostał bez zmian."),
+    ("The download folder must be a safe, absolute path.", "Folder pobierania musi być bezpieczną ścieżką bezwzględną."),
+    ("The download source address cannot be empty", "Adres źródła pobierania nie może być pusty"),
+    ("The download source address is invalid", "Adres źródła pobierania jest nieprawidłowy"),
+    ("The download source address is not a safe Zone.Identifier value", "Adres źródła pobierania nie jest bezpieczną wartością Zone.Identifier"),
+    ("The download source is not a supported Internet address", "Źródło pobierania nie jest obsługiwanym adresem internetowym"),
+    ("The download thread closed unexpectedly", "Wątek pobierania zamknął się nieoczekiwanie"),
+    ("The download ticket did not match", "Bilet pobierania się nie zgadza"),
+    ("The download was cancelled", "Pobieranie zostało anulowane"),
+    ("The download was paused", "Pobieranie zostało wstrzymane"),
+    ("The download worker could not be started", "Nie udało się uruchomić procesu pobierania"),
+    ("The download worker stopped unexpectedly", "Proces pobierania zatrzymał się nieoczekiwanie"),
+    ("The downloaded installer is not a valid Windows installer package.", "Pobrany instalator nie jest prawidłowym pakietem instalatora Windows."),
+    ("The downloaded installer's SHA-256 does not match", "Suma SHA-256 pobranego instalatora nie pasuje"),
+    ("The downloaded stream has no readable audio", "Pobrany strumień nie ma czytelnego audio"),
+    ("The embedded public key is invalid", "Osadzony klucz publiczny jest nieprawidłowy"),
+    ("The embedded public key is not 32 bytes", "Wbudowany klucz publiczny nie ma 32 bajtów"),
+    ("The embedded public key is not an Ed25519 key", "Osadzony klucz publiczny nie jest kluczem Ed25519"),
+    ("The end time must be valid and in HH:MM format.", "Czas zakończenia musi być prawidłowy i w formacie GG:MM."),
+    ("The entries could not be copied to the clipboard.", "Nie udało się skopiować wpisów do schowka."),
+    ("The event host field must contain only a host name", "Pole hosta zdarzenia może zawierać tylko nazwę hosta"),
+    ("The exact resolution is invalid", "Dokładna rozdzielczość jest nieprawidłowa"),
+    ("The executable path could not be obtained", "Nie udało się uzyskać ścieżki pliku wykonywalnego"),
+    ("The executable path could not be read", "Nie udało się odczytać ścieżki pliku wykonywalnego"),
+    ("The existing HLS/DASH workspace does not match the previous job and selection identity; work files were kept", "Istniejący obszar roboczy HLS/DASH nie odpowiada poprzedniemu zadaniu i tożsamości wyboru; pliki robocze zachowano"),
+    ("The existing language tag of the audio output conflicts with the selected language; the tag was not changed", "Istniejący znacznik języka wyjścia audio koliduje z wybranym językiem; znacznik nie został zmieniony"),
+    ("The existing work has HLS/DASH segment evidence but the new source offers no complete segment timeline; work files were kept. An explicit restart is required", "Dotychczasowa praca ma dowody segmentów HLS/DASH, ale nowe źródło nie oferuje kompletnej osi czasu segmentów; pliki robocze zachowano. Wymagane jest wyraźne ponowne uruchomienie"),
+    ("The extension context is stale (extension was reloaded)", "Kontekst rozszerzenia jest nieaktualny (rozszerzenie przeładowano)"),
+    ("The extension talks only to SSDownload on this computer. If it cannot connect, open SSDownload and run <b>Tools → Browser setup</b> again, or use <code>ssdownload.exe --register-host</code>. The extension never runs downloaded files.", "Rozszerzenie komunikuje się tylko z SSDownload na tym komputerze. Jeśli nie może się połączyć, otwórz SSDownload i uruchom ponownie <b>Narzędzia → Konfiguracja przeglądarki</b> albo użyj <code>ssdownload.exe --register-host</code>. Rozszerzenie nigdy nie uruchamia pobranych plików."),
+    ("The extension was added to Chrome and Edge: click \"Enable extension\" on the notice the next time you open the browser.", "Rozszerzenie zostało dodane do Chrome i Edge: kliknij \"Włącz rozszerzenie\" w powiadomieniu przy następnym otwarciu przeglądarki."),
+    ("The extension was added to Chrome and Edge: click \"Enable extension\" on the notice the next time you open the browser.\n\nThe Chrome Web Store page is open too; you can add the extension there right away.", "Rozszerzenie dodano do Chrome i Edge: kliknij „Włącz rozszerzenie” na powiadomieniu przy następnym otwarciu przeglądarki.\n\nStrona Chrome Web Store jest też otwarta; możesz dodać rozszerzenie od razu tam."),
+    ("The external subtitle URL is invalid", "Adres URL zewnętrznych napisów jest nieprawidłowy"),
+    ("The external subtitle came back empty", "Zewnętrzne napisy wróciły puste"),
+    ("The external subtitle could not be downloaded", "Nie udało się pobrać zewnętrznych napisów"),
+    ("The external subtitle download was stopped", "Zatrzymano pobieranie zewnętrznych napisów"),
+    ("The external subtitle end time is invalid", "Czas zakończenia napisów zewnętrznych jest nieprawidłowy"),
+    ("The external subtitle exceeded the safety size limit", "Zewnętrzne napisy przekroczyły limit rozmiaru bezpieczeństwa"),
+    ("The external subtitle is not UTF-8", "Zewnętrzne napisy nie są w UTF-8"),
+    ("The external subtitle label is invalid", "Etykieta zewnętrznych napisów jest nieprawidłowa"),
+    ("The external subtitle language code cannot be empty.", "Kod języka zewnętrznych napisów nie może być pusty."),
+    ("The external subtitle start time is invalid", "Czas rozpoczęcia napisów zewnętrznych jest nieprawidłowy"),
+    ("The external subtitle time range is invalid", "Zakres czasu zewnętrznych napisów jest nieprawidłowy"),
+    ("The external subtitle timing line is invalid", "Wiersz czasu zewnętrznych napisów jest nieprawidłowy"),
+    ("The external subtitle was redirected to another server; target-specific headers could not be forwarded safely", "Zewnętrzne napisy przekierowano na inny serwer; nie udało się bezpiecznie przekazać nagłówków specyficznych dla celu"),
+    ("The external track is not a valid VTT or SRT subtitle", "Zewnętrzna ścieżka nie jest prawidłowymi napisami VTT ani SRT"),
+    ("The external track kind can only be subtitles or captions", "Rodzaj ścieżki zewnętrznej może oznaczać tylko napisy lub napisy dla niesłyszących"),
+    ("The failure report could not be started", "Nie udało się uruchomić raportu błędu"),
+    ("The file contains no HTTP, HTTPS or FTP address.", "Plik nie zawiera adresu HTTP, HTTPS ani FTP."),
+    ("The file could not be renamed", "Nie udało się zmienić nazwy pliku"),
+    ("The file could not be written; the disk is full or access was denied", "Nie udało się zapisać pliku; dysk jest pełny lub odmówiono dostępu"),
+    ("The file identity could not be verified", "Nie udało się zweryfikować tożsamości pliku"),
+    ("The file in the completion record is missing or changed; automatic re-download was stopped", "Plik z zapisu ukończenia zniknął lub się zmienił; automatyczne ponowne pobieranie zatrzymano"),
+    ("The file name cannot be empty.", "Nazwa pliku nie może być pusta."),
+    ("The file name cannot contain a folder separator.", "Nazwa pliku nie może zawierać separatora folderów."),
+    ("The file name is missing", "Brakuje nazwy pliku"),
+    ("The file name is too long", "Nazwa pliku jest zbyt długa"),
+    ("The file size is unknown", "Rozmiar pliku jest nieznany"),
+    ("The file system capabilities could not be read", "Nie udało się odczytać możliwości systemu plików"),
+    ("The final file could not be moved", "Nie udało się przenieść pliku końcowego"),
+    ("The final file has changed; it was not deleted", "Plik końcowy uległ zmianie; nie został usunięty"),
+    ("The folder contains other files; it was kept", "Folder zawiera inne pliki; zachowano go"),
+    ("The folder rule destination must be a safe absolute path.", "Miejsce docelowe reguły folderu musi być bezpieczną ścieżką bezwzględną."),
+    ("The foreground permission could not be passed to the desktop", "Nie udało się przekazać uprawnienia pierwszego planu do pulpitu"),
+    ("The handover thread to the running instance could not be started", "Nie udało się uruchomić wątku przekazywania do działającej instancji"),
+    ("The history period must be 0 or a positive integer.", "Okres historii musi być 0 lub dodatnią liczbą całkowitą."),
+    ("The install helper could not be started", "Nie udało się uruchomić pomocnika instalacji"),
+    ("The integrity of the installed media components could not be verified; the app downloads them again", "Nie udało się zweryfikować integralności zainstalowanych komponentów multimediów; aplikacja pobierze je ponownie"),
+    ("The job ID is invalid", "Identyfikator zadania jest nieprawidłowy"),
+    ("The job failed; retry from the row menu or open the error details.", "Zadanie nie powiodło się; ponów je z menu wiersza lub otwórz szczegóły błędu."),
+    ("The job id is invalid", "Identyfikator zadania jest nieprawidłowy"),
+    ("The job is no longer found", "Zadania już nie znaleziono"),
+    ("The job is no longer in the queue", "Zadania nie ma już w kolejce"),
+    ("The job is no longer waiting for a source refresh.", "Zadanie nie oczekuje już na odświeżenie źródła."),
+    ("The job is paused", "Zadanie jest wstrzymane"),
+    ("The job record could not be decrypted", "Nie udało się odszyfrować zapisu zadania"),
+    ("The job record could not be encoded", "Nie udało się zakodować zapisu zadania"),
+    ("The job record could not be encrypted", "Nie udało się zaszyfrować rekordu zadania"),
+    ("The job record could not be read", "Nie udało się odczytać rekordu zadania"),
+    ("The job was cancelled by the user", "Zadanie zostało anulowane przez użytkownika"),
+    ("The job work folder is missing", "Brak folderu roboczego zadania"),
+    ("The job work folder was not found", "Nie znaleziono folderu roboczego zadania"),
+    ("The job's start time, daily window, or queue policy does not allow it to run yet.", "Czas rozpoczęcia zadania, okno dzienne lub zasady kolejki nie pozwalają jeszcze na jego uruchomienie."),
+    ("The kind must be auto/file/video/audio.", "Rodzaj musi być auto/file/video/audio."),
+    ("The language of the selected audio track changed", "Język wybranej ścieżki audio zmienił się"),
+    ("The legacy and new working files collide; the files were kept", "Stare i nowe pliki robocze kolidują; pliki zachowano"),
+    ("The legacy extension policy entry could not be removed without administrator rights.", "Starego wpisu zasad rozszerzenia nie udało się usunąć bez uprawnień administratora."),
+    ("The legacy extension policy entry was removed.", "Starszy wpis zasad rozszerzenia został usunięty."),
+    ("The legacy part exceeds its range; the files were kept", "Stara część przekracza swój zakres; pliki zachowano"),
+    ("The legacy part is unexpectedly short", "Stara część jest nieoczekiwanie krótka"),
+    ("The legacy partial file cannot be moved safely", "Starszego pliku częściowego nie można bezpiecznie przenieść"),
+    ("The legacy partial file exceeds the expected size; the file was kept", "Stary plik częściowy przekracza oczekiwany rozmiar; plik zachowano"),
+    ("The libcurl redirect protocols could not be restricted", "Nie udało się ograniczyć protokołów przekierowań libcurl"),
+    ("The libcurl socket lifecycle data could not be set", "Nie udało się ustawić danych cyklu życia gniazda libcurl"),
+    ("The libcurl socket lifecycle hook could not be enabled", "Nie udało się włączyć haka cyklu życia gniazda libcurl"),
+    ("The list file exceeds the 8 MiB limit.", "Plik listy przekracza limit 8 MiB."),
+    ("The live recording was finished, but nothing had been recorded yet", "Nagrywanie na żywo zakończono, ale nic jeszcze nie nagrano"),
+    ("The local communication thread could not be started", "Nie udało się uruchomić wątku komunikacji lokalnej"),
+    ("The local media proxy address could not be read", "Nie udało się odczytać adresu lokalnego proxy mediów"),
+    ("The local media proxy could not be set to listening mode", "Nie udało się ustawić lokalnego proxy multimediów w trybie nasłuchiwania"),
+    ("The local media proxy could not be started", "Nie udało się uruchomić lokalnego proxy multimediów"),
+    ("The local media proxy thread could not be started", "Nie udało się uruchomić wątku lokalnego proxy multimediów"),
+    ("The local network proxy CONNECT IPv6 target is invalid", "Cel IPv6 CONNECT lokalnego proxy sieciowego jest nieprawidłowy"),
+    ("The local network proxy CONNECT port is invalid", "Port CONNECT lokalnego proxy sieciowego jest nieprawidłowy"),
+    ("The local network proxy CONNECT port is missing", "Brak portu CONNECT lokalnego proxy sieciowego"),
+    ("The local network proxy CONNECT target is invalid", "Cel CONNECT lokalnego proxy sieciowego jest nieprawidłowy"),
+    ("The local network proxy HTTP host is missing", "Brak hosta HTTP lokalnego proxy sieciowego"),
+    ("The local network proxy HTTP port is invalid", "Port HTTP lokalnego proxy sieciowego jest nieprawidłowy"),
+    ("The local network proxy HTTP target is invalid", "Cel HTTP lokalnego proxy sieciowego jest nieprawidłowy"),
+    ("The local network proxy HTTP version is missing", "Brakuje wersji HTTP lokalnego proxy sieciowego"),
+    ("The local network proxy accepts only HTTP or CONNECT targets", "Lokalne proxy sieciowe akceptuje tylko cele HTTP lub CONNECT"),
+    ("The local network proxy authentication failed", "Uwierzytelnianie lokalnego proxy sieciowego nie powiodło się"),
+    ("The local network proxy authentication header is duplicated", "Nagłówek uwierzytelniania lokalnego proxy sieciowego jest zduplikowany"),
+    ("The local network proxy connection header is invalid", "Nagłówek połączenia lokalnego proxy sieciowego jest nieprawidłowy"),
+    ("The local network proxy could not be started", "Nie udało się uruchomić lokalnego proxy sieciowego"),
+    ("The local network proxy could not open the tunnel", "Lokalne proxy sieciowe nie mogło otworzyć tunelu"),
+    ("The local network proxy header is invalid", "Nagłówek lokalnego proxy sieciowego jest nieprawidłowy"),
+    ("The local network proxy header is not UTF-8", "Nagłówek lokalnego proxy sieciowego nie jest w formacie UTF-8"),
+    ("The local network proxy header limit was exceeded", "Przekroczono limit nagłówków lokalnego proxy sieciowego"),
+    ("The local network proxy is full", "Lokalne proxy sieciowe jest pełne"),
+    ("The local network proxy method is missing", "Brakuje metody lokalnego proxy sieciowego"),
+    ("The local network proxy rejected the request", "Lokalne proxy sieciowe odrzuciło żądanie"),
+    ("The local network proxy request closed early", "Żądanie lokalnego proxy sieciowego zamknięto przedwcześnie"),
+    ("The local network proxy request could not be read", "Nie udało się odczytać żądania lokalnego proxy sieciowego"),
+    ("The local network proxy request line is invalid", "Wiersz żądania lokalnego proxy sieciowego jest nieprawidłowy"),
+    ("The local network proxy request line is missing", "Brak wiersza żądania lokalnego proxy sieciowego"),
+    ("The local network proxy target is missing", "Brakuje celu lokalnego proxy sieciowego"),
+    ("The local network proxy was stopped", "Lokalne proxy sieciowe zostało zatrzymane"),
+    ("The log folder could not be opened.", "Nie udało się otworzyć folderu dzienników."),
+    ("The log folder could not be read", "Nie udało się odczytać folderu dzienników"),
+    ("The logging level must be off, error, normal or detailed.", "Poziom rejestrowania musi być: wyłączony, błąd, normalny lub szczegółowy."),
+    ("The main manifest URL is invalid", "Główny adres URL manifestu jest nieprawidłowy"),
+    ("The main window class could not be registered", "Nie udało się zarejestrować klasy okna głównego"),
+    ("The main window could not be created", "Nie udało się utworzyć okna głównego"),
+    ("The manifest is not UTF-8", "Manifest nie jest w formacie UTF-8"),
+    ("The media component did not return valid media information", "Komponent multimedialny nie zwrócił prawidłowych informacji o multimediach"),
+    ("The media component failed without giving details", "Składnik multimedialny zakończył się błędem bez podania szczegółów"),
+    ("The media component printed no output file line", "Składnik mediów nie wypisał wiersza pliku wynikowego"),
+    ("The media component printed no post-processor line", "Komponent multimediów nie wypisał wiersza postprocesora"),
+    ("The media component printed no progress line", "Komponent multimediów nie wyświetlił wiersza postępu"),
+    ("The media component version information could not be retrieved", "Nie udało się pobrać informacji o wersji składnika multimedialnego"),
+    ("The media components folder could not be created", "Nie udało się utworzyć folderu składników multimedialnych"),
+    ("The media could not be analyzed.", "Nie udało się przeanalizować mediów."),
+    ("The media extractor failed", "Ekstraktor multimediów zakończył się błędem"),
+    ("The media file type is missing", "Brak typu pliku multimedialnego"),
+    ("The media input worker stopped", "Proces wejściowy multimediów zatrzymał się"),
+    ("The media inspector did not print JSON", "Inspektor multimediów nie wypisał JSON"),
+    ("The media inspector was not found in the converter archive", "Nie znaleziono inspektora mediów w archiwum konwertera"),
+    ("The media is geo restricted, removed, or requires sign-in", "Multimedia są ograniczone geograficznie, usunięte lub wymagają zalogowania"),
+    ("The media output queue limit was exceeded; the incomplete playlist was not published", "Przekroczono limit kolejki wyników mediów; niepełnej playlisty nie opublikowano"),
+    ("The media process could not be assigned to the owned Windows Job object", "Nie udało się przypisać procesu multimediów do własnego obiektu Windows Job"),
+    ("The media source lists a local file or network share address; it was not downloaded for safety", "Źródło multimediów wymienia plik lokalny lub adres udziału sieciowego; ze względów bezpieczeństwa nie pobrano go"),
+    ("The media source/segment identity record is corrupt", "Zapis tożsamości źródła/segmentu multimediów jest uszkodzony"),
+    ("The media source/segment identity record version is not supported", "Wersja zapisu tożsamości źródła/segmentu multimediów nie jest obsługiwana"),
+    ("The media tool could not finish the download", "Narzędzie multimedialne nie zdołało ukończyć pobierania"),
+    ("The media tool installation lock is corrupted", "Blokada instalacji narzędzia mediów jest uszkodzona"),
+    ("The media tool returned an output outside the expected folder", "Narzędzie multimediów zwróciło plik wynikowy spoza oczekiwanego folderu"),
+    ("The media tools' path is longer than the 259 characters Windows allows for programs; move the profile to a shorter folder and start SSDownload with --data-dir pointing at it", "Ścieżka narzędzi multimedialnych jest dłuższa niż 259 znaków, które Windows pozwala dla programów; przenieś profil do krótszego folderu i uruchom SSDownload z --data-dir wskazującym go"),
+    ("The media working folder is missing", "Brakuje folderu roboczego multimediów"),
+    ("The named pipe client could not be verified", "Nie udało się zweryfikować klienta nazwanego potoku"),
+    ("The named pipe client does not belong to the current user", "Klient nazwanego potoku nie należy do bieżącego użytkownika"),
+    ("The named pipe data could not be read", "Nie udało się odczytać danych potoku nazwanego"),
+    ("The named pipe identity could not be reverted", "Nie udało się przywrócić tożsamości potoku nazwanego"),
+    ("The named pipe message could not be read", "Nie udało się odczytać wiadomości nazwanego potoku"),
+    ("The named pipe read mode could not be set", "Nie udało się ustawić trybu odczytu potoku nazwanego"),
+    ("The named pipe reply could not be written", "Nie udało się zapisać odpowiedzi nazwanego potoku"),
+    ("The named pipe reply was written incompletely", "Odpowiedź nazwanego potoku zapisano niekompletnie"),
+    ("The named pipe security descriptor could not be created", "Nie udało się utworzyć deskryptora zabezpieczeń potoku nazwanego"),
+    ("The named pipe server does not belong to the current user", "Serwer potoku nazwanego nie należy do bieżącego użytkownika"),
+    ("The named pipe server process could not be determined", "Nie udało się ustalić procesu serwera nazwanego potoku"),
+    ("The named pipe server process could not be opened", "Nie udało się otworzyć procesu serwera potoku nazwanego"),
+    ("The native host path is not valid Unicode", "Ścieżka hosta natywnego nie jest prawidłowym Unicode"),
+    ("The native host profile path is invalid", "Ścieżka profilu hosta natywnego jest nieprawidłowa"),
+    ("The network address has no host name", "Adres sieciowy nie ma nazwy hosta"),
+    ("The network connection was stopped before opening", "Połączenie sieciowe zatrzymano przed otwarciem"),
+    ("The network connection was stopped while opening", "Połączenie sieciowe zatrzymano podczas otwierania"),
+    ("The network connection was stopped while waiting for capacity", "Połączenie sieciowe zatrzymano podczas oczekiwania na wolną pojemność"),
+    ("The network socket could not be opened", "Nie udało się otworzyć gniazda sieciowego"),
+    ("The network transfer did not complete", "Transfer sieciowy nie został ukończony"),
+    ("The new source belongs to a different page, player, browser profile, or download selection.", "Nowe źródło należy do innej strony, odtwarzacza, profilu przeglądarki lub wyboru pobierania."),
+    ("The new tool installation could not be activated; the previous installation was kept", "Nie udało się aktywować nowej instalacji narzędzi; zachowano poprzednią instalację"),
+    ("The number of selected audio streams does not match the output", "Liczba wybranych strumieni audio nie zgadza się z wynikiem"),
+    ("The old part could not be moved to the working folder", "Nie udało się przenieść starej części do folderu roboczego"),
+    ("The old playlist has no ownership record; delete it from the folder manually", "Stara playlista nie ma zapisu własności; usuń ją ręcznie z folderu"),
+    ("The operation could not be completed", "Nie udało się ukończyć operacji"),
+    ("The operation is still running in the background; follow it with --status. The CLI wait time ran out.", "Operacja nadal trwa w tle; śledź ją opcją --status. Czas oczekiwania CLI upłynął."),
+    ("The output could not be published", "Nie udało się opublikować wyniku"),
+    ("The output folder was not found", "Nie znaleziono folderu wynikowego"),
+    ("The output lock could not be opened", "Nie udało się otworzyć blokady pliku wynikowego"),
+    ("The output name is missing", "Brakuje nazwy pliku wyjściowego"),
+    ("The output path is invalid or too long", "Ścieżka wyjściowa jest nieprawidłowa lub zbyt długa"),
+    ("The output reservation belongs to another job", "Rezerwacja pliku wynikowego należy do innego zadania"),
+    ("The page URL must be HTTP or HTTPS", "Adres URL strony musi być HTTP lub HTTPS"),
+    ("The page address is invalid", "Adres strony jest nieprawidłowy"),
+    ("The page contains more than one independent video; to avoid picking a trailer or ad, play the video in the browser and use the button on the video", "Strona zawiera więcej niż jeden niezależny film; aby uniknąć wybrania zwiastuna lub reklamy, odtwórz film w przeglądarce i użyj przycisku na filmie"),
+    ("The page could not be scanned", "Nie udało się przeskanować strony"),
+    ("The page document has changed", "Dokument strony zmienił się"),
+    ("The page markup is too large", "Znaczniki strony są zbyt duże"),
+    ("The page markup may contain session-bound data; the report stays only in this folder.", "Znaczniki strony mogą zawierać dane powiązane z sesją; raport pozostaje tylko w tym folderze."),
+    ("The part name is missing", "Brak nazwy części"),
+    ("The partial file could not be written to disk", "Nie udało się zapisać pliku częściowego na dysku"),
+    ("The partial file's source identity could not be proven; it cannot be reused and the next attempt restarts the download from the beginning", "Nie udało się udowodnić tożsamości źródła pliku częściowego; nie można go ponownie użyć, a kolejna próba rozpocznie pobieranie od początku"),
+    ("The partial files have no source identity record; the artifacts were preserved", "Pliki częściowe nie mają zapisu tożsamości źródła; artefakty zachowano"),
+    ("The partial files have no state record, so their identity cannot be proven; the next attempt restarts the download from the beginning", "Pliki częściowe nie mają zapisu stanu, więc ich tożsamości nie można udowodnić; następna próba rozpocznie pobieranie od początku"),
+    ("The parts could not be merged", "Nie udało się połączyć części"),
+    ("The path to open is empty", "Ścieżka do otwarcia jest pusta"),
+    ("The paused FTP file could not be written to disk", "Nie udało się zapisać wstrzymanego pliku FTP na dysku"),
+    ("The paused partial file could not be written to disk", "Nie udało się zapisać wstrzymanego pliku częściowego na dysku"),
+    ("The permanent range map has overlapping ranges", "Trwała mapa zakresów ma nakładające się zakresy"),
+    ("The permanent range map is invalid", "Mapa zakresów trwałych jest nieprawidłowa"),
+    ("The playlist contains a DRM protected entry", "Playlista zawiera wpis chroniony DRM"),
+    ("The playlist file has changed; it was not deleted", "Plik listy odtwarzania uległ zmianie; nie został usunięty"),
+    ("The playlist folder could not be read", "Nie udało się odczytać folderu listy odtwarzania"),
+    ("The previous browser data could not be preserved", "Nie udało się zachować poprzednich danych przeglądarki"),
+    ("The previous verification output could not be preserved", "Nie udało się zachować poprzedniego pliku weryfikacji"),
+    ("The previous work artifact could not be archived", "Nie udało się zarchiwizować poprzedniego artefaktu roboczego"),
+    ("The previous work data could not be archived", "Nie udało się zarchiwizować poprzednich danych roboczych"),
+    ("The profile folder could not be accessed", "Nie udało się uzyskać dostępu do folderu profilu"),
+    ("The proxy address has no host name", "Adres proxy nie ma nazwy hosta"),
+    ("The proxy address has no port", "Adres proxy nie ma portu"),
+    ("The proxy address is not valid", "Adres proxy jest nieprawidłowy"),
+    ("The proxy address must be http://host:port or socks5://host:port; enter the user name and password in their own fields.", "Adres proxy musi mieć formę http://host:port lub socks5://host:port; nazwę użytkownika i hasło wpisz w ich własnych polach."),
+    ("The proxy closed the connection", "Proxy zamknęło połączenie"),
+    ("The proxy password could not be decrypted", "Nie udało się odszyfrować hasła proxy"),
+    ("The proxy response header is too large", "Nagłówek odpowiedzi proxy jest zbyt duży"),
+    ("The proxy setting could not be applied", "Nie udało się zastosować ustawienia proxy"),
+    ("The proxy tunnel could not be established", "Nie udało się ustanowić tunelu proxy"),
+    ("The proxy user name cannot contain ':'.", "Nazwa użytkownika proxy nie może zawierać znaku ':'."),
+    ("The publication journal does not match", "Dziennik publikacji nie jest zgodny"),
+    ("The queue completion program was started.", "Uruchomiono program po zakończeniu kolejki."),
+    ("The queue data could not be protected with Windows DPAPI", "Danych kolejki nie udało się zabezpieczyć za pomocą Windows DPAPI"),
+    ("The queue end time must use HH:MM format", "Czas zakończenia kolejki musi używać formatu GG:MM"),
+    ("The queue quota cannot be zero.", "Limit kolejki nie może wynosić zero."),
+    ("The queue quota is full", "Limit kolejki jest pełny"),
+    ("The queue record could not be opened; it may belong to a different Windows user", "Nie udało się otworzyć rekordu kolejki; może należeć do innego użytkownika Windows"),
+    ("The queue record is corrupted", "Zapis kolejki jest uszkodzony"),
+    ("The queue record is not valid UTF-8", "Zapis kolejki nie jest prawidłowym UTF-8"),
+    ("The queue record is too large", "Rekord kolejki jest zbyt duży"),
+    ("The queue start time must use HH:MM format", "Czas rozpoczęcia kolejki musi mieć format HH:MM"),
+    ("The range could not be written to disk", "Nie udało się zapisać zakresu na dysku"),
+    ("The range map's sparse file is missing or short; the next attempt restarts the download from the beginning", "Brak pliku rzadkiego mapy zakresów lub jest za krótki; kolejna próba rozpocznie pobieranie od początku"),
+    ("The range request was not accepted", "Żądanie zakresu nie zostało przyjęte"),
+    ("The reason is below. Report problem writes a report on it and opens its folder.", "Powód znajduje się poniżej. Opcja Zgłoś problem zapisuje raport na ten temat i otwiera jego folder."),
+    ("The record folder is missing", "Brakuje folderu zapisów"),
+    ("The redirect address has no host name", "Adres przekierowania nie ma nazwy hosta"),
+    ("The redirect target is invalid", "Cel przekierowania jest nieprawidłowy"),
+    ("The redirect target is missing", "Brak celu przekierowania"),
+    ("The refreshed HLS source handover record is corrupt", "Zapis przekazania odświeżonego źródła HLS jest uszkodzony"),
+    ("The refreshed HLS/DASH source changed the segment identity or timeline of the selected streams; work files were kept. An explicit restart is required", "Odświeżone źródło HLS/DASH zmieniło tożsamość segmentów lub oś czasu wybranych strumieni; pliki robocze zachowano. Wymagane jest jawne ponowne uruchomienie"),
+    ("The refreshed HLS/DASH source/stream/segment timeline does not match the existing work; work files were kept. An explicit restart is required", "Oś czasu odświeżonego źródła/strumienia/segmentu HLS/DASH nie odpowiada istniejącej pracy; pliki robocze zachowano. Wymagane jest jawne ponowne uruchomienie"),
+    ("The refreshed source changed size; partial files were kept", "Odświeżone źródło zmieniło rozmiar; pliki częściowe zachowano"),
+    ("The refreshed source does not offer HLS/DASH segment information that can be pinned for the downloader; work files were kept. An explicit restart is required", "Odświeżone źródło nie oferuje informacji o segmentach HLS/DASH, które można przypisać do programu pobierającego; pliki robocze zachowano. Wymagane jest jawne ponowne uruchomienie"),
+    ("The refreshed source does not offer a supported, complete, budget-verified finite HLS/DASH segment timeline; work files were kept. An explicit restart is required", "Odświeżone źródło nie oferuje obsługiwanej, kompletnej, zweryfikowanej pod względem budżetu skończonej osi czasu segmentów HLS/DASH; pliki robocze zachowano. Wymagane jest jawne ponowne uruchomienie"),
+    ("The refreshed source's strong ETag or full SHA-256 identity did not match; partial files were kept", "Silny ETag odświeżonego źródła lub pełna tożsamość SHA-256 nie pasowały; pliki częściowe zachowano"),
+    ("The refreshed verified media source bundle is corrupt", "Odświeżony zweryfikowany pakiet źródła multimediów jest uszkodzony"),
+    ("The refreshed verified media source bundle was not found", "Nie znaleziono odświeżonego zweryfikowanego pakietu źródła mediów"),
+    ("The related page was opened. The SSDownload button in the browser will safely link it to this pending job.", "Otwarto powiązaną stronę. Przycisk SSDownload w przeglądarce bezpiecznie powiąże ją z tym oczekującym zadaniem."),
+    ("The remote host has no address", "Host zdalny nie ma adresu"),
+    ("The remote host name could not be resolved", "Nie udało się rozpoznać nazwy hosta zdalnego"),
+    ("The remote network connection could not be opened", "Nie udało się otworzyć zdalnego połączenia sieciowego"),
+    ("The remote network connection was stopped", "Zdalne połączenie sieciowe zostało zatrzymane"),
+    ("The remote network request could not be sent", "Nie udało się wysłać zdalnego żądania sieciowego"),
+    ("The request JSON file could not be read", "Nie udało się odczytać pliku JSON żądania"),
+    ("The request was already queued", "Żądanie było już w kolejce"),
+    ("The resolution is invalid", "Rozdzielczość jest nieprawidłowa"),
+    ("The resolution must be a number", "Rozdzielczość musi być liczbą"),
+    ("The resume identity could not be verified; the previous data was kept", "Nie udało się zweryfikować tożsamości wznawiania; zachowano poprzednie dane"),
+    ("The resume record could not be read; the partial files were kept as they are", "Nie udało się odczytać rekordu wznowienia; pliki częściowe zachowano bez zmian"),
+    ("The resume response did not prove the source identity; the partial file cannot be reused and the next attempt restarts the download from the beginning", "Odpowiedź wznowienia nie potwierdziła tożsamości źródła; pliku częściowego nie można użyć ponownie, a następna próba rozpocznie pobieranie od początku"),
+    ("The retry backoff duration exceeds the supported time range", "Czas oczekiwania przed ponowieniem przekracza obsługiwany zakres"),
+    ("The retry limit cannot exceed 20.", "Limit ponowień nie może przekraczać 20."),
+    ("The runtime archive could not be extracted", "Nie udało się rozpakować archiwum środowiska uruchomieniowego"),
+    ("The runtime version information could not be retrieved", "Nie udało się pobrać informacji o wersji środowiska uruchomieniowego"),
+    ("The runtime was not found in its archive", "Nie znaleziono środowiska uruchomieniowego w jego archiwum"),
+    ("The same external subtitle cannot be selected more than once", "Tych samych zewnętrznych napisów nie można wybrać więcej niż raz"),
+    ("The same libcurl transfer cannot wait for additional connection capacity", "Ten sam transfer libcurl nie może oczekiwać na dodatkową przepustowość połączeń"),
+    ("The same request id is already queued", "To samo id żądania jest już w kolejce"),
+    ("The saved settings could not be read; a copy is in quarantine and the defaults are in use.", "Nie udało się odczytać zapisanych ustawień; kopia jest w kwarantannie, a używane są wartości domyślne."),
+    ("The scan result is missing", "Brakuje wyniku skanowania"),
+    ("The schedule must be in YYYY-MM-DD HH:MM format.", "Harmonogram musi być w formacie RRRR-MM-DD GG:MM."),
+    ("The schedule time must use HH:MM format (e.g. 23:30)", "Czas harmonogramu musi mieć format HH:MM (np. 23:30)"),
+    ("The scheduled speed limit must be 0 or a positive integer.", "Zaplanowany limit prędkości musi wynosić 0 lub być dodatnią liczbą całkowitą."),
+    ("The secure connection (TLS) could not be established", "Nie udało się ustanowić bezpiecznego połączenia (TLS)"),
+    ("The selected audio language tag could not be written to the output", "Nie udało się zapisać wybranego znacznika języka audio do pliku wyjściowego"),
+    ("The selected audio or subtitle track was not found", "Nie znaleziono wybranej ścieżki audio lub napisów"),
+    ("The selected audio streams could not be verified without tagging", "Nie udało się zweryfikować wybranych strumieni dźwięku bez oznaczania"),
+    ("The selected candidate does not belong to this crawl", "Wybrany kandydat nie należy do tego przeszukiwania"),
+    ("The selected codec combination cannot be remuxed into MP4 without loss; choose MKV. No silent re-encoding was done", "Wybranej kombinacji kodeków nie można bezstratnie przekonwertować do MP4; wybierz MKV. Nie wykonano cichego ponownego kodowania"),
+    ("The selected format has no audio stream", "Wybrany format nie ma strumienia audio"),
+    ("The selected format has no video stream", "Wybrany format nie ma strumienia wideo"),
+    ("The selected format was not found for MP4 compatibility", "Nie znaleziono wybranego formatu dla zgodności z MP4"),
+    ("The selected media stream cannot use the direct file-refresh path", "Wybrany strumień multimediów nie może używać bezpośredniej ścieżki odświeżania pliku"),
+    ("The selected media streams could not be resolved conclusively for source evidence", "Nie udało się jednoznacznie rozstrzygnąć wybranych strumieni multimediów dla dowodu źródła"),
+    ("The selected quality is no longer available at the source", "Wybrana jakość nie jest już dostępna u źródła"),
+    ("The selected quality or container is incompatible with this source", "Wybrana jakość lub kontener jest niezgodny z tym źródłem"),
+    ("The selected queue was not found.", "Nie znaleziono wybranej kolejki."),
+    ("The selected sub-manifest URL is invalid", "Wybrany adres URL submanifestu jest nieprawidłowy"),
+    ("The selected usage modes do not allow automatic downloads.", "Wybrane tryby użytkowania nie zezwalają na automatyczne pobieranie."),
+    ("The selected video format is no longer available; no automatic switch to another format was made", "Wybrany format wideo nie jest już dostępny; nie przełączono automatycznie na inny format"),
+    ("The selected video format was not found", "Nie znaleziono wybranego formatu wideo"),
+    ("The selected video stream was not found in the browser transfer", "Nie znaleziono wybranego strumienia wideo w transferze z przeglądarki"),
+    ("The server access token could not be read", "Nie udało się odczytać tokenu dostępu do serwera"),
+    ("The server could not be reached", "Nie udało się połączyć z serwerem"),
+    ("The server does not support the request (501)", "Serwer nie obsługuje żądania (501)"),
+    ("The server failed to handle the request (5xx)", "Serwer nie obsłużył żądania (5xx)"),
+    ("The server information could not be retrieved", "Nie udało się pobrać informacji o serwerze"),
+    ("The server refused access (401/403)", "Serwer odmówił dostępu (401/403)"),
+    ("The server rejected the byte range; the verified parts cannot be reused and the next attempt restarts the download from the beginning", "Serwer odrzucił zakres bajtów; zweryfikowanych części nie można ponownie użyć, a następna próba rozpocznie pobieranie od początku"),
+    ("The server rejected the request (4xx)", "Serwer odrzucił żądanie (4xx)"),
+    ("The server returned 403; retrying the same source once with a browser-compatible connection", "Serwer zwrócił 403; ponawianie tego samego źródła raz przy użyciu połączenia zgodnego z przeglądarką"),
+    ("The server sent an invalid or changed response", "Serwer wysłał nieprawidłową lub zmienioną odpowiedź"),
+    ("The server timed out waiting for the request (408)", "Serwer przekroczył limit czasu oczekiwania na żądanie (408)"),
+    ("The server's certificate has been revoked", "Certyfikat serwera został unieważniony"),
+    ("The server's certificate has expired or is not valid yet", "Certyfikat serwera wygasł lub jeszcze nie jest ważny"),
+    ("The server's certificate or security settings were not accepted", "Certyfikat lub ustawienia zabezpieczeń serwera nie zostały zaakceptowane"),
+    ("The server's certificate was issued by an authority this computer does not trust", "Certyfikat serwera wydał urząd, któremu ten komputer nie ufa"),
+    ("The server's certificate was not issued for this address", "Certyfikat serwera nie został wystawiony dla tego adresu"),
+    ("The server's retry delay exceeds the supported range", "Opóźnienie ponownej próby serwera przekracza obsługiwany zakres"),
+    ("The session cookie could not be converted to a safe Netscape file", "Nie udało się przekonwertować pliku cookie sesji na bezpieczny plik Netscape"),
+    ("The session cookie's host scope is invalid", "Zakres hosta pliku cookie sesji jest nieprawidłowy"),
+    ("The session cookie's path scope is invalid", "Zakres ścieżki pliku cookie sesji jest nieprawidłowy"),
+    ("The session cookie's store scope is invalid", "Zakres magazynu pliku cookie sesji jest nieprawidłowy"),
+    ("The session cookies exceed the limit", "Ciasteczka sesji przekraczają limit"),
+    ("The session headers are too large", "Nagłówki sesji są za duże"),
+    ("The settings could not be encoded", "Nie udało się zakodować ustawień"),
+    ("The shutdown countdown cannot exceed one hour.", "Odliczanie do zamknięcia nie może przekraczać godziny."),
+    ("The shutdown request was sent to Windows.", "Żądanie zamknięcia wysłano do Windows."),
+    ("The signature document is not UTF-8", "Dokument podpisu nie jest w formacie UTF-8"),
+    ("The signature document is not base64", "Dokument podpisu nie jest w formacie base64"),
+    ("The signature is not a 64-byte Ed25519 signature", "Podpis nie jest 64-bajtowym podpisem Ed25519"),
+    ("The single-instance lock could not be created", "Nie udało się utworzyć blokady pojedynczej instancji"),
+    ("The site browser cannot request a disabled usage purpose.", "Przeglądarka witryny nie może żądać wyłączonego celu użycia."),
+    ("The site browser does not open addresses carrying credentials.", "Przeglądarka witryny nie otwiera adresów zawierających dane uwierzytelniające."),
+    ("The site crawler must select at least one explicit file, video or audio type.", "Robot witryny musi wybrać co najmniej jeden jawny typ pliku, wideo lub audio."),
+    ("The site does not offer the stream's beginning; recording it from now on", "Witryna nie oferuje początku strumienia; nagrywanie od teraz"),
+    ("The site host name is missing", "Brak nazwy hosta witryny"),
+    ("The site login user name cannot be empty or contain ':'.", "Nazwa użytkownika logowania do witryny nie może być pusta ani zawierać ':'."),
+    ("The site reported bot protection or an access block (403)", "Witryna zgłosiła ochronę przed botami lub blokadę dostępu (403)"),
+    ("The site scan worker exited; the operation was not counted as complete.", "Proces skanowania witryny zakończył działanie; operacji nie zaliczono jako ukończonej."),
+    ("The site-crawl session changed or expired.", "Sesja skanowania witryny zmieniła się lub wygasła."),
+    ("The source URL is not valid", "Adres URL źródła jest nieprawidłowy"),
+    ("The source URL must be refreshed before this job can continue.", "Adres URL źródła musi zostać odświeżony, zanim to zadanie będzie mogło kontynuować."),
+    ("The source URL needs to be refreshed", "Adres URL źródła wymaga odświeżenia"),
+    ("The source address has no host name", "Adres źródła nie ma nazwy hosta"),
+    ("The source address must be refreshed; start a refresh from the row menu.", "Adres źródła trzeba odświeżyć; rozpocznij odświeżanie z menu wiersza."),
+    ("The source answered with a sign-in or web page instead of the file. Download it in the browser, or choose Allow session cookies for this site in the extension's context menu and add the link again from the browser (Download link with SSDownload).", "Źródło odpowiedziało stroną logowania lub stroną internetową zamiast pliku. Pobierz go w przeglądarce albo wybierz opcję Zezwalaj na pliki cookie sesji dla tej witryny w menu kontekstowym rozszerzenia i dodaj link ponownie z przeglądarki (Pobierz link za pomocą SSDownload)."),
+    ("The source has changed", "Źródło zmieniło się"),
+    ("The source has no stream combination that can be remuxed into MP4 without loss; choose MKV", "Źródło nie ma kombinacji strumieni, którą można bezstratnie przemuksować do MP4; wybierz MKV"),
+    ("The source has no video/audio combination that can be remuxed into MP4 without loss; choose MKV. No silent re-encoding was done", "Źródło nie ma kombinacji wideo/audio, którą można bezstratnie przemuksować do MP4; wybierz MKV. Nie wykonano cichego ponownego kodowania"),
+    ("The source identity changed; the verified parts cannot be reused and the next attempt restarts the download from the beginning", "Tożsamość źródła zmieniła się; zweryfikowanych części nie można użyć ponownie, a następna próba rozpocznie pobieranie od początku"),
+    ("The source identity could not be proven; restarting from the beginning", "Tożsamości źródła nie udało się udowodnić; ponowne uruchomienie od początku"),
+    ("The source identity record could not be backed up", "Nie udało się wykonać kopii zapasowej rekordu tożsamości źródła"),
+    ("The source of an active, completed, or removed job cannot be refreshed.", "Źródła aktywnego, ukończonego lub usuniętego zadania nie można odświeżyć."),
+    ("The source or selection changed; the previous transfer was kept. An explicit restart is required.", "Źródło lub wybór uległy zmianie; poprzedni transfer zachowano. Wymagane jest jawne ponowne uruchomienie."),
+    ("The source page context contains an invalid line character", "Kontekst strony źródłowej zawiera nieprawidłowy znak wiersza"),
+    ("The source page context is missing for the partitioned cookie", "Brakuje kontekstu strony źródłowej dla podzielonego pliku cookie"),
+    ("The source page context is not a complete URL", "Kontekst strony źródłowej nie jest kompletnym adresem URL"),
+    ("The source page context is not a valid web address", "Kontekst strony źródłowej nie jest prawidłowym adresem internetowym"),
+    ("The source refresh archive folder was not found", "Nie znaleziono folderu archiwum odświeżania źródła"),
+    ("The source refresh authorization is invalid", "Autoryzacja odświeżenia źródła jest nieprawidłowa"),
+    ("The source refresh could not be saved atomically", "Nie udało się zapisać odświeżenia źródła w sposób atomowy"),
+    ("The source refresh link could not be obtained.", "Nie udało się uzyskać łącza odświeżenia źródła."),
+    ("The source refresh output folder is missing", "Brak folderu wynikowego odświeżenia źródła"),
+    ("The source refresh output name is missing", "Brakuje nazwy pliku wyjściowego odświeżania źródła"),
+    ("The source refresh record could not be finished; the job was safely paused", "Nie udało się zakończyć rekordu odświeżenia źródła; zadanie bezpiecznie wstrzymano"),
+    ("The source refresh request is no longer valid", "Żądanie odświeżenia źródła nie jest już ważne"),
+    ("The source refresh request was not found", "Nie znaleziono żądania odświeżenia źródła"),
+    ("The source refresh worker could not be started", "Nie udało się uruchomić procesu odświeżania źródła"),
+    ("The source refresh worker could not be started.", "Nie udało się uruchomić procesu roboczego odświeżania źródła."),
+    ("The source refresh worker stopped unexpectedly", "Proces odświeżania źródła zatrzymał się nieoczekiwanie"),
+    ("The source request ID is missing", "Brak identyfikatora żądania źródła"),
+    ("The source selection changed. Select the source again.", "Wybór źródła się zmienił. Wybierz źródło ponownie."),
+    ("The source was refreshed; the download was rescheduled.", "Źródło odświeżono; pobieranie przełożono."),
+    ("The source was refreshed; the previous parts were archived and the download will start over", "Odświeżono źródło; poprzednie części zarchiwizowano, a pobieranie rozpocznie się od nowa"),
+    ("The source-refresh grant is invalid or expired.", "Przyznanie odświeżenia źródła jest nieprawidłowe lub wygasło."),
+    ("The source-refresh preparation is no longer valid; work data was not modified.", "Przygotowanie odświeżenia źródła nie jest już ważne; danych roboczych nie zmodyfikowano."),
+    ("The source-refresh work folder does not belong to this job; artifacts were kept", "Folder roboczy odświeżania źródła nie należy do tego zadania; artefakty zachowano"),
+    ("The sparse temporary file could not be allocated", "Nie udało się przydzielić rzadkiego pliku tymczasowego"),
+    ("The speed limit could not be saved", "Nie udało się zapisać limitu prędkości"),
+    ("The speed limit is too large.", "Limit prędkości jest za duży."),
+    ("The speed limit must be 0 or a positive integer.", "Limit prędkości musi wynosić 0 lub być dodatnią liczbą całkowitą."),
+    ("The speed limit time must be valid and in HH:MM format.", "Czas limitu prędkości musi być prawidłowy i w formacie GG:MM."),
+    ("The speed limit time must use HH:MM format (e.g. 09:00)", "Czas limitu prędkości musi używać formatu HH:MM (np. 09:00)"),
+    ("The start time must be Unix seconds or RFC3339", "Czas rozpoczęcia musi być w sekundach Unix lub RFC3339"),
+    ("The start time must be valid and in HH:MM format.", "Czas rozpoczęcia musi być prawidłowy i w formacie GG:MM."),
+    ("The state of this job cannot be changed", "Stanu tego zadania nie można zmienić"),
+    ("The status summary shows the latest jobs; the full history is available on the desktop.", "Podsumowanie stanu pokazuje najnowsze zadania; pełna historia jest dostępna na komputerze."),
+    ("The stored state is corrupted", "Zapisany stan jest uszkodzony"),
+    ("The stream ID or stream count exceeds its limit", "Identyfikator strumienia lub liczba strumieni przekracza limit"),
+    ("The stream identity changed; the existing part is kept", "Tożsamość strumienia się zmieniła; istniejąca część została zachowana"),
+    ("The stream was not opened", "Strumienia nie otwarto"),
+    ("The subtitle type is invalid", "Typ napisów jest nieprawidłowy"),
+    ("The synchronization data could not be written to disk", "Nie udało się zapisać danych synchronizacji na dysku"),
+    ("The synchronization destination must be a safe absolute file path.", "Miejsce docelowe synchronizacji musi być bezpieczną bezwzględną ścieżką pliku."),
+    ("The synchronization error record is too long.", "Zapis błędu synchronizacji jest zbyt długi."),
+    ("The synchronization file could not be published atomically", "Nie udało się atomowo opublikować pliku synchronizacji"),
+    ("The synchronization server returned an empty body; the previous output was kept", "Serwer synchronizacji zwrócił pustą treść; zachowano poprzednie dane wyjściowe"),
+    ("The synchronization source redirected an HTTPS connection to an insecure address; refused", "Źródło synchronizacji przekierowało połączenie HTTPS na niebezpieczny adres; odmówiono"),
+    ("The synchronization target file name is invalid", "Nazwa pliku docelowego synchronizacji jest nieprawidłowa"),
+    ("The synchronization target folder is missing", "Brak folderu docelowego synchronizacji"),
+    ("The synchronization target must be a file", "Cel synchronizacji musi być plikiem"),
+    ("The synchronization temporary file could not be created", "Nie udało się utworzyć tymczasowego pliku synchronizacji"),
+    ("The synchronization temporary file size could not be verified", "Nie udało się zweryfikować rozmiaru pliku tymczasowego synchronizacji"),
+    ("The synchronization transfer could not be completed", "Nie udało się ukończyć transferu synchronizacji"),
+    ("The synchronization version could not be published safely", "Wersji synchronizacji nie udało się bezpiecznie opublikować"),
+    ("The synchronization worker could not be started", "Nie udało się uruchomić procesu synchronizacji"),
+    ("The tab was closed", "Karta została zamknięta"),
+    ("The target folder is missing", "Brakuje folderu docelowego"),
+    ("The target name could not be reserved; check folder access", "Nie udało się zarezerwować nazwy docelowej; sprawdź dostęp do folderu"),
+    ("The target reappeared while restoring the archived work data", "Cel pojawił się ponownie podczas przywracania zarchiwizowanych danych roboczych"),
+    ("The temporary file could not be written", "Nie udało się zapisać pliku tymczasowego"),
+    ("The temporary files for this target belong to another download. Choose a new file name.", "Pliki tymczasowe dla tego celu należą do innego pobierania. Wybierz nową nazwę pliku."),
+    ("The temporary setup page could not be written", "Nie udało się zapisać tymczasowej strony konfiguracji"),
+    ("The temporary tool installation folder could not be created", "Nie udało się utworzyć tymczasowego folderu instalacji narzędzi"),
+    ("The times of the video could not be restored reliably, so the file was not published", "Czasów wideo nie udało się wiarygodnie przywrócić, więc pliku nie opublikowano"),
+    ("The tool could not be started", "Nie udało się uruchomić narzędzia"),
+    ("The tool download could not be written to disk", "Nie udało się zapisać pobrania narzędzia na dysku"),
+    ("The tool download exceeded the expected size limit", "Pobieranie narzędzia przekroczyło oczekiwany limit rozmiaru"),
+    ("The tool file record is invalid", "Rekord pliku narzędzia jest nieprawidłowy"),
+    ("The tool folder contains a link", "Folder narzędzi zawiera link"),
+    ("The tool manifest is missing or invalid", "Manifest narzędzi jest brakujący lub nieprawidłowy"),
+    ("The tool operation is running in the background; you can leave this window open or close it.", "Operacja narzędzia działa w tle; możesz zostawić to okno otwarte albo je zamknąć."),
+    ("The tool path is outside the installation folder", "Ścieżka narzędzia jest poza folderem instalacji"),
+    ("The tool version is not supported", "Wersja narzędzia nie jest obsługiwana"),
+    ("The tools operation ID is missing", "Brak identyfikatora operacji narzędzi"),
+    ("The tools operation changed", "Operacja narzędzi się zmieniła"),
+    ("The total transfer size overflowed", "Całkowity rozmiar transferu przekroczył zakres"),
+    ("The transfer cannot finish before every stream is verified by hash", "Transfer nie może się zakończyć, dopóki każdy strumień nie zostanie zweryfikowany sumą kontrolną"),
+    ("The transfer file could not be read", "Nie udało się odczytać pliku transferu"),
+    ("The transfer protocol limit for reading the page could not be applied", "Nie udało się zastosować limitu protokołu transferu do odczytu strony"),
+    ("The transfer result is not a regular file", "Wynik transferu nie jest zwykłym plikiem"),
+    ("The transfer was interrupted; the partial file was kept", "Transfer przerwano; plik częściowy zachowano"),
+    ("The update could not be written to disk", "Nie udało się zapisać aktualizacji na dysku"),
+    ("The update download failed", "Pobieranie aktualizacji nie powiodło się"),
+    ("The update feed could not be accessed", "Nie udało się uzyskać dostępu do kanału aktualizacji"),
+    ("The update feed does not contain valid JSON", "Kanał aktualizacji nie zawiera prawidłowego JSON"),
+    ("The update feed signature could not be verified", "Nie udało się zweryfikować podpisu kanału aktualizacji"),
+    ("The update feed signature could not be verified; the update was rejected", "Nie udało się zweryfikować podpisu kanału aktualizacji; aktualizację odrzucono"),
+    ("The update transfer protocol limit could not be applied", "Nie udało się zastosować limitu protokołu transferu aktualizacji"),
+    ("The user access token could not be opened", "Nie udało się otworzyć tokenu dostępu użytkownika"),
+    ("The user security ID contains invalid UTF-16", "Identyfikator zabezpieczeń użytkownika zawiera nieprawidłowy UTF-16"),
+    ("The user security ID could not be converted", "Nie udało się przekonwertować identyfikatora zabezpieczeń użytkownika"),
+    ("The user security ID could not be read", "Nie udało się odczytać identyfikatora zabezpieczeń użytkownika"),
+    ("The verification target already exists; the old file was kept", "Cel weryfikacji już istnieje; zachowano stary plik"),
+    ("The verification target has no file name", "Cel weryfikacji nie ma nazwy pliku"),
+    ("The verified DASH bundle contains a duplicate stream", "Zweryfikowany pakiet DASH zawiera zduplikowany strumień"),
+    ("The verified DASH bundle does not contain a finite segment list", "Zweryfikowany pakiet DASH nie zawiera skończonej listy segmentów"),
+    ("The verified DASH bundle does not contain a pinned finite segment graph", "Zweryfikowany pakiet DASH nie zawiera przypiętego skończonego grafu segmentów"),
+    ("The verified DASH bundle does not contain the selected stream", "Zweryfikowany pakiet DASH nie zawiera wybranego strumienia"),
+    ("The verified DASH bundle's stream URL does not match its segment graph", "Adres URL strumienia zweryfikowanego pakietu DASH nie odpowiada jego grafowi segmentów"),
+    ("The verified HLS manifest bundle does not match the selected stream", "Zweryfikowany pakiet manifestu HLS nie odpowiada wybranemu strumieniowi"),
+    ("The verified manifest could not be converted to a file URL", "Nie udało się przekonwertować zweryfikowanego manifestu na adres URL pliku"),
+    ("The verified media source bundle does not contain the selected stream", "Zweryfikowany pakiet źródła multimediów nie zawiera wybranego strumienia"),
+    ("The verified media source bundle has a missing manifest", "W zweryfikowanym pakiecie źródła mediów brakuje manifestu"),
+    ("The verified media source bundle is corrupt", "Zweryfikowany pakiet źródła multimediów jest uszkodzony"),
+    ("The verified media source bundle is not text", "Zweryfikowany pakiet źródła multimediów nie jest tekstem"),
+    ("The verified tool installation could not be moved to the activation area", "Nie udało się przenieść zweryfikowanej instalacji narzędzia do obszaru aktywacji"),
+    ("The version and license provenance record could not be written", "Nie udało się zapisać rekordu pochodzenia wersji i licencji"),
+    ("The video container must be MP4 or MKV", "Kontener wideo musi być MP4 lub MKV"),
+    ("The volume of the downloaded file could not be opened", "Nie udało się otworzyć woluminu pobranego pliku"),
+    ("The weekday must be between 0 and 6.", "Dzień tygodnia musi być między 0 a 6."),
+    ("The window layout changes direction the next time SSDownload starts.", "Kierunek układu okna zmieni się przy następnym uruchomieniu SSDownload."),
+    ("The window needs a start and an end", "Okno wymaga początku i końca"),
+    ("The work files belong to another job", "Pliki robocze należą do innego zadania"),
+    ("The work folder is missing", "Brak folderu roboczego"),
+    ("The working folder contains a redirect", "Folder roboczy zawiera przekierowanie"),
+    ("The working folder is missing", "Brak folderu roboczego"),
+    ("Theme:", "Motyw:"),
+    ("There are no downloads to export.", "Brak pobrań do wyeksportowania."),
+    ("There is no active browser transfer for this job.", "Brak aktywnego transferu z przeglądarki dla tego zadania."),
+    ("There is no active completion countdown for this queue.", "Brak aktywnego odliczania do ukończenia dla tej kolejki."),
+    ("There is no audio stream information", "Brak informacji o strumieniu dźwięku"),
+    ("There is no authorized browser transfer for this job.", "Brak autoryzowanego transferu z przeglądarki dla tego zadania."),
+    ("There is no pending job whose source can be refreshed.", "Nie ma zadania oczekującego, którego źródło można odświeżyć."),
+    ("This URL protocol is not supported. Use an HTTP/HTTPS URL.", "Ten protokół URL nie jest obsługiwany. Użyj adresu HTTP/HTTPS."),
+    ("This action cannot be used from the browser context", "Tej akcji nie można użyć w kontekście przeglądarki"),
+    ("This action must be called through the result-producing command path.", "Tę akcję należy wywołać przez ścieżkę polecenia zwracającą wynik."),
+    ("This address does not contain a single media item (it may be a playlist or landing page). Open the video's own page and start the download there", "Ten adres nie zawiera pojedynczego elementu multimedialnego (może to być lista odtwarzania lub strona docelowa). Otwórz własną stronę wideo i rozpocznij pobieranie tam"),
+    ("This address is already in the download list.\n\nUse the existing job, or download a new copy?", "Ten adres jest już na liście pobrań.\n\nUżyć istniejącego zadania czy pobrać nową kopię?"),
+    ("This file is in use by another SSDownload process.", "Ten plik jest używany przez inny proces SSDownload."),
+    ("This installation is registered for a different data profile; the other profile's registration is kept", "Ta instalacja jest zarejestrowana dla innego profilu danych; rejestracja innego profilu zostaje zachowana"),
+    ("This is the download list. Double-click a row to open the file; the right-click menu has pause, move up, copy address and more. Drag rows to change their order.", "To jest lista pobierania. Kliknij dwukrotnie wiersz, aby otworzyć plik; menu kontekstowe zawiera wstrzymywanie, przenoszenie w górę, kopiowanie adresu i inne opcje. Przeciągaj wiersze, aby zmienić ich kolejność."),
+    ("This job cannot be set aside for a browser transfer.", "Tego zadania nie można odłożyć dla transferu z przeglądarki."),
+    ("This job cannot be started now", "Tego zadania nie można teraz uruchomić"),
+    ("This job cannot continue through a browser transfer", "To zadanie nie może być kontynuowane przez transfer z przeglądarki"),
+    ("This job is not recording a live stream right now", "To zadanie nie nagrywa teraz transmisji na żywo"),
+    ("This local time is ambiguous/invalid because of a daylight saving transition.", "Ten czas lokalny jest niejednoznaczny/nieprawidłowy z powodu zmiany czasu na letni/zimowy."),
+    ("This media is DRM protected and not supported", "Te multimedia są chronione DRM i nieobsługiwane"),
+    ("This operation is not available to the browser extension", "Ta operacja jest niedostępna dla rozszerzenia przeglądarki"),
+    ("This output name is reserved for another job", "Ta nazwa wyniku jest zarezerwowana dla innego zadania"),
+    ("This player's media request could not be captured", "Nie udało się przechwycić żądania mediów tego odtwarzacza"),
+    ("This request id was already used for different download options", "Ten identyfikator żądania został już użyty dla innych opcji pobierania"),
+    ("This selection was replaced by a newer analysis; the window is closing.", "Ten wybór został zastąpiony nowszą analizą; okno jest zamykane."),
+    ("This source is not supported; try another source", "To źródło nie jest obsługiwane; spróbuj innego źródła"),
+    ("This source or format is not supported; make a different choice.", "To źródło lub format nie jest obsługiwane; wybierz inaczej."),
+    ("This usage mode is disabled", "Ten tryb użycia jest wyłączony"),
+    ("Time left:", "Pozostały czas:"),
+    ("Time windows: days per line HH:MM-HH:MM · Mon=0, Sun=6 · empty: always", "Okna czasowe: dni w wierszu GG:MM-GG:MM · pon.=0, niedz.=6 · puste: zawsze"),
+    ("Too many HTTP headers", "Za dużo nagłówków HTTP"),
+    ("Too many HTTP redirects", "Zbyt wiele przekierowań HTTP"),
+    ("Too many redirects", "Zbyt wiele przekierowań"),
+    ("Tool installation stopped", "Instalację narzędzi zatrzymano"),
+    ("Tool integrity verification failed", "Weryfikacja integralności narzędzi nie powiodła się"),
+    ("Tool verification stopped", "Weryfikację narzędzia zatrzymano"),
+    ("Total speed", "Łączna prędkość"),
+    ("Transfer rate:", "Szybkość transferu:"),
+    ("Try again; refresh the source if the same error persists", "Spróbuj ponownie; odśwież źródło, jeśli ten sam błąd się utrzymuje"),
+    ("Type", "Typ"),
+    ("URL", "URL"),
+    ("URL links (one link per line):", "Linki URL (jeden link w wierszu):"),
+    ("Unknown bridge action", "Nieznana akcja mostu"),
+    ("Unknown error", "Nieznany błąd"),
+    ("Unknown error code", "Nieznany kod błędu"),
+    ("Unlimited", "Bez limitu"),
+    ("Unpin", "Odepnij"),
+    ("Unsafe redirect rejected", "Odrzucono niebezpieczne przekierowanie"),
+    ("Unsupported or unprotected queue record", "Nieobsługiwany lub niezabezpieczony zapis kolejki"),
+    ("Unsupported proxy type", "Nieobsługiwany typ proxy"),
+    ("Unsupported redirect address", "Nieobsługiwany adres przekierowania"),
+    ("Unsupported tool manifest version", "Nieobsługiwana wersja manifestu narzędzia"),
+    ("Untitled media", "Multimedia bez tytułu"),
+    ("Update all", "Aktualizuj wszystko"),
+    ("Update now?", "Zaktualizować teraz?"),
+    ("Update the application and extension", "Zaktualizuj aplikację i rozszerzenie"),
+    ("Usage mode:", "Tryb użytkowania:"),
+    ("Usage modes (applies in Advanced mode):", "Tryby użycia (obowiązują w trybie zaawansowanym):"),
+    ("Use existing", "Użyj istniejącego"),
+    ("User name:", "Nazwa użytkownika:"),
+    ("Verification stopped", "Weryfikację zatrzymano"),
+    ("Verify full content after the download finishes", "Zweryfikuj pełną zawartość po zakończeniu pobierania"),
+    ("Verifying the downloaded executable files", "Weryfikowanie pobranych plików wykonywalnych"),
+    ("Verifying the update", "Weryfikowanie aktualizacji"),
+    ("Video", "Wideo"),
+    ("Video - quality, tracks, subtitles", "Wideo - jakość, ścieżki, napisy"),
+    ("Video and audio inspection is disabled for your usage purpose.", "Inspekcja wideo i dźwięku jest wyłączona dla Twojego celu użytkowania."),
+    ("Video and audio support is not ready yet; the app downloads the required components itself.", "Obsługa wideo i audio nie jest jeszcze gotowa; aplikacja sama pobiera wymagane komponenty."),
+    ("Video and audio support is ready.", "Obsługa wideo i audio jest gotowa."),
+    ("Video download", "Pobieranie wideo"),
+    ("Video downloads are disabled in Settings.", "Pobieranie wideo jest wyłączone w Ustawieniach."),
+    ("Video format id", "Identyfikator formatu wideo"),
+    ("Video or audio downloading is disabled in Settings.", "Pobieranie wideo lub audio jest wyłączone w Ustawieniach."),
+    ("Video preferences", "Preferencje wideo"),
+    ("Video/audio setup stopped because of an unexpected error.", "Konfigurację wideo/dźwięku zatrzymano z powodu nieoczekiwanego błędu."),
+    ("Video/audio support is already being prepared.", "Obsługa wideo/audio jest już przygotowywana."),
+    ("Wait for the media analysis to finish first.", "Najpierw poczekaj na zakończenie analizy mediów."),
+    ("Wait for the media tools installation to finish first.", "Poczekaj najpierw na zakończenie instalacji narzędzi multimediów."),
+    ("Waiting for authorized browser transfer", "Oczekiwanie na autoryzowany transfer z przeglądarki"),
+    ("Waiting for the completion record", "Oczekiwanie na rekord ukończenia"),
+    ("Waiting for the server, which is limiting requests", "Oczekiwanie na serwer, który ogranicza żądania"),
+    ("Waiting for the source address to be refreshed", "Oczekiwanie na odświeżenie adresu źródła"),
+    ("Will continue when the app is reopened", "Będzie kontynuowane po ponownym otwarciu aplikacji"),
+    ("Window format: 0,1,2,3,4 22:00-06:00 or * 09:00-17:00", "Format okna: 0,1,2,3,4 22:00-06:00 lub * 09:00-17:00"),
+    ("Windows common controls could not be initialized", "Nie udało się zainicjować wspólnych kontrolek Windows"),
+    ("Windows setting", "Ustawienie Windows"),
+    ("Without the store, you can load the bundled copy temporarily:", "Bez sklepu możesz tymczasowo wczytać dołączoną kopię:"),
+    ("Work folder ownership could not be verified", "Nie udało się zweryfikować własności folderu roboczego"),
+    ("Yes", "Tak"),
+    ("[address hidden]", "[adres ukryty]"),
+    ("[hidden]", "[ukryte]"),
+    ("[redacted]", "[ukryto]"),
+    ("[referrer]", "[referrer]"),
+    ("[source address]", "[adres źródła]"),
+    ("active", "aktywne"),
+    ("audio", "audio"),
+    ("automatic", "automatyczne"),
+    ("automatic file/video", "automatyczny plik/wideo"),
+    ("cancelled", "anulowano"),
+    ("completed", "ukończono"),
+    ("converter", "konwerter"),
+    ("could not be decoded", "nie udało się zdekodować"),
+    ("discovery", "odkrywanie"),
+    ("error", "błąd"),
+    ("error detail truncated", "szczegóły błędu obcięte"),
+    ("errors", "błędy"),
+    ("failed", "nie powiodło się"),
+    ("file", "plik"),
+    ("https://example.com/file[001-010].zip", "https://example.com/file[001-010].zip"),
+    ("initialization segment", "segment inicjalizacji"),
+    ("items: 1-10,15", "elementy: 1-10,15"),
+    ("job", "zadanie"),
+    ("jobs", "zadania"),
+    ("jobs selected.", "zaznaczonych zadań."),
+    ("language unknown", "język nieznany"),
+    ("libcurl could not suppress the CONNECT headers", "libcurl nie mógł stłumić nagłówków CONNECT"),
+    ("libcurl requested an unregistered socket option", "libcurl zażądał niezarejestrowanej opcji gniazda"),
+    ("libcurl requested an unsupported network socket type", "libcurl zażądał nieobsługiwanego typu gniazda sieciowego"),
+    ("libcurl requested an unsupported socket option", "libcurl zażądał nieobsługiwanej opcji gniazda"),
+    ("libcurl requested an unsupported socket type", "libcurl zażądał nieobsługiwanego typu gniazda"),
+    ("libcurl reused a socket handle", "libcurl ponownie użył uchwytu gniazda"),
+    ("main playlist", "główna lista odtwarzania"),
+    ("manual", "ręczne"),
+    ("media component", "składnik multimedialny"),
+    ("media inspector", "inspektor mediów"),
+    ("media segment", "segment multimediów"),
+    ("media source", "źródło multimediów"),
+    ("not in the queue", "nie w kolejce"),
+    ("pages could not be fetched", "nie udało się pobrać stron"),
+    ("queued", "w kolejce"),
+    ("resolution unknown", "rozdzielczość nieznana"),
+    ("running", "działa"),
+    ("runtime", "środowisko uruchomieniowe"),
+    ("selected", "zaznaczone"),
+    ("selected audio", "wybrany dźwięk"),
+    ("source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.", "otwarto strony odświeżania źródła. Przycisk SSDownload w przeglądarce bezpiecznie powiąże je z oczekującymi zadaniami."),
+    ("ssdownload-list.txt", "ssdownload-list.txt"),
+    ("ssdownload.exe was not found next to this program", "nie znaleziono ssdownload.exe obok tego programu"),
+    ("sub-playlist", "podplaylista"),
+    ("subtitle", "napisy"),
+    ("the job's saved page is not a safe HTTP/HTTPS address.", "zapisana strona zadania nie jest bezpiecznym adresem HTTP/HTTPS."),
+    ("the main window was not found either", "nie znaleziono również głównego okna"),
+    ("the related page could not be opened. Open this page:", "nie udało się otworzyć powiązanej strony. Otwórz tę stronę:"),
+    ("the source refresh could not be started", "nie udało się uruchomić odświeżania źródła"),
+    ("the source refresh link could not be obtained.", "nie udało się uzyskać łącza odświeżenia źródła."),
+    ("the window is not raised for a background request", "okno nie jest podnoszone dla żądania w tle"),
+    ("this site", "ta witryna"),
+    ("unknown", "nieznane"),
+    ("unknown reason", "nieznany powód"),
+    ("untitled item", "element bez tytułu"),
+    ("update", "aktualizacja"),
+    ("verification", "weryfikacja"),
+    ("video", "wideo"),
+];
+
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __ui_template_ar {
@@ -20227,6 +21730,854 @@ macro_rules! __ui_template_zh {
     };
     ("{v}, video only") => {
         "{v}，仅视频"
+    };
+    ($english:tt) => {
+        $english
+    };
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __ui_template_pl {
+    ("\n\nThe file was moved to this folder (you can inspect and delete it yourself):\n{0}") => {
+        "\n\nPlik przeniesiono do tego folderu (możesz go sprawdzić i usunąć samodzielnie):\n{0}"
+    };
+    ("\n\nThe file was moved to this folder:\n{0}") => {
+        "\n\nPlik przeniesiono do tego folderu:\n{0}"
+    };
+    ("\n\nThe installer file was moved to this folder:\n{0}") => {
+        "\n\nPlik instalatora został przeniesiony do tego folderu:\n{0}"
+    };
+    ("\n\nThe partial download was moved to this folder (you can review and delete it if you wish):\n{0}") => {
+        "\n\nCzęściowo pobrany plik przeniesiono do tego folderu (można go przejrzeć i ewentualnie usunąć):\n{0}"
+    };
+    ("\n\nThe release page could not be opened; paste this address into your browser:\n{RELEASES_PAGE}") => {
+        "\n\nNie udało się otworzyć strony wydań; wklej ten adres do przeglądarki:\n{RELEASES_PAGE}"
+    };
+    ("\n\nThe release page was opened in your browser:\n{RELEASES_PAGE}") => {
+        "\n\nStrona wydania została otwarta w przeglądarce:\n{RELEASES_PAGE}"
+    };
+    ("\r\n{0}: {1}\r\nDownloaded: {2}{3}") => {
+        "\r\n{0}: {1}\r\nPobrano: {2}{3}"
+    };
+    (" · Analyzed page: {0}") => {
+        " · Przeanalizowana strona: {0}"
+    };
+    (" · Duration {0:02}:{1:02}:{2:02}") => {
+        " · Czas trwania {0:02}:{1:02}:{2:02}"
+    };
+    (" · Playlist: {n} items") => {
+        " · Playlista: {n} elementów"
+    };
+    (" · Update available ({candidate})") => {
+        " · Dostępna aktualizacja ({candidate})"
+    };
+    (" · verification tolerance ±{value:.1} s") => {
+        " · tolerancja weryfikacji ±{value:.1} s"
+    };
+    (" · {channels} ch") => {
+        " · {channels} kan."
+    };
+    ("&Install update ({version})...") => {
+        "&Zainstaluj aktualizację ({version})..."
+    };
+    (", 1 page could not be fetched: {0}") => {
+        ", 1 strony nie udało się pobrać: {0}"
+    };
+    (", {0} pages could not be fetched: {1}") => {
+        ", nie udało się pobrać {0} stron: {1}"
+    };
+    ("1 address exported: {0}") => {
+        "Wyeksportowano 1 adres: {0}"
+    };
+    ("A fragment was skipped; unfinished files discarded: {0} ({1:.1} MB). The stream restarts (attempt {2}, connections: {3}).") => {
+        "Pominięto fragment; odrzucono niedokończone pliki: {0} ({1:.1} MB). Strumień jest wznawiany (próba {2}, połączenia: {3})."
+    };
+    ("A redirect to another site was not followed: {host}") => {
+        "Nie podążono za przekierowaniem do innej witryny: {host}"
+    };
+    ("An unreadable job record was quarantined: {id}. Other downloads were kept.") => {
+        "Nieczytelny zapis zadania przeniesiono do kwarantanny: {id}. Pozostałe pobrania zachowano."
+    };
+    ("Analysis could not be started:\n{e:#}") => {
+        "Nie udało się rozpocząć analizy:\n{e:#}"
+    };
+    ("Browser setup could not be opened: {e:#}") => {
+        "Nie udało się otworzyć konfiguracji przeglądarki: {e:#}"
+    };
+    ("Checksum ({0})") => {
+        "Suma kontrolna ({0})"
+    };
+    ("Completed · {0}") => {
+        "Ukończono · {0}"
+    };
+    ("Converting the audio to {0}: {1}%") => {
+        "Konwertowanie audio do {0}: {1}%"
+    };
+    ("Copying the audio into {0}: {1}%") => {
+        "Kopiowanie dźwięku do {0}: {1}%"
+    };
+    ("Copying to quarantine failed: {0}") => {
+        "Kopiowanie do kwarantanny nie powiodło się: {0}"
+    };
+    ("Could not apply the Windows download mark: {error:#}") => {
+        "Nie udało się zastosować oznaczenia pobierania Windows: {error:#}"
+    };
+    ("Could not cancel: {e:#}") => {
+        "Nie udało się anulować: {e:#}"
+    };
+    ("Could not connect to the running SSDownload instance (Windows error code {code})") => {
+        "Nie udało się połączyć z uruchomioną instancją SSDownload (kod błędu Windows {code})"
+    };
+    ("Delete the login for \"{host}\"?") => {
+        "Usunąć dane logowania dla „{host}”?"
+    };
+    ("Delete the queue \"{name}\"?") => {
+        "Usunąć kolejkę „{name}”?"
+    };
+    ("Delete the rule for \"{host}\"?") => {
+        "Usunąć regułę dla \"{host}\"?"
+    };
+    ("Delete the sync record for \"{url}\"?") => {
+        "Usunąć rekord synchronizacji dla „{url}”?"
+    };
+    ("Diagnostic package ready. Folder: {0} · ZIP: {1}") => {
+        "Pakiet diagnostyczny gotowy. Folder: {0} · ZIP: {1}"
+    };
+    ("Download - {0}") => {
+        "Pobierz - {0}"
+    };
+    ("Download - {0} items") => {
+        "Pobierz - {0} elementów"
+    };
+    ("Download not found: {id}") => {
+        "Nie znaleziono pobierania: {id}"
+    };
+    ("Downloadable video options could not be verified for this source.{status}") => {
+        "Nie udało się zweryfikować dostępnych opcji wideo dla tego źródła.{status}"
+    };
+    ("Downloads ({total})") => {
+        "Pobrane ({total})"
+    };
+    ("Dry run: the installation was not started. The verified Setup file was moved to this folder:\n{0}") => {
+        "Próba na sucho: nie uruchomiono instalacji. Zweryfikowany plik instalatora przeniesiono do tego folderu:\n{0}"
+    };
+    ("Error: {message}\r\n") => {
+        "Błąd: {message}\r\n"
+    };
+    ("FTP transfer incomplete: {bytes}/{total} bytes") => {
+        "Transfer FTP niekompletny: {bytes}/{total} bajtów"
+    };
+    ("Failure report ready. Folder: {0} · ZIP: {1}") => {
+        "Raport awarii gotowy. Folder: {0} · ZIP: {1}"
+    };
+    ("Getting the video information from the source.{status}") => {
+        "Pobieranie informacji o wideo ze źródła.{status}"
+    };
+    ("GitHub returned HTTP {status}: {0}") => {
+        "GitHub zwrócił HTTP {status}: {0}"
+    };
+    ("GitHub returned an invalid release response: {error}; {0}") => {
+        "GitHub zwrócił nieprawidłową odpowiedź dotyczącą wydania: {error}; {0}"
+    };
+    ("HTTP {status}; retrying in {0} s using {1} connections") => {
+        "HTTP {status}; ponowienie za {0} s przy użyciu {1} połączeń"
+    };
+    ("HTTP {status}; retrying single connection in {0} s") => {
+        "HTTP {status}; ponawianie pojedynczego połączenia za {0} s"
+    };
+    ("Install update ({version})...") => {
+        "Zainstaluj aktualizację ({version})..."
+    };
+    ("Invalid Native Messaging message: {error}") => {
+        "Nieprawidłowa wiadomość Native Messaging: {error}"
+    };
+    ("Invalid local message: {error}") => {
+        "Nieprawidłowa wiadomość lokalna: {error}"
+    };
+    ("Invalid subtitle language selection: {value}") => {
+        "Nieprawidłowy wybór języka napisów: {value}"
+    };
+    ("Invalid synchronization {label} validator.") => {
+        "Nieprawidłowy walidator synchronizacji {label}."
+    };
+    ("Job log - {name}") => {
+        "Dziennik zadania - {name}"
+    };
+    ("Manual and automatic subtitles for the same language cannot be selected together or twice: {0}") => {
+        "Ręcznych i automatycznych napisów dla tego samego języka nie można wybrać razem ani dwukrotnie: {0}"
+    };
+    ("Media analysis failed: {detail}") => {
+        "Analiza multimediów nie powiodła się: {detail}"
+    };
+    ("Media download failed at the {0} stage (compatibility attempt: {1}/1): {2}") => {
+        "Pobieranie multimediów nie powiodło się na etapie {0} (próba zgodności: {1}/1): {2}"
+    };
+    ("Media found: {0}") => {
+        "Znaleziono multimedia: {0}"
+    };
+    ("Media verification: the file's content ({0}) does not match its .{1} extension") => {
+        "Weryfikacja multimediów: zawartość pliku ({0}) nie pasuje do jego rozszerzenia .{1}"
+    };
+    ("Media verification: the output duration does not match the source (early-end tolerance {tolerance:.3} s; late end {0:.3} s)") => {
+        "Weryfikacja multimediów: czas trwania wyniku nie pasuje do źródła (tolerancja wcześniejszego zakończenia {tolerance:.3} s; późniejsze zakończenie {0:.3} s)"
+    };
+    ("Media verification: the selected subtitle is not in the output: {0}") => {
+        "Weryfikacja multimediów: wybranych napisów nie ma w pliku wyjściowym: {0}"
+    };
+    ("Media verification: the selected subtitle is not in the output: {language}") => {
+        "Weryfikacja multimediów: wybranych napisów nie ma w pliku wynikowym: {language}"
+    };
+    ("Media verification: the video is {height} pixels high, above the requested limit of {max}") => {
+        "Weryfikacja multimediów: wideo ma {height} pikseli wysokości, powyżej żądanego limitu {max}"
+    };
+    ("Media verification: the {stream} stream lasts {length:.1} s, its source playlist declares {declared} s (missing or duplicated fragment).") => {
+        "Weryfikacja mediów: strumień {stream} trwa {length:.1} s, jego playlista źródłowa deklaruje {declared} s (brakujący lub zduplikowany fragment)."
+    };
+    ("Media verification: video {0:.1} s, audio stream {1}: {2:.1} s; the stream lengths do not match (missing or duplicated fragment).") => {
+        "Weryfikacja multimediów: wideo {0:.1} s, strumień audio {1}: {2:.1} s; długości strumieni się nie zgadzają (brakujący lub powielony fragment)."
+    };
+    ("Missing value for {flag}") => {
+        "Brak wartości dla {flag}"
+    };
+    ("No stable release of the runtime {0}.x is among the newest {1} releases; this version of the application is tied to a runtime version that is too old") => {
+        "Brak stabilnego wydania środowiska uruchomieniowego {0}.x wśród najnowszych {1} wydań; ta wersja aplikacji jest powiązana ze zbyt starą wersją środowiska"
+    };
+    ("No stable release of the runtime {0}.x was found") => {
+        "Nie znaleziono stabilnego wydania środowiska uruchomieniowego {0}.x"
+    };
+    ("No valid SHA-256 for {filename} was found in the upstream checksum file") => {
+        "W pliku sum kontrolnych źródła nie znaleziono prawidłowej sumy SHA-256 dla {filename}"
+    };
+    ("Not enough free space: {0} MiB needed, {1} MiB available. The downloaded parts were kept.") => {
+        "Brak wolnego miejsca: potrzeba {0} MiB, dostępne {1} MiB. Pobrane części zachowano."
+    };
+    ("Not enough space on the destination disk: {0} MiB needed, {1} MiB free. Free some space and resume.") => {
+        "Za mało miejsca na dysku docelowym: potrzeba {0} MiB, wolne {1} MiB. Zwolnij trochę miejsca i wznów."
+    };
+    ("Old tool files kept: {error}") => {
+        "Zachowano stare pliki narzędzi: {error}"
+    };
+    ("Pause: {0}") => {
+        "Wstrzymaj: {0}"
+    };
+    ("Pending job: {0} · use Advanced options to refresh the source") => {
+        "Zadanie oczekujące: {0} · użyj opcji zaawansowanych, aby odświeżyć źródło"
+    };
+    ("Pending job: {name}") => {
+        "Oczekujące zadanie: {name}"
+    };
+    ("Phase: {0}\r\n") => {
+        "Faza: {0}\r\n"
+    };
+    ("Preparing videos and resolutions.{status}") => {
+        "Przygotowywanie filmów i rozdzielczości.{status}"
+    };
+    ("Program arguments must be a JSON array of strings, e.g. [\"-x\"]: {error}") => {
+        "Argumenty programu muszą być tablicą JSON ciągów znaków, np. [\"-x\"]: {error}"
+    };
+    ("Queue could not be saved: {error}. Last recovery record was kept.") => {
+        "Nie udało się zapisać kolejki: {error}. Zachowano ostatni zapis odzyskiwania."
+    };
+    ("Remaining quota: {0} / {1}. ") => {
+        "Pozostały limit: {0} / {1}. "
+    };
+    ("Remember this choice for {0} and don't ask again") => {
+        "Zapamiętaj ten wybór dla {0} i nie pytaj ponownie"
+    };
+    ("Remove \"{name}\" from the queue?\n\nYes: also delete the downloaded/partial file\nNo: keep the file on disk\nCancel: do nothing") => {
+        "Usunąć „{name}” z kolejki?\n\nTak: usuń też pobrany/częściowy plik\nNie: zachowaj plik na dysku\nAnuluj: nic nie rób"
+    };
+    ("Remove {0} downloads from the queue?\n\nYes: also delete the downloaded/partial files\nNo: keep the files on disk\nCancel: do nothing") => {
+        "Usunąć {0} pobrań z kolejki?\n\nTak: usuń też pobrane/częściowe pliki\nNie: zachowaj pliki na dysku\nAnuluj: nic nie rób"
+    };
+    ("Resolutions seen in the analysis: {list}") => {
+        "Rozdzielczości wykryte w analizie: {list}"
+    };
+    ("Resume: {0}") => {
+        "Wznów: {0}"
+    };
+    ("Retrying in {0} seconds") => {
+        "Ponowienie za {0} sekund"
+    };
+    ("Running as administrator was denied (code {0})") => {
+        "Odmówiono uruchomienia jako administrator (kod {0})"
+    };
+    ("SHA-256 digest does not match. The downloaded installer is not safe.\nExpected: {expected}\nReceived: {actual}{moved}") => {
+        "Skrót SHA-256 się nie zgadza. Pobrany instalator nie jest bezpieczny.\nOczekiwano: {expected}\nOtrzymano: {actual}{moved}"
+    };
+    ("SSDownload could not start:\n\n{error:#}") => {
+        "Nie udało się uruchomić SSDownload:\n\n{error:#}"
+    };
+    ("SSDownload is running but not responding ({pipe}; {window}).") => {
+        "SSDownload działa, ale nie odpowiada ({pipe}; {window})."
+    };
+    ("SSDownload is up to date; version {0} is in use.") => {
+        "SSDownload jest aktualny; używana jest wersja {0}."
+    };
+    ("SSDownload started but local communication did not become ready: {first_error}") => {
+        "SSDownload uruchomiono, ale komunikacja lokalna nie stała się gotowa: {first_error}"
+    };
+    ("SSDownload tour ({0}/{1})") => {
+        "Przewodnik po SSDownload ({0}/{1})"
+    };
+    ("SSDownload {new} is available. You have {current}.") => {
+        "Dostępny jest SSDownload {new}. Masz {current}."
+    };
+    ("Save to: {0}") => {
+        "Zapisz w: {0}"
+    };
+    ("Saved: {0}\r\n") => {
+        "Zapisano: {0}\r\n"
+    };
+    ("Scanned {0} pages, {1} candidates, {2} bytes{truncated_note}{failed_note}; only the selected candidates are added.") => {
+        "Przeskanowano {0} stron, {1} kandydatów, {2} bajtów{truncated_note}{failed_note}; dodawani są tylko zaznaczeni kandydaci."
+    };
+    ("Settings could not be saved: {e:#}") => {
+        "Nie udało się zapisać ustawień: {e:#}"
+    };
+    ("Settings limits were corrected: {error}") => {
+        "Poprawiono limity ustawień: {error}"
+    };
+    ("ShellExecuteW failed (code {0})") => {
+        "ShellExecuteW nie powiodło się (kod {0})"
+    };
+    ("Site could not be scanned: {0}") => {
+        "Nie udało się przeskanować witryny: {0}"
+    };
+    ("Source: {0}") => {
+        "Źródło: {0}"
+    };
+    ("Speed limit for the {0} selected downloads (KiB/s, 0 = global limit):") => {
+        "Limit prędkości dla {0} zaznaczonych pobrań (KiB/s, 0 = limit globalny):"
+    };
+    ("Startup setting could not be applied: {error}") => {
+        "Nie udało się zastosować ustawienia uruchamiania: {error}"
+    };
+    ("Temporary files could not be cleaned up: {error}") => {
+        "Nie udało się wyczyścić plików tymczasowych: {error}"
+    };
+    ("The Native Messaging message has an invalid size: {length}") => {
+        "Wiadomość Native Messaging ma nieprawidłowy rozmiar: {length}"
+    };
+    ("The SOCKS5 connection was refused (code {0})") => {
+        "Połączenie SOCKS5 zostało odrzucone (kod {0})"
+    };
+    ("The SSDownload browser extension is older than this app (the extension speaks protocol {version}, the app {supported}). The browser updates it on its own; to update it now, turn on Developer mode on the browser's extensions page and click Update.") => {
+        "Rozszerzenie przeglądarki SSDownload jest starsze niż ta aplikacja (rozszerzenie używa protokołu {version}, aplikacja {supported}). Przeglądarka aktualizuje je sama; aby zaktualizować je teraz, włącz tryb dewelopera na stronie rozszerzeń przeglądarki i kliknij Aktualizuj."
+    };
+    ("The Windows download source mark could not be written: {0}") => {
+        "Nie udało się zapisać znacznika źródła pobierania Windows: {0}"
+    };
+    ("The action could not be applied: {e:#}") => {
+        "Nie udało się zastosować akcji: {e:#}"
+    };
+    ("The archive contains an unsafe Windows file name: {entry_name}") => {
+        "Archiwum zawiera niebezpieczną nazwę pliku Windows: {entry_name}"
+    };
+    ("The archive contains an unsafe path: {entry_name}") => {
+        "Archiwum zawiera niebezpieczną ścieżkę: {entry_name}"
+    };
+    ("The archive contains an unsupported link or special file: {entry_name}") => {
+        "Archiwum zawiera nieobsługiwane łącze lub plik specjalny: {entry_name}"
+    };
+    ("The archived work data could not be restored: {0}") => {
+        "Nie udało się przywrócić zarchiwizowanych danych roboczych: {0}"
+    };
+    ("The audio conversion did not finish within {0} seconds") => {
+        "Konwersja audio nie zakończyła się w ciągu {0} sekund"
+    };
+    ("The audio could not be converted: {0}") => {
+        "Nie udało się przekonwertować dźwięku: {0}"
+    };
+    ("The browser bridge could not start; the app continues without browser integration: {0}") => {
+        "Most przeglądarki nie mógł się uruchomić; aplikacja działa dalej bez integracji z przeglądarką: {0}"
+    };
+    ("The browser data could not be written to disk: {error}") => {
+        "Nie udało się zapisać danych przeglądarki na dysku: {error}"
+    };
+    ("The browser media streams could not be merged losslessly: {0}") => {
+        "Nie udało się bezstratnie połączyć strumieni mediów z przeglądarki: {0}"
+    };
+    ("The browser transfer sender exited; {newly_orphaned} network permits are kept safely until the Chrome request is confirmed") => {
+        "Nadawca transferu z przeglądarki zakończył działanie; {newly_orphaned} zezwoleń sieciowych jest bezpiecznie zachowanych do potwierdzenia żądania Chrome"
+    };
+    ("The closed browser transfer could not be paused: {error}") => {
+        "Nie udało się wstrzymać zamkniętego transferu z przeglądarki: {error}"
+    };
+    ("The compatibility evidence for the existing HLS/DASH segments is missing or corrupt; work files were kept. An explicit restart is required: {error}") => {
+        "Brakuje dowodu zgodności istniejących segmentów HLS/DASH albo jest uszkodzony; pliki robocze zachowano. Wymagane jest jawne ponowne uruchomienie: {error}"
+    };
+    ("The completed media was not found: {0}") => {
+        "Nie znaleziono ukończonych multimediów: {0}"
+    };
+    ("The completion action could not be started: {error}") => {
+        "Nie udało się rozpocząć akcji zakończenia: {error}"
+    };
+    ("The converter did not generate the test clip ({0}): {1}") => {
+        "Konwerter nie wygenerował klipu testowego ({0}): {1}"
+    };
+    ("The damaged database could not be moved aside: {0}") => {
+        "Nie udało się odłożyć uszkodzonej bazy danych: {0}"
+    };
+    ("The database folder could not be created: {0}") => {
+        "Nie udało się utworzyć folderu bazy danych: {0}"
+    };
+    ("The destination folder could not be created: {0}") => {
+        "Nie udało się utworzyć folderu docelowego: {0}"
+    };
+    ("The diagnostic package could not be created: {e:#}") => {
+        "Nie udało się utworzyć pakietu diagnostycznego: {e:#}"
+    };
+    ("The diagnostics package could not be created: {0}") => {
+        "Nie udało się utworzyć pakietu diagnostycznego: {0}"
+    };
+    ("The diagnostics package could not be written: {0}") => {
+        "Nie udało się zapisać pakietu diagnostycznego: {0}"
+    };
+    ("The dialog window could not be opened (Win32 {error}).") => {
+        "Nie udało się otworzyć okna dialogowego (Win32 {error})."
+    };
+    ("The download could not be added: {e:#}") => {
+        "Nie udało się dodać pobierania: {e:#}"
+    };
+    ("The download database could not be opened: {0}") => {
+        "Nie udało się otworzyć bazy danych pobierania: {0}"
+    };
+    ("The download database could not be read; the damaged file was kept as {0} and an empty queue was opened.") => {
+        "Nie udało się odczytać bazy pobrań; uszkodzony plik zachowano jako {0} i otwarto pustą kolejkę."
+    };
+    ("The download file could not be created: {0}") => {
+        "Nie udało się utworzyć pliku pobierania: {0}"
+    };
+    ("The download folder could not be created: {0}") => {
+        "Nie udało się utworzyć folderu pobierania: {0}"
+    };
+    ("The download is not a regular file: {0}") => {
+        "Pobranie nie jest zwykłym plikiem: {0}"
+    };
+    ("The download mark cannot be applied to a symbolic link: {0}") => {
+        "Oznaczenia pobierania nie można zastosować do dowiązania symbolicznego: {0}"
+    };
+    ("The download to mark was not found: {0}") => {
+        "Nie znaleziono pobierania do oznaczenia: {0}"
+    };
+    ("The download was added; preferences could not be saved: {error}") => {
+        "Dodano pobieranie; nie udało się zapisać preferencji: {error}"
+    };
+    ("The event log could not be started: {error:#}") => {
+        "Nie udało się uruchomić dziennika zdarzeń: {error:#}"
+    };
+    ("The executable was not found: {0}") => {
+        "Nie znaleziono pliku wykonywalnego: {0}"
+    };
+    ("The extension could not be registered with Chrome/Edge: {error:#}") => {
+        "Nie udało się zarejestrować rozszerzenia w Chrome/Edge: {error:#}"
+    };
+    ("The external subtitle server returned HTTP {status}") => {
+        "Serwer zewnętrznych napisów zwrócił HTTP {status}"
+    };
+    ("The external subtitle timings fall outside the media duration: {0}") => {
+        "Czasy zewnętrznych napisów wykraczają poza czas trwania multimediów: {0}"
+    };
+    ("The failure report could not be created: {error:#}") => {
+        "Nie udało się utworzyć raportu o błędzie: {error:#}"
+    };
+    ("The file could not be opened: {e:#}") => {
+        "Nie udało się otworzyć pliku: {e:#}"
+    };
+    ("The file could not be read: {0}") => {
+        "Nie udało się odczytać pliku: {0}"
+    };
+    ("The file does not match the SHA-256 digest its source publishes ({0}), and two downloads gave different bytes; the partial file was deleted and a retry downloads it again") => {
+        "Plik nie pasuje do skrótu SHA-256 publikowanego przez źródło ({0}), a dwa pobrania dały różne bajty; plik częściowy usunięto, a ponowienie pobierze go jeszcze raz"
+    };
+    ("The file path contains a redirection: {0}") => {
+        "Ścieżka pliku zawiera przekierowanie: {0}"
+    };
+    ("The file was saved, but it does not match the SHA-256 digest its source publishes ({0}); two downloads gave the same bytes") => {
+        "Plik zapisano, ale nie zgadza się ze skrótem SHA-256 publikowanym przez jego źródło ({0}); dwa pobrania dały te same bajty"
+    };
+    ("The file/folder could not be opened (Windows code {code}).") => {
+        "Nie udało się otworzyć pliku/folderu (kod Windows {code})."
+    };
+    ("The folder could not be opened: {e:#}") => {
+        "Nie udało się otworzyć folderu: {e:#}"
+    };
+    ("The install path could not be determined: {error:#}{moved}") => {
+        "Nie udało się ustalić ścieżki instalacji: {error:#}{moved}"
+    };
+    ("The installation could not be started: {e:#}") => {
+        "Nie udało się rozpocząć instalacji: {e:#}"
+    };
+    ("The installation could not be started: {error:#}{moved}") => {
+        "Nie udało się rozpocząć instalacji: {error:#}{moved}"
+    };
+    ("The language of the selected audio track changed: {0}") => {
+        "Język wybranej ścieżki audio zmienił się: {0}"
+    };
+    ("The limit of {limit} connections per server applies to new connections; it is not fully in effect until open transfer sockets close") => {
+        "Limit {limit} połączeń na serwer dotyczy nowych połączeń; nie obowiązuje w pełni, dopóki otwarte gniazda transferu się nie zamkną"
+    };
+    ("The list contains a DRM-protected item and cannot be downloaded safely: {title}") => {
+        "Lista zawiera element chroniony DRM i nie można jej bezpiecznie pobrać: {title}"
+    };
+    ("The local message exceeds the {0} byte limit") => {
+        "Wiadomość lokalna przekracza limit {0} bajtów"
+    };
+    ("The local reply exceeds the {0} byte limit") => {
+        "Lokalna odpowiedź przekracza limit {0} bajtów"
+    };
+    ("The media analysis did not finish within {0} seconds") => {
+        "Analiza multimediów nie zakończyła się w ciągu {0} sekund"
+    };
+    ("The media analysis output exceeded the {0} MB limit") => {
+        "Wynik analizy multimediów przekroczył limit {0} MB"
+    };
+    ("The media component failed ({0}): {1}") => {
+        "Składnik multimedialny nie powiódł się ({0}): {1}"
+    };
+    ("The media could not be queued: {e:#}") => {
+        "Nie udało się dodać multimediów do kolejki: {e:#}"
+    };
+    ("The media inspector could not read the output ({0})") => {
+        "Inspektor multimediów nie mógł odczytać wyniku ({0})"
+    };
+    ("The media process could not be started after the Windows Job assignment (NTSTATUS 0x{0:08x})") => {
+        "Nie udało się uruchomić procesu multimediów po przypisaniu zadania systemu Windows (NTSTATUS 0x{0:08x})"
+    };
+    ("The media self-test failed: {0}") => {
+        "Autotest multimediów nie powiódł się: {0}"
+    };
+    ("The native host registry key could not be created (Windows error code {status})") => {
+        "Nie udało się utworzyć klucza rejestru hosta natywnego (kod błędu Windows {status})"
+    };
+    ("The native host registry key could not be deleted (Windows error code {status})") => {
+        "Nie udało się usunąć klucza rejestru hosta natywnego (kod błędu Windows {status})"
+    };
+    ("The native host registry value could not be written (Windows error code {status})") => {
+        "Nie udało się zapisać wartości rejestru hosta natywnego (kod błędu Windows {status})"
+    };
+    ("The network connection could not be opened: {error:#}") => {
+        "Nie udało się otworzyć połączenia sieciowego: {error:#}"
+    };
+    ("The old completion record could not be deleted: {error}") => {
+        "Nie udało się usunąć starego rekordu zakończenia: {error}"
+    };
+    ("The owner of the process serving the SSDownload local pipe could not be verified; nothing was sent ({error:#})") => {
+        "Nie udało się zweryfikować właściciela procesu obsługującego lokalny potok SSDownload; nic nie wysłano ({error:#})"
+    };
+    ("The path to open is invalid: {plain}") => {
+        "Ścieżka do otwarcia jest nieprawidłowa: {plain}"
+    };
+    ("The persistent source/stream/segment evidence for the existing HLS/DASH segments is missing; work files were kept. An explicit restart is required: {error}") => {
+        "Brak trwałych dowodów źródła/strumienia/segmentu dla istniejących segmentów HLS/DASH; pliki robocze zachowano. Wymagane jest jawne ponowne uruchomienie: {error}"
+    };
+    ("The previous update file was moved to quarantine:\n{0}") => {
+        "Poprzedni plik aktualizacji przeniesiono do kwarantanny:\n{0}"
+    };
+    ("The problem could not be reported: {e:#}") => {
+        "Nie udało się zgłosić problemu: {e:#}"
+    };
+    ("The proxy setting could not be applied; connecting directly: {error:#}") => {
+        "Nie udało się zastosować ustawienia proxy; łączenie bezpośrednio: {error:#}"
+    };
+    ("The proxy tunnel could not be opened (HTTP {other})") => {
+        "Nie udało się otworzyć tunelu proxy (HTTP {other})"
+    };
+    ("The quarantine folder could not be created: {0}") => {
+        "Nie udało się utworzyć folderu kwarantanny: {0}"
+    };
+    ("The queue could not be saved: {error}. Downloads were stopped.") => {
+        "Nie udało się zapisać kolejki: {error}. Pobrania zatrzymano."
+    };
+    ("The recorded part of the live stream could not be written to a file: {0}") => {
+        "Nie udało się zapisać nagranej części transmisji na żywo do pliku: {0}"
+    };
+    ("The report folder could not be opened: {error:#}") => {
+        "Nie udało się otworzyć folderu raportu: {error:#}"
+    };
+    ("The required {0} asset was not found in release {1}") => {
+        "Nie znaleziono wymaganego zasobu {0} w wydaniu {1}"
+    };
+    ("The selected audio track is no longer available: {id}") => {
+        "Wybrana ścieżka audio nie jest już dostępna: {id}"
+    };
+    ("The selected audio/subtitle streams could not be merged losslessly: {0}") => {
+        "Nie udało się bezstratnie połączyć wybranych strumieni audio/napisów: {0}"
+    };
+    ("The selected quality was not in the source's list at download time; the source may have been refreshed. Analyze the source again and pick an available quality. {0}") => {
+        "Wybranej jakości nie było na liście źródła w czasie pobierania; źródło mogło zostać odświeżone. Przeanalizuj źródło ponownie i wybierz dostępną jakość. {0}"
+    };
+    ("The selected quality/format is not among the available DRM-free formats: {id}") => {
+        "Wybrana jakość/format nie należy do dostępnych formatów bez DRM: {id}"
+    };
+    ("The selected subtitle is no longer available: {0}") => {
+        "Wybrane napisy nie są już dostępne: {0}"
+    };
+    ("The selected subtitle was not found: {language}") => {
+        "Nie znaleziono wybranych napisów: {language}"
+    };
+    ("The selected {height}p quality is no longer available; no automatic switch to another quality was made") => {
+        "Wybrana jakość {height}p nie jest już dostępna; nie przełączono automatycznie na inną jakość"
+    };
+    ("The server response exceeded the allowed {limit} byte limit") => {
+        "Odpowiedź serwera przekroczyła dozwolony limit {limit} bajtów"
+    };
+    ("The server returned an HTTP {0} response") => {
+        "Serwer zwrócił odpowiedź HTTP {0}"
+    };
+    ("The server returned an HTTP {0} response (Retry-After {1} s)") => {
+        "Serwer zwrócił odpowiedź HTTP {0} (Retry-After {1} s)"
+    };
+    ("The setup choice could not be saved: {error:#}") => {
+        "Nie udało się zapisać wyboru konfiguracji: {error:#}"
+    };
+    ("The setup helper could not be started: {error}") => {
+        "Nie udało się uruchomić pomocnika konfiguracji: {error}"
+    };
+    ("The source kept dropping fragments; the stream was restarted {0} times and integrity could not be ensured. Try the source again later.") => {
+        "Źródło ciągle gubiło fragmenty; strumień uruchomiono ponownie {0} razy i nie udało się zapewnić integralności. Spróbuj źródła ponownie później."
+    };
+    ("The source refresh could not be saved and the work state could not be restored: {error:#}") => {
+        "Nie udało się zapisać odświeżenia źródła ani przywrócić stanu pracy: {error:#}"
+    };
+    ("The source refresh was saved but the media work record is not finished yet: {error:#}") => {
+        "Odświeżenie źródła zapisano, ale rekord pracy mediów nie jest jeszcze ukończony: {error:#}"
+    };
+    ("The streams could not be merged within {0} seconds") => {
+        "Nie udało się połączyć strumieni w ciągu {0} sekund"
+    };
+    ("The subprocess did not respond within {0} s") => {
+        "Podproces nie odpowiedział w ciągu {0} s"
+    };
+    ("The synchronization server returned HTTP {status}; the previous output was kept") => {
+        "Serwer synchronizacji zwrócił HTTP {status}; poprzedni plik wynikowy zachowano"
+    };
+    ("The synchronization source is gone (HTTP {status}); the previous output was kept") => {
+        "Źródło synchronizacji zniknęło (HTTP {status}); poprzednie wyjście zachowano"
+    };
+    ("The temporary file could not be created: {0}") => {
+        "Nie udało się utworzyć pliku tymczasowego: {0}"
+    };
+    ("The temporary file could not be opened: {0}") => {
+        "Nie udało się otworzyć pliku tymczasowego: {0}"
+    };
+    ("The transfer stalled; reconnecting ({0}).") => {
+        "Transfer się zatrzymał; ponowne łączenie ({0})."
+    };
+    ("The update check failed: {error:#}") => {
+        "Sprawdzanie aktualizacji nie powiodło się: {error:#}"
+    };
+    ("The update could not be downloaded: {error:#}") => {
+        "Nie udało się pobrać aktualizacji: {error:#}"
+    };
+    ("The update could not be started: {e:#}") => {
+        "Nie udało się uruchomić aktualizacji: {e:#}"
+    };
+    ("The update feed could not be reached: {error}") => {
+        "Nie udało się połączyć z kanałem aktualizacji: {error}"
+    };
+    ("The update feed returned HTTP {status}") => {
+        "Kanał aktualizacji zwrócił HTTP {status}"
+    };
+    ("The update folder could not be reconciled: {error:#}") => {
+        "Nie udało się uzgodnić folderu aktualizacji: {error:#}"
+    };
+    ("The update server returned HTTP {status}") => {
+        "Serwer aktualizacji zwrócił HTTP {status}"
+    };
+    ("The update verification could not be read: {error:#}{moved}") => {
+        "Nie udało się odczytać weryfikacji aktualizacji: {error:#}{moved}"
+    };
+    ("The video and audio streams could not be merged losslessly: {0}") => {
+        "Nie udało się bezstratnie połączyć strumieni wideo i dźwięku: {0}"
+    };
+    ("The {0} queue has finished.") => {
+        "Kolejka {0} zakończyła działanie."
+    };
+    ("This SSDownload app is older than the browser extension (the extension speaks protocol {version}, the app {supported}). Update the app: Help → Check for updates.") => {
+        "Ta aplikacja SSDownload jest starsza niż rozszerzenie przeglądarki (rozszerzenie używa protokołu {version}, aplikacja {supported}). Zaktualizuj aplikację: Pomoc → Sprawdź aktualizacje."
+    };
+    ("This copy is portable, not installed. A portable copy is updated by downloading the new portable ZIP: download the SSDownload {0} package from the release page and extract it over this folder.") => {
+        "Ta kopia jest przenośna, nie zainstalowana. Kopię przenośną aktualizuje się, pobierając nowy przenośny plik ZIP: pobierz pakiet SSDownload {0} ze strony wydań i wypakuj go na ten folder."
+    };
+    ("This job is no longer in the queue.\r\nId: {0}\r\n\r\nIt may have been removed from another window, or completed entries may have been cleaned up.") => {
+        "To zadanie nie jest już w kolejce.\r\nId: {0}\r\n\r\nMogło zostać usunięte z innego okna albo ukończone wpisy mogły zostać wyczyszczone."
+    };
+    ("Total size: {size}") => {
+        "Łączny rozmiar: {size}"
+    };
+    ("Transfer incomplete: {bytes}/{total} bytes") => {
+        "Transfer niekompletny: {bytes}/{total} bajtów"
+    };
+    ("Transient network error; retrying in {0} s using {1} connections") => {
+        "Przejściowy błąd sieci; ponawianie za {0} s przy użyciu {1} połączeń"
+    };
+    ("Transient network error; retrying single connection in {0} s") => {
+        "Przejściowy błąd sieci; ponowienie z jednym połączeniem za {0} s"
+    };
+    ("Unknown option: {item}. Use --help.") => {
+        "Nieznana opcja: {item}. Użyj --help."
+    };
+    ("Unsupported audio output: {other}. Available options: original, MP3, M4A, Opus, FLAC") => {
+        "Nieobsługiwany wynik dźwięku: {other}. Dostępne opcje: oryginalny, MP3, M4A, Opus, FLAC"
+    };
+    ("Version output is empty: {name}") => {
+        "Wynik wersji jest pusty: {name}"
+    };
+    ("Video and audio support: {error:#}") => {
+        "Obsługa wideo i audio: {error:#}"
+    };
+    ("Waiting for the file lock failed with a Windows error (Win32 error code {code}: {error}).") => {
+        "Oczekiwanie na blokadę pliku nie powiodło się z błędem Windows (kod błędu Win32 {code}: {error})."
+    };
+    ("What's new in {0}") => {
+        "Co nowego w {0}"
+    };
+    ("exit code {0}") => {
+        "kod wyjścia {0}"
+    };
+    ("expected {0}, received {1}") => {
+        "oczekiwano {0}, otrzymano {1}"
+    };
+    ("the local channel did not answer for {0} seconds") => {
+        "kanał lokalny nie odpowiedział przez {0} sekund"
+    };
+    ("the local channel was tried {attempts} times") => {
+        "lokalny kanał próbowano {attempts} razy"
+    };
+    ("the local channel was tried {attempts} times, last reply: {error}") => {
+        "lokalny kanał próbowano {attempts} razy, ostatnia odpowiedź: {error}"
+    };
+    ("the output file {0} does not exist") => {
+        "plik wyjściowy {0} nie istnieje"
+    };
+    ("{0}\r\n  Status: {1}\r\n  Version: {2}\r\n  Location: {3}\r\n\r\n") => {
+        "{0}\r\n  Status: {1}\r\n  Wersja: {2}\r\n  Lokalizacja: {3}\r\n\r\n"
+    };
+    ("{0} addresses exported: {1}") => {
+        "Wyeksportowane adresy ({0}): {1}"
+    };
+    ("{0} connections") => {
+        "{0} połączeń"
+    };
+    ("{0} could not be created") => {
+        "Nie udało się utworzyć {0}"
+    };
+    ("{0} could not be opened") => {
+        "Nie udało się otworzyć {0}"
+    };
+    ("{0} could not be read") => {
+        "Nie udało się odczytać {0}"
+    };
+    ("{0} could not be started: {error}") => {
+        "Nie udało się uruchomić {0}: {error}"
+    };
+    ("{0} downloading · {1}") => {
+        "{0} pobieranie · {1}"
+    };
+    ("{0} downloads") => {
+        "{0} pobrań"
+    };
+    ("{0} is not a file address") => {
+        "{0} nie jest adresem pliku"
+    };
+    ("{0} stage: {error:#}") => {
+        "etap {0}: {error:#}"
+    };
+    ("{0} was modified or corrupted") => {
+        "{0} został zmodyfikowany lub uszkodzony"
+    };
+    ("{0}{1}{2}\r\nSource: {3}{live_note}{playlist_note}{status}") => {
+        "{0}{1}{2}\r\nŹródło: {3}{live_note}{playlist_note}{status}"
+    };
+    ("{a}, audio only") => {
+        "{a}, tylko audio"
+    };
+    ("{code} has occurred three times in this session: {advice}") => {
+        "{code} wystąpił trzy razy w tej sesji: {advice}"
+    };
+    ("{context} (Windows error code {code})") => {
+        "{context} (kod błędu Windows {code})"
+    };
+    ("{count} addresses are already in the list") => {
+        "{count} adresów jest już na liście"
+    };
+    ("{count} downloads added") => {
+        "Dodano pobrań: {count}"
+    };
+    ("{count} downloads added to the queue.") => {
+        "Dodano do kolejki pobierania: {count}."
+    };
+    ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
+        "{duplicates} adresów jest już na liście pobrań.\n\nUżyć istniejących zadań czy pobrać nowe kopie?"
+    };
+    ("{id}: not in the queue\r\n") => {
+        "{id}: brak w kolejce\r\n"
+    };
+    ("{label} HTTPS download failed") => {
+        "Pobieranie HTTPS {label} nie powiodło się"
+    };
+    ("{label} SHA-256 verification failed (expected {expected}, received {actual})") => {
+        "Weryfikacja SHA-256 {label} nie powiodła się (oczekiwano {expected}, otrzymano {actual})"
+    };
+    ("{label} could not be downloaded") => {
+        "Nie udało się pobrać {label}"
+    };
+    ("{label} download returned HTTP {status}") => {
+        "Pobieranie {label} zwróciło HTTP {status}"
+    };
+    ("{label} download size differs from the expected size (expected {0}, received {seen})") => {
+        "Rozmiar pobierania {label} różni się od oczekiwanego (oczekiwano {0}, otrzymano {seen})"
+    };
+    ("{label} is invalid") => {
+        "{label} jest nieprawidłowe"
+    };
+    ("{label} is not UTF-8") => {
+        "{label} nie jest w formacie UTF-8"
+    };
+    ("{label} must be a number.") => {
+        "{label} musi być liczbą."
+    };
+    ("{label} must be a valid number.") => {
+        "{label} musi być prawidłową liczbą."
+    };
+    ("{label} must be between {min} and {max}.") => {
+        "{label} musi mieścić się w zakresie od {min} do {max}."
+    };
+    ("{message}\r\n\r\n(Click to copy)") => {
+        "{message}\r\n\r\n(Kliknij, aby skopiować)"
+    };
+    ("{message} The safe pause could not be saved either: {error:#}") => {
+        "{message} Nie udało się też zapisać bezpiecznej pauzy: {error:#}"
+    };
+    ("{name} could not be started") => {
+        "Nie udało się uruchomić {name}"
+    };
+    ("{name} is missing from the tool manifest") => {
+        "Brak {name} w manifeście narzędzi"
+    };
+    ("{name} version verification failed: {0}") => {
+        "Weryfikacja wersji {name} nie powiodła się: {0}"
+    };
+    ("{name} was not found in the active tool manifest") => {
+        "Nie znaleziono {name} w aktywnym manifeście narzędzi"
+    };
+    ("{name} was not found in the verified file list") => {
+        "Nie znaleziono {name} na zweryfikowanej liście plików"
+    };
+    ("{quota}No completion countdown is active.") => {
+        "{quota}Brak aktywnego odliczania po ukończeniu."
+    };
+    ("{quota}The completion action will run in {remaining} seconds; you can cancel it.") => {
+        "{quota}Akcja po zakończeniu zostanie wykonana za {remaining} s; możesz ją anulować."
+    };
+    ("{restored} quarantined job records could be read again and were restored.") => {
+        "{restored} zapisów zadań z kwarantanny udało się ponownie odczytać i przywrócono je."
+    };
+    ("{v}, video only") => {
+        "{v}, tylko wideo"
     };
     ($english:tt) => {
         $english

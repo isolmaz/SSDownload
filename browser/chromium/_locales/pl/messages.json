@@ -1,0 +1,10 @@
+{
+  "extName": {
+    "message": "SSDownload – Video Downloader & Manager",
+    "description": "Store name and the name on the extensions page (at most 75 characters)."
+  },
+  "extDescription": {
+    "message": "Pobieranie wideo i menedżer pobierania dla Windows: jakość, wznawianie, transmisje na żywo. Wymaga darmowej aplikacji SSDownload.",
+    "description": "Store summary and the description on the extensions page (at most 132 characters)."
+  }
+}
