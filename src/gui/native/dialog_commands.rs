@@ -743,6 +743,10 @@ pub(super) unsafe fn dialog_command(dlg: &mut DialogUi, id: i32, _code: u16) {
                         // Only existing downloads are wanted, so their window answers.
                         let owner = GetWindow(dlg.hwnd, GW_OWNER);
                         let app = dlg.app.clone();
+                        let asked = f.asked.as_ref().and_then(|asked| asked.request_id.as_ref());
+                        if let (Some(request_id), [job]) = (asked, existing.as_slice()) {
+                            app.answer_browser_ask(request_id, job);
+                        }
                         DestroyWindow(dlg.hwnd);
                         open_job_view(owner, app, existing);
                         return;

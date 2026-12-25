@@ -6595,10 +6595,21 @@ struct PopupSearch {
 
 unsafe extern "system" fn popup_search(hwnd: HWND, lparam: LPARAM) -> BOOL {
     let search = &mut *(lparam as *mut PopupSearch);
-    if IsWindowVisible(hwnd) != 0 && GetWindow(hwnd, GW_OWNER) == search.owner {
+    if GetWindow(hwnd, GW_OWNER) == search.owner {
         search.found.push(hwnd);
     }
     1
+}
+
+/// Every window owned by `owner`, topmost first, also one that Windows hid when the owner was
+/// minimized.
+unsafe fn owned_windows(owner: HWND) -> Vec<HWND> {
+    let mut search = PopupSearch {
+        owner,
+        found: Vec::new(),
+    };
+    EnumWindows(Some(popup_search), &mut search as *mut _ as LPARAM);
+    search.found
 }
 
 /// Every visible dialog owned by `owner`, topmost first (EnumWindows walks the
@@ -6607,12 +6618,9 @@ unsafe extern "system" fn popup_search(hwnd: HWND, lparam: LPARAM) -> BOOL {
 /// with the owner itself once the owner is enabled again (a nested dialog
 /// re-enables it), which hid a dialog that was still open.
 unsafe fn owned_dialogs(owner: HWND) -> Vec<HWND> {
-    let mut search = PopupSearch {
-        owner,
-        found: Vec::new(),
-    };
-    EnumWindows(Some(popup_search), &mut search as *mut _ as LPARAM);
-    search.found
+    let mut found = owned_windows(owner);
+    found.retain(|&hwnd| IsWindowVisible(hwnd) != 0);
+    found
 }
 
 /// Closes the main window's topmost dialog through WM_CLOSE, so its own teardown
@@ -9031,12 +9039,14 @@ unsafe fn center_window(hwnd: HWND, owner: HWND) {
     } else {
         own_main_window()
     };
-    let mut or: RECT = zeroed();
-    let anchored = !anchor.is_null() && GetWindowRect(anchor, &mut or) != 0;
     let monitor = MonitorFromWindow(
-        if anchored { anchor } else { hwnd },
+        if anchor.is_null() { hwnd } else { anchor },
         MONITOR_DEFAULTTONEAREST,
     );
+    // The rectangle of a minimized window lies outside every monitor.
+    let mut or: RECT = zeroed();
+    let anchored =
+        !anchor.is_null() && IsIconic(anchor) == 0 && GetWindowRect(anchor, &mut or) != 0;
     let mut info: MONITORINFO = zeroed();
     info.cbSize = size_of::<MONITORINFO>() as u32;
     GetMonitorInfoW(monitor, &mut info);
@@ -9167,14 +9177,21 @@ fn add_fields(initial: String, analyze_first: bool, asked: Option<Box<AddRequest
 /// Opens New download for the oldest browser hand-over that waits for the user, one window after
 /// the other.
 unsafe fn open_browser_ask(owner: HWND, app: &App) {
-    let Some(request) = app.browser_ask() else {
+    let Some((request, origin)) = app.browser_ask() else {
         return;
     };
-    let asking = owned_dialogs(owner).into_iter().any(|hwnd| {
+    let asking = owned_windows(owner).into_iter().find(|&hwnd| {
         let state = dialog_state(hwnd);
         !state.is_null() && matches!(&(*state).kind, DialogKind::Add(f) if f.asked.is_some())
     });
-    if asking {
+    if let Some(asking) = asking {
+        // Minimizing the owner hides the window with it. It comes back on its own and with a
+        // taskbar button, as one that opens then.
+        if IsWindowVisible(asking) == 0 {
+            let style = GetWindowLongPtrW(asking, GWL_EXSTYLE);
+            SetWindowLongPtrW(asking, GWL_EXSTYLE, style | WS_EX_APPWINDOW as isize);
+            ShowWindow(asking, SW_SHOWNA);
+        }
         return;
     }
     let request_id = request.request_id.clone();
@@ -9186,7 +9203,7 @@ unsafe fn open_browser_ask(owner: HWND, app: &App) {
             width: 620,
             height: add_window_height(false),
             kind: add_fields(request.url.clone(), false, Some(Box::new(request))),
-            origin: None,
+            origin,
             launch: None,
             modeless: true,
         },
@@ -9383,7 +9400,7 @@ pub(super) unsafe fn open_job_view(owner: HWND, app: App, ids: Vec<String>) {
     if ids.is_empty() {
         return;
     }
-    let open = owned_dialogs(owner).into_iter().find(|&hwnd| {
+    let open = owned_windows(owner).into_iter().find(|&hwnd| {
         let state = dialog_state(hwnd);
         !state.is_null() && matches!(&(*state).kind, DialogKind::Progress(f) if f.ids == ids)
     });
