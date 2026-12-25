@@ -10176,16 +10176,18 @@ unsafe fn show_dialog_page(dlg: &DialogUi) {
 }
 
 /// Brings out a `field` that is not on the open page of Settings or that lies in the folded options
-/// of New download. The layout alone knows the page of a field, so the pages are laid out in turn
-/// until it is placed.
+/// of New download or of the media picker. The layout alone knows the page of a field, so the pages
+/// are laid out in turn until it is placed.
 unsafe fn uncover_field(dlg: &DialogUi, field: HWND) {
     let placed = || GetWindowLongPtrW(field, GWL_STYLE) as u32 & WS_VISIBLE != 0;
     if placed() {
         return;
     }
-    match dlg.kind {
+    match &dlg.kind {
         DialogKind::Settings(_) => {}
-        DialogKind::Add(_) => {
+        // A picker that still prepares shows none of its fields.
+        DialogKind::Media(f) if !f.held.is_empty() => return,
+        DialogKind::Add(_) | DialogKind::Media(_) => {
             // As a press on the button does it.
             SendMessageW(dlg.hwnd, WM_COMMAND, D_ADVANCED as usize, 0);
             return;
