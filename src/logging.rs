@@ -856,12 +856,30 @@ pub fn sanitize(text: &str) -> String {
         .collect();
     collapsed
         .split_whitespace()
-        .map(|word| without_logins(redact_word(word)))
+        .map(|word| without_logins(redact_word(&plain_slashes(word))))
         .collect::<Vec<_>>()
         .join(" ")
         .chars()
         .take(DETAIL_LIMIT)
         .collect()
+}
+
+/// `word` with the slashes that JSON escaped (`https:\/\/`) as an address has them.
+fn plain_slashes(word: &str) -> Cow<'_, str> {
+    if !word.contains(r"\/") {
+        return word.into();
+    }
+    let mut plain = String::with_capacity(word.len());
+    for part in word.split_inclusive('/') {
+        match part.strip_suffix('/') {
+            Some(text) => {
+                plain.push_str(text.trim_end_matches('\\'));
+                plain.push('/');
+            }
+            None => plain.push_str(part),
+        }
+    }
+    plain.into()
 }
 
 const WORD_TRIM: [char; 6] = ['\'', '"', '(', ')', ',', ';'];
@@ -929,7 +947,9 @@ fn without_logins(word: String) -> String {
     while let Some(at) = rest.find("://") {
         let (scheme, address) = rest.split_at(at + 3);
         kept.push_str(scheme);
-        let host_end = address.find(['/', '"', '\'']).unwrap_or(address.len());
+        let host_end = address
+            .find(['/', '?', '#', '"', '\''])
+            .unwrap_or(address.len());
         let login_end = address[..host_end].rfind('@').map_or(0, |login| login + 1);
         rest = &address[login_end..];
     }
@@ -1518,9 +1538,30 @@ mod tests {
                 "socks5://proxy.example:1080",
             ),
             ("https://site.example/@user", "https://site.example/@user"),
+            (
+                r#"{"url":"https://a.example","x":1,"to":"https://site.example?x=a@b"}"#,
+                r#"{"url":"https://a.example","x":1,"to":"https://site.example?x=a@b"}"#,
+            ),
+            (
+                r#"{"url":"https://a.example","x":1,"to":"https://user:pass@site.example#a@b"}"#,
+                r#"{"url":"https://a.example","x":1,"to":"https://site.example#a@b"}"#,
+            ),
+            // JSON can escape the slashes.
+            (
+                r#"{"url":"https:\/\/user:pass@site","x":1}"#,
+                r#"{"url":"https://site","x":1}"#,
+            ),
+            (
+                r"url=https:\/\/user:pass@site.example\/a?token=SECRET",
+                "url=https://site.example/a?REDACTED",
+            ),
+            (r"C:\Users\a\", r"C:\Users\a\"),
         ] {
             assert_eq!(sanitize(text), shown);
         }
+        // And once more in a JSON text inside another one.
+        let nested = sanitize(r#"{\"url\":\"https:\\/\\/user:pass@site\",\"x\":1}"#);
+        assert!(nested.contains("https://site"), "{nested}");
     }
 
     #[test]
