@@ -1006,6 +1006,67 @@ fn shut_down_when_done_counts_down_once_every_queue_is_done() {
     engine.shutdown();
 }
 
+/// Sensors that keep the engine waiting while the test holds `stall`.
+struct StallingSensors {
+    fake: FakeSensors,
+    stall: Arc<Mutex<()>>,
+}
+
+impl Sensors for StallingSensors {
+    fn connection_is_metered(&mut self) -> bool {
+        self.fake.connection_is_metered()
+    }
+    fn battery_saver_is_on(&mut self) -> bool {
+        self.fake.battery_saver_is_on()
+    }
+    fn reach(&mut self) -> Reach {
+        self.fake.reach()
+    }
+    fn keep_awake(&mut self, wanted: bool) {
+        self.fake.keep_awake(wanted);
+    }
+    fn now(&self) -> Instant {
+        drop(self.stall.lock().unwrap());
+        self.fake.now()
+    }
+}
+
+#[test]
+fn the_time_before_a_countdown_began_is_not_taken_off_its_notice() {
+    let root = TempDir::new("countdown-stall");
+    let server = FileServer::start(vec![("/held.bin".into(), vec![1; 4096], true)]);
+    let stall = Arc::new(Mutex::new(()));
+    let sensors = StallingSensors {
+        fake: FakeSensors::default(),
+        stall: stall.clone(),
+    };
+    let paths = AppPaths::new(root.0.clone()).unwrap();
+    let engine = Engine::open_with(paths, Box::new(sensors), HOLD_POLL).unwrap();
+    let notice = Duration::from_secs(1);
+    let queue = QueuePolicy {
+        completion: CompletionAction::ShutdownComputer {
+            countdown_seconds: notice.as_secs() as u32,
+        },
+        ..engine.snapshot().settings.queues[0].clone()
+    };
+    engine.update_queue_policy(queue).unwrap();
+    add(&engine, &server, "/held.bin", &root);
+    wait_for_hits(&server, "/held.bin", 1);
+
+    // The download ends while the engine is held up for longer than the notice.
+    let held = stall.lock().unwrap();
+    server.release();
+    thread::sleep(2 * notice);
+    let earliest = Instant::now();
+    drop(held);
+    wait_until("the shutdown request", || {
+        !engine.snapshot().completion_events.is_empty()
+    });
+    let given = earliest.elapsed();
+    engine.shutdown();
+    assert!(given >= notice, "only {given:?} of {notice:?} were given");
+}
+
 #[test]
 fn a_shutdown_switches_shut_down_when_done_off_and_every_event_has_its_own_number() {
     let root = TempDir::new("shutdown-once");

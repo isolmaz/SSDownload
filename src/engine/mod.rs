@@ -445,7 +445,7 @@ struct Actor {
     quota_accounted: HashMap<String, u64>,
     completion_armed: BTreeSet<String>,
     completion_countdown: Option<Countdown>,
-    /// When the scheduler last went over the countdown.
+    /// When the scheduler last went over the countdown, or began it since.
     countdown_checked: Instant,
     shutdown_when_done: ShutdownWhenDone,
     completion_events: Vec<CompletionEvent>,
@@ -3605,6 +3605,7 @@ impl Actor {
                 // queues are evaluated again when it expires.
                 if self.completion_countdown.is_none() && self.every_job_completed() {
                     self.completion_countdown = Some(Countdown::new(queue_id, action));
+                    self.countdown_checked = Instant::now();
                 }
             }
         }
