@@ -866,24 +866,32 @@ pub(crate) fn remove(paths: &AppPaths, job: &Job, delete_final: bool) -> Result<
         }
     }
     cleanup_work(job)?;
+    release_names(paths, job)
+}
+pub(crate) fn acknowledge(paths: &AppPaths, job: &Job) -> Result<()> {
+    release_names(paths, job)?;
+    cleanup_work(job)
+}
+
+/// Frees every name that a job has reserved.
+fn release_names(paths: &AppPaths, job: &Job) -> Result<()> {
     if let Some(path) = &job.claim {
-        release(path, &job.id)?;
+        release_own(path, &job.id)?;
     }
-    release(&job.path, &job.id)?;
+    release_own(&job.path, &job.id)?;
     if let Some(receipt) = read_receipt(paths, &job.id)? {
-        release(&receipt.target, &job.id)?;
+        release_own(&receipt.target, &job.id)?;
     }
     Ok(())
 }
-pub(crate) fn acknowledge(paths: &AppPaths, job: &Job) -> Result<()> {
-    if let Some(path) = &job.claim {
-        release(path, &job.id)?;
+
+/// Frees a name unless another job holds it: a file published under another name frees the
+/// reserved one, which the next job can take.
+fn release_own(path: &Path, id: &str) -> Result<()> {
+    match fs::read_to_string(claim_path(path)) {
+        Ok(owner) if owner != id => Ok(()),
+        _ => release(path, id),
     }
-    release(&job.path, &job.id)?;
-    if let Some(receipt) = read_receipt(paths, &job.id)? {
-        release(&receipt.target, &job.id)?;
-    }
-    cleanup_work(job)
 }
 
 /// Points a publication journal at the renamed final file of its job.
