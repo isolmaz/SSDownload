@@ -254,6 +254,31 @@ fn the_main_window_changes_its_colours_in_one_paint() {
 }
 
 #[test]
+fn high_contrast_repaints_an_open_window_although_it_stays_light() {
+    for in_modern in [false, true] {
+        on_main_window(in_modern, follow_windows, |window| unsafe {
+            list_downloads(window);
+            let links = open_links(window);
+            for hwnd in [window.hwnd, links] {
+                for contrast in [true, false] {
+                    HIGH_CONTRAST.set(contrast);
+                    let paints = paints_during(|| windows_turns(hwnd, false));
+                    assert!(
+                        paints.iter().any(|paint| paint.window == hwnd),
+                        "modern {in_modern}, high contrast {contrast}"
+                    );
+                    let again = paints_during(|| windows_turns(hwnd, false));
+                    assert!(
+                        again.is_empty(),
+                        "modern {in_modern}, high contrast {contrast}, told again"
+                    );
+                }
+            }
+        });
+    }
+}
+
+#[test]
 fn the_window_of_a_page_s_links_changes_its_colours_in_one_paint() {
     for in_modern in [false, true] {
         on_main_window(in_modern, follow_windows, |window| unsafe {
@@ -270,7 +295,7 @@ fn an_alert_changes_its_colours_in_one_paint() {
             let faults = Rc::new(RefCell::new(None));
             let found = faults.clone();
             when_shown(CLASS_ALERT, move |alert| {
-                found.replace(Some(faults_of_following(alert)));
+                *found.borrow_mut() = Some(faults_of_following(alert));
                 SendMessageW(alert, WM_COMMAND, IDOK as usize, 0);
             });
             run_alert(window.hwnd, "A message", "Title", MB_OK);
