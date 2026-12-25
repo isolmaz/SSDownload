@@ -1332,6 +1332,7 @@ static AR: &[(&str, &str)] = &[
     ("The status summary shows the latest jobs; the full history is available on the desktop.", "يعرض ملخص الحالة أحدث المهام؛ والسجل الكامل متاح على سطح المكتب."),
     ("The stored state is corrupted", "الحالة المخزّنة تالفة"),
     ("The stream ID or stream count exceeds its limit", "معرّف البث أو عدده يتجاوز الحد"),
+    ("The stream ended while this download was stopped; the file holds what was recorded until then", "انتهى البث بينما كان هذا التنزيل متوقفًا؛ يحتوي الملف على ما سُجّل حتى ذلك الحين"),
     ("The stream identity changed; the existing part is kept", "تغيّرت هوية البث؛ تم الاحتفاظ بالجزء الموجود"),
     ("The stream was not opened", "لم يُفتح البث"),
     ("The subtitle type is invalid", "نوع الترجمة غير صالح"),
@@ -1454,6 +1455,7 @@ static AR: &[(&str, &str)] = &[
     ("Type", "النوع"),
     ("URL", "URL"),
     ("URL links (one link per line):", "روابط URL (رابط واحد في كل سطر):"),
+    ("Unfinished downloads and recordings are deleted in either case. To keep a recording, finish it first.", "تُحذف التنزيلات والتسجيلات غير المكتملة في كلتا الحالتين. للاحتفاظ بتسجيل، أنهِه أولًا."),
     ("Unknown bridge action", "إجراء جسر غير معروف"),
     ("Unknown error", "خطأ غير معروف"),
     ("Unknown error code", "رمز خطأ غير معروف"),
@@ -2887,6 +2889,7 @@ static ES: &[(&str, &str)] = &[
     ("The status summary shows the latest jobs; the full history is available on the desktop.", "El resumen de estado muestra las tareas más recientes; el historial completo está disponible en la aplicación de escritorio."),
     ("The stored state is corrupted", "El estado guardado está dañado"),
     ("The stream ID or stream count exceeds its limit", "El ID de flujo o el número de flujos supera su límite"),
+    ("The stream ended while this download was stopped; the file holds what was recorded until then", "La emisión terminó mientras esta descarga estaba detenida; el archivo contiene lo grabado hasta entonces"),
     ("The stream identity changed; the existing part is kept", "La identidad del flujo ha cambiado; se conserva la parte existente"),
     ("The stream was not opened", "No se ha abierto el flujo"),
     ("The subtitle type is invalid", "El tipo de subtítulo no es válido"),
@@ -3009,6 +3012,7 @@ static ES: &[(&str, &str)] = &[
     ("Type", "Tipo"),
     ("URL", "URL"),
     ("URL links (one link per line):", "Enlaces URL (un enlace por línea):"),
+    ("Unfinished downloads and recordings are deleted in either case. To keep a recording, finish it first.", "Las descargas y grabaciones sin terminar se eliminan en ambos casos. Para conservar una grabación, termínela primero."),
     ("Unknown bridge action", "Acción de puente desconocida"),
     ("Unknown error", "Error desconocido"),
     ("Unknown error code", "Código de error desconocido"),
@@ -4442,6 +4446,7 @@ static PT: &[(&str, &str)] = &[
     ("The status summary shows the latest jobs; the full history is available on the desktop.", "O resumo de status mostra as tarefas mais recentes; o histórico completo está disponível no desktop."),
     ("The stored state is corrupted", "O estado armazenado está corrompido"),
     ("The stream ID or stream count exceeds its limit", "O ID ou a quantidade de fluxos excede o limite"),
+    ("The stream ended while this download was stopped; the file holds what was recorded until then", "A transmissão terminou enquanto este download estava parado; o arquivo contém o que foi gravado até então"),
     ("The stream identity changed; the existing part is kept", "A identidade do fluxo mudou; a parte existente foi mantida"),
     ("The stream was not opened", "O fluxo não foi aberto"),
     ("The subtitle type is invalid", "O tipo de legenda é inválido"),
@@ -4564,6 +4569,7 @@ static PT: &[(&str, &str)] = &[
     ("Type", "Tipo"),
     ("URL", "URL"),
     ("URL links (one link per line):", "Links de URL (um link por linha):"),
+    ("Unfinished downloads and recordings are deleted in either case. To keep a recording, finish it first.", "Downloads e gravações inacabados são excluídos em ambos os casos. Para manter uma gravação, conclua-a primeiro."),
     ("Unknown bridge action", "Ação de ponte desconhecida"),
     ("Unknown error", "Erro desconhecido"),
     ("Unknown error code", "Código de erro desconhecido"),
@@ -5997,6 +6003,7 @@ static FR: &[(&str, &str)] = &[
     ("The status summary shows the latest jobs; the full history is available on the desktop.", "Le résumé d'état affiche les dernières tâches ; l'historique complet est disponible sur le bureau."),
     ("The stored state is corrupted", "L'état enregistré est corrompu"),
     ("The stream ID or stream count exceeds its limit", "L'identifiant ou le nombre de flux dépasse sa limite"),
+    ("The stream ended while this download was stopped; the file holds what was recorded until then", "La diffusion s'est terminée pendant que ce téléchargement était arrêté ; le fichier contient ce qui a été enregistré jusque-là"),
     ("The stream identity changed; the existing part is kept", "L'identité du flux a changé ; le fragment existant est conservé"),
     ("The stream was not opened", "Le flux n'a pas été ouvert"),
     ("The subtitle type is invalid", "Le type de sous-titre est invalide"),
@@ -6119,6 +6126,7 @@ static FR: &[(&str, &str)] = &[
     ("Type", "Type"),
     ("URL", "URL"),
     ("URL links (one link per line):", "Liens URL (un lien par ligne) :"),
+    ("Unfinished downloads and recordings are deleted in either case. To keep a recording, finish it first.", "Les téléchargements et enregistrements inachevés sont supprimés dans les deux cas. Pour conserver un enregistrement, terminez-le d'abord."),
     ("Unknown bridge action", "Action de relais inconnue"),
     ("Unknown error", "Erreur inconnue"),
     ("Unknown error code", "Code d'erreur inconnu"),
@@ -7552,6 +7560,7 @@ static DE: &[(&str, &str)] = &[
     ("The status summary shows the latest jobs; the full history is available on the desktop.", "Die Statusübersicht zeigt die neuesten Aufträge; der vollständige Verlauf ist auf dem Desktop verfügbar."),
     ("The stored state is corrupted", "Der gespeicherte Status ist beschädigt"),
     ("The stream ID or stream count exceeds its limit", "Die Stream-ID oder Anzahl der Streams überschreitet das Limit"),
+    ("The stream ended while this download was stopped; the file holds what was recorded until then", "Der Stream endete, während dieser Download angehalten war; die Datei enthält, was bis dahin aufgenommen wurde"),
     ("The stream identity changed; the existing part is kept", "Die Stream-Identität hat sich geändert; der vorhandene Teil bleibt erhalten"),
     ("The stream was not opened", "Der Stream wurde nicht geöffnet"),
     ("The subtitle type is invalid", "Der Untertiteltyp ist ungültig"),
@@ -7674,6 +7683,7 @@ static DE: &[(&str, &str)] = &[
     ("Type", "Typ"),
     ("URL", "URL"),
     ("URL links (one link per line):", "URL-Links (ein Link pro Zeile):"),
+    ("Unfinished downloads and recordings are deleted in either case. To keep a recording, finish it first.", "Unfertige Downloads und Aufnahmen werden in beiden Fällen gelöscht. Um eine Aufnahme zu behalten, beenden Sie sie zuerst."),
     ("Unknown bridge action", "Unbekannte Bridge-Aktion"),
     ("Unknown error", "Unbekannter Fehler"),
     ("Unknown error code", "Unbekannter Fehlercode"),
@@ -9107,6 +9117,7 @@ static ID: &[(&str, &str)] = &[
     ("The status summary shows the latest jobs; the full history is available on the desktop.", "Ringkasan status menampilkan tugas terbaru; riwayat lengkap tersedia di desktop."),
     ("The stored state is corrupted", "Status tersimpan rusak"),
     ("The stream ID or stream count exceeds its limit", "ID atau jumlah aliran melebihi batasnya"),
+    ("The stream ended while this download was stopped; the file holds what was recorded until then", "Siaran berakhir saat unduhan ini berhenti; file berisi rekaman hingga saat itu"),
     ("The stream identity changed; the existing part is kept", "Identitas aliran berubah; bagian yang ada dipertahankan"),
     ("The stream was not opened", "Aliran tidak dibuka"),
     ("The subtitle type is invalid", "Jenis subjudul tidak valid"),
@@ -9229,6 +9240,7 @@ static ID: &[(&str, &str)] = &[
     ("Type", "Jenis"),
     ("URL", "URL"),
     ("URL links (one link per line):", "Tautan URL (satu tautan per baris):"),
+    ("Unfinished downloads and recordings are deleted in either case. To keep a recording, finish it first.", "Unduhan dan rekaman yang belum selesai dihapus dalam kedua kasus. Untuk menyimpan rekaman, selesaikan dahulu."),
     ("Unknown bridge action", "Tindakan jembatan tidak dikenal"),
     ("Unknown error", "Kesalahan tidak dikenal"),
     ("Unknown error code", "Kode kesalahan tidak dikenal"),
@@ -10662,6 +10674,7 @@ static RO: &[(&str, &str)] = &[
     ("The status summary shows the latest jobs; the full history is available on the desktop.", "Rezumatul stării arată cele mai recente activități; istoricul complet este disponibil pe desktop."),
     ("The stored state is corrupted", "Starea stocată este coruptă"),
     ("The stream ID or stream count exceeds its limit", "ID-ul fluxului sau numărul de fluxuri depășește limita"),
+    ("The stream ended while this download was stopped; the file holds what was recorded until then", "Transmisia s-a încheiat în timp ce această descărcare era oprită; fișierul conține ce s-a înregistrat până atunci"),
     ("The stream identity changed; the existing part is kept", "Identitatea fluxului s-a schimbat; partea existentă este păstrată"),
     ("The stream was not opened", "Fluxul nu a fost deschis"),
     ("The subtitle type is invalid", "Tipul subtitrării este invalid"),
@@ -10784,6 +10797,7 @@ static RO: &[(&str, &str)] = &[
     ("Type", "Tip"),
     ("URL", "URL"),
     ("URL links (one link per line):", "Linkuri URL (un link pe linie):"),
+    ("Unfinished downloads and recordings are deleted in either case. To keep a recording, finish it first.", "Descărcările și înregistrările neterminate sunt șterse în ambele cazuri. Pentru a păstra o înregistrare, încheiați-o mai întâi."),
     ("Unknown bridge action", "Acțiune de punte necunoscută"),
     ("Unknown error", "Eroare necunoscută"),
     ("Unknown error code", "Cod de eroare necunoscut"),
@@ -12217,6 +12231,7 @@ static ZH: &[(&str, &str)] = &[
     ("The status summary shows the latest jobs; the full history is available on the desktop.", "状态摘要显示最新任务；完整历史可在桌面端查看。"),
     ("The stored state is corrupted", "存储的状态已损坏"),
     ("The stream ID or stream count exceeds its limit", "流 ID 或流数量超出限制"),
+    ("The stream ended while this download was stopped; the file holds what was recorded until then", "此下载停止期间直播已结束；文件包含此前录制的内容"),
     ("The stream identity changed; the existing part is kept", "流标识已更改；保留现有分片"),
     ("The stream was not opened", "流未打开"),
     ("The subtitle type is invalid", "字幕类型无效"),
@@ -12339,6 +12354,7 @@ static ZH: &[(&str, &str)] = &[
     ("Type", "类型"),
     ("URL", "URL"),
     ("URL links (one link per line):", "URL 链接（每行一个链接）："),
+    ("Unfinished downloads and recordings are deleted in either case. To keep a recording, finish it first.", "无论选择哪项，未完成的下载和录制都会被删除。要保留录制内容，请先结束录制。"),
     ("Unknown bridge action", "未知的桥接操作"),
     ("Unknown error", "未知错误"),
     ("Unknown error code", "未知错误代码"),
@@ -12535,8 +12551,8 @@ macro_rules! __ui_template_ar {
     ("Browser setup could not be opened: {e:#}") => {
         "تعذّر فتح إعداد المتصفح: {e:#}"
     };
-    ("Cancel the download \"{name}\"?\n\nFragment files are deleted; finished output is kept.") => {
-        "هل تريد إلغاء تنزيل «{name}»؟\n\nستُحذف ملفات المقاطع، ويُحتفظ بالمخرجات المكتملة."
+    ("Cancel the download \"{name}\"?\n\nUnfinished files are deleted, recordings included; finished output is kept.") => {
+        "هل تريد إلغاء تنزيل «{name}»؟\n\nستُحذف الملفات غير المكتملة، بما فيها التسجيلات، ويُحتفظ بالمخرجات المكتملة."
     };
     ("Checksum ({0})") => {
         "المجموع الاختباري ({0})"
@@ -12709,6 +12725,9 @@ macro_rules! __ui_template_ar {
     ("Old tool files kept: {error}") => {
         "تم الاحتفاظ بملفات الأدوات القديمة: {error}"
     };
+    ("Parts of the recording that could not be processed were saved as they were recorded, without a check: {0}") => {
+        "حُفظت أجزاء التسجيل التي تعذّرت معالجتها كما سُجّلت، دون فحص: {0}"
+    };
     ("Pause: {0}") => {
         "إيقاف مؤقت: {0}"
     };
@@ -12801,6 +12820,9 @@ macro_rules! __ui_template_ar {
     };
     ("ShellExecuteW failed (code {0})") => {
         "فشل ShellExecuteW (الرمز {0})"
+    };
+    ("Short pieces of the recording that could not be read were left out: {0}") => {
+        "استُبعدت مقاطع قصيرة من التسجيل تعذّرت قراءتها: {0}"
     };
     ("Site could not be scanned: {0}") => {
         "تعذّر فحص الموقع: {0}"
@@ -13075,6 +13097,12 @@ macro_rules! __ui_template_ar {
     ("The recorded part of the live stream could not be written to a file: {0}") => {
         "تعذّرت كتابة الجزء المسجَّل من البث المباشر إلى ملف: {0}"
     };
+    ("The recording could not be joined into one file; it was saved in {0} files") => {
+        "تعذّر دمج التسجيل في ملف واحد؛ وحُفظ في {0} من الملفات"
+    };
+    ("The recording did not pass the check; parts of it can be damaged or missing: {0}") => {
+        "لم يجتز التسجيل الفحص؛ قد تكون أجزاء منه تالفة أو مفقودة: {0}"
+    };
     ("The recording was interrupted; at these points a part of the stream can be missing or repeated: {0}") => {
         "انقطع التسجيل؛ قد يكون جزء من البث مفقودًا أو مكررًا عند هذه النقاط: {0}"
     };
@@ -13195,6 +13223,9 @@ macro_rules! __ui_template_ar {
     ("These playlist items do not have all chosen subtitles: {0}") => {
         "عناصر القائمة هذه لا تحتوي على كل الترجمات المختارة: {0}"
     };
+    ("These unfinished files can be live recordings of an earlier version and were saved as they are: {0}") => {
+        "قد تكون هذه الملفات غير المكتملة تسجيلات لبث مباشر من إصدار سابق، وقد حُفظت كما هي: {0}"
+    };
     ("This SSDownload app is older than the browser extension (the extension speaks protocol {version}, the app {supported}). Update the app: Help → Check for updates.") => {
         "تطبيق SSDownload هذا أقدم من إضافة المتصفح (بروتوكول الإضافة: {version}، وبروتوكول التطبيق: {supported}). حدّث التطبيق: المساعدة ← التحقق من التحديثات."
     };
@@ -13203,9 +13234,6 @@ macro_rules! __ui_template_ar {
     };
     ("This job is no longer in the queue.\r\nId: {0}\r\n\r\nIt may have been removed from another window, or completed entries may have been cleaned up.") => {
         "لم تعد هذه المهمة في قائمة الانتظار.\r\nالمعرّف: {0}\r\n\r\nربما أُزيلت من نافذة أخرى، أو تم تنظيف السجلات المكتملة."
-    };
-    ("This unfinished file can be a live recording of an earlier version, so it was not deleted: {0}. Copy it if you need it, then restart the download from the beginning.") => {
-        "قد يكون هذا الملف غير المكتمل تسجيلًا لبث مباشر من إصدار سابق، لذلك لم يُحذف: {0}. انسخه إذا كنت تحتاج إليه، ثم أعد بدء التنزيل من البداية."
     };
     ("Total size: {size}") => {
         "الحجم الإجمالي: {size}"
@@ -13485,8 +13513,8 @@ macro_rules! __ui_template_es {
     ("Browser setup could not be opened: {e:#}") => {
         "No se pudo abrir la instalación del navegador: {e:#}"
     };
-    ("Cancel the download \"{name}\"?\n\nFragment files are deleted; finished output is kept.") => {
-        "¿Cancelar la descarga «{name}»?\n\nSe eliminan los archivos de fragmentos; el resultado terminado se conserva."
+    ("Cancel the download \"{name}\"?\n\nUnfinished files are deleted, recordings included; finished output is kept.") => {
+        "¿Cancelar la descarga «{name}»?\n\nSe eliminan los archivos sin terminar, incluidas las grabaciones; el resultado terminado se conserva."
     };
     ("Checksum ({0})") => {
         "Suma de comprobación ({0})"
@@ -13659,6 +13687,9 @@ macro_rules! __ui_template_es {
     ("Old tool files kept: {error}") => {
         "Se conservaron los archivos antiguos de herramientas: {error}"
     };
+    ("Parts of the recording that could not be processed were saved as they were recorded, without a check: {0}") => {
+        "Las partes de la grabación que no se pudieron procesar se guardaron tal como se grabaron, sin comprobación: {0}"
+    };
     ("Pause: {0}") => {
         "Pausar: {0}"
     };
@@ -13751,6 +13782,9 @@ macro_rules! __ui_template_es {
     };
     ("ShellExecuteW failed (code {0})") => {
         "ShellExecuteW falló (código {0})"
+    };
+    ("Short pieces of the recording that could not be read were left out: {0}") => {
+        "Se omitieron fragmentos cortos de la grabación que no se pudieron leer: {0}"
     };
     ("Site could not be scanned: {0}") => {
         "No se pudo analizar el sitio: {0}"
@@ -14025,6 +14059,12 @@ macro_rules! __ui_template_es {
     ("The recorded part of the live stream could not be written to a file: {0}") => {
         "No se pudo escribir en un archivo la parte grabada del flujo en directo: {0}"
     };
+    ("The recording could not be joined into one file; it was saved in {0} files") => {
+        "La grabación no se pudo unir en un solo archivo; se guardó en {0} archivos"
+    };
+    ("The recording did not pass the check; parts of it can be damaged or missing: {0}") => {
+        "La grabación no superó la comprobación; puede haber partes dañadas o ausentes: {0}"
+    };
     ("The recording was interrupted; at these points a part of the stream can be missing or repeated: {0}") => {
         "La grabación se interrumpió; en estos puntos puede faltar o repetirse una parte de la emisión: {0}"
     };
@@ -14145,6 +14185,9 @@ macro_rules! __ui_template_es {
     ("These playlist items do not have all chosen subtitles: {0}") => {
         "Estos elementos de la lista no tienen todos los subtítulos elegidos: {0}"
     };
+    ("These unfinished files can be live recordings of an earlier version and were saved as they are: {0}") => {
+        "Estos archivos sin terminar pueden ser grabaciones en directo de una versión anterior y se guardaron tal como están: {0}"
+    };
     ("This SSDownload app is older than the browser extension (the extension speaks protocol {version}, the app {supported}). Update the app: Help → Check for updates.") => {
         "Esta aplicación SSDownload es más antigua que la extensión del navegador (la extensión usa el protocolo {version}, la aplicación {supported}). Actualizar la aplicación: Ayuda → Buscar actualizaciones."
     };
@@ -14153,9 +14196,6 @@ macro_rules! __ui_template_es {
     };
     ("This job is no longer in the queue.\r\nId: {0}\r\n\r\nIt may have been removed from another window, or completed entries may have been cleaned up.") => {
         "Esta tarea ya no está en la cola.\r\nID: {0}\r\n\r\nEs posible que se haya quitado desde otra ventana o que se hayan limpiado las entradas completadas."
-    };
-    ("This unfinished file can be a live recording of an earlier version, so it was not deleted: {0}. Copy it if you need it, then restart the download from the beginning.") => {
-        "Este archivo sin terminar puede ser una grabación en directo de una versión anterior, por lo que no se eliminó: {0}. Cópielo si lo necesita y luego reinicie la descarga desde el principio."
     };
     ("Total size: {size}") => {
         "Tamaño total: {size}"
@@ -14435,8 +14475,8 @@ macro_rules! __ui_template_pt {
     ("Browser setup could not be opened: {e:#}") => {
         "Não foi possível abrir a configuração do navegador: {e:#}"
     };
-    ("Cancel the download \"{name}\"?\n\nFragment files are deleted; finished output is kept.") => {
-        "Cancelar o download \"{name}\"?\n\nOs arquivos de segmento são excluídos; a saída concluída é mantida."
+    ("Cancel the download \"{name}\"?\n\nUnfinished files are deleted, recordings included; finished output is kept.") => {
+        "Cancelar o download \"{name}\"?\n\nOs arquivos inacabados são excluídos, inclusive gravações; a saída concluída é mantida."
     };
     ("Checksum ({0})") => {
         "Soma de verificação ({0})"
@@ -14609,6 +14649,9 @@ macro_rules! __ui_template_pt {
     ("Old tool files kept: {error}") => {
         "Arquivos antigos de ferramentas mantidos: {error}"
     };
+    ("Parts of the recording that could not be processed were saved as they were recorded, without a check: {0}") => {
+        "As partes da gravação que não puderam ser processadas foram salvas como foram gravadas, sem verificação: {0}"
+    };
     ("Pause: {0}") => {
         "Pausar: {0}"
     };
@@ -14701,6 +14744,9 @@ macro_rules! __ui_template_pt {
     };
     ("ShellExecuteW failed (code {0})") => {
         "ShellExecuteW falhou (código {0})"
+    };
+    ("Short pieces of the recording that could not be read were left out: {0}") => {
+        "Trechos curtos da gravação que não puderam ser lidos foram deixados de fora: {0}"
     };
     ("Site could not be scanned: {0}") => {
         "Não foi possível varrer o site: {0}"
@@ -14975,6 +15021,12 @@ macro_rules! __ui_template_pt {
     ("The recorded part of the live stream could not be written to a file: {0}") => {
         "Não foi possível gravar em um arquivo a parte gravada da transmissão ao vivo: {0}"
     };
+    ("The recording could not be joined into one file; it was saved in {0} files") => {
+        "Não foi possível unir a gravação em um único arquivo; ela foi salva em {0} arquivos"
+    };
+    ("The recording did not pass the check; parts of it can be damaged or missing: {0}") => {
+        "A gravação não passou na verificação; partes dela podem estar danificadas ou ausentes: {0}"
+    };
     ("The recording was interrupted; at these points a part of the stream can be missing or repeated: {0}") => {
         "A gravação foi interrompida; nestes pontos uma parte da transmissão pode faltar ou se repetir: {0}"
     };
@@ -15095,6 +15147,9 @@ macro_rules! __ui_template_pt {
     ("These playlist items do not have all chosen subtitles: {0}") => {
         "Estes itens da playlist não têm todas as legendas escolhidas: {0}"
     };
+    ("These unfinished files can be live recordings of an earlier version and were saved as they are: {0}") => {
+        "Estes arquivos inacabados podem ser gravações ao vivo de uma versão anterior e foram salvos como estão: {0}"
+    };
     ("This SSDownload app is older than the browser extension (the extension speaks protocol {version}, the app {supported}). Update the app: Help → Check for updates.") => {
         "Este aplicativo SSDownload é mais antigo que a extensão do navegador (a extensão usa o protocolo {version}; o aplicativo, o {supported}). Atualize o aplicativo: Ajuda → Verificar atualizações."
     };
@@ -15103,9 +15158,6 @@ macro_rules! __ui_template_pt {
     };
     ("This job is no longer in the queue.\r\nId: {0}\r\n\r\nIt may have been removed from another window, or completed entries may have been cleaned up.") => {
         "Esta tarefa não está mais na fila.\r\nID: {0}\r\n\r\nEla pode ter sido removida de outra janela, ou os registros concluídos podem ter sido limpos."
-    };
-    ("This unfinished file can be a live recording of an earlier version, so it was not deleted: {0}. Copy it if you need it, then restart the download from the beginning.") => {
-        "Este arquivo incompleto pode ser uma gravação ao vivo de uma versão anterior, por isso não foi excluído: {0}. Copie-o se precisar dele e depois reinicie o download do início."
     };
     ("Total size: {size}") => {
         "Tamanho total: {size}"
@@ -15385,8 +15437,8 @@ macro_rules! __ui_template_fr {
     ("Browser setup could not be opened: {e:#}") => {
         "La configuration du navigateur n'a pas pu être ouverte : {e:#}"
     };
-    ("Cancel the download \"{name}\"?\n\nFragment files are deleted; finished output is kept.") => {
-        "Annuler le téléchargement « {name} » ?\n\nLes fichiers de fragments sont supprimés ; la sortie terminée est conservée."
+    ("Cancel the download \"{name}\"?\n\nUnfinished files are deleted, recordings included; finished output is kept.") => {
+        "Annuler le téléchargement « {name} » ?\n\nLes fichiers inachevés sont supprimés, enregistrements compris ; la sortie terminée est conservée."
     };
     ("Checksum ({0})") => {
         "Somme de contrôle ({0})"
@@ -15559,6 +15611,9 @@ macro_rules! __ui_template_fr {
     ("Old tool files kept: {error}") => {
         "Anciens fichiers d'outils conservés : {error}"
     };
+    ("Parts of the recording that could not be processed were saved as they were recorded, without a check: {0}") => {
+        "Les parties de l'enregistrement qui n'ont pas pu être traitées ont été conservées telles qu'enregistrées, sans vérification : {0}"
+    };
     ("Pause: {0}") => {
         "Pause : {0}"
     };
@@ -15651,6 +15706,9 @@ macro_rules! __ui_template_fr {
     };
     ("ShellExecuteW failed (code {0})") => {
         "ShellExecuteW a échoué (code {0})"
+    };
+    ("Short pieces of the recording that could not be read were left out: {0}") => {
+        "De courts passages de l'enregistrement qui n'ont pas pu être lus ont été omis : {0}"
     };
     ("Site could not be scanned: {0}") => {
         "Le site n'a pas pu être analysé : {0}"
@@ -15925,6 +15983,12 @@ macro_rules! __ui_template_fr {
     ("The recorded part of the live stream could not be written to a file: {0}") => {
         "La partie enregistrée du direct n'a pas pu être écrite dans un fichier : {0}"
     };
+    ("The recording could not be joined into one file; it was saved in {0} files") => {
+        "L'enregistrement n'a pas pu être réuni en un seul fichier ; il a été enregistré dans {0} fichiers"
+    };
+    ("The recording did not pass the check; parts of it can be damaged or missing: {0}") => {
+        "L'enregistrement n'a pas réussi la vérification ; des parties peuvent être endommagées ou manquantes : {0}"
+    };
     ("The recording was interrupted; at these points a part of the stream can be missing or repeated: {0}") => {
         "L'enregistrement a été interrompu ; à ces endroits, une partie du flux peut manquer ou se répéter : {0}"
     };
@@ -16045,6 +16109,9 @@ macro_rules! __ui_template_fr {
     ("These playlist items do not have all chosen subtitles: {0}") => {
         "Ces éléments de la playlist n'ont pas tous les sous-titres choisis : {0}"
     };
+    ("These unfinished files can be live recordings of an earlier version and were saved as they are: {0}") => {
+        "Ces fichiers inachevés peuvent être des enregistrements en direct d'une version antérieure et ont été enregistrés tels quels : {0}"
+    };
     ("This SSDownload app is older than the browser extension (the extension speaks protocol {version}, the app {supported}). Update the app: Help → Check for updates.") => {
         "Cette application SSDownload est plus ancienne que l’extension du navigateur (l’extension utilise le protocole {version}, l’application le protocole {supported}). Mettez à jour l’application : Aide → Rechercher les mises à jour."
     };
@@ -16053,9 +16120,6 @@ macro_rules! __ui_template_fr {
     };
     ("This job is no longer in the queue.\r\nId: {0}\r\n\r\nIt may have been removed from another window, or completed entries may have been cleaned up.") => {
         "Cette tâche ne figure plus dans la file d'attente.\r\nIdentifiant : {0}\r\n\r\nElle a peut-être été retirée depuis une autre fenêtre, ou les enregistrements terminés ont peut-être été nettoyés."
-    };
-    ("This unfinished file can be a live recording of an earlier version, so it was not deleted: {0}. Copy it if you need it, then restart the download from the beginning.") => {
-        "Ce fichier inachevé peut être un enregistrement en direct d'une version antérieure, il n'a donc pas été supprimé : {0}. Copiez-le si vous en avez besoin, puis relancez le téléchargement depuis le début."
     };
     ("Total size: {size}") => {
         "Taille totale : {size}"
@@ -16335,8 +16399,8 @@ macro_rules! __ui_template_de {
     ("Browser setup could not be opened: {e:#}") => {
         "Browser-Einrichtung konnte nicht geöffnet werden: {e:#}"
     };
-    ("Cancel the download \"{name}\"?\n\nFragment files are deleted; finished output is kept.") => {
-        "Download „{name}“ abbrechen?\n\nFragmentdateien werden gelöscht; die fertige Ausgabe bleibt erhalten."
+    ("Cancel the download \"{name}\"?\n\nUnfinished files are deleted, recordings included; finished output is kept.") => {
+        "Download „{name}“ abbrechen?\n\nUnfertige Dateien werden gelöscht, auch Aufnahmen; die fertige Ausgabe bleibt erhalten."
     };
     ("Checksum ({0})") => {
         "Prüfsumme ({0})"
@@ -16509,6 +16573,9 @@ macro_rules! __ui_template_de {
     ("Old tool files kept: {error}") => {
         "Alte Werkzeugdateien wurden behalten: {error}"
     };
+    ("Parts of the recording that could not be processed were saved as they were recorded, without a check: {0}") => {
+        "Teile der Aufnahme, die nicht verarbeitet werden konnten, wurden so gespeichert, wie sie aufgenommen wurden, ohne Prüfung: {0}"
+    };
     ("Pause: {0}") => {
         "Pausieren: {0}"
     };
@@ -16601,6 +16668,9 @@ macro_rules! __ui_template_de {
     };
     ("ShellExecuteW failed (code {0})") => {
         "ShellExecuteW ist fehlgeschlagen (Code {0})"
+    };
+    ("Short pieces of the recording that could not be read were left out: {0}") => {
+        "Kurze Stücke der Aufnahme, die nicht gelesen werden konnten, wurden ausgelassen: {0}"
     };
     ("Site could not be scanned: {0}") => {
         "Website konnte nicht durchsucht werden: {0}"
@@ -16875,6 +16945,12 @@ macro_rules! __ui_template_de {
     ("The recorded part of the live stream could not be written to a file: {0}") => {
         "Der aufgenommene Teil des Live-Streams konnte nicht in eine Datei geschrieben werden: {0}"
     };
+    ("The recording could not be joined into one file; it was saved in {0} files") => {
+        "Die Aufnahme konnte nicht zu einer Datei zusammengefügt werden; sie wurde in {0} Dateien gespeichert"
+    };
+    ("The recording did not pass the check; parts of it can be damaged or missing: {0}") => {
+        "Die Aufnahme hat die Prüfung nicht bestanden; Teile davon können beschädigt sein oder fehlen: {0}"
+    };
     ("The recording was interrupted; at these points a part of the stream can be missing or repeated: {0}") => {
         "Die Aufnahme wurde unterbrochen; an diesen Stellen kann ein Teil des Streams fehlen oder doppelt sein: {0}"
     };
@@ -16995,6 +17071,9 @@ macro_rules! __ui_template_de {
     ("These playlist items do not have all chosen subtitles: {0}") => {
         "Diese Einträge der Playlist haben nicht alle gewählten Untertitel: {0}"
     };
+    ("These unfinished files can be live recordings of an earlier version and were saved as they are: {0}") => {
+        "Diese unfertigen Dateien können Live-Aufnahmen einer früheren Version sein und wurden unverändert gespeichert: {0}"
+    };
     ("This SSDownload app is older than the browser extension (the extension speaks protocol {version}, the app {supported}). Update the app: Help → Check for updates.") => {
         "Diese SSDownload-App ist älter als die Browser-Erweiterung (die Erweiterung nutzt Protokoll {version}, die App {supported}). Aktualisieren Sie die App: Hilfe → Nach Updates suchen."
     };
@@ -17003,9 +17082,6 @@ macro_rules! __ui_template_de {
     };
     ("This job is no longer in the queue.\r\nId: {0}\r\n\r\nIt may have been removed from another window, or completed entries may have been cleaned up.") => {
         "Dieser Auftrag ist nicht mehr in der Warteschlange.\r\nID: {0}\r\n\r\nEr wurde möglicherweise in einem anderen Fenster entfernt, oder abgeschlossene Einträge wurden bereinigt."
-    };
-    ("This unfinished file can be a live recording of an earlier version, so it was not deleted: {0}. Copy it if you need it, then restart the download from the beginning.") => {
-        "Diese unfertige Datei kann eine Live-Aufnahme einer früheren Version sein und wurde deshalb nicht gelöscht: {0}. Kopieren Sie sie, falls Sie sie brauchen, und starten Sie den Download dann von vorn."
     };
     ("Total size: {size}") => {
         "Gesamtgröße: {size}"
@@ -17285,8 +17361,8 @@ macro_rules! __ui_template_id {
     ("Browser setup could not be opened: {e:#}") => {
         "Penyiapan browser tidak dapat dibuka: {e:#}"
     };
-    ("Cancel the download \"{name}\"?\n\nFragment files are deleted; finished output is kept.") => {
-        "Batalkan unduhan \"{name}\"?\n\nFile fragmen dihapus; keluaran yang selesai dipertahankan."
+    ("Cancel the download \"{name}\"?\n\nUnfinished files are deleted, recordings included; finished output is kept.") => {
+        "Batalkan unduhan \"{name}\"?\n\nFile yang belum selesai dihapus, termasuk rekaman; keluaran yang selesai dipertahankan."
     };
     ("Checksum ({0})") => {
         "Checksum ({0})"
@@ -17459,6 +17535,9 @@ macro_rules! __ui_template_id {
     ("Old tool files kept: {error}") => {
         "File alat lama dipertahankan: {error}"
     };
+    ("Parts of the recording that could not be processed were saved as they were recorded, without a check: {0}") => {
+        "Bagian rekaman yang tidak dapat diproses disimpan sebagaimana direkam, tanpa pemeriksaan: {0}"
+    };
     ("Pause: {0}") => {
         "Jeda: {0}"
     };
@@ -17551,6 +17630,9 @@ macro_rules! __ui_template_id {
     };
     ("ShellExecuteW failed (code {0})") => {
         "ShellExecuteW gagal (kode {0})"
+    };
+    ("Short pieces of the recording that could not be read were left out: {0}") => {
+        "Potongan pendek rekaman yang tidak dapat dibaca tidak disertakan: {0}"
     };
     ("Site could not be scanned: {0}") => {
         "Situs tidak dapat dipindai: {0}"
@@ -17825,6 +17907,12 @@ macro_rules! __ui_template_id {
     ("The recorded part of the live stream could not be written to a file: {0}") => {
         "Bagian aliran langsung yang direkam tidak dapat ditulis ke file: {0}"
     };
+    ("The recording could not be joined into one file; it was saved in {0} files") => {
+        "Rekaman tidak dapat digabungkan menjadi satu file; rekaman disimpan dalam {0} file"
+    };
+    ("The recording did not pass the check; parts of it can be damaged or missing: {0}") => {
+        "Rekaman tidak lolos pemeriksaan; sebagian isinya mungkin rusak atau hilang: {0}"
+    };
     ("The recording was interrupted; at these points a part of the stream can be missing or repeated: {0}") => {
         "Rekaman terputus; pada titik-titik ini sebagian siaran mungkin hilang atau berulang: {0}"
     };
@@ -17945,6 +18033,9 @@ macro_rules! __ui_template_id {
     ("These playlist items do not have all chosen subtitles: {0}") => {
         "Item playlist ini tidak memiliki semua subtitle yang dipilih: {0}"
     };
+    ("These unfinished files can be live recordings of an earlier version and were saved as they are: {0}") => {
+        "File yang belum selesai ini bisa jadi rekaman siaran langsung dari versi sebelumnya dan disimpan apa adanya: {0}"
+    };
     ("This SSDownload app is older than the browser extension (the extension speaks protocol {version}, the app {supported}). Update the app: Help → Check for updates.") => {
         "Aplikasi SSDownload ini lebih lama daripada ekstensi browser (ekstensi menggunakan protokol {version}, aplikasi {supported}). Perbarui aplikasi: Bantuan → Periksa pembaruan."
     };
@@ -17953,9 +18044,6 @@ macro_rules! __ui_template_id {
     };
     ("This job is no longer in the queue.\r\nId: {0}\r\n\r\nIt may have been removed from another window, or completed entries may have been cleaned up.") => {
         "Tugas ini tidak lagi berada di antrean.\r\nId: {0}\r\n\r\nMungkin tugas dihapus dari jendela lain, atau entri yang selesai telah dibersihkan."
-    };
-    ("This unfinished file can be a live recording of an earlier version, so it was not deleted: {0}. Copy it if you need it, then restart the download from the beginning.") => {
-        "File yang belum selesai ini bisa jadi rekaman siaran langsung dari versi sebelumnya, jadi tidak dihapus: {0}. Salin jika Anda memerlukannya, lalu mulai ulang unduhan dari awal."
     };
     ("Total size: {size}") => {
         "Ukuran total: {size}"
@@ -18235,8 +18323,8 @@ macro_rules! __ui_template_ro {
     ("Browser setup could not be opened: {e:#}") => {
         "Configurarea browserului nu a putut fi deschisă: {e:#}"
     };
-    ("Cancel the download \"{name}\"?\n\nFragment files are deleted; finished output is kept.") => {
-        "Anulați descărcarea „{name}”?\n\nFișierele fragment sunt șterse; rezultatul finalizat este păstrat."
+    ("Cancel the download \"{name}\"?\n\nUnfinished files are deleted, recordings included; finished output is kept.") => {
+        "Anulați descărcarea „{name}”?\n\nFișierele neterminate sunt șterse, inclusiv înregistrările; rezultatul finalizat este păstrat."
     };
     ("Checksum ({0})") => {
         "Sumă de control ({0})"
@@ -18409,6 +18497,9 @@ macro_rules! __ui_template_ro {
     ("Old tool files kept: {error}") => {
         "Fișierele vechi ale uneltei au fost păstrate: {error}"
     };
+    ("Parts of the recording that could not be processed were saved as they were recorded, without a check: {0}") => {
+        "Părțile înregistrării care nu au putut fi procesate au fost salvate așa cum au fost înregistrate, fără verificare: {0}"
+    };
     ("Pause: {0}") => {
         "Pauză: {0}"
     };
@@ -18501,6 +18592,9 @@ macro_rules! __ui_template_ro {
     };
     ("ShellExecuteW failed (code {0})") => {
         "ShellExecuteW a eșuat (cod {0})"
+    };
+    ("Short pieces of the recording that could not be read were left out: {0}") => {
+        "Fragmentele scurte ale înregistrării care nu au putut fi citite au fost omise: {0}"
     };
     ("Site could not be scanned: {0}") => {
         "Site-ul nu a putut fi scanat: {0}"
@@ -18775,6 +18869,12 @@ macro_rules! __ui_template_ro {
     ("The recorded part of the live stream could not be written to a file: {0}") => {
         "Partea înregistrată a fluxului live nu a putut fi scrisă într-un fișier: {0}"
     };
+    ("The recording could not be joined into one file; it was saved in {0} files") => {
+        "Înregistrarea nu a putut fi unită într-un singur fișier; a fost salvată în {0} fișiere"
+    };
+    ("The recording did not pass the check; parts of it can be damaged or missing: {0}") => {
+        "Înregistrarea nu a trecut verificarea; părți din ea pot fi deteriorate sau pot lipsi: {0}"
+    };
     ("The recording was interrupted; at these points a part of the stream can be missing or repeated: {0}") => {
         "Înregistrarea a fost întreruptă; în aceste puncte o parte din flux poate lipsi sau se poate repeta: {0}"
     };
@@ -18895,6 +18995,9 @@ macro_rules! __ui_template_ro {
     ("These playlist items do not have all chosen subtitles: {0}") => {
         "Aceste elemente din playlist nu au toate subtitrările alese: {0}"
     };
+    ("These unfinished files can be live recordings of an earlier version and were saved as they are: {0}") => {
+        "Aceste fișiere neterminate pot fi înregistrări live ale unei versiuni anterioare și au fost salvate așa cum sunt: {0}"
+    };
     ("This SSDownload app is older than the browser extension (the extension speaks protocol {version}, the app {supported}). Update the app: Help → Check for updates.") => {
         "Această aplicație SSDownload este mai veche decât extensia de browser (extensia folosește protocolul {version}, aplicația {supported}). Actualizați aplicația: Ajutor → Verificați actualizările."
     };
@@ -18903,9 +19006,6 @@ macro_rules! __ui_template_ro {
     };
     ("This job is no longer in the queue.\r\nId: {0}\r\n\r\nIt may have been removed from another window, or completed entries may have been cleaned up.") => {
         "Această activitate nu mai este în coadă.\r\nID: {0}\r\n\r\nEste posibil să fi fost eliminată din altă fereastră sau intrările finalizate să fi fost curățate."
-    };
-    ("This unfinished file can be a live recording of an earlier version, so it was not deleted: {0}. Copy it if you need it, then restart the download from the beginning.") => {
-        "Acest fișier neterminat poate fi o înregistrare live a unei versiuni anterioare, așa că nu a fost șters: {0}. Copiați-l dacă aveți nevoie de el, apoi reporniți descărcarea de la început."
     };
     ("Total size: {size}") => {
         "Dimensiune totală: {size}"
@@ -19185,8 +19285,8 @@ macro_rules! __ui_template_zh {
     ("Browser setup could not be opened: {e:#}") => {
         "无法打开浏览器设置：{e:#}"
     };
-    ("Cancel the download \"{name}\"?\n\nFragment files are deleted; finished output is kept.") => {
-        "取消下载“{name}”？\n\n分片文件将被删除；已完成的输出会保留。"
+    ("Cancel the download \"{name}\"?\n\nUnfinished files are deleted, recordings included; finished output is kept.") => {
+        "取消下载“{name}”？\n\n未完成的文件将被删除，包括录制内容；已完成的输出会保留。"
     };
     ("Checksum ({0})") => {
         "校验和({0})"
@@ -19359,6 +19459,9 @@ macro_rules! __ui_template_zh {
     ("Old tool files kept: {error}") => {
         "已保留旧工具文件：{error}"
     };
+    ("Parts of the recording that could not be processed were saved as they were recorded, without a check: {0}") => {
+        "无法处理的录制部分已按录制时的原样保存，未经检查：{0}"
+    };
     ("Pause: {0}") => {
         "暂停：{0}"
     };
@@ -19451,6 +19554,9 @@ macro_rules! __ui_template_zh {
     };
     ("ShellExecuteW failed (code {0})") => {
         "ShellExecuteW 失败（代码 {0}）"
+    };
+    ("Short pieces of the recording that could not be read were left out: {0}") => {
+        "已略去无法读取的录制短片段：{0}"
     };
     ("Site could not be scanned: {0}") => {
         "无法扫描网站：{0}"
@@ -19725,6 +19831,12 @@ macro_rules! __ui_template_zh {
     ("The recorded part of the live stream could not be written to a file: {0}") => {
         "直播流已录制的部分无法写入文件：{0}"
     };
+    ("The recording could not be joined into one file; it was saved in {0} files") => {
+        "录制内容无法合并为一个文件；已保存为 {0} 个文件"
+    };
+    ("The recording did not pass the check; parts of it can be damaged or missing: {0}") => {
+        "录制内容未通过检查；部分内容可能已损坏或缺失：{0}"
+    };
     ("The recording was interrupted; at these points a part of the stream can be missing or repeated: {0}") => {
         "录制曾中断；在以下位置，部分直播内容可能缺失或重复：{0}"
     };
@@ -19845,6 +19957,9 @@ macro_rules! __ui_template_zh {
     ("These playlist items do not have all chosen subtitles: {0}") => {
         "以下播放列表项目没有全部所选字幕：{0}"
     };
+    ("These unfinished files can be live recordings of an earlier version and were saved as they are: {0}") => {
+        "这些未完成的文件可能是旧版本的直播录制内容，已按原样保存：{0}"
+    };
     ("This SSDownload app is older than the browser extension (the extension speaks protocol {version}, the app {supported}). Update the app: Help → Check for updates.") => {
         "此 SSDownload 应用低于浏览器扩展的版本（扩展使用的协议为 {version}，应用为 {supported}）。请更新应用：帮助 → 检查更新。"
     };
@@ -19853,9 +19968,6 @@ macro_rules! __ui_template_zh {
     };
     ("This job is no longer in the queue.\r\nId: {0}\r\n\r\nIt may have been removed from another window, or completed entries may have been cleaned up.") => {
         "此任务已不在队列中。\r\nId: {0}\r\n\r\n它可能已从另一个窗口移除，或已完成的条目已被清理。"
-    };
-    ("This unfinished file can be a live recording of an earlier version, so it was not deleted: {0}. Copy it if you need it, then restart the download from the beginning.") => {
-        "这个未完成的文件可能是早期版本的直播录制，因此未被删除：{0}。如有需要请先复制，然后从头重新开始下载。"
     };
     ("Total size: {size}") => {
         "总大小：{size}"
