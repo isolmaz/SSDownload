@@ -45,12 +45,15 @@ pub(super) fn entry_ids(inspection: &Value) -> EntryIds {
         return EntryIds::new();
     }
     playlist_entries(inspection)
-        .filter_map(|(number, entry)| {
-            let id = entry["id"].as_str()?;
-            let site = entry["extractor_key"].as_str().unwrap_or_default();
-            Some((number, format!("{site} {id}")))
-        })
+        .filter_map(|(number, entry)| Some((number, source_id(entry)?)))
         .collect()
+}
+
+/// What identifies an item of an analysis: its site and its id there.
+pub(super) fn source_id(item: &Value) -> Option<String> {
+    let id = item["id"].as_str()?;
+    let site = item["extractor_key"].as_str().unwrap_or_default();
+    Some(format!("{site} {id}"))
 }
 
 /// The number of the entry a file of the work folder belongs to, one that is set aside too.

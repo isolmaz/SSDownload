@@ -4136,7 +4136,14 @@ fn the_tool_is_told_which_formats_its_own_ffmpeg_may_read() {
     let job = (scripted, request, output);
     assert!(start_scripted(&job).is_err(), "the scripted download fails");
     let args = fs::read_to_string(job.0.root.join("args.txt")).unwrap();
-    for reader in ["Merger", "VideoRemuxer"] {
+    for reader in [
+        "Merger",
+        "VideoRemuxer",
+        "FixupM4a",
+        "FixupStretched",
+        "FixupDuplicateMoov",
+        "EmbedSubtitle",
+    ] {
         let option = format!("{reader}+ffmpeg_i:-format_whitelist {MEDIA_FORMATS}");
         assert!(args.contains(&option), "{args}");
     }
@@ -6739,7 +6746,7 @@ fn a_recording_whose_publication_was_cut_off_loses_no_part() {
     let folder = crate::test_http::TempDir::new("recording-parts");
     let output = folder.0.join("channel");
     let plan = OutputPlan::new(&output, &hls_request(), None).unwrap();
-    let run = LiveRun::new(&MediaInfo::default(), false, &Value::Null, false);
+    let mut run = LiveRun::new(&MediaInfo::default(), false, &Value::Null, false);
     run.start(&plan.workspace, false).unwrap();
     let ready = plan.workspace.join(READY_DIR);
     fs::create_dir(&ready).unwrap();
