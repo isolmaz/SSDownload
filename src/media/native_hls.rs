@@ -531,8 +531,7 @@ fn extract_audio(
         Duration::ZERO,
     ));
     let started = Instant::now();
-    // At least ten minutes, and as long as the audio plays: an encoder runs many times faster.
-    let timeout = Duration::from_secs_f64(length.max(10.0 * 60.0));
+    let timeout = conversion_timeout(length);
     let result = run_ffmpeg_reporting(&tools.ffmpeg, &args, timeout, control, &mut |written| {
         progress(conversion_progress(
             &output,
@@ -562,6 +561,15 @@ fn extract_audio(
     let converted = workspace.join(format!("media.{}", output.extension));
     fs::rename(&staged, &converted)?;
     Ok(converted)
+}
+
+/// How long the conversion of `length` seconds of audio may take: at least ten minutes, and as long
+/// as the audio plays, as an encoder runs many times faster. A playlist can declare a length that no
+/// `Duration` holds.
+fn conversion_timeout(length: f64) -> Duration {
+    Duration::try_from_secs_f64(length)
+        .unwrap_or(Duration::MAX)
+        .max(Duration::from_secs(10 * 60))
 }
 
 /// The error of a conversion that FFmpeg did not finish, which names a timeout as the
@@ -2245,6 +2253,17 @@ mod tests {
         );
         assert_eq!(copy.phase, "Ses M4A dosyasına kopyalanıyor: %50");
         assert_eq!(copy.phase_name, "copying audio");
+    }
+
+    #[test]
+    fn a_playlist_that_declares_an_absurd_length_still_gets_its_audio_converted() {
+        let declared = |seconds: &str| {
+            let body = format!("#EXTM3U\n#EXTINF:{seconds},\nsegment.ts\n#EXT-X-ENDLIST\n");
+            conversion_timeout(finished_hls_fragments(&body).unwrap().iter().sum())
+        };
+        assert_eq!(declared("4.0"), Duration::from_secs(600));
+        assert_eq!(declared("7200"), Duration::from_secs(7200));
+        assert!(declared("1e300") > Duration::from_secs(7200));
     }
 
     #[test]
