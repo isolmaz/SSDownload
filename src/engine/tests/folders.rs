@@ -2,7 +2,7 @@
 //! the user changes while it is not running.
 
 use super::*;
-use crate::recovery::tests::{junction, AnotherDrive};
+use crate::recovery::tests::{junction, AnotherDrive, OnFat, Share};
 use crate::test_http::{Config, Server, TempDir};
 use std::os::windows::fs::OpenOptionsExt;
 
@@ -128,7 +128,11 @@ fn the_name_the_server_gives_a_file_decides_its_folder_unless_the_user_chose_one
 }
 
 /// Downloads `file.bin` of `server` in `out` with a rule that sends `report.pdf` to `documents`.
-fn run_with_a_rule(root: &TempDir, server: &Server, documents: &Path) -> (Job, TransferResult) {
+fn try_with_a_rule(
+    root: &TempDir,
+    server: &Server,
+    documents: &Path,
+) -> (Job, Result<TransferResult>) {
     let (job, _) = job_with_a_work_folder(&root.0, server.url("/get"));
     let settings = Settings {
         download_dir: root.0.join("out"),
@@ -148,9 +152,23 @@ fn run_with_a_rule(root: &TempDir, server: &Server, documents: &Path) -> (Job, T
         &NetworkGovernor::new(2),
         allocation,
         &mut |_| {},
-    )
-    .unwrap_or_else(|error| panic!("{error:#}"));
+    );
     (job, done)
+}
+
+/// `try_with_a_rule` for a file that reaches its place.
+fn run_with_a_rule(root: &TempDir, server: &Server, documents: &Path) -> (Job, TransferResult) {
+    let (job, done) = try_with_a_rule(root, server, documents);
+    (job, done.unwrap_or_else(|error| panic!("{error:#}")))
+}
+
+/// Serves a small file that it names `report.pdf`.
+fn report_server() -> Server {
+    Server::start(Config {
+        size: 1000,
+        content_disposition: Some("attachment; filename=\"report.pdf\"".into()),
+        ..Config::default()
+    })
 }
 
 #[test]
@@ -214,6 +232,73 @@ fn a_rule_that_gives_the_folder_of_the_download_another_name_leaves_the_file_the
         assert_eq!(done.warning, None, "{}", name.display());
         assert_eq!(fs::metadata(&done.path).unwrap().len(), 1000);
     }
+}
+
+#[test]
+fn a_rule_that_names_the_folder_through_another_share_leaves_the_file_there() {
+    let root = TempDir::new("rule-other-share");
+    let (out, link) = (root.0.join("out"), root.0.join("link"));
+    fs::create_dir_all(&out).unwrap();
+    junction(&link, &out);
+    let _share = Share::new(&link);
+    let _drive = AnotherDrive::new();
+    let (_, done) = run_with_a_rule(&root, &report_server(), &link);
+    assert_eq!(done.path, out.join("report.pdf"));
+    assert_eq!(done.warning, None);
+    assert_eq!(fs::metadata(&done.path).unwrap().len(), 1000);
+}
+
+#[test]
+fn a_folder_with_the_identity_of_the_one_of_the_download_is_another_one() {
+    let root = TempDir::new("rule-same-identity");
+    // As drives show it that are copies of each other: a folder of this name in a folder of this
+    // name has the identity of `out`.
+    let documents = root
+        .0
+        .join("copy")
+        .join(root.0.file_name().unwrap())
+        .join("out");
+    fs::create_dir_all(&documents).unwrap();
+    let _fat = OnFat::new();
+    let (_, done) = run_with_a_rule(&root, &report_server(), &documents);
+    assert_eq!(done.path, documents.join("report.pdf"));
+}
+
+#[test]
+fn a_file_that_neither_folder_takes_is_published_by_the_next_start() {
+    let root = TempDir::new("rule-neither-folder");
+    let (out, documents) = (root.0.join("out"), root.0.join("documents"));
+    // Links that lead nowhere: they look like free names, and no file can be moved there.
+    let (gone, blockers) = (
+        root.0.join("gone"),
+        [&out, &documents].map(|folder| folder.join("report.pdf")),
+    );
+    fs::create_dir_all(&gone).unwrap();
+    for blocker in &blockers {
+        fs::create_dir_all(blocker.parent().unwrap()).unwrap();
+        junction(blocker, &gone);
+    }
+    fs::remove_dir(&gone).unwrap();
+    let drive = AnotherDrive::new();
+    let (mut job, done) = try_with_a_rule(&root, &report_server(), &documents);
+    drop(drive);
+    done.unwrap_err();
+
+    for blocker in &blockers {
+        fs::remove_dir(blocker).unwrap();
+    }
+    let app = paths(&root);
+    job.state = JobState::Paused;
+    let mut store = Store::open(&app.database).unwrap();
+    store.save_job(&job).unwrap();
+    drop(store);
+    let (shown, _) = after_a_start(&app, &job.id);
+    assert_eq!(shown.error, None);
+    assert_eq!(shown.state, JobState::Completed);
+    assert_eq!(shown.path, out.join("report.pdf"));
+    assert_eq!(names(&out), ["report.pdf"]);
+    assert_eq!(names(&documents), [""; 0]);
+    assert!(crate::recovery::begun_moves(&app).is_empty());
 }
 
 #[test]
@@ -546,21 +631,23 @@ fn hold_marker(to: &Path, id: &str) -> File {
 
 #[test]
 fn a_change_to_the_same_folder_deletes_nothing_wherever_it_stops() {
-    for tried in [true, false] {
+    for (tried, other_share) in [(true, false), (false, false), (true, true), (false, true)] {
         let root = TempDir::new("change-folder-same-crash");
         let link = root.0.join("link");
         fs::create_dir_all(root.0.join("out")).unwrap();
         junction(&link, &root.0.join("out"));
+        let _share = other_share.then(|| Share::new(&link));
+        let case = format!("tried {tried}, other share {other_share}");
         let to = link.join("file (1).bin");
         let (app, job, output) = begun_change(&root, &to);
         if tried {
             crate::recovery::relocate(&job, &to, &|| false).unwrap_err();
         }
         let (shown, _) = after_a_start(&app, &job.id);
-        assert_eq!(shown.path, output, "{tried}");
-        assert_eq!(fs::read(part_of(&shown)).unwrap(), b"part", "{tried}");
-        assert!(!crate::recovery::claim_path(&to).exists(), "{tried}");
-        assert!(crate::recovery::begun_moves(&app).is_empty(), "{tried}");
+        assert_eq!(shown.path, output, "{case}");
+        assert_eq!(fs::read(part_of(&shown)).unwrap(), b"part", "{case}");
+        assert!(!crate::recovery::claim_path(&to).exists(), "{case}");
+        assert!(crate::recovery::begun_moves(&app).is_empty(), "{case}");
     }
 }
 
@@ -614,6 +701,48 @@ fn a_copy_that_can_be_read_again_does_not_replace_what_was_downloaded_meanwhile(
     assert_eq!(fs::read(part_of(&shown)).unwrap(), b"part and more");
     assert_eq!(names(&root.0.join("moved")), [""; 0]);
     assert!(crate::recovery::begun_moves(&app).is_empty());
+}
+
+#[test]
+fn a_copy_on_a_drive_that_is_away_is_removed_when_the_drive_is_back() {
+    let root = TempDir::new("change-folder-drive-gone");
+    let app = paths(&root);
+    let (mut job, output) = job_with_a_work_folder(&root.0, "http://127.0.0.1:9/a".into());
+    crate::recovery::prepare_work(&job).unwrap();
+    let away = ('D'..='Z')
+        .map(|letter| PathBuf::from(format!(r"{letter}:\")))
+        .find(|drive| !drive.exists())
+        .expect("a letter without a drive");
+    crate::recovery::record_move(&app, &job, &away.join("file.bin"), false).unwrap();
+
+    // The file was published in the old folder.
+    fs::write(&output, b"file").unwrap();
+    crate::recovery::acknowledge(&app, &job).unwrap();
+    assert!(crate::recovery::begun_moves(&app).contains(&job.id));
+    job.state = JobState::Completed;
+    let mut store = Store::open(&app.database).unwrap();
+    store.save_job(&job).unwrap();
+    drop(store);
+    after_a_start(&app, &job.id);
+    assert!(crate::recovery::begun_moves(&app).contains(&job.id));
+
+    // The same record with a place that is there stands for the drive that is back.
+    let back = root.0.join("back");
+    let to = back.join("file.bin");
+    let copy = crate::recovery::work_dir(&to, &job.id);
+    fs::create_dir_all(&copy).unwrap();
+    fs::write(copy.join(".job"), format!("arriving {}", job.id)).unwrap();
+    fs::write(copy.join("file.bin"), b"fi").unwrap();
+    crate::recovery::record_move(&app, &job, &to, false).unwrap();
+    after_a_start(&app, &job.id);
+    assert_eq!(names(&back), [""; 0]);
+    assert!(crate::recovery::begun_moves(&app).is_empty());
+
+    // A job that is removed leaves no record, wherever the drive is.
+    crate::recovery::record_move(&app, &job, &away.join("file.bin"), false).unwrap();
+    crate::recovery::remove(&app, &job, false).unwrap();
+    assert!(crate::recovery::begun_moves(&app).is_empty());
+    assert_eq!(fs::read(&output).unwrap(), b"file");
 }
 
 #[test]

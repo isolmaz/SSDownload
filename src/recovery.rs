@@ -164,7 +164,7 @@ fn look_through(path: &Path) -> std::io::Result<Found> {
             lasting: described != 0 && flags & FILE_SUPPORTS_OPEN_BY_FILE_ID != 0,
         };
         #[cfg(test)]
-        let found = tests::as_on_fat(path, found);
+        let found = tests::as_on_fat(path, tests::as_in_a_share(path, found));
         Ok(found)
     }
 }
@@ -1321,7 +1321,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::model::{AddRequest, JobState};
     use std::{
-        cell::Cell,
+        cell::{Cell, RefCell},
         hash::{DefaultHasher, Hash, Hasher},
         time::{Duration, SystemTime},
     };
@@ -1331,9 +1331,9 @@ pub(crate) mod tests {
     }
 
     /// Makes this thread see every volume as FAT is while it lives.
-    struct OnFat;
+    pub(crate) struct OnFat;
     impl OnFat {
-        fn new() -> Self {
+        pub(crate) fn new() -> Self {
             ON_FAT.set(true);
             Self
         }
@@ -1363,6 +1363,32 @@ pub(crate) mod tests {
     }
     pub(crate) fn is_on_another_drive() -> bool {
         ON_ANOTHER_DRIVE.get()
+    }
+
+    thread_local! {
+        static SHARE: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+    }
+
+    /// Makes this thread see what is below a folder on a volume of its own while it lives, as a
+    /// server shows it that gives each of its shares another serial number.
+    pub(crate) struct Share;
+    impl Share {
+        pub(crate) fn new(folder: &Path) -> Self {
+            SHARE.set(Some(folder.to_owned()));
+            Self
+        }
+    }
+    impl Drop for Share {
+        fn drop(&mut self) {
+            SHARE.set(None);
+        }
+    }
+    pub(super) fn as_in_a_share(path: &Path, mut found: Found) -> Found {
+        let inside = |share: &PathBuf| path.starts_with(share);
+        if SHARE.with_borrow(|share| share.as_ref().is_some_and(inside)) {
+            found.identity[0] = !found.identity[0];
+        }
+        found
     }
 
     /// What `run_job` does with a result that an earlier run left.
