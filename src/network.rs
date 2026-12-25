@@ -1688,7 +1688,7 @@ fn proxy_accept_loop(listener: TcpListener, shared: Arc<ProxyShared>) {
                     match thread::Builder::new()
                         .name("media-network-tunnel".into())
                         .spawn(move || {
-                            proxy_client(stream, worker_shared.clone());
+                            proxy_client(stream, &worker_shared);
                             worker_shared.active_clients.fetch_sub(1, Ordering::AcqRel);
                         }) {
                         Ok(worker) => workers.push(worker),
@@ -1733,9 +1733,24 @@ impl std::fmt::Display for ProxyAuthRejected {
 
 impl std::error::Error for ProxyAuthRejected {}
 
-fn proxy_client(mut client: TcpStream, shared: Arc<ProxyShared>) {
-    let head = read_proxy_head(&mut client, &|| shared.is_stopping());
-    let parsed = match head.and_then(|head| parse_proxy_request(&shared, &head)) {
+/// Serves a client until its connection ends. A client keeps the connection for its next plain
+/// request, which can be for another server.
+fn proxy_client(mut client: TcpStream, shared: &Arc<ProxyShared>) {
+    let mut received = Some(Vec::with_capacity(2048));
+    while let Some(start) = received {
+        received = proxy_request(&mut client, start, shared);
+    }
+}
+
+/// Serves the request that begins with `received`, and returns the start of the one that the
+/// client sends after it on the same connection.
+fn proxy_request(
+    client: &mut TcpStream,
+    received: Vec<u8>,
+    shared: &Arc<ProxyShared>,
+) -> Option<Vec<u8>> {
+    let head = read_proxy_head(client, received, &|| shared.is_stopping());
+    let parsed = match head.and_then(|head| parse_proxy_request(shared, &head)) {
         Ok(request) => request,
         Err(error) => {
             let status = if error.is::<ProxyAuthRejected>() {
@@ -1751,7 +1766,7 @@ fn proxy_client(mut client: TcpStream, shared: Arc<ProxyShared>) {
                     "The local network proxy rejected the request",
                 ),
             );
-            return;
+            return None;
         }
     };
     if shared.is_stopping() {
@@ -1763,17 +1778,17 @@ fn proxy_client(mut client: TcpStream, shared: Arc<ProxyShared>) {
                 "The local network proxy was stopped",
             ),
         );
-        return;
+        return None;
     }
 
     // A fragment that just finished releases its slot, so a saturated request waits briefly
     // instead of pushing the downloader straight into its retry path; past the bound it still
     // receives a retryable proxy response and no live tunnel is released early.
     let deadline = Instant::now() + TUNNEL_WAIT;
-    let lease = match acquire_tunnel_slot(&shared, &parsed.host, Some(deadline)) {
+    let lease = match acquire_tunnel_slot(shared, &parsed.host, Some(deadline)) {
         Some(lease) => lease,
         // The child of a proxy that stops is gone.
-        None if shared.is_stopping() => return,
+        None if shared.is_stopping() => return None,
         None => {
             crate::logging::record(
                 crate::logging::Event::warn("proxy.reject")
@@ -1792,10 +1807,10 @@ fn proxy_client(mut client: TcpStream, shared: Arc<ProxyShared>) {
                     "Network connection capacity is full",
                 ),
             );
-            return;
+            return None;
         }
     };
-    let mut upstream = match connect_target(&parsed.host, parsed.port, &shared) {
+    let mut upstream = match connect_target(&parsed.host, parsed.port, shared) {
         Ok(stream) => stream,
         Err(_) => {
             let _ = write_proxy_error(
@@ -1806,11 +1821,11 @@ fn proxy_client(mut client: TcpStream, shared: Arc<ProxyShared>) {
                     "The remote network connection could not be opened",
                 ),
             );
-            return;
+            return None;
         }
     };
 
-    let registration = match TunnelRegistration::new(&shared, &client, &upstream) {
+    let registration = match TunnelRegistration::new(shared, client, &upstream) {
         Ok(registration) => registration,
         Err(_) => {
             let _ = write_proxy_error(
@@ -1821,15 +1836,15 @@ fn proxy_client(mut client: TcpStream, shared: Arc<ProxyShared>) {
                     "The local network proxy could not open the tunnel",
                 ),
             );
-            return;
+            return None;
         }
     };
-    if parsed.connect {
+    if parsed.body.is_none() {
         if client
             .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
             .is_err()
         {
-            return;
+            return None;
         }
     } else if upstream.write_all(&parsed.forward_head).is_err() {
         let _ = write_proxy_error(
@@ -1840,19 +1855,24 @@ fn proxy_client(mut client: TcpStream, shared: Arc<ProxyShared>) {
                 "The remote network request could not be sent",
             ),
         );
-        return;
+        return None;
     }
     if !parsed.trailing.is_empty() && upstream.write_all(&parsed.trailing).is_err() {
-        return;
+        return None;
     }
-    relay(client, upstream, lease, &shared, &parsed.host);
+    let body = parsed
+        .body
+        .map(|length| length - parsed.trailing.len() as u64);
+    let next = relay(client, upstream, lease, shared, &parsed.host, body);
     drop(registration);
+    next
 }
 
 struct ProxyRequest {
     host: String,
     port: u16,
-    connect: bool,
+    /// The length of the body of a plain request; `None` for a tunnel, which has no end.
+    body: Option<u64>,
     forward_head: Vec<u8>,
     trailing: Vec<u8>,
 }
@@ -1862,11 +1882,21 @@ struct ProxyFrame {
     trailing: Vec<u8>,
 }
 
-fn read_proxy_head(client: &mut TcpStream, stop: &dyn Fn() -> bool) -> Result<ProxyFrame> {
+fn read_proxy_head(
+    client: &mut TcpStream,
+    mut buffer: Vec<u8>,
+    stop: &dyn Fn() -> bool,
+) -> Result<ProxyFrame> {
     let deadline = Instant::now() + PROXY_HEAD_TIMEOUT;
-    let mut buffer = Vec::with_capacity(2048);
     let mut chunk = [0u8; 4096];
     loop {
+        if let Some(end) = buffer.windows(4).position(|window| window == b"\r\n\r\n") {
+            let trailing = buffer.split_off(end + 4);
+            return Ok(ProxyFrame {
+                head: buffer,
+                trailing,
+            });
+        }
         let read = wait_readable(client, deadline, stop)
             .and_then(|()| client.read(&mut chunk))
             .context(crate::i18n::ui(
@@ -1892,13 +1922,6 @@ fn read_proxy_head(client: &mut TcpStream, stop: &dyn Fn() -> bool) -> Result<Pr
             );
         }
         buffer.extend_from_slice(&chunk[..read]);
-        if let Some(end) = buffer.windows(4).position(|window| window == b"\r\n\r\n") {
-            let trailing = buffer.split_off(end + 4);
-            return Ok(ProxyFrame {
-                head: buffer,
-                trailing,
-            });
-        }
     }
 }
 
@@ -2009,7 +2032,7 @@ fn parse_proxy_request(shared: &ProxyShared, frame: &ProxyFrame) -> Result<Proxy
         return Ok(ProxyRequest {
             host,
             port,
-            connect: true,
+            body: None,
             forward_head: Vec::new(),
             trailing: frame.trailing.clone(),
         });
@@ -2059,6 +2082,12 @@ fn parse_proxy_request(shared: &ProxyShared, frame: &ProxyFrame) -> Result<Proxy
     } else {
         authority
     };
+    let body = plain_body_length(&retained)
+        .filter(|length| frame.trailing.len() as u64 <= *length)
+        .context(crate::i18n::ui(
+            "Yerel ağ aracısı başlığı geçersiz",
+            "The local network proxy header is invalid",
+        ))?;
     let mut forward_head =
         format!("{method} {path} {version}\r\nHost: {authority}\r\n").into_bytes();
     for (name, value) in retained {
@@ -2074,10 +2103,31 @@ fn parse_proxy_request(shared: &ProxyShared, frame: &ProxyFrame) -> Result<Proxy
     Ok(ProxyRequest {
         host,
         port,
-        connect: false,
+        body: Some(body),
         forward_head,
         trailing: frame.trailing.clone(),
     })
+}
+
+/// The length of the body of a request with these headers. `None` when they do not state it in
+/// one plain way: only a known end keeps the next request of the connection from the server of
+/// this one.
+fn plain_body_length(headers: &[(&str, &str)]) -> Option<u64> {
+    let of = |wanted: &str| {
+        headers
+            .iter()
+            .filter(|(name, _)| name.eq_ignore_ascii_case(wanted))
+            .map(|(_, value)| *value)
+            .collect::<Vec<_>>()
+    };
+    if !of("transfer-encoding").is_empty() {
+        return None;
+    }
+    match of("content-length")[..] {
+        [] => Some(0),
+        [length] if length.bytes().all(|byte| byte.is_ascii_digit()) => length.parse().ok(),
+        _ => None,
+    }
 }
 
 fn is_http_token(value: &str) -> bool {
@@ -2279,13 +2329,18 @@ impl ProxyShared {
     }
 }
 
+/// Passes bytes between the client and the server until one of them ends the connection. `body` is
+/// what is left of the body of a plain request: nothing after it goes to the server, and the
+/// start of the client's next request is returned. A tunnel has no `body` and passes on all that
+/// comes.
 fn relay(
-    mut client: TcpStream,
+    client: &mut TcpStream,
     mut upstream: TcpStream,
     lease: ConnectionLease,
     shared: &ProxyShared,
     host: &str,
-) {
+    mut body: Option<u64>,
+) -> Option<Vec<u8>> {
     // The child owns application-level retries, but each relay is also bounded
     // so a silent tunnel cannot consume a worker forever. Readiness is polled in
     // short steps because a blocked Winsock recv is not woken by a shutdown
@@ -2297,7 +2352,7 @@ fn relay(
     // tunnel still hands over what it holds, and takes a slot again before it passes on more
     // bytes from either side; a closed end needs none.
     if client.set_nonblocking(true).is_err() {
-        return;
+        return None;
     }
     let mut answer = vec![0u8; RELAY_BUFFER];
     let mut pending = 0..0;
@@ -2316,7 +2371,7 @@ fn relay(
             | (if pending.is_empty() { 0 } else { POLLOUT });
         let mut polls = [
             (&upstream, if pending.is_empty() { POLLRDNORM } else { 0 }),
-            (&client, client_events),
+            (&*client, client_events),
         ]
         .map(|(stream, events)| WSAPOLLFD {
             fd: stream.as_raw_socket() as _,
@@ -2326,7 +2381,7 @@ fn relay(
         let watched = if client_events == 0 { 1 } else { 2 };
         let ready = unsafe { WSAPoll(polls.as_mut_ptr(), watched, RELAY_POLL.as_millis() as i32) };
         if ready < 0 {
-            return;
+            return None;
         }
         if ready == 0 {
             continue;
@@ -2344,14 +2399,12 @@ fn relay(
                     }
                     // The server's end closes the tunnel: nothing it sends can follow.
                     let read = match read {
-                        Ok(0) | Err(_) => return,
+                        Ok(0) | Err(_) => return None,
                         Ok(read) => read,
                     };
                     if lease.is_none() {
                         lease = acquire_tunnel_slot(shared, host, None);
-                        if lease.is_none() {
-                            return;
-                        }
+                        lease.as_ref()?;
                     }
                     pending = 0..read;
                     upstream_spoke_last = true;
@@ -2368,27 +2421,39 @@ fn relay(
         }
         if !pending.is_empty() {
             match client.write(&answer[pending.clone()]) {
-                Ok(0) => return,
+                Ok(0) => return None,
                 Ok(written) => {
                     pending.start += written;
                     last_traffic = Instant::now();
                     moved = true;
                 }
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
-                Err(_) => return,
+                Err(_) => return None,
             }
         }
         if client_open && polls[1].revents & (POLLRDNORM | POLLHUP | POLLERR) != 0 {
-            let forwarded = match client.read(&mut request) {
+            // A read ends where the body does, so what follows the body is read on its own.
+            let most = match body {
+                Some(left @ 1..) => left.min(RELAY_BUFFER as u64) as usize,
+                _ => RELAY_BUFFER,
+            };
+            let forwarded = match client.read(&mut request[..most]) {
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => Some(false),
                 Ok(0) | Err(_) => None,
+                Ok(read) if body == Some(0) => {
+                    // The next request comes when the client has the whole answer. One that comes
+                    // sooner ends the connection.
+                    let answered =
+                        upstream_spoke_last && pending.is_empty() && polls[0].revents == 0;
+                    let blocking = client.set_nonblocking(false).is_ok();
+                    return (answered && blocking).then(|| request[..read].to_vec());
+                }
                 Ok(read) => {
                     if lease.is_none() {
                         lease = acquire_tunnel_slot(shared, host, None);
-                        if lease.is_none() {
-                            return;
-                        }
+                        lease.as_ref()?;
                     }
+                    body = body.map(|left| left - read as u64);
                     upstream.write_all(&request[..read]).ok().map(|()| true)
                 }
             };
@@ -2415,6 +2480,7 @@ fn relay(
             thread::sleep(pause);
         }
     }
+    None
 }
 
 /// Waits for a slot for a tunnel until `deadline`, or for an open tunnel that moves bytes again
@@ -2439,7 +2505,7 @@ fn acquire_tunnel_slot(
     None
 }
 
-fn write_proxy_error(mut client: TcpStream, status: u16, message: &str) -> io::Result<()> {
+fn write_proxy_error(mut client: impl Write, status: u16, message: &str) -> io::Result<()> {
     // Status lines are protocol tokens, not user-facing diagnostics. Keeping
     // this ASCII avoids a client treating a localized reason phrase as an
     // empty/malformed proxy reply and hiding the actionable response body.
@@ -2491,7 +2557,10 @@ fn capability_matches(shared: &ProxyShared, value: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{ExternalProxy, NetworkGovernor, GLOBAL_CONNECTION_BUDGET, REFUSAL_WAITS_FOR};
-    use crate::model::TransferControl;
+    use crate::{
+        model::TransferControl,
+        test_http::{Config, Server},
+    };
     use base64::{engine::general_purpose::STANDARD, Engine as _};
     use std::{
         io::{ErrorKind, Read, Write},
@@ -2563,29 +2632,34 @@ mod tests {
         );
     }
 
-    /// Asks the proxy for a CONNECT tunnel to `target`.
-    fn request_tunnel(proxy: &ExternalProxy, target: &str) -> TcpStream {
+    /// A connection to the proxy and the `Proxy-Authorization` header its requests need.
+    fn connect_to(proxy: &ExternalProxy) -> (TcpStream, String) {
         let (credentials, address) = proxy
             .proxy_url()
             .strip_prefix("http://")
             .and_then(|rest| rest.rsplit_once('@'))
             .expect("proxy url");
-        let mut stream = TcpStream::connect(address).unwrap();
+        let stream = TcpStream::connect(address).unwrap();
         stream
             .set_read_timeout(Some(Duration::from_secs(15)))
             .unwrap();
+        let credentials = STANDARD.encode(credentials);
+        (stream, format!("Proxy-Authorization: Basic {credentials}"))
+    }
+
+    /// Asks the proxy for a CONNECT tunnel to `target`.
+    fn request_tunnel(proxy: &ExternalProxy, target: &str) -> TcpStream {
+        let (mut stream, authorization) = connect_to(proxy);
         write!(
             stream,
-            "CONNECT {target} HTTP/1.1\r\nHost: {target}\r\nProxy-Authorization: Basic {}\r\n\r\n",
-            STANDARD.encode(credentials)
+            "CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n{authorization}\r\n\r\n"
         )
         .unwrap();
         stream
     }
 
-    /// Opens a CONNECT tunnel through the proxy and returns the stream with the status line.
-    fn open_tunnel(proxy: &ExternalProxy, target: &str) -> (TcpStream, String) {
-        let mut stream = request_tunnel(proxy, target);
+    /// Reads up to the end of the next message head.
+    fn read_head(stream: &mut TcpStream) -> String {
         let mut head = Vec::new();
         let mut byte = [0u8; 1];
         while !head.ends_with(b"\r\n\r\n") {
@@ -2594,11 +2668,134 @@ mod tests {
             }
             head.push(byte[0]);
         }
-        let status = String::from_utf8_lossy(&head)
+        String::from_utf8_lossy(&head).into_owned()
+    }
+
+    /// Asks for `url` with a plain request through the proxy, on a connection that may have
+    /// carried others, and returns the length of the body it is answered with.
+    fn get_through(stream: &mut TcpStream, authorization: &str, url: &str, cookie: &str) -> usize {
+        write!(
+            stream,
+            "GET {url} HTTP/1.1\r\nHost: any\r\nCookie: {cookie}\r\n{authorization}\r\n\r\n"
+        )
+        .unwrap();
+        let head = read_head(stream);
+        assert!(head.starts_with("HTTP/1.1 200 "), "{url}: {head:?}");
+        let length = head
             .lines()
-            .next()
-            .unwrap_or_default()
-            .to_owned();
+            .find_map(|line| line.strip_prefix("Content-Length: "))
+            .and_then(|length| length.parse().ok())
+            .expect("a length");
+        stream.read_exact(&mut vec![0; length]).unwrap();
+        length
+    }
+
+    /// A server that keeps its connections open although it is asked to close them.
+    fn keeping_server(size: u64) -> Server {
+        Server::start(Config {
+            size,
+            ignores_close: true,
+            logged_headers: vec!["cookie".into(), "proxy-authorization".into()],
+            ..Config::default()
+        })
+    }
+
+    #[test]
+    fn each_plain_request_on_a_kept_connection_goes_to_its_own_server() {
+        let first = keeping_server(10);
+        let second = keeping_server(20);
+        let other_host = second.url("/second").replace("127.0.0.1", "localhost");
+        let proxy =
+            ExternalProxy::spawn(NetworkGovernor::new(2), TransferControl::default()).unwrap();
+        let (mut stream, authorization) = connect_to(&proxy);
+        let mut get = |url: &str, cookie| get_through(&mut stream, &authorization, url, cookie);
+        assert_eq!(get(&first.url("/first"), "session=first"), 10);
+        assert_eq!(get(&other_host, "session=second"), 20);
+        assert_eq!(get(&first.url("/again"), "session=first"), 10);
+
+        let asked = |server: &Server| {
+            server
+                .log()
+                .iter()
+                .map(|entry| {
+                    assert_eq!(entry.header("proxy-authorization"), None);
+                    let cookie = entry.header("cookie").unwrap_or_default().to_owned();
+                    (entry.path.clone(), cookie)
+                })
+                .collect::<Vec<_>>()
+        };
+        let entry = |path: &str, cookie: &str| (path.to_owned(), cookie.to_owned());
+        assert_eq!(
+            asked(&first),
+            [
+                entry("/first", "session=first"),
+                entry("/again", "session=first")
+            ]
+        );
+        assert_eq!(asked(&second), [entry("/second", "session=second")]);
+    }
+
+    #[test]
+    fn a_plain_request_with_a_body_reaches_its_server_whole_and_nothing_follows_it() {
+        // The server asks for the body, answers, and then listens for more until it is closed.
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let target = format!("http://{}/upload", listener.local_addr().unwrap());
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let head = read_head(&mut stream);
+            stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n").unwrap();
+            let mut body = [0u8; 5];
+            stream.read_exact(&mut body).unwrap();
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+                .unwrap();
+            let mut rest = Vec::new();
+            let _ = stream.read_to_end(&mut rest);
+            (head, body, rest)
+        });
+        let next = keeping_server(20);
+        let proxy =
+            ExternalProxy::spawn(NetworkGovernor::new(2), TransferControl::default()).unwrap();
+        let (mut stream, authorization) = connect_to(&proxy);
+        write!(
+            stream,
+            "POST {target} HTTP/1.1\r\nHost: any\r\n{authorization}\r\nContent-Length: 5\r\nExpect: 100-continue\r\n\r\n"
+        )
+        .unwrap();
+        assert!(read_head(&mut stream).starts_with("HTTP/1.1 100 "));
+        stream.write_all(b"hello").unwrap();
+        assert!(read_head(&mut stream).starts_with("HTTP/1.1 200 "));
+
+        let length = get_through(&mut stream, &authorization, &next.url("/next"), "a=b");
+        assert_eq!(length, 20);
+        let (head, body, rest) = server.join().unwrap();
+        assert!(head.starts_with("POST /upload HTTP/1.1\r\n"), "{head}");
+        assert_eq!(&body, b"hello");
+        assert_eq!(String::from_utf8_lossy(&rest), "");
+    }
+
+    #[test]
+    fn a_plain_request_whose_body_has_no_stated_length_is_refused() {
+        let server = keeping_server(10);
+        let proxy =
+            ExternalProxy::spawn(NetworkGovernor::new(2), TransferControl::default()).unwrap();
+        let (mut stream, authorization) = connect_to(&proxy);
+        write!(
+            stream,
+            "POST {} HTTP/1.1\r\nHost: any\r\n{authorization}\r\nTransfer-Encoding: chunked\r\n\r\n",
+            server.url("/upload")
+        )
+        .unwrap();
+        let head = read_head(&mut stream);
+        assert!(head.starts_with("HTTP/1.1 400 "), "{head:?}");
+        assert!(server.log().is_empty(), "{:?}", server.log());
+    }
+
+    /// Opens a CONNECT tunnel through the proxy and returns the stream with the status line.
+    fn open_tunnel(proxy: &ExternalProxy, target: &str) -> (TcpStream, String) {
+        let mut stream = request_tunnel(proxy, target);
+        let head = read_head(&mut stream);
+        let status = head.lines().next().unwrap_or_default().to_owned();
         (stream, status)
     }
 

@@ -2,7 +2,7 @@
 //! saves, exits, source refreshes and left-over files.
 
 use super::*;
-use crate::test_http::{Config, Scripted, Server, TempDir};
+use crate::test_http::{Config, RetryAfter, Scripted, Server, TempDir};
 use std::time::SystemTime;
 
 /// Several scheduler passes (one every 150 ms).
@@ -227,6 +227,49 @@ fn downloads_stopped_by_a_failed_save_say_why_and_run_again_once_the_queue_can_b
         "{}",
         stopped.phase
     );
+}
+
+#[test]
+fn a_job_that_cannot_be_saved_when_it_starts_waits_and_starts_once_the_queue_can_be_saved() {
+    // The first attempt is told to come back, and the queue breaks before the second one starts.
+    let server = Server::start(Config {
+        size: 4096,
+        scripted: vec![Scripted {
+            status: 503,
+            retry_after: Some(RetryAfter::Seconds(3)),
+        }],
+        ..Config::default()
+    });
+    let root = TempDir::new("save-start");
+    let engine = open(&root);
+    // Only a job that was started by hand runs outside the daily window.
+    close_the_daily_window(&engine);
+    let id = engine
+        .add(file_request(
+            server.url("/payload.bin"),
+            &root.0.join("out"),
+        ))
+        .unwrap()
+        .remove(0);
+    engine.start_now(&id).unwrap();
+    wait_until("the first attempt to end", || {
+        let job = job_of(&engine, &id);
+        job.attempts == 1 && job.state == JobState::Queued
+    });
+
+    let broken = BrokenQueue::new(&root);
+    wait_until("the failed save", || BrokenQueue::is_reported(&engine));
+    let waiting = job_of(&engine, &id);
+    assert_eq!(server.log().len(), 1, "the job started before it was saved");
+    broken.restore();
+    assert_eq!(waiting.state, JobState::Queued, "{:?}", waiting.error);
+    assert!(
+        waiting.phase.contains(BrokenQueue::ERROR),
+        "{}",
+        waiting.phase
+    );
+    wait_for_state(&engine, &id, JobState::Completed);
+    engine.shutdown();
 }
 
 #[test]
@@ -523,6 +566,66 @@ fn clearing_a_completed_job_removes_the_files_an_earlier_clean_up_left() {
     assert!(!claim.exists());
     assert!(!work.exists());
     assert_eq!(fs::read(&job.path).unwrap(), vec![1; 4096]);
+}
+
+#[test]
+fn clearing_a_completed_job_leaves_the_name_that_another_job_has_reserved_since() {
+    // The answer names the first file, which frees the name its address gave it; the second job
+    // has the same address and reserves that name.
+    let named = Server::start(Config {
+        size: 4096,
+        content_disposition: Some("attachment; filename=\"named.bin\"".into()),
+        ..Config::default()
+    });
+    let held = FileServer::start(vec![("/get.php".into(), vec![2; 4096], true)]);
+    let root = TempDir::new("clear-reserved");
+    let engine = open(&root);
+    let first = engine
+        .add(file_request(named.url("/get.php"), &root.0.join("out")))
+        .unwrap()
+        .remove(0);
+    wait_for_state(&engine, &first, JobState::Completed);
+    let published = job_of(&engine, &first).path;
+    assert_eq!(published.file_name().unwrap(), "named.bin");
+    let second = add(&engine, &held, "/get.php", &root);
+    wait_for_hits(&held, "/get.php", 1);
+    let reserved = crate::recovery::claim_path(&job_of(&engine, &second).path);
+    assert_eq!(
+        reserved,
+        crate::recovery::claim_path(&root.0.join("out").join("get.php"))
+    );
+
+    engine.clear_completed().unwrap();
+    wait_until("the completed job to go", || {
+        engine.snapshot().jobs.iter().all(|job| job.id != first)
+    });
+    assert_eq!(engine.snapshot().warning, None);
+    assert_eq!(fs::read_to_string(&reserved).unwrap(), second);
+    assert!(published.exists());
+
+    held.release();
+    wait_for_state(&engine, &second, JobState::Completed);
+    engine.shutdown();
+}
+
+#[test]
+fn the_space_an_unfinished_file_has_already_is_not_reserved_for_its_download_again() {
+    // A volume without sparse files gives the unfinished file all of its size when it is created.
+    let root = TempDir::new("space-allocated");
+    let size = 8 * 1024 * 1024;
+    let (mut job, _) = job_with_a_work_folder(&root.0, "https://example.test/file.bin".into());
+    job.total = Some(size);
+    job.downloaded = 1_000;
+    let beside = root.0.join("out").join("other.bin");
+    let reserved = |job: &Job| reserved_by_running_jobs(std::iter::once(job), &beside);
+    assert_eq!(reserved(&job), size - 1_000);
+
+    let unfinished = crate::recovery::prepare_work(&job).unwrap();
+    fs::File::create(append_path_suffix(&unfinished, ".ssdownload.part"))
+        .unwrap()
+        .set_len(size)
+        .unwrap();
+    assert_eq!(reserved(&job), 0);
 }
 
 /// The mark Windows puts on a file from the internet, if the file has one.
