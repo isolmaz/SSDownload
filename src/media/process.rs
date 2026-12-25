@@ -95,6 +95,64 @@ fn spawn_owned(command: &mut Command, executable: &Path) -> Result<(Child, Proce
     }
 }
 
+/// The formats a downloaded file may have for FFmpeg and ffprobe. They hold what they play, while a
+/// DASH manifest, an HLS playlist or a concat list only names other files. FFmpeg would open those,
+/// a share of any computer included.
+pub(super) const MEDIA_FORMATS: &str =
+    "mov,matroska,mpegts,mp3,aac,ogg,flac,wav,w64,flv,avi,asf,mpeg,\
+    mpegvideo,m4v,h261,h263,h264,hevc,vvc,av1,obu,ivf,vc1,mjpeg,dv,mxf,gxf,nut,rm,wtv,pva,dhav,\
+    ac3,ac4,eac3,truehd,mlp,dts,dtshd,spdif,aiff,caf,au,amr,amrnb,amrwb,ape,tta,tak,wv,mpc,mpc8,\
+    shn,dsf,iff,loas,oma,voc,qcp,xwma,sbc,webvtt,srt,ass,sami,microdvd,subviewer,lrc,image2,\
+    jpeg_pipe,png_pipe,webp_pipe,webp_anim,gif,gif_pipe,apng,bmp_pipe,tiff_pipe,jpegxl_pipe,\
+    jpegxl_anim";
+
+/// The options that hold yt-dlp's own FFmpeg to `MEDIA_FORMATS` where it reads a downloaded file
+/// first.
+pub(super) fn tool_format_options() -> impl Iterator<Item = String> {
+    let readers = ["Merger", "VideoRemuxer", "FixupM4a"];
+    let option = |reader| format!("{reader}+ffmpeg_i:-format_whitelist {MEDIA_FORMATS}");
+    let options = readers.into_iter().map(option);
+    options.flat_map(|option| ["--postprocessor-args".into(), option])
+}
+
+/// `args` with the formats every input may have where `executable` is FFmpeg or ffprobe. A format
+/// that the app itself names for an input with `-f` is one of them, and an input that has a list of
+/// its own keeps it.
+fn with_allowed_formats(executable: &Path, args: &[String]) -> Vec<String> {
+    let allowed = |named: Option<&String>| {
+        let formats = named.map_or(MEDIA_FORMATS.to_owned(), |named| {
+            format!("{named},{MEDIA_FORMATS}")
+        });
+        ["-format_whitelist".to_owned(), formats]
+    };
+    let mut guarded = Vec::with_capacity(args.len() + 4);
+    match executable.file_stem().and_then(std::ffi::OsStr::to_str) {
+        Some("ffprobe") => guarded.extend(allowed(None)),
+        Some("ffmpeg") => {
+            let (mut named, mut limited) = (None, false);
+            for (index, arg) in args.iter().enumerate() {
+                match arg.as_str() {
+                    // The options belong to the input behind them.
+                    "-i" => {
+                        let named = named.take();
+                        if !std::mem::take(&mut limited) {
+                            guarded.extend(allowed(named));
+                        }
+                    }
+                    "-f" => named = args.get(index + 1),
+                    "-format_whitelist" => limited = true,
+                    _ => {}
+                }
+                guarded.push(arg.clone());
+            }
+            return guarded;
+        }
+        _ => {}
+    }
+    guarded.extend_from_slice(args);
+    guarded
+}
+
 pub(super) fn run_capture_with_proxy(
     executable: &Path,
     args: &[String],
@@ -109,7 +167,7 @@ pub(super) fn run_capture_with_proxy(
         proxy.apply_environment(&mut command);
     }
     command
-        .args(args)
+        .args(with_allowed_formats(executable, args))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

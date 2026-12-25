@@ -4087,6 +4087,76 @@ fn every_ffmpeg_input_carries_its_own_protocol_whitelist() {
     assert_each_input_is_guarded(&tagged, "file,pipe", 3);
 }
 
+/// The one place that starts FFmpeg and ffprobe tells them which formats an input may have.
+#[test]
+fn every_start_of_ffmpeg_and_ffprobe_limits_the_formats_of_every_input() {
+    let folder = crate::test_http::TempDir::new("tool-formats");
+    let started = |tool: &str, args: &[&str]| {
+        let tool = folder.0.join(tool);
+        fs::write(&tool, "@echo %*\r\n").unwrap();
+        let args = args.iter().map(|arg| arg.to_string()).collect::<Vec<_>>();
+        let control = TransferControl::default();
+        let result = run_capture(&tool, &args, b"", Duration::from_secs(30), &control).unwrap();
+        // Windows quotes what holds a comma for a script.
+        let said = String::from_utf8(result.stdout).unwrap();
+        said.trim().replace('"', "")
+    };
+    let limit = format!("-format_whitelist {MEDIA_FORMATS}");
+
+    assert_eq!(
+        started("ffprobe.cmd", &["-show_streams", "file"]),
+        format!("{limit} -show_streams file")
+    );
+    let args = [
+        &["-y", "-i", "a", "-f", "concat", "-safe", "0", "-i", "list"][..],
+        &["-format_whitelist", "jpeg_pipe", "-i", "cover"],
+        &["-i", "b", "-f", "mp4", "out"],
+    ];
+    assert_eq!(
+        started("ffmpeg.cmd", &args.concat()),
+        format!(
+            "-y {limit} -i a -f concat -safe 0 -format_whitelist concat,{MEDIA_FORMATS} -i list \
+             -format_whitelist jpeg_pipe -i cover {limit} -i b -f mp4 out"
+        )
+    );
+    assert_eq!(started("yt-dlp.cmd", &["-i", "a"]), "-i a");
+}
+
+/// yt-dlp starts FFmpeg on the files it has downloaded, too.
+#[test]
+fn the_tool_is_told_which_formats_its_own_ffmpeg_may_read() {
+    let run = "echo %* > \"%~dp0args.txt\"\r\n>&2 echo ERROR: ended\r\nexit /b 1\r\n";
+    let scripted = ScriptedTools::new(&[analysis_answer(), run.into()]);
+    let request = AddRequest {
+        url: FRAME.into(),
+        kind: DownloadKind::Video,
+        ..AddRequest::default()
+    };
+    let output = scripted.root.join("film");
+    let job = (scripted, request, output);
+    assert!(start_scripted(&job).is_err(), "the scripted download fails");
+    let args = fs::read_to_string(job.0.root.join("args.txt")).unwrap();
+    for reader in ["Merger", "VideoRemuxer"] {
+        let option = format!("{reader}+ffmpeg_i:-format_whitelist {MEDIA_FORMATS}");
+        assert!(args.contains(&option), "{args}");
+    }
+}
+
+/// This computer does not let ffprobe list the packets, which says nothing of missing segments.
+#[test]
+fn a_search_for_missing_segments_that_could_not_be_made_is_no_result() {
+    let scripted = ScriptedTools::new(&[]);
+    let file = scripted.root.join("media.mp4");
+    fs::write(&file, "a download").unwrap();
+    let searched = |said: &str| {
+        let answer = format!("@>&2 echo {said}\r\n@exit /b 1\r\n");
+        fs::write(scripted.root.join("ffprobe.cmd"), answer).unwrap();
+        verify_segments_present(&file, None, &scripted.tools, &TransferControl::default())
+    };
+    assert!(searched("media.mp4: Cannot allocate memory").is_err());
+    assert!(searched("Invalid data found when processing input").is_ok());
+}
+
 #[test]
 fn the_processing_state_comes_from_the_tool_stage_not_the_phase_text() {
     let mut seen = Vec::new();

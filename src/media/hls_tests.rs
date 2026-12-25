@@ -2972,10 +2972,18 @@ fn converted(fixture: &Fixture, input: &[u8], args: &[&str]) -> Vec<u8> {
 
 /// Lets a job whose stream has ended publish the recorded `files`.
 fn publish_recorded(fixture: &Fixture, files: &[(&str, &[u8])]) -> TransferResult {
+    publish_recorded_in(fixture, Some("mp4"), files)
+}
+
+fn publish_recorded_in(
+    fixture: &Fixture,
+    container: Option<&str>,
+    files: &[(&str, &[u8])],
+) -> TransferResult {
     let request = AddRequest {
         url: fixture.master.clone(),
         kind: DownloadKind::Video,
-        container: Some("mp4".into()),
+        container: container.map(str::to_owned),
         expected_audio: Some(true),
         ..AddRequest::default()
     };
@@ -3137,6 +3145,127 @@ fn a_recording_is_as_long_as_its_longest_stream() {
     let video = fixture.stream_seconds(&result.path, "video");
     let audio = fixture.stream_seconds(&result.path, "audio");
     assert!(video >= 76.0 && audio >= 76.0, "{video} s and {audio} s");
+}
+
+/// The sound broke off within its first second.
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn the_first_moments_of_a_stream_that_stopped_early_stay_in_the_recording() {
+    let fixture = muxed_fixture();
+    let whole = ["-c", "copy", "-bsf:a", "aac_adtstoasc", "-f", "mp4"];
+    let whole = converted(&fixture, &recorded_segments(&fixture, 0..5), &whole);
+    let fragmented = |stream, seconds| {
+        let args = [
+            &["-map", stream, "-t", seconds, "-c", "copy"][..],
+            &["-frag_duration", "100000", "-movflags"],
+            &["+empty_moov+frag_keyframe", "-f", "mp4"],
+        ];
+        converted(&fixture, &whole, &args.concat())
+    };
+
+    let result = publish_recorded(
+        &fixture,
+        &[
+            (
+                "recording-001-now-media.f1.mp4.part",
+                &fragmented("0:v", "20"),
+            ),
+            (
+                "recording-001-now-media.f2.m4a.part",
+                &fragmented("0:a", "0.8"),
+            ),
+        ],
+    );
+
+    let audio = fixture.stream_seconds(&result.path, "audio");
+    assert!((0.2..1.0).contains(&audio), "{audio} s");
+}
+
+/// MP4 takes no VP8, and the user has not asked for a container.
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn runs_in_a_codec_that_mp4_cannot_hold_become_one_file_all_the_same() {
+    let fixture = muxed_fixture();
+    let args = [
+        "-an",
+        "-c:v",
+        "libvpx",
+        "-deadline",
+        "realtime",
+        "-f",
+        "webm",
+    ];
+    let run = converted(&fixture, &recorded_segments(&fixture, 0..2), &args);
+
+    let result = publish_recorded_in(
+        &fixture,
+        None,
+        &[
+            ("recording-001-now-media.webm.part", &run),
+            ("recording-002-now-media.webm.part", &run),
+        ],
+    );
+
+    assert_eq!(result.path.extension().unwrap(), "mkv");
+    let bytes = path_bytes(&result.path).unwrap();
+    assert!(bytes > run.len() as u64 * 3 / 2, "{bytes} of {}", run.len());
+}
+
+/// What a source delivers as media can be a text that names a file elsewhere, on a share of any
+/// computer. Here it names the file beside it.
+#[test]
+#[ignore = "needs the installed media tools; run explicitly"]
+fn the_media_tools_open_no_file_that_a_download_only_names() {
+    let fixture = muxed_fixture();
+    let control = TransferControl::default();
+    let tools = tools::verified_toolchain(&fixture.paths, &control).unwrap();
+    let run = |tool: &Path, args: &[&str]| {
+        let args = args.iter().map(|arg| arg.to_string()).collect::<Vec<_>>();
+        run_capture(tool, &args, b"", Duration::from_secs(60), &control).unwrap()
+    };
+    let named = fixture.folder.join("named.ts");
+    fs::write(&named, recorded_segments(&fixture, 0..1)).unwrap();
+    let manifest = r#"<?xml version="1.0"?>
+        <MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT4S"
+            profiles="urn:mpeg:dash:profile:isoff-main:2011"><Period><AdaptationSet
+            mimeType="video/mp4"><Representation id="1" bandwidth="1000"><BaseURL>named.ts</BaseURL>
+            <SegmentList duration="4"><SegmentURL media="named.ts"/></SegmentList>
+        </Representation></AdaptationSet></Period></MPD>"#;
+    for (text, name) in [
+        (manifest, "media.mp4.part"),
+        ("ffconcat version 1.0\nfile named.ts\n", "media.ts.part"),
+    ] {
+        let file = fixture.folder.join(name);
+        fs::write(&file, text).unwrap();
+        let file = file.to_str().unwrap();
+        let copy = fixture.folder.join("copy.mkv");
+        let probed = run(&tools.ffprobe, &["-v", "error", "-show_streams", file]);
+        assert!(
+            probed.stdout.is_empty() && !probed.status.success(),
+            "{name}"
+        );
+        let args = [
+            "-y",
+            "-v",
+            "error",
+            "-i",
+            file,
+            "-c",
+            "copy",
+            copy.to_str().unwrap(),
+        ];
+        assert!(!run(&tools.ffmpeg, &args).status.success(), "{name}");
+    }
+
+    // Every format on the list has the name the tools give it.
+    let known = run(&tools.ffmpeg, &["-hide_banner", "-demuxers"]).stdout;
+    let known = String::from_utf8(known).unwrap();
+    let known = known.split_whitespace().flat_map(|name| name.split(','));
+    let known = known.collect::<HashSet<_>>();
+    let unknown = MEDIA_FORMATS
+        .split(',')
+        .filter(|name| !known.contains(name));
+    assert_eq!(unknown.collect::<Vec<_>>(), [""; 0]);
 }
 
 /// Version 1.12.1 was stopped in a recording, and the stream has ended since then.

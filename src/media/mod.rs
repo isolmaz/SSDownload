@@ -895,6 +895,7 @@ fn attempt(
         base_args.push("--abort-on-unavailable-fragments".into());
     }
     base_args.extend(marker_args());
+    base_args.extend(tool_format_options());
     base_args.extend([
         "--format".into(),
         selector,
