@@ -26,7 +26,9 @@ use windows_sys::Win32::{
 struct Stamp {
     size: u64,
     written: u64,
-    /// `written` as local time by the time zone and daylight saving of the moment it was read.
+    /// `written` as local time by the time zone and daylight saving of the moment it was read; 0
+    /// in a journal that has none.
+    #[serde(default)]
     local: u64,
 }
 impl Stamp {
@@ -2313,6 +2315,32 @@ pub(crate) mod tests {
         let mut journal = serde_json::from_str(&journal).unwrap();
         edit(&mut journal);
         fs::write(&path, secure::seal(journal.to_string()).unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_journal_without_the_local_time_names_a_file_by_the_reported_one() {
+        let _fat = OnFat::new();
+        let (paths, root) = fixture();
+        let (job, _) = stopped_before_the_journal(&root, "movie.mp4", b"movie bytes");
+        adopt_finished(&paths, &job).unwrap().unwrap();
+        edit_journal(&paths, &job.id, |journal| {
+            let stamp = journal["stamp"].as_object_mut().unwrap();
+            stamp.remove("local").unwrap();
+        });
+        assert_eq!(recovered(&paths, &job.id).unwrap().unwrap().path, job.path);
+
+        let written = fs::metadata(&job.path).unwrap().modified().unwrap();
+        let write_time = |time: SystemTime| {
+            let file = OpenOptions::new().write(true).open(&job.path).unwrap();
+            file.set_modified(time).unwrap();
+        };
+        write_time(written + Duration::from_secs(60 * 60));
+        assert!(remove(&paths, &job, true).is_err());
+        assert!(job.path.exists());
+        write_time(written);
+        remove(&paths, &job, true).unwrap();
+        assert!(!job.path.exists());
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
