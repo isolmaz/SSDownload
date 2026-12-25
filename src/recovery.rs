@@ -1439,7 +1439,7 @@ pub(crate) mod tests {
     }
 
     /// A directory junction `link` to `target`, which needs no privilege.
-    fn junction(link: &Path, target: &Path) {
+    pub(crate) fn junction(link: &Path, target: &Path) {
         let made = std::process::Command::new("cmd")
             .args(["/c", "mklink", "/J"])
             .arg(link)
