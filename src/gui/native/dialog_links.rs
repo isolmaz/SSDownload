@@ -385,16 +385,24 @@ unsafe extern "system" fn link_list_proc(
             let mirrored = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_LAYOUTRTL != 0;
             let boxes = check_box_images(theme, mirrored);
             CloseThemeData(theme);
-            // The list frees the images it holds, but not the ones it hands back.
-            let previous = SendMessageW(hwnd, LVM_SETIMAGELIST, LVSIL_STATE as usize, boxes);
-            ImageList_Destroy(previous);
+            if boxes != 0 {
+                // The list frees the images it holds, but not the ones it hands back.
+                let previous = SendMessageW(hwnd, LVM_SETIMAGELIST, LVSIL_STATE as usize, boxes);
+                ImageList_Destroy(previous);
+            }
         }
     }
     result
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Whether Windows refuses this thread a bitmap in a test, as it does without memory for one.
+    pub(super) static NO_BITMAPS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// The empty and the checked box of `theme` as an image list, each `mirrored` for a list that
-/// mirrors what it draws: a check mark keeps its direction there.
+/// mirrors what it draws: a check mark keeps its direction there. 0 when they cannot be made.
 pub(super) unsafe fn check_box_images(theme: HTHEME, mirrored: bool) -> HIMAGELIST {
     let memory = CreateCompatibleDC(null_mut());
     let mut size: SIZE = zeroed();
@@ -413,8 +421,16 @@ pub(super) unsafe fn check_box_images(theme: HTHEME, mirrored: bool) -> HIMAGELI
     info.bmiHeader.biHeight = -size.cy;
     info.bmiHeader.biPlanes = 1;
     info.bmiHeader.biBitCount = 32;
+    #[cfg(test)]
+    if NO_BITMAPS.get() {
+        info.bmiHeader.biWidth = 0;
+    }
     let mut bits: *mut c_void = null_mut();
     let bitmap = CreateDIBSection(memory, &info, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
+    if bitmap.is_null() {
+        DeleteDC(memory);
+        return 0;
+    }
     let previous = SelectObject(memory, bitmap as HGDIOBJ);
     for (left, state) in [(0, CBS_UNCHECKEDNORMAL), (size.cx, CBS_CHECKEDNORMAL)] {
         let area = RECT {
@@ -435,8 +451,12 @@ pub(super) unsafe fn check_box_images(theme: HTHEME, mirrored: bool) -> HIMAGELI
             .for_each(<[u32]>::reverse);
     }
     let images = ImageList_Create(size.cx, size.cy, ILC_COLOR32, 2, 0);
-    ImageList_Add(images, bitmap, null_mut());
+    let first = ImageList_Add(images, bitmap, null_mut());
     DeleteObject(bitmap as HGDIOBJ);
+    if first < 0 {
+        ImageList_Destroy(images);
+        return 0;
+    }
     images
 }
 

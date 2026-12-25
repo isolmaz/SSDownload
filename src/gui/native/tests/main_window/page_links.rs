@@ -362,6 +362,24 @@ unsafe fn empty_box_brightness(boxes: HIMAGELIST) -> u32 {
 }
 
 #[test]
+fn the_list_keeps_its_check_boxes_while_windows_has_no_memory_for_new_ones() {
+    in_each_theme(|window| unsafe {
+        let dialog = hand_over(window, &[("https://files.example/a.zip", "")]);
+        let list = GetDlgItem(dialog, K_LIST);
+        let boxes = || SendMessageW(list, LVM_GETIMAGELIST, LVSIL_STATE as usize, 0) as HIMAGELIST;
+        let before = boxes();
+        empty_box_brightness(before);
+        NO_BITMAPS.set(true);
+        SendMessageW(list, WM_DPICHANGED_AFTERPARENT, 0, 0);
+        assert_eq!(boxes(), before);
+        empty_box_brightness(before);
+        SendMessageW(list, WM_THEMECHANGED, 0, 0);
+        empty_box_brightness(boxes());
+        NO_BITMAPS.set(false);
+    });
+}
+
+#[test]
 fn the_check_boxes_of_the_list_follow_the_colour_mode_and_the_scale() {
     in_each_theme(|window| unsafe {
         let app = window.app.clone();
