@@ -3861,6 +3861,11 @@ mod tests {
         assert!(ensure_from(&offline, &paths, true, false, &mut |_| {}).is_err());
         let empty = test_paths();
         assert!(ensure_from(&offline, &empty, false, true, &mut |_| {}).is_err());
+        assert_eq!(
+            due_install(&empty, unix_seconds(), false),
+            Some(false),
+            "a missing set is not given up for a day because the network was not up yet"
+        );
     }
 
     #[test]
@@ -4030,6 +4035,14 @@ mod tests {
         remember_failure(&paths, now - 60 * 60);
         assert_eq!(due_install(&paths, now, true), None);
         assert_eq!(due_install(&paths, now + day, true), Some(true));
+
+        let ahead = test_paths();
+        install_active(&ahead, "set", now + 30 * day);
+        assert_eq!(
+            due_install(&ahead, now, false),
+            Some(true),
+            "installed while the clock was wrong"
+        );
     }
 
     #[test]
