@@ -1860,5 +1860,9 @@
   "The change of folder was stopped; the files stayed in place": "أُوقف تغيير المجلد؛ وبقيت الملفات في مكانها",
   "Choose a .exe program with its full path for finished files.": "اختر برنامج .exe بمساره الكامل للملفات المكتملة.",
   "Enter a host, file types or a download type for the folder rule.": "أدخل مضيفًا أو أنواع ملفات أو نوع تنزيل لقاعدة المجلد.",
-  "Write the file types as extensions such as zip, pdf, tar.gz (at most 64).": "اكتب أنواع الملفات كامتدادات مثل zip, pdf, tar.gz (64 على الأكثر)."
+  "Write the file types as extensions such as zip, pdf, tar.gz (at most 64).": "اكتب أنواع الملفات كامتدادات مثل zip, pdf, tar.gz (64 على الأكثر).",
+  "Write title, cover and chapters into media files": "كتابة العنوان والغلاف والفصول في ملف الوسائط",
+  "The title, cover and chapters could not be added to the file: {0}": "تعذّرت إضافة العنوان والغلاف والفصول إلى الملف: {0}",
+  "The cover image could not be added to the file": "تعذّرت إضافة صورة الغلاف إلى الملف",
+  "this file type cannot hold them": "لا يمكن لنوع الملف هذا الاحتفاظ بها"
 }

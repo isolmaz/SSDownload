@@ -920,6 +920,7 @@ static AR: &[(&str, &str)] = &[
     ("The cookie limit for the selected source chain was exceeded", "تم تجاوز حد ملفات تعريف الارتباط لسلسلة المصدر المحددة"),
     ("The cookie partition key does not match the source page context", "مفتاح partition لملف تعريف الارتباط لا يطابق سياق صفحة المصدر"),
     ("The cookie partition key is not a complete URL", "مفتاح partition لملف تعريف الارتباط ليس عنوان URL كاملًا"),
+    ("The cover image could not be added to the file", "تعذّرت إضافة صورة الغلاف إلى الملف"),
     ("The daily check gate is in effect", "بوابة الفحص اليومي مفعّلة"),
     ("The default queue cannot be deleted.", "لا يمكن حذف قائمة الانتظار الافتراضية."),
     ("The default queue is missing or duplicated.", "قائمة الانتظار الافتراضية مفقودة أو مكررة."),
@@ -1504,6 +1505,7 @@ static AR: &[(&str, &str)] = &[
     ("Without the store, you can load the bundled copy temporarily:", "بدون المتجر، يمكنك تحميل النسخة المرفقة مؤقتًا:"),
     ("Work folder ownership could not be verified", "تعذّر التحقق من ملكية مجلد العمل"),
     ("Write the file types as extensions such as zip, pdf, tar.gz (at most 64).", "اكتب أنواع الملفات كامتدادات مثل zip, pdf, tar.gz (64 على الأكثر)."),
+    ("Write title, cover and chapters into media files", "كتابة العنوان والغلاف والفصول في ملف الوسائط"),
     ("Yes", "نعم"),
     ("[address hidden]", "[العنوان مخفي]"),
     ("[hidden]", "[مخفي]"),
@@ -1562,6 +1564,7 @@ static AR: &[(&str, &str)] = &[
     ("the source refresh could not be started", "تعذّر بدء تحديث المصدر"),
     ("the source refresh link could not be obtained.", "تعذّر الحصول على رابط تحديث المصدر."),
     ("the window is not raised for a background request", "لا تُرفع النافذة لطلب في الخلفية"),
+    ("this file type cannot hold them", "لا يمكن لنوع الملف هذا الاحتفاظ بها"),
     ("this site", "هذا الموقع"),
     ("unknown", "غير معروف"),
     ("unknown reason", "سبب غير معروف"),
@@ -2474,6 +2477,7 @@ static ES: &[(&str, &str)] = &[
     ("The cookie limit for the selected source chain was exceeded", "Se superó el límite de cookies de la cadena de origen seleccionada"),
     ("The cookie partition key does not match the source page context", "La clave de partición de cookies no coincide con el contexto de la página de origen"),
     ("The cookie partition key is not a complete URL", "La clave de partición de cookies no es una URL completa"),
+    ("The cover image could not be added to the file", "No se pudo añadir la imagen de portada al archivo"),
     ("The daily check gate is in effect", "El control de comprobación diaria está activo"),
     ("The default queue cannot be deleted.", "No se puede eliminar la cola predeterminada."),
     ("The default queue is missing or duplicated.", "Falta la cola predeterminada o está duplicada."),
@@ -3058,6 +3062,7 @@ static ES: &[(&str, &str)] = &[
     ("Without the store, you can load the bundled copy temporarily:", "Sin la tienda, puedes cargar temporalmente la copia incluida:"),
     ("Work folder ownership could not be verified", "No se ha podido verificar la propiedad de la carpeta de trabajo"),
     ("Write the file types as extensions such as zip, pdf, tar.gz (at most 64).", "Escriba los tipos de archivo como extensiones, por ejemplo zip, pdf, tar.gz (64 como máximo)."),
+    ("Write title, cover and chapters into media files", "Guardar título, portada y capítulos en el archivo"),
     ("Yes", "Sí"),
     ("[address hidden]", "[dirección oculta]"),
     ("[hidden]", "[oculto]"),
@@ -3116,6 +3121,7 @@ static ES: &[(&str, &str)] = &[
     ("the source refresh could not be started", "no se ha podido iniciar la actualización del origen"),
     ("the source refresh link could not be obtained.", "no se ha podido obtener el enlace de actualización del origen."),
     ("the window is not raised for a background request", "la ventana no se trae al primer plano para una solicitud en segundo plano"),
+    ("this file type cannot hold them", "este tipo de archivo no los admite"),
     ("this site", "este sitio"),
     ("unknown", "desconocido"),
     ("unknown reason", "motivo desconocido"),
@@ -4028,6 +4034,7 @@ static PT: &[(&str, &str)] = &[
     ("The cookie limit for the selected source chain was exceeded", "O limite de cookies da cadeia de origem selecionada foi excedido"),
     ("The cookie partition key does not match the source page context", "A chave de partição do cookie não corresponde ao contexto da página de origem"),
     ("The cookie partition key is not a complete URL", "A chave de partição do cookie não é uma URL completa"),
+    ("The cover image could not be added to the file", "Não foi possível adicionar a imagem de capa ao arquivo"),
     ("The daily check gate is in effect", "A trava de verificação diária está em vigor"),
     ("The default queue cannot be deleted.", "A fila padrão não pode ser excluída."),
     ("The default queue is missing or duplicated.", "A fila padrão está ausente ou duplicada."),
@@ -4612,6 +4619,7 @@ static PT: &[(&str, &str)] = &[
     ("Without the store, you can load the bundled copy temporarily:", "Sem a loja, você pode carregar temporariamente a cópia incluída:"),
     ("Work folder ownership could not be verified", "Não foi possível verificar a propriedade da pasta de trabalho"),
     ("Write the file types as extensions such as zip, pdf, tar.gz (at most 64).", "Escreva os tipos de arquivo como extensões, por exemplo zip, pdf, tar.gz (no máximo 64)."),
+    ("Write title, cover and chapters into media files", "Gravar título, capa e capítulos no arquivo"),
     ("Yes", "Sim"),
     ("[address hidden]", "[endereço oculto]"),
     ("[hidden]", "[oculto]"),
@@ -4670,6 +4678,7 @@ static PT: &[(&str, &str)] = &[
     ("the source refresh could not be started", "não foi possível iniciar a atualização da fonte"),
     ("the source refresh link could not be obtained.", "não foi possível obter o link de atualização da fonte."),
     ("the window is not raised for a background request", "a janela não é trazida para frente em uma solicitação em segundo plano"),
+    ("this file type cannot hold them", "este tipo de arquivo não os aceita"),
     ("this site", "este site"),
     ("unknown", "desconhecido"),
     ("unknown reason", "motivo desconhecido"),
@@ -5582,6 +5591,7 @@ static FR: &[(&str, &str)] = &[
     ("The cookie limit for the selected source chain was exceeded", "La limite de cookies de la chaîne de source sélectionnée a été dépassée"),
     ("The cookie partition key does not match the source page context", "La clé de partition des cookies ne correspond pas au contexte de la page source"),
     ("The cookie partition key is not a complete URL", "La clé de partition des cookies n'est pas une URL complète"),
+    ("The cover image could not be added to the file", "L'image de pochette n'a pas pu être ajoutée au fichier"),
     ("The daily check gate is in effect", "Le verrou de vérification quotidienne est actif"),
     ("The default queue cannot be deleted.", "La file d'attente par défaut ne peut pas être supprimée."),
     ("The default queue is missing or duplicated.", "La file d'attente par défaut est absente ou en double."),
@@ -6166,6 +6176,7 @@ static FR: &[(&str, &str)] = &[
     ("Without the store, you can load the bundled copy temporarily:", "Sans la boutique, vous pouvez charger temporairement la copie fournie :"),
     ("Work folder ownership could not be verified", "La propriété du dossier de travail n'a pas pu être vérifiée"),
     ("Write the file types as extensions such as zip, pdf, tar.gz (at most 64).", "Écrivez les types de fichier sous forme d'extensions, par exemple zip, pdf, tar.gz (64 au maximum)."),
+    ("Write title, cover and chapters into media files", "Écrire titre, pochette et chapitres dans le fichier"),
     ("Yes", "Oui"),
     ("[address hidden]", "[adresse masquée]"),
     ("[hidden]", "[masqué]"),
@@ -6224,6 +6235,7 @@ static FR: &[(&str, &str)] = &[
     ("the source refresh could not be started", "l'actualisation de la source n'a pas pu être démarrée"),
     ("the source refresh link could not be obtained.", "le lien d'actualisation de la source n'a pas pu être obtenu."),
     ("the window is not raised for a background request", "la fenêtre n'est pas mise au premier plan pour une requête en arrière-plan"),
+    ("this file type cannot hold them", "ce type de fichier ne les accepte pas"),
     ("this site", "ce site"),
     ("unknown", "inconnu"),
     ("unknown reason", "raison inconnue"),
@@ -7136,6 +7148,7 @@ static DE: &[(&str, &str)] = &[
     ("The cookie limit for the selected source chain was exceeded", "Das Cookie-Limit für die ausgewählte Quellenkette wurde überschritten"),
     ("The cookie partition key does not match the source page context", "Der Cookie-Partitionsschlüssel stimmt nicht mit dem Kontext der Quellseite überein"),
     ("The cookie partition key is not a complete URL", "Der Cookie-Partitionsschlüssel ist keine vollständige URL"),
+    ("The cover image could not be added to the file", "Das Coverbild konnte der Datei nicht hinzugefügt werden"),
     ("The daily check gate is in effect", "Die tägliche Prüfsperre ist aktiv"),
     ("The default queue cannot be deleted.", "Die Standard-Warteschlange kann nicht gelöscht werden."),
     ("The default queue is missing or duplicated.", "Die Standard-Warteschlange fehlt oder ist doppelt vorhanden."),
@@ -7720,6 +7733,7 @@ static DE: &[(&str, &str)] = &[
     ("Without the store, you can load the bundled copy temporarily:", "Ohne Store können Sie die mitgelieferte Kopie vorübergehend laden:"),
     ("Work folder ownership could not be verified", "Die Zugehörigkeit des Arbeitsordners konnte nicht geprüft werden"),
     ("Write the file types as extensions such as zip, pdf, tar.gz (at most 64).", "Geben Sie die Dateitypen als Endungen ein, etwa zip, pdf, tar.gz (höchstens 64)."),
+    ("Write title, cover and chapters into media files", "Titel, Cover und Kapitel in die Datei schreiben"),
     ("Yes", "Ja"),
     ("[address hidden]", "[Adresse ausgeblendet]"),
     ("[hidden]", "[ausgeblendet]"),
@@ -7778,6 +7792,7 @@ static DE: &[(&str, &str)] = &[
     ("the source refresh could not be started", "die Quellaktualisierung konnte nicht gestartet werden"),
     ("the source refresh link could not be obtained.", "der Link zur Quellaktualisierung konnte nicht abgerufen werden."),
     ("the window is not raised for a background request", "das Fenster wird für eine Hintergrundanfrage nicht in den Vordergrund gebracht"),
+    ("this file type cannot hold them", "dieser Dateityp kann sie nicht aufnehmen"),
     ("this site", "diese Website"),
     ("unknown", "unbekannt"),
     ("unknown reason", "unbekannter Grund"),
@@ -8690,6 +8705,7 @@ static ID: &[(&str, &str)] = &[
     ("The cookie limit for the selected source chain was exceeded", "Batas cookie untuk rantai sumber yang dipilih terlampaui"),
     ("The cookie partition key does not match the source page context", "Kunci partisi cookie tidak cocok dengan konteks halaman sumber"),
     ("The cookie partition key is not a complete URL", "Kunci partisi cookie bukan URL lengkap"),
+    ("The cover image could not be added to the file", "Gambar sampul tidak dapat ditambahkan ke file"),
     ("The daily check gate is in effect", "Pembatasan pemeriksaan harian sedang berlaku"),
     ("The default queue cannot be deleted.", "Antrean bawaan tidak dapat dihapus."),
     ("The default queue is missing or duplicated.", "Antrean bawaan tidak ada atau ganda."),
@@ -9274,6 +9290,7 @@ static ID: &[(&str, &str)] = &[
     ("Without the store, you can load the bundled copy temporarily:", "Tanpa toko, Anda dapat memuat salinan bawaan untuk sementara:"),
     ("Work folder ownership could not be verified", "Kepemilikan folder kerja tidak dapat diverifikasi"),
     ("Write the file types as extensions such as zip, pdf, tar.gz (at most 64).", "Tulis jenis file sebagai ekstensi seperti zip, pdf, tar.gz (paling banyak 64)."),
+    ("Write title, cover and chapters into media files", "Tulis judul, sampul, dan bab ke file media"),
     ("Yes", "Ya"),
     ("[address hidden]", "[alamat disembunyikan]"),
     ("[hidden]", "[disembunyikan]"),
@@ -9332,6 +9349,7 @@ static ID: &[(&str, &str)] = &[
     ("the source refresh could not be started", "penyegaran sumber tidak dapat dimulai"),
     ("the source refresh link could not be obtained.", "tautan penyegaran sumber tidak dapat diperoleh."),
     ("the window is not raised for a background request", "jendela tidak dimunculkan untuk permintaan latar belakang"),
+    ("this file type cannot hold them", "jenis file ini tidak dapat menyimpannya"),
     ("this site", "situs ini"),
     ("unknown", "tidak diketahui"),
     ("unknown reason", "alasan tidak diketahui"),
@@ -10244,6 +10262,7 @@ static RO: &[(&str, &str)] = &[
     ("The cookie limit for the selected source chain was exceeded", "Limita de cookie-uri pentru lanțul de surse selectat a fost depășită"),
     ("The cookie partition key does not match the source page context", "Cheia de partiție a cookie-ului nu corespunde contextului paginii sursă"),
     ("The cookie partition key is not a complete URL", "Cheia de partiție a cookie-ului nu este un URL complet"),
+    ("The cover image could not be added to the file", "Imaginea de copertă nu a putut fi adăugată în fișier"),
     ("The daily check gate is in effect", "Verificarea zilnică este activă"),
     ("The default queue cannot be deleted.", "Coada implicită nu poate fi ștearsă."),
     ("The default queue is missing or duplicated.", "Coada implicită lipsește sau este duplicată."),
@@ -10828,6 +10847,7 @@ static RO: &[(&str, &str)] = &[
     ("Without the store, you can load the bundled copy temporarily:", "Fără magazin, puteți încărca temporar copia inclusă:"),
     ("Work folder ownership could not be verified", "Proprietatea dosarului de lucru nu a putut fi verificată"),
     ("Write the file types as extensions such as zip, pdf, tar.gz (at most 64).", "Scrieți tipurile de fișier ca extensii, de exemplu zip, pdf, tar.gz (cel mult 64)."),
+    ("Write title, cover and chapters into media files", "Scrieți titlul, coperta și capitolele în fișier"),
     ("Yes", "Da"),
     ("[address hidden]", "[adresă ascunsă]"),
     ("[hidden]", "[ascuns]"),
@@ -10886,6 +10906,7 @@ static RO: &[(&str, &str)] = &[
     ("the source refresh could not be started", "reîmprospătarea sursei nu a putut fi pornită"),
     ("the source refresh link could not be obtained.", "linkul de reîmprospătare a sursei nu a putut fi obținut."),
     ("the window is not raised for a background request", "fereastra nu este adusă în prim-plan pentru o cerere din fundal"),
+    ("this file type cannot hold them", "acest tip de fișier nu le acceptă"),
     ("this site", "acest site"),
     ("unknown", "necunoscut"),
     ("unknown reason", "motiv necunoscut"),
@@ -11798,6 +11819,7 @@ static ZH: &[(&str, &str)] = &[
     ("The cookie limit for the selected source chain was exceeded", "超出了所选来源链的 Cookie 上限"),
     ("The cookie partition key does not match the source page context", "Cookie 分区键与来源页面上下文不匹配"),
     ("The cookie partition key is not a complete URL", "Cookie 分区键不是完整的 URL"),
+    ("The cover image could not be added to the file", "无法将封面图片添加到文件"),
     ("The daily check gate is in effect", "每日检查门控正在生效"),
     ("The default queue cannot be deleted.", "无法删除默认队列。"),
     ("The default queue is missing or duplicated.", "默认队列缺失或重复。"),
@@ -12382,6 +12404,7 @@ static ZH: &[(&str, &str)] = &[
     ("Without the store, you can load the bundled copy temporarily:", "没有应用商店时，可临时加载随附副本："),
     ("Work folder ownership could not be verified", "无法验证工作文件夹的所有权"),
     ("Write the file types as extensions such as zip, pdf, tar.gz (at most 64).", "请以扩展名填写文件类型，例如 zip, pdf, tar.gz（最多 64 个）。"),
+    ("Write title, cover and chapters into media files", "将标题、封面和章节写入媒体文件"),
     ("Yes", "是"),
     ("[address hidden]", "[地址已隐藏]"),
     ("[hidden]", "[已隐藏]"),
@@ -12440,6 +12463,7 @@ static ZH: &[(&str, &str)] = &[
     ("the source refresh could not be started", "无法启动来源刷新"),
     ("the source refresh link could not be obtained.", "无法获取来源刷新链接。"),
     ("the window is not raised for a background request", "后台请求不将窗口置前"),
+    ("this file type cannot hold them", "此文件类型无法保存这些内容"),
     ("this site", "此网站"),
     ("unknown", "未知"),
     ("unknown reason", "未知原因"),
@@ -13141,6 +13165,9 @@ macro_rules! __ui_template_ar {
     };
     ("The temporary file could not be opened: {0}") => {
         "تعذّر فتح الملف المؤقت: {0}"
+    };
+    ("The title, cover and chapters could not be added to the file: {0}") => {
+        "تعذّرت إضافة العنوان والغلاف والفصول إلى الملف: {0}"
     };
     ("The transfer stalled; reconnecting ({0}).") => {
         "توقّف النقل؛ جارٍ إعادة الاتصال ({0})."
@@ -14083,6 +14110,9 @@ macro_rules! __ui_template_es {
     ("The temporary file could not be opened: {0}") => {
         "No se ha podido abrir el archivo temporal: {0}"
     };
+    ("The title, cover and chapters could not be added to the file: {0}") => {
+        "No se pudieron añadir el título, la portada y los capítulos al archivo: {0}"
+    };
     ("The transfer stalled; reconnecting ({0}).") => {
         "La transferencia se ha estancado; reconectando ({0})."
     };
@@ -15023,6 +15053,9 @@ macro_rules! __ui_template_pt {
     };
     ("The temporary file could not be opened: {0}") => {
         "Não foi possível abrir o arquivo temporário: {0}"
+    };
+    ("The title, cover and chapters could not be added to the file: {0}") => {
+        "Não foi possível adicionar o título, a capa e os capítulos ao arquivo: {0}"
     };
     ("The transfer stalled; reconnecting ({0}).") => {
         "A transferência travou; reconectando ({0})."
@@ -15965,6 +15998,9 @@ macro_rules! __ui_template_fr {
     ("The temporary file could not be opened: {0}") => {
         "Le fichier temporaire n'a pas pu être ouvert : {0}"
     };
+    ("The title, cover and chapters could not be added to the file: {0}") => {
+        "Le titre, la pochette et les chapitres n'ont pas pu être ajoutés au fichier : {0}"
+    };
     ("The transfer stalled; reconnecting ({0}).") => {
         "Le transfert est bloqué ; reconnexion en cours ({0})."
     };
@@ -16905,6 +16941,9 @@ macro_rules! __ui_template_de {
     };
     ("The temporary file could not be opened: {0}") => {
         "Die temporäre Datei konnte nicht geöffnet werden: {0}"
+    };
+    ("The title, cover and chapters could not be added to the file: {0}") => {
+        "Titel, Cover und Kapitel konnten der Datei nicht hinzugefügt werden: {0}"
     };
     ("The transfer stalled; reconnecting ({0}).") => {
         "Die Übertragung stockt; die Verbindung wird neu aufgebaut ({0})."
@@ -17847,6 +17886,9 @@ macro_rules! __ui_template_id {
     ("The temporary file could not be opened: {0}") => {
         "File sementara tidak dapat dibuka: {0}"
     };
+    ("The title, cover and chapters could not be added to the file: {0}") => {
+        "Judul, sampul, dan bab tidak dapat ditambahkan ke file: {0}"
+    };
     ("The transfer stalled; reconnecting ({0}).") => {
         "Transfer macet; menghubungkan kembali ({0})."
     };
@@ -18788,6 +18830,9 @@ macro_rules! __ui_template_ro {
     ("The temporary file could not be opened: {0}") => {
         "Fișierul temporar nu a putut fi deschis: {0}"
     };
+    ("The title, cover and chapters could not be added to the file: {0}") => {
+        "Titlul, coperta și capitolele nu au putut fi adăugate în fișier: {0}"
+    };
     ("The transfer stalled; reconnecting ({0}).") => {
         "Transferul s-a blocat; se reconectează ({0})."
     };
@@ -19728,6 +19773,9 @@ macro_rules! __ui_template_zh {
     };
     ("The temporary file could not be opened: {0}") => {
         "无法打开临时文件：{0}"
+    };
+    ("The title, cover and chapters could not be added to the file: {0}") => {
+        "无法将标题、封面和章节添加到文件：{0}"
     };
     ("The transfer stalled; reconnecting ({0}).") => {
         "传输停滞，正在重新连接（{0}）。"

@@ -1860,5 +1860,9 @@
   "The change of folder was stopped; the files stayed in place": "Schimbarea dosarului a fost oprită; fișierele au rămas la locul lor",
   "Choose a .exe program with its full path for finished files.": "Alegeți un program .exe cu calea completă pentru fișierele finalizate.",
   "Enter a host, file types or a download type for the folder rule.": "Introduceți o gazdă, tipuri de fișier sau un tip de descărcare pentru regula de dosar.",
-  "Write the file types as extensions such as zip, pdf, tar.gz (at most 64).": "Scrieți tipurile de fișier ca extensii, de exemplu zip, pdf, tar.gz (cel mult 64)."
+  "Write the file types as extensions such as zip, pdf, tar.gz (at most 64).": "Scrieți tipurile de fișier ca extensii, de exemplu zip, pdf, tar.gz (cel mult 64).",
+  "Write title, cover and chapters into media files": "Scrieți titlul, coperta și capitolele în fișier",
+  "The title, cover and chapters could not be added to the file: {0}": "Titlul, coperta și capitolele nu au putut fi adăugate în fișier: {0}",
+  "The cover image could not be added to the file": "Imaginea de copertă nu a putut fi adăugată în fișier",
+  "this file type cannot hold them": "acest tip de fișier nu le acceptă"
 }

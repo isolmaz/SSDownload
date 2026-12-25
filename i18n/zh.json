@@ -1860,5 +1860,9 @@
   "The change of folder was stopped; the files stayed in place": "更改文件夹已停止；文件保留在原位置",
   "Choose a .exe program with its full path for finished files.": "请为已完成的文件选择带完整路径的 .exe 程序。",
   "Enter a host, file types or a download type for the folder rule.": "请为文件夹规则输入主机、文件类型或下载类型。",
-  "Write the file types as extensions such as zip, pdf, tar.gz (at most 64).": "请以扩展名填写文件类型，例如 zip, pdf, tar.gz（最多 64 个）。"
+  "Write the file types as extensions such as zip, pdf, tar.gz (at most 64).": "请以扩展名填写文件类型，例如 zip, pdf, tar.gz（最多 64 个）。",
+  "Write title, cover and chapters into media files": "将标题、封面和章节写入媒体文件",
+  "The title, cover and chapters could not be added to the file: {0}": "无法将标题、封面和章节添加到文件：{0}",
+  "The cover image could not be added to the file": "无法将封面图片添加到文件",
+  "this file type cannot hold them": "此文件类型无法保存这些内容"
 }

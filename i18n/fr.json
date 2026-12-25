@@ -1860,5 +1860,9 @@
   "The change of folder was stopped; the files stayed in place": "Le changement de dossier a été arrêté ; les fichiers sont restés en place",
   "Choose a .exe program with its full path for finished files.": "Choisissez un programme .exe avec son chemin complet pour les fichiers terminés.",
   "Enter a host, file types or a download type for the folder rule.": "Saisissez un hôte, des types de fichier ou un type de téléchargement pour la règle de dossier.",
-  "Write the file types as extensions such as zip, pdf, tar.gz (at most 64).": "Écrivez les types de fichier sous forme d'extensions, par exemple zip, pdf, tar.gz (64 au maximum)."
+  "Write the file types as extensions such as zip, pdf, tar.gz (at most 64).": "Écrivez les types de fichier sous forme d'extensions, par exemple zip, pdf, tar.gz (64 au maximum).",
+  "Write title, cover and chapters into media files": "Écrire titre, pochette et chapitres dans le fichier",
+  "The title, cover and chapters could not be added to the file: {0}": "Le titre, la pochette et les chapitres n'ont pas pu être ajoutés au fichier : {0}",
+  "The cover image could not be added to the file": "L'image de pochette n'a pas pu être ajoutée au fichier",
+  "this file type cannot hold them": "ce type de fichier ne les accepte pas"
 }

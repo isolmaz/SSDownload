@@ -1860,5 +1860,9 @@
   "The change of folder was stopped; the files stayed in place": "A mudança de pasta foi interrompida; os arquivos continuam no lugar",
   "Choose a .exe program with its full path for finished files.": "Escolha um programa .exe com o caminho completo para os arquivos concluídos.",
   "Enter a host, file types or a download type for the folder rule.": "Informe um host, tipos de arquivo ou um tipo de download para a regra de pasta.",
-  "Write the file types as extensions such as zip, pdf, tar.gz (at most 64).": "Escreva os tipos de arquivo como extensões, por exemplo zip, pdf, tar.gz (no máximo 64)."
+  "Write the file types as extensions such as zip, pdf, tar.gz (at most 64).": "Escreva os tipos de arquivo como extensões, por exemplo zip, pdf, tar.gz (no máximo 64).",
+  "Write title, cover and chapters into media files": "Gravar título, capa e capítulos no arquivo",
+  "The title, cover and chapters could not be added to the file: {0}": "Não foi possível adicionar o título, a capa e os capítulos ao arquivo: {0}",
+  "The cover image could not be added to the file": "Não foi possível adicionar a imagem de capa ao arquivo",
+  "this file type cannot hold them": "este tipo de arquivo não os aceita"
 }

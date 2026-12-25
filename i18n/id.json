@@ -1860,5 +1860,9 @@
   "The change of folder was stopped; the files stayed in place": "Perubahan folder dihentikan; file tetap di tempatnya",
   "Choose a .exe program with its full path for finished files.": "Pilih program .exe dengan jalur lengkap untuk file yang selesai.",
   "Enter a host, file types or a download type for the folder rule.": "Masukkan host, jenis file, atau jenis unduhan untuk aturan folder.",
-  "Write the file types as extensions such as zip, pdf, tar.gz (at most 64).": "Tulis jenis file sebagai ekstensi seperti zip, pdf, tar.gz (paling banyak 64)."
+  "Write the file types as extensions such as zip, pdf, tar.gz (at most 64).": "Tulis jenis file sebagai ekstensi seperti zip, pdf, tar.gz (paling banyak 64).",
+  "Write title, cover and chapters into media files": "Tulis judul, sampul, dan bab ke file media",
+  "The title, cover and chapters could not be added to the file: {0}": "Judul, sampul, dan bab tidak dapat ditambahkan ke file: {0}",
+  "The cover image could not be added to the file": "Gambar sampul tidak dapat ditambahkan ke file",
+  "this file type cannot hold them": "jenis file ini tidak dapat menyimpannya"
 }
