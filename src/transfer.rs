@@ -1474,7 +1474,7 @@ fn finish_recorded(
         &state_path(output),
         total,
         control,
-        progress,
+        &mut checks_of_whole(state.segmented, total, progress),
     )
 }
 
@@ -3291,7 +3291,7 @@ fn download_segmented(
             &state_path,
             total,
             control,
-            progress,
+            &mut checks_of_whole(true, total, progress),
         )
         .map_err(AttemptFailure::Other);
     }
@@ -3827,7 +3827,7 @@ fn download_segmented(
         &state_path,
         total,
         control,
-        progress,
+        &mut checks_of_whole(true, total, progress),
     )
     .map_err(AttemptFailure::Other)
 }
@@ -6072,6 +6072,22 @@ fn verifying(bytes: u64, checked: u64) -> TransferProgress {
             "Verifying: {0}%",
             checked.saturating_mul(100) / bytes.max(1)
         ),
+    }
+}
+
+/// `progress` for the checks of a file of `total` bytes that is whole on disk. When it came in over
+/// ranged connections (`ranged`), the reports go on showing its ranges.
+fn checks_of_whole<'a>(
+    ranged: bool,
+    total: u64,
+    progress: &'a mut dyn FnMut(TransferProgress),
+) -> impl FnMut(TransferProgress) + 'a {
+    let ranges: Option<Arc<[(u64, u64)]>> = ranged.then(|| Arc::from([(0, total)]));
+    move |value| {
+        progress(TransferProgress {
+            ranges: ranges.clone(),
+            ..value
+        })
     }
 }
 

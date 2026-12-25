@@ -7528,18 +7528,27 @@ fn a_file_that_is_whole_on_disk_is_finished_when_its_address_has_died() {
         drop(server);
 
         forget_verified();
+        let mut shown = Vec::new();
         let result = fetch(
             &request,
             &directory.0.join("payload.bin"),
             &TransferControl::default(),
             connections,
             connections,
-            &mut |_| {},
+            &mut |progress| shown.push(progress.ranges),
         )
         .unwrap_or_else(|error| panic!("{connections}: {error:#}"));
         assert_eq!(file_sha256(&result.path), pattern_sha256(1, size));
         assert_eq!(left_in(&directory), ["named.bin"], "{connections}");
         assert_eq!(verified_by(), [digest::Source::ReprDigest], "{connections}");
+        // The check goes on showing the ranges of a file that came in over ranges.
+        let whole = [(0, size)];
+        let ranges = (connections > 1).then_some(&whole[..]);
+        assert!(!shown.is_empty(), "{connections}");
+        assert!(
+            shown.iter().all(|shown| shown.as_deref() == ranges),
+            "{connections}: {shown:?}"
+        );
     }
 }
 
