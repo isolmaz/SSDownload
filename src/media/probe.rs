@@ -349,7 +349,7 @@ pub(super) fn validate_probe(
         let audio = audio_streams[0];
         // The exact `--format` pins the track; a converted file does not carry the source
         // track's codec or language tag.
-        let converted = audio_conversion(request)?.is_some();
+        let converted = audio_conversion(request)?.is_some() || becomes_mp3(request, info)?;
         if let Some(id) = request.audio_format_id.as_ref().filter(|_| !converted) {
             let selected_format = exact_audio_format(info, id)?;
             if let Some(expected) = selected_format.audio_codec.as_deref() {
@@ -710,6 +710,18 @@ pub(super) fn rational_value(value: &Value) -> Option<f64> {
 
 /// Whether a codec as a source names it (an RFC 6381 string or a plain name) is the codec ffprobe
 /// names.
+/// Whether an audio download that is to stay as it is becomes an MP3 file all the same: its codec
+/// has no audio file of its own, as Dolby Digital and DTS have none.
+fn becomes_mp3(request: &AddRequest, info: &MediaInfo) -> Result<bool> {
+    const OWN_FILE: [&str; 6] = ["aac", "mp3", "opus", "vorbis", "flac", "alac"];
+    let Some(id) = &request.audio_format_id else {
+        return Ok(false);
+    };
+    let codec = exact_audio_format(info, id)?.audio_codec.as_deref();
+    Ok(request.kind == DownloadKind::Audio
+        && codec.is_some_and(|codec| !OWN_FILE.iter().any(|own| codec_equivalent(codec, own))))
+}
+
 pub(super) fn codec_equivalent(expected: &str, actual: &str) -> bool {
     fn family(value: &str) -> String {
         let value = value.to_ascii_lowercase();
@@ -1469,6 +1481,31 @@ fn ends_early_in_whole_seconds(streams: &[StreamTimes], timelines: &[SegmentTime
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// Dolby Digital and DTS have no audio file of their own, so what is to stay as it is becomes
+    /// an MP3 file.
+    #[test]
+    fn audio_without_a_file_type_of_its_own_passes_as_the_mp3_file_it_becomes() {
+        let passes = |kind: DownloadKind, codec: &str| {
+            let info = media_info_from_json(&json!({"duration": 10, "formats": [
+                {"format_id": "a", "vcodec": "none", "acodec": codec}
+            ]}))
+            .unwrap();
+            let request = AddRequest {
+                kind,
+                audio_format_id: Some("a".into()),
+                ..AddRequest::default()
+            };
+            let probe = json!({"streams": [{"codec_type": "audio", "codec_name": "mp3"}],
+                "format": {"duration": "10"}});
+            validate_probe(&probe, &request, &info).is_ok()
+        };
+        for codec in ["ac-3", "ec-3", "dtsc"] {
+            assert!(passes(DownloadKind::Audio, codec), "{codec}");
+        }
+        assert!(!passes(DownloadKind::Audio, "mp4a.40.2"));
+        assert!(!passes(DownloadKind::Video, "ac-3"));
+    }
 
     #[test]
     fn a_selected_codec_without_an_alias_matches_the_same_codec_in_the_output() {
