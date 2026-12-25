@@ -200,7 +200,6 @@ static AR: &[(&str, &str)] = &[
     ("Continue", "متابعة"),
     ("Continue / Download", "متابعة / تنزيل"),
     ("Continues from the previous session", "سيتابع من الجلسة السابقة"),
-    ("Continuing with the new speed limit", "جارٍ المتابعة بحد السرعة الجديد"),
     ("Cookie permission was not granted", "لم يُمنح إذن ملفات تعريف الارتباط"),
     ("Cookies from different browser cookie stores cannot be combined in one media request", "لا يمكن دمج ملفات تعريف الارتباط من مخازن متصفح مختلفة في طلب وسائط واحد"),
     ("Cookies from different partitions cannot be combined in one media request", "لا يمكن دمج ملفات تعريف الارتباط من أقسام تخزين مختلفة في طلب وسائط واحد"),
@@ -1010,6 +1009,7 @@ static AR: &[(&str, &str)] = &[
     ("The libcurl socket lifecycle hook could not be enabled", "تعذّر تفعيل خطاف دورة حياة مقبس libcurl"),
     ("The list file exceeds the 8 MiB limit.", "يتجاوز ملف القائمة الحد البالغ 8 MiB."),
     ("The live recording was finished, but nothing had been recorded yet", "انتهى التسجيل المباشر، لكن لم يُسجَّل أي جزء بعد"),
+    ("The live source did not come back; the file holds what was recorded until then", "لم يعد مصدر البث المباشر؛ يحتوي الملف على ما سُجّل حتى ذلك الحين"),
     ("The local communication thread could not be started", "تعذّر بدء خيط الاتصال المحلي"),
     ("The local media proxy address could not be read", "تعذّرت قراءة عنوان الخادم الوكيل المحلي للوسائط"),
     ("The local media proxy could not be set to listening mode", "تعذّر وضع الخادم الوكيل المحلي للوسائط في وضع الاستماع"),
@@ -1725,7 +1725,6 @@ static ES: &[(&str, &str)] = &[
     ("Continue", "Continuar"),
     ("Continue / Download", "Continuar / Descargar"),
     ("Continues from the previous session", "Continúa desde la sesión anterior"),
-    ("Continuing with the new speed limit", "Continuando con el nuevo límite de velocidad"),
     ("Cookie permission was not granted", "No se concedió el permiso de cookies"),
     ("Cookies from different browser cookie stores cannot be combined in one media request", "No se pueden combinar cookies de distintos almacenes de cookies del navegador en una misma solicitud multimedia"),
     ("Cookies from different partitions cannot be combined in one media request", "No se pueden combinar cookies de particiones distintas en una misma solicitud multimedia"),
@@ -2535,6 +2534,7 @@ static ES: &[(&str, &str)] = &[
     ("The libcurl socket lifecycle hook could not be enabled", "No se pudo activar el gancho del ciclo de vida del socket de libcurl"),
     ("The list file exceeds the 8 MiB limit.", "El archivo de lista supera el límite de 8 MiB."),
     ("The live recording was finished, but nothing had been recorded yet", "La grabación en directo ha terminado, pero todavía no se había grabado nada"),
+    ("The live source did not come back; the file holds what was recorded until then", "El origen en directo no volvió; el archivo contiene lo grabado hasta entonces"),
     ("The local communication thread could not be started", "No se pudo iniciar el hilo de comunicación local"),
     ("The local media proxy address could not be read", "No se pudo leer la dirección del proxy multimedia local"),
     ("The local media proxy could not be set to listening mode", "No se pudo poner el proxy multimedia local en modo de escucha"),
@@ -3250,7 +3250,6 @@ static PT: &[(&str, &str)] = &[
     ("Continue", "Continuar"),
     ("Continue / Download", "Continuar / Baixar"),
     ("Continues from the previous session", "Continua da sessão anterior"),
-    ("Continuing with the new speed limit", "Continuando com o novo limite de velocidade"),
     ("Cookie permission was not granted", "A permissão de cookies não foi concedida"),
     ("Cookies from different browser cookie stores cannot be combined in one media request", "Cookies de armazenamentos de cookies diferentes do navegador não podem ser combinados em uma mesma solicitação de mídia"),
     ("Cookies from different partitions cannot be combined in one media request", "Cookies de partições diferentes não podem ser combinados em uma mesma solicitação de mídia"),
@@ -4060,6 +4059,7 @@ static PT: &[(&str, &str)] = &[
     ("The libcurl socket lifecycle hook could not be enabled", "Não foi possível ativar o gancho do ciclo de vida do soquete do libcurl"),
     ("The list file exceeds the 8 MiB limit.", "O arquivo de lista excede o limite de 8 MiB."),
     ("The live recording was finished, but nothing had been recorded yet", "A gravação ao vivo foi concluída, mas ainda não havia nada gravado"),
+    ("The live source did not come back; the file holds what was recorded until then", "A origem ao vivo não voltou; o arquivo contém o que foi gravado até então"),
     ("The local communication thread could not be started", "Não foi possível iniciar a thread de comunicação local"),
     ("The local media proxy address could not be read", "Não foi possível ler o endereço do proxy de mídia local"),
     ("The local media proxy could not be set to listening mode", "Não foi possível colocar o proxy de mídia local em modo de escuta"),
@@ -4775,7 +4775,6 @@ static FR: &[(&str, &str)] = &[
     ("Continue", "Continuer"),
     ("Continue / Download", "Continuer / Télécharger"),
     ("Continues from the previous session", "Reprend depuis la session précédente"),
-    ("Continuing with the new speed limit", "Poursuite avec la nouvelle limite de vitesse"),
     ("Cookie permission was not granted", "L'autorisation des cookies n'a pas été accordée"),
     ("Cookies from different browser cookie stores cannot be combined in one media request", "Des cookies provenant de magasins de cookies de navigateurs différents ne peuvent pas être combinés dans une même requête média"),
     ("Cookies from different partitions cannot be combined in one media request", "Des cookies provenant de partitions différentes ne peuvent pas être combinés dans une même requête média"),
@@ -5585,6 +5584,7 @@ static FR: &[(&str, &str)] = &[
     ("The libcurl socket lifecycle hook could not be enabled", "Le crochet du cycle de vie des sockets libcurl n'a pas pu être activé"),
     ("The list file exceeds the 8 MiB limit.", "Le fichier de liste dépasse la limite de 8 MiB."),
     ("The live recording was finished, but nothing had been recorded yet", "L'enregistrement en direct a été terminé, mais rien n'avait encore été enregistré"),
+    ("The live source did not come back; the file holds what was recorded until then", "La source en direct n'est pas revenue ; le fichier contient ce qui a été enregistré jusque-là"),
     ("The local communication thread could not be started", "Le thread de communication locale n'a pas pu être démarré"),
     ("The local media proxy address could not be read", "L'adresse du proxy média local n'a pas pu être lue"),
     ("The local media proxy could not be set to listening mode", "Le proxy média local n'a pas pu être passé en mode écoute"),
@@ -6300,7 +6300,6 @@ static DE: &[(&str, &str)] = &[
     ("Continue", "Fortfahren"),
     ("Continue / Download", "Fortfahren / Herunterladen"),
     ("Continues from the previous session", "Wird aus der vorherigen Sitzung fortgesetzt"),
-    ("Continuing with the new speed limit", "Wird mit dem neuen Geschwindigkeitslimit fortgesetzt"),
     ("Cookie permission was not granted", "Die Cookie-Berechtigung wurde nicht erteilt"),
     ("Cookies from different browser cookie stores cannot be combined in one media request", "Cookies aus verschiedenen Browser-Cookie-Speichern können nicht in einer Medienanfrage kombiniert werden"),
     ("Cookies from different partitions cannot be combined in one media request", "Cookies aus verschiedenen Partitionen können nicht in einer Medienanfrage kombiniert werden"),
@@ -7110,6 +7109,7 @@ static DE: &[(&str, &str)] = &[
     ("The libcurl socket lifecycle hook could not be enabled", "Der Lebenszyklus-Hook des libcurl-Sockets konnte nicht aktiviert werden"),
     ("The list file exceeds the 8 MiB limit.", "Die Listendatei überschreitet das Limit von 8 MiB."),
     ("The live recording was finished, but nothing had been recorded yet", "Die Live-Aufnahme wurde beendet, aber es war noch nichts aufgenommen"),
+    ("The live source did not come back; the file holds what was recorded until then", "Die Live-Quelle kam nicht zurück; die Datei enthält, was bis dahin aufgenommen wurde"),
     ("The local communication thread could not be started", "Der Thread für die lokale Kommunikation konnte nicht gestartet werden"),
     ("The local media proxy address could not be read", "Die Adresse des lokalen Medien-Proxys konnte nicht gelesen werden"),
     ("The local media proxy could not be set to listening mode", "Der lokale Medien-Proxy konnte nicht in den Abhörmodus versetzt werden"),
@@ -7825,7 +7825,6 @@ static ID: &[(&str, &str)] = &[
     ("Continue", "Lanjutkan"),
     ("Continue / Download", "Lanjutkan / Unduh"),
     ("Continues from the previous session", "Melanjutkan dari sesi sebelumnya"),
-    ("Continuing with the new speed limit", "Melanjutkan dengan batas kecepatan baru"),
     ("Cookie permission was not granted", "Izin cookie tidak diberikan"),
     ("Cookies from different browser cookie stores cannot be combined in one media request", "Cookie dari penyimpanan cookie browser yang berbeda tidak dapat digabungkan dalam satu permintaan media"),
     ("Cookies from different partitions cannot be combined in one media request", "Cookie dari partisi berbeda tidak dapat digabungkan dalam satu permintaan media"),
@@ -8635,6 +8634,7 @@ static ID: &[(&str, &str)] = &[
     ("The libcurl socket lifecycle hook could not be enabled", "Hook siklus hidup soket libcurl tidak dapat diaktifkan"),
     ("The list file exceeds the 8 MiB limit.", "File daftar melebihi batas 8 MiB."),
     ("The live recording was finished, but nothing had been recorded yet", "Rekaman langsung diselesaikan, tetapi belum ada yang direkam"),
+    ("The live source did not come back; the file holds what was recorded until then", "Sumber siaran langsung tidak kembali; file berisi rekaman hingga saat itu"),
     ("The local communication thread could not be started", "Thread komunikasi lokal tidak dapat dimulai"),
     ("The local media proxy address could not be read", "Alamat proxy media lokal tidak dapat dibaca"),
     ("The local media proxy could not be set to listening mode", "Proxy media lokal tidak dapat diatur ke mode mendengarkan"),
@@ -9350,7 +9350,6 @@ static RO: &[(&str, &str)] = &[
     ("Continue", "Continuați"),
     ("Continue / Download", "Continuați / Descărcați"),
     ("Continues from the previous session", "Continuă din sesiunea anterioară"),
-    ("Continuing with the new speed limit", "Se continuă cu noua limită de viteză"),
     ("Cookie permission was not granted", "Permisiunea pentru cookie-uri nu a fost acordată"),
     ("Cookies from different browser cookie stores cannot be combined in one media request", "Cookie-urile din depozite de cookie-uri diferite ale browserului nu pot fi combinate într-o singură cerere media"),
     ("Cookies from different partitions cannot be combined in one media request", "Cookie-urile din partiții diferite nu pot fi combinate într-o singură cerere media"),
@@ -10160,6 +10159,7 @@ static RO: &[(&str, &str)] = &[
     ("The libcurl socket lifecycle hook could not be enabled", "Cârligul ciclului de viață al socketului libcurl nu a putut fi activat"),
     ("The list file exceeds the 8 MiB limit.", "Fișierul listă depășește limita de 8 MiB."),
     ("The live recording was finished, but nothing had been recorded yet", "Înregistrarea live s-a încheiat, dar nu fusese înregistrat nimic"),
+    ("The live source did not come back; the file holds what was recorded until then", "Sursa live nu a revenit; fișierul conține ce s-a înregistrat până atunci"),
     ("The local communication thread could not be started", "Firul de comunicație locală nu a putut fi pornit"),
     ("The local media proxy address could not be read", "Adresa proxy media locală nu a putut fi citită"),
     ("The local media proxy could not be set to listening mode", "Proxy-ul media local nu a putut fi setat în modul de ascultare"),
@@ -10875,7 +10875,6 @@ static ZH: &[(&str, &str)] = &[
     ("Continue", "继续"),
     ("Continue / Download", "继续 / 下载"),
     ("Continues from the previous session", "从上次会话继续"),
-    ("Continuing with the new speed limit", "正在按新的速度限制继续"),
     ("Cookie permission was not granted", "未授予 Cookie 权限"),
     ("Cookies from different browser cookie stores cannot be combined in one media request", "来自不同浏览器 Cookie 存储的 Cookie 不能合并到一个媒体请求中"),
     ("Cookies from different partitions cannot be combined in one media request", "来自不同分区的 Cookie 不能合并到一个媒体请求中"),
@@ -11685,6 +11684,7 @@ static ZH: &[(&str, &str)] = &[
     ("The libcurl socket lifecycle hook could not be enabled", "无法启用 libcurl 套接字生命周期钩子"),
     ("The list file exceeds the 8 MiB limit.", "列表文件超出 8 MiB 限制。"),
     ("The live recording was finished, but nothing had been recorded yet", "直播录制已结束，但尚未录制到任何内容"),
+    ("The live source did not come back; the file holds what was recorded until then", "直播源未恢复；文件包含此前录制的内容"),
     ("The local communication thread could not be started", "无法启动本地通信线程"),
     ("The local media proxy address could not be read", "无法读取本地媒体代理地址"),
     ("The local media proxy could not be set to listening mode", "无法将本地媒体代理设为监听模式"),
@@ -12544,6 +12544,9 @@ macro_rules! __ui_template_ar {
     ("Segment {0} of the {1} stream failed (attempts: {2})") => {
         "فشل المقطع {0} من بث {1} (عدد المحاولات: {2})"
     };
+    ("Segments the source no longer had are missing in the recording: {0}") => {
+        "التسجيل تنقصه مقاطع لم تعد متوفرة لدى المصدر: {0}"
+    };
     ("Settings could not be saved: {e:#}") => {
         "تعذّر حفظ الإعدادات: {e:#}"
     };
@@ -12817,6 +12820,9 @@ macro_rules! __ui_template_ar {
     ("The recorded part of the live stream could not be written to a file: {0}") => {
         "تعذّرت كتابة الجزء المسجَّل من البث المباشر إلى ملف: {0}"
     };
+    ("The recording was interrupted; at these points a part of the stream can be missing or repeated: {0}") => {
+        "انقطع التسجيل؛ قد يكون جزء من البث مفقودًا أو مكررًا عند هذه النقاط: {0}"
+    };
     ("The report folder could not be opened: {error:#}") => {
         "تعذّر فتح مجلد التقرير: {error:#}"
     };
@@ -12858,6 +12864,9 @@ macro_rules! __ui_template_ar {
     };
     ("The setup helper could not be started: {error}") => {
         "تعذّر بدء أداة مساعدة الإعداد: {error}"
+    };
+    ("The source also has manual subtitles in {0}, so the automatic ones cannot be downloaded together with another manual subtitle. Choose the manual subtitles for {0}.") => {
+        "يحتوي المصدر أيضًا على ترجمة يدوية بلغة {0}، لذلك لا يمكن تنزيل الترجمة التلقائية مع ترجمة يدوية أخرى. اختر الترجمة اليدوية للغة {0}."
     };
     ("The source kept dropping fragments; the stream was restarted {0} times and integrity could not be ensured. Try the source again later.") => {
         "استمر المصدر في إسقاط المقاطع؛ أُعيد بدء البث {0} مرة ولم يمكن ضمان السلامة. جرّب المصدر مرة أخرى لاحقًا."
@@ -12918,6 +12927,12 @@ macro_rules! __ui_template_ar {
     };
     ("The {0} queue has finished.") => {
         "انتهت قائمة الانتظار {0}."
+    };
+    ("These playlist items are missing: {0}") => {
+        "عناصر القائمة هذه مفقودة: {0}"
+    };
+    ("These playlist items do not have all chosen subtitles: {0}") => {
+        "عناصر القائمة هذه لا تحتوي على كل الترجمات المختارة: {0}"
     };
     ("This SSDownload app is older than the browser extension (the extension speaks protocol {version}, the app {supported}). Update the app: Help → Check for updates.") => {
         "تطبيق SSDownload هذا أقدم من إضافة المتصفح (بروتوكول الإضافة: {version}، وبروتوكول التطبيق: {supported}). حدّث التطبيق: المساعدة ← التحقق من التحديثات."
@@ -13452,6 +13467,9 @@ macro_rules! __ui_template_es {
     ("Segment {0} of the {1} stream failed (attempts: {2})") => {
         "No se pudo descargar el segmento {0} del flujo {1} (intentos: {2})"
     };
+    ("Segments the source no longer had are missing in the recording: {0}") => {
+        "Faltan en la grabación segmentos que el origen ya no tenía: {0}"
+    };
     ("Settings could not be saved: {e:#}") => {
         "No se pudo guardar la configuración: {e:#}"
     };
@@ -13725,6 +13743,9 @@ macro_rules! __ui_template_es {
     ("The recorded part of the live stream could not be written to a file: {0}") => {
         "No se pudo escribir en un archivo la parte grabada del flujo en directo: {0}"
     };
+    ("The recording was interrupted; at these points a part of the stream can be missing or repeated: {0}") => {
+        "La grabación se interrumpió; en estos puntos puede faltar o repetirse una parte de la emisión: {0}"
+    };
     ("The report folder could not be opened: {error:#}") => {
         "No se pudo abrir la carpeta de informes: {error:#}"
     };
@@ -13766,6 +13787,9 @@ macro_rules! __ui_template_es {
     };
     ("The setup helper could not be started: {error}") => {
         "No se ha podido iniciar el asistente de instalación: {error}"
+    };
+    ("The source also has manual subtitles in {0}, so the automatic ones cannot be downloaded together with another manual subtitle. Choose the manual subtitles for {0}.") => {
+        "El origen también tiene subtítulos manuales en {0}, por lo que los automáticos no se pueden descargar junto con otro subtítulo manual. Elija los subtítulos manuales para {0}."
     };
     ("The source kept dropping fragments; the stream was restarted {0} times and integrity could not be ensured. Try the source again later.") => {
         "El origen seguía perdiendo fragmentos; el flujo se ha reiniciado {0} veces y no se ha podido garantizar la integridad. Volver a intentarlo con el origen más tarde."
@@ -13826,6 +13850,12 @@ macro_rules! __ui_template_es {
     };
     ("The {0} queue has finished.") => {
         "La cola {0} ha terminado."
+    };
+    ("These playlist items are missing: {0}") => {
+        "Faltan estos elementos de la lista: {0}"
+    };
+    ("These playlist items do not have all chosen subtitles: {0}") => {
+        "Estos elementos de la lista no tienen todos los subtítulos elegidos: {0}"
     };
     ("This SSDownload app is older than the browser extension (the extension speaks protocol {version}, the app {supported}). Update the app: Help → Check for updates.") => {
         "Esta aplicación SSDownload es más antigua que la extensión del navegador (la extensión usa el protocolo {version}, la aplicación {supported}). Actualizar la aplicación: Ayuda → Buscar actualizaciones."
@@ -14360,6 +14390,9 @@ macro_rules! __ui_template_pt {
     ("Segment {0} of the {1} stream failed (attempts: {2})") => {
         "O segmento {0} do fluxo {1} falhou (tentativas: {2})"
     };
+    ("Segments the source no longer had are missing in the recording: {0}") => {
+        "Faltam na gravação segmentos que a origem já não tinha: {0}"
+    };
     ("Settings could not be saved: {e:#}") => {
         "Não foi possível salvar as configurações: {e:#}"
     };
@@ -14633,6 +14666,9 @@ macro_rules! __ui_template_pt {
     ("The recorded part of the live stream could not be written to a file: {0}") => {
         "Não foi possível gravar em um arquivo a parte gravada da transmissão ao vivo: {0}"
     };
+    ("The recording was interrupted; at these points a part of the stream can be missing or repeated: {0}") => {
+        "A gravação foi interrompida; nestes pontos uma parte da transmissão pode faltar ou se repetir: {0}"
+    };
     ("The report folder could not be opened: {error:#}") => {
         "Não foi possível abrir a pasta do relatório: {error:#}"
     };
@@ -14674,6 +14710,9 @@ macro_rules! __ui_template_pt {
     };
     ("The setup helper could not be started: {error}") => {
         "Não foi possível iniciar o auxiliar de configuração: {error}"
+    };
+    ("The source also has manual subtitles in {0}, so the automatic ones cannot be downloaded together with another manual subtitle. Choose the manual subtitles for {0}.") => {
+        "A origem também tem legendas manuais em {0}, portanto as automáticas não podem ser baixadas junto com outra legenda manual. Escolha as legendas manuais para {0}."
     };
     ("The source kept dropping fragments; the stream was restarted {0} times and integrity could not be ensured. Try the source again later.") => {
         "A fonte continuou perdendo segmentos; o fluxo foi reiniciado {0} vezes e a integridade não pôde ser garantida. Tente a fonte novamente mais tarde."
@@ -14734,6 +14773,12 @@ macro_rules! __ui_template_pt {
     };
     ("The {0} queue has finished.") => {
         "A fila {0} foi concluída."
+    };
+    ("These playlist items are missing: {0}") => {
+        "Faltam estes itens da playlist: {0}"
+    };
+    ("These playlist items do not have all chosen subtitles: {0}") => {
+        "Estes itens da playlist não têm todas as legendas escolhidas: {0}"
     };
     ("This SSDownload app is older than the browser extension (the extension speaks protocol {version}, the app {supported}). Update the app: Help → Check for updates.") => {
         "Este aplicativo SSDownload é mais antigo que a extensão do navegador (a extensão usa o protocolo {version}; o aplicativo, o {supported}). Atualize o aplicativo: Ajuda → Verificar atualizações."
@@ -15268,6 +15313,9 @@ macro_rules! __ui_template_fr {
     ("Segment {0} of the {1} stream failed (attempts: {2})") => {
         "Le segment {0} du flux {1} a échoué (tentatives : {2})"
     };
+    ("Segments the source no longer had are missing in the recording: {0}") => {
+        "Il manque dans l'enregistrement des segments que la source n'avait plus : {0}"
+    };
     ("Settings could not be saved: {e:#}") => {
         "Les paramètres n'ont pas pu être enregistrés : {e:#}"
     };
@@ -15541,6 +15589,9 @@ macro_rules! __ui_template_fr {
     ("The recorded part of the live stream could not be written to a file: {0}") => {
         "La partie enregistrée du direct n'a pas pu être écrite dans un fichier : {0}"
     };
+    ("The recording was interrupted; at these points a part of the stream can be missing or repeated: {0}") => {
+        "L'enregistrement a été interrompu ; à ces endroits, une partie du flux peut manquer ou se répéter : {0}"
+    };
     ("The report folder could not be opened: {error:#}") => {
         "Le dossier du rapport n'a pas pu être ouvert : {error:#}"
     };
@@ -15582,6 +15633,9 @@ macro_rules! __ui_template_fr {
     };
     ("The setup helper could not be started: {error}") => {
         "L'assistant d'installation n'a pas pu être démarré : {error}"
+    };
+    ("The source also has manual subtitles in {0}, so the automatic ones cannot be downloaded together with another manual subtitle. Choose the manual subtitles for {0}.") => {
+        "La source a aussi des sous-titres manuels en {0} ; les sous-titres automatiques ne peuvent donc pas être téléchargés avec un autre sous-titre manuel. Choisissez les sous-titres manuels pour {0}."
     };
     ("The source kept dropping fragments; the stream was restarted {0} times and integrity could not be ensured. Try the source again later.") => {
         "La source a continuellement perdu des fragments ; le flux a été redémarré {0} fois et l'intégrité n'a pas pu être garantie. Réessayez la source plus tard."
@@ -15642,6 +15696,12 @@ macro_rules! __ui_template_fr {
     };
     ("The {0} queue has finished.") => {
         "La file d'attente {0} est terminée."
+    };
+    ("These playlist items are missing: {0}") => {
+        "Ces éléments de la playlist manquent : {0}"
+    };
+    ("These playlist items do not have all chosen subtitles: {0}") => {
+        "Ces éléments de la playlist n'ont pas tous les sous-titres choisis : {0}"
     };
     ("This SSDownload app is older than the browser extension (the extension speaks protocol {version}, the app {supported}). Update the app: Help → Check for updates.") => {
         "Cette application SSDownload est plus ancienne que l’extension du navigateur (l’extension utilise le protocole {version}, l’application le protocole {supported}). Mettez à jour l’application : Aide → Rechercher les mises à jour."
@@ -16176,6 +16236,9 @@ macro_rules! __ui_template_de {
     ("Segment {0} of the {1} stream failed (attempts: {2})") => {
         "Segment {0} des Streams {1} ist fehlgeschlagen (Versuche: {2})"
     };
+    ("Segments the source no longer had are missing in the recording: {0}") => {
+        "In der Aufnahme fehlen Segmente, die die Quelle nicht mehr hatte: {0}"
+    };
     ("Settings could not be saved: {e:#}") => {
         "Einstellungen konnten nicht gespeichert werden: {e:#}"
     };
@@ -16449,6 +16512,9 @@ macro_rules! __ui_template_de {
     ("The recorded part of the live stream could not be written to a file: {0}") => {
         "Der aufgenommene Teil des Live-Streams konnte nicht in eine Datei geschrieben werden: {0}"
     };
+    ("The recording was interrupted; at these points a part of the stream can be missing or repeated: {0}") => {
+        "Die Aufnahme wurde unterbrochen; an diesen Stellen kann ein Teil des Streams fehlen oder doppelt sein: {0}"
+    };
     ("The report folder could not be opened: {error:#}") => {
         "Der Berichtsordner konnte nicht geöffnet werden: {error:#}"
     };
@@ -16490,6 +16556,9 @@ macro_rules! __ui_template_de {
     };
     ("The setup helper could not be started: {error}") => {
         "Der Einrichtungshelfer konnte nicht gestartet werden: {error}"
+    };
+    ("The source also has manual subtitles in {0}, so the automatic ones cannot be downloaded together with another manual subtitle. Choose the manual subtitles for {0}.") => {
+        "Die Quelle hat auch manuelle Untertitel in {0}, daher lassen sich die automatischen nicht zusammen mit einem anderen manuellen Untertitel herunterladen. Wählen Sie für {0} die manuellen Untertitel."
     };
     ("The source kept dropping fragments; the stream was restarted {0} times and integrity could not be ensured. Try the source again later.") => {
         "Die Quelle hat wiederholt Fragmente verloren; der Stream wurde {0} Mal neu gestartet und die Integrität konnte nicht sichergestellt werden. Versuchen Sie es später erneut."
@@ -16550,6 +16619,12 @@ macro_rules! __ui_template_de {
     };
     ("The {0} queue has finished.") => {
         "Die Warteschlange {0} ist abgeschlossen."
+    };
+    ("These playlist items are missing: {0}") => {
+        "Diese Einträge der Playlist fehlen: {0}"
+    };
+    ("These playlist items do not have all chosen subtitles: {0}") => {
+        "Diese Einträge der Playlist haben nicht alle gewählten Untertitel: {0}"
     };
     ("This SSDownload app is older than the browser extension (the extension speaks protocol {version}, the app {supported}). Update the app: Help → Check for updates.") => {
         "Diese SSDownload-App ist älter als die Browser-Erweiterung (die Erweiterung nutzt Protokoll {version}, die App {supported}). Aktualisieren Sie die App: Hilfe → Nach Updates suchen."
@@ -17084,6 +17159,9 @@ macro_rules! __ui_template_id {
     ("Segment {0} of the {1} stream failed (attempts: {2})") => {
         "Segmen {0} dari aliran {1} gagal (percobaan: {2})"
     };
+    ("Segments the source no longer had are missing in the recording: {0}") => {
+        "Segmen yang sudah tidak ada di sumber hilang dari rekaman: {0}"
+    };
     ("Settings could not be saved: {e:#}") => {
         "Pengaturan tidak dapat disimpan: {e:#}"
     };
@@ -17357,6 +17435,9 @@ macro_rules! __ui_template_id {
     ("The recorded part of the live stream could not be written to a file: {0}") => {
         "Bagian aliran langsung yang direkam tidak dapat ditulis ke file: {0}"
     };
+    ("The recording was interrupted; at these points a part of the stream can be missing or repeated: {0}") => {
+        "Rekaman terputus; pada titik-titik ini sebagian siaran mungkin hilang atau berulang: {0}"
+    };
     ("The report folder could not be opened: {error:#}") => {
         "Folder laporan tidak dapat dibuka: {error:#}"
     };
@@ -17398,6 +17479,9 @@ macro_rules! __ui_template_id {
     };
     ("The setup helper could not be started: {error}") => {
         "Pembantu penyiapan tidak dapat dimulai: {error}"
+    };
+    ("The source also has manual subtitles in {0}, so the automatic ones cannot be downloaded together with another manual subtitle. Choose the manual subtitles for {0}.") => {
+        "Sumber juga memiliki subtitle manual dalam {0}, jadi subtitle otomatis tidak dapat diunduh bersama subtitle manual lain. Pilih subtitle manual untuk {0}."
     };
     ("The source kept dropping fragments; the stream was restarted {0} times and integrity could not be ensured. Try the source again later.") => {
         "Sumber terus menjatuhkan fragmen; aliran dimulai ulang {0} kali dan integritas tidak dapat dipastikan. Coba sumber lagi nanti."
@@ -17458,6 +17542,12 @@ macro_rules! __ui_template_id {
     };
     ("The {0} queue has finished.") => {
         "Antrean {0} telah selesai."
+    };
+    ("These playlist items are missing: {0}") => {
+        "Item playlist ini tidak ada: {0}"
+    };
+    ("These playlist items do not have all chosen subtitles: {0}") => {
+        "Item playlist ini tidak memiliki semua subtitle yang dipilih: {0}"
     };
     ("This SSDownload app is older than the browser extension (the extension speaks protocol {version}, the app {supported}). Update the app: Help → Check for updates.") => {
         "Aplikasi SSDownload ini lebih lama daripada ekstensi browser (ekstensi menggunakan protokol {version}, aplikasi {supported}). Perbarui aplikasi: Bantuan → Periksa pembaruan."
@@ -17992,6 +18082,9 @@ macro_rules! __ui_template_ro {
     ("Segment {0} of the {1} stream failed (attempts: {2})") => {
         "Segmentul {0} al fluxului {1} a eșuat (încercări: {2})"
     };
+    ("Segments the source no longer had are missing in the recording: {0}") => {
+        "Din înregistrare lipsesc segmente pe care sursa nu le mai avea: {0}"
+    };
     ("Settings could not be saved: {e:#}") => {
         "Setările nu au putut fi salvate: {e:#}"
     };
@@ -18265,6 +18358,9 @@ macro_rules! __ui_template_ro {
     ("The recorded part of the live stream could not be written to a file: {0}") => {
         "Partea înregistrată a fluxului live nu a putut fi scrisă într-un fișier: {0}"
     };
+    ("The recording was interrupted; at these points a part of the stream can be missing or repeated: {0}") => {
+        "Înregistrarea a fost întreruptă; în aceste puncte o parte din flux poate lipsi sau se poate repeta: {0}"
+    };
     ("The report folder could not be opened: {error:#}") => {
         "Dosarul raportului nu a putut fi deschis: {error:#}"
     };
@@ -18306,6 +18402,9 @@ macro_rules! __ui_template_ro {
     };
     ("The setup helper could not be started: {error}") => {
         "Asistentul de configurare nu a putut fi pornit: {error}"
+    };
+    ("The source also has manual subtitles in {0}, so the automatic ones cannot be downloaded together with another manual subtitle. Choose the manual subtitles for {0}.") => {
+        "Sursa are și subtitrări manuale în {0}, așa că cele automate nu pot fi descărcate împreună cu altă subtitrare manuală. Alegeți subtitrările manuale pentru {0}."
     };
     ("The source kept dropping fragments; the stream was restarted {0} times and integrity could not be ensured. Try the source again later.") => {
         "Sursa a pierdut în mod repetat fragmente; fluxul a fost repornit de {0} ori și integritatea nu a putut fi asigurată. Încercați din nou sursa mai târziu."
@@ -18366,6 +18465,12 @@ macro_rules! __ui_template_ro {
     };
     ("The {0} queue has finished.") => {
         "Coada {0} s-a încheiat."
+    };
+    ("These playlist items are missing: {0}") => {
+        "Lipsesc aceste elemente din playlist: {0}"
+    };
+    ("These playlist items do not have all chosen subtitles: {0}") => {
+        "Aceste elemente din playlist nu au toate subtitrările alese: {0}"
     };
     ("This SSDownload app is older than the browser extension (the extension speaks protocol {version}, the app {supported}). Update the app: Help → Check for updates.") => {
         "Această aplicație SSDownload este mai veche decât extensia de browser (extensia folosește protocolul {version}, aplicația {supported}). Actualizați aplicația: Ajutor → Verificați actualizările."
@@ -18900,6 +19005,9 @@ macro_rules! __ui_template_zh {
     ("Segment {0} of the {1} stream failed (attempts: {2})") => {
         "{1} 流的第 {0} 段失败（尝试次数：{2}）"
     };
+    ("Segments the source no longer had are missing in the recording: {0}") => {
+        "录制内容缺少源中已不存在的分段：{0}"
+    };
     ("Settings could not be saved: {e:#}") => {
         "设置无法保存：{e:#}"
     };
@@ -19173,6 +19281,9 @@ macro_rules! __ui_template_zh {
     ("The recorded part of the live stream could not be written to a file: {0}") => {
         "直播流已录制的部分无法写入文件：{0}"
     };
+    ("The recording was interrupted; at these points a part of the stream can be missing or repeated: {0}") => {
+        "录制曾中断；在以下位置，部分直播内容可能缺失或重复：{0}"
+    };
     ("The report folder could not be opened: {error:#}") => {
         "无法打开报告文件夹：{error:#}"
     };
@@ -19214,6 +19325,9 @@ macro_rules! __ui_template_zh {
     };
     ("The setup helper could not be started: {error}") => {
         "无法启动安装助手：{error}"
+    };
+    ("The source also has manual subtitles in {0}, so the automatic ones cannot be downloaded together with another manual subtitle. Choose the manual subtitles for {0}.") => {
+        "源中也有 {0} 的手动字幕，因此其自动字幕不能与其他手动字幕一起下载。请为 {0} 选择手动字幕。"
     };
     ("The source kept dropping fragments; the stream was restarted {0} times and integrity could not be ensured. Try the source again later.") => {
         "源不断丢失分片；流已重启 {0} 次，无法保证完整性。请稍后重试该源。"
@@ -19274,6 +19388,12 @@ macro_rules! __ui_template_zh {
     };
     ("The {0} queue has finished.") => {
         "{0} 队列已完成。"
+    };
+    ("These playlist items are missing: {0}") => {
+        "播放列表缺少以下项目：{0}"
+    };
+    ("These playlist items do not have all chosen subtitles: {0}") => {
+        "以下播放列表项目没有全部所选字幕：{0}"
     };
     ("This SSDownload app is older than the browser extension (the extension speaks protocol {version}, the app {supported}). Update the app: Help → Check for updates.") => {
         "此 SSDownload 应用低于浏览器扩展的版本（扩展使用的协议为 {version}，应用为 {supported}）。请更新应用：帮助 → 检查更新。"

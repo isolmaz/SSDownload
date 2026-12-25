@@ -177,7 +177,6 @@
   "Connections per file (1–16):": "Verbindungen pro Datei (1–16):",
   "Continue": "Fortfahren",
   "Continues from the previous session": "Wird aus der vorherigen Sitzung fortgesetzt",
-  "Continuing with the new speed limit": "Wird mit dem neuen Geschwindigkeitslimit fortgesetzt",
   "Cookie permission was not granted": "Die Cookie-Berechtigung wurde nicht erteilt",
   "Cookies from different browser cookie stores cannot be combined in one media request": "Cookies aus verschiedenen Browser-Cookie-Speichern können nicht in einer Medienanfrage kombiniert werden",
   "Cookies from different partitions cannot be combined in one media request": "Cookies aus verschiedenen Partitionen können nicht in einer Medienanfrage kombiniert werden",
@@ -1820,5 +1819,11 @@
   "Media verification: the video has {0:.2} frames per second, the source announced {1:.2}": "Medienprüfung: Das Video hat {0:.2} Bilder pro Sekunde, die Quelle hatte {1:.2} angegeben",
   "Media verification: the {0} stream has nothing from {1} to {2}, although the source lists segments for that time (missing fragment).": "Medienprüfung: Der Stream {0} enthält von {1} bis {2} nichts, obwohl die Quelle für diese Zeit Segmente aufführt (fehlendes Fragment).",
   "Media verification: the {0} stream has nothing from {1} to {2}; the source may lack that part too": "Medienprüfung: Der Stream {0} enthält von {1} bis {2} nichts; dieser Teil fehlt möglicherweise auch in der Quelle",
-  "Media verification: the source gives its segment lengths in whole seconds and the file is shorter than their sum; a missing part could not be ruled out": "Medienprüfung: Die Quelle gibt ihre Segmentlängen in ganzen Sekunden an und die Datei ist kürzer als deren Summe; ein fehlender Teil konnte nicht ausgeschlossen werden"
+  "Media verification: the source gives its segment lengths in whole seconds and the file is shorter than their sum; a missing part could not be ruled out": "Medienprüfung: Die Quelle gibt ihre Segmentlängen in ganzen Sekunden an und die Datei ist kürzer als deren Summe; ein fehlender Teil konnte nicht ausgeschlossen werden",
+  "Segments the source no longer had are missing in the recording: {0}": "In der Aufnahme fehlen Segmente, die die Quelle nicht mehr hatte: {0}",
+  "The live source did not come back; the file holds what was recorded until then": "Die Live-Quelle kam nicht zurück; die Datei enthält, was bis dahin aufgenommen wurde",
+  "The recording was interrupted; at these points a part of the stream can be missing or repeated: {0}": "Die Aufnahme wurde unterbrochen; an diesen Stellen kann ein Teil des Streams fehlen oder doppelt sein: {0}",
+  "These playlist items are missing: {0}": "Diese Einträge der Playlist fehlen: {0}",
+  "These playlist items do not have all chosen subtitles: {0}": "Diese Einträge der Playlist haben nicht alle gewählten Untertitel: {0}",
+  "The source also has manual subtitles in {0}, so the automatic ones cannot be downloaded together with another manual subtitle. Choose the manual subtitles for {0}.": "Die Quelle hat auch manuelle Untertitel in {0}, daher lassen sich die automatischen nicht zusammen mit einem anderen manuellen Untertitel herunterladen. Wählen Sie für {0} die manuellen Untertitel."
 }
