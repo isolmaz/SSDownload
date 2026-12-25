@@ -1077,7 +1077,7 @@ impl CurlSocketState {
                 return false;
             }
             asked = true;
-            self.another_address_left(current)
+            self.another_address_left(current, Instant::now() + (left - spent))
         };
         let stop = || self.control.stop_requested();
         connect_in_steps(socket as _, name, length as i32, &stop, out_of_time)?;
@@ -1086,22 +1086,20 @@ impl CurlSocketState {
     }
 
     /// Whether libcurl has an address to try after `current`. It does not tell, so the name is
-    /// looked up again, which Windows answers from its cache. The connection leads to the proxy
-    /// or to the host itself: the one of them that has the address `current`.
-    fn another_address_left(&self, current: IpAddr) -> bool {
-        let stop = || self.control.stop_requested();
+    /// looked up again, which Windows answers from its cache; no answer by `deadline` counts as
+    /// none left. The name of a host behind a proxy is the proxy's to look up.
+    fn another_address_left(&self, current: IpAddr, deadline: Instant) -> bool {
+        let Some(host) = self.requested_host() else {
+            return false;
+        };
+        let stop = || self.control.stop_requested() || Instant::now() >= deadline;
         let proxy = crate::proxy::current();
-        let host = self.requested_host();
-        for peer in [proxy.server(), host.as_deref()].into_iter().flatten() {
-            let found = crate::proxy::lookup(peer, 0, &stop).unwrap_or_default();
-            if found.iter().any(|address| address.ip() == current) {
-                let round = self.lock_round();
-                return found
-                    .iter()
-                    .any(|address| !round.tried.contains(&address.ip()));
-            }
-        }
-        false
+        let found = crate::proxy::lookup(proxy.peer_for(&host), 0, &stop).unwrap_or_default();
+        let round = self.lock_round();
+        found.iter().any(|address| address.ip() == current)
+            && found
+                .iter()
+                .any(|address| !round.tried.contains(&address.ip()))
     }
 
     /// The host of the address libcurl fetches now, after the redirects it followed on its own.
@@ -3014,6 +3012,27 @@ mod tests {
         let (port, _silent) = server_behind_the_second_address(true);
         let status = fetch_from_localhost(port, Duration::from_secs(8));
         assert_eq!(status.unwrap(), 200);
+    }
+
+    #[test]
+    fn a_host_behind_a_silent_proxy_is_not_looked_up_on_this_computer() {
+        use crate::proxy::tests::{LOOKED_UP, SYSTEM_ENTRY};
+        let silent = silent_listener(SocketAddr::from(([127, 0, 0, 1], 0)));
+        // The proxy has moved: Windows names another address than the one the handle connects to.
+        SYSTEM_ENTRY.set(Some(("192.0.2.1:8080".into(), String::new())));
+        crate::proxy::configure(&Default::default()).unwrap();
+        let url = url::Url::parse("http://files.example/a").unwrap();
+        let mut easy = NetworkGovernor::new(1)
+            .easy_for_url(&url, &TransferControl::default())
+            .unwrap();
+        easy.url(url.as_str()).unwrap();
+        easy.proxy(&format!("http://{}", silent.local_addr().unwrap()))
+            .unwrap();
+        easy.connect_timeout(Duration::from_millis(600)).unwrap();
+        LOOKED_UP.take();
+        assert!(easy.perform().is_err());
+        assert_eq!(LOOKED_UP.take(), ["192.0.2.1"]);
+        SYSTEM_ENTRY.take();
     }
 
     #[test]
