@@ -31,6 +31,16 @@ function Invoke-Program([string]$Path, [string]$Arguments) {
     $process = Start-Process -FilePath $Path -ArgumentList $Arguments -Wait -PassThru
     return $process.ExitCode
 }
+# Starts the installed program on the other profile and returns once it answers.
+function Start-OnProfile1 {
+    $app = Start-Process -FilePath $Program -ArgumentList "--background --data-dir `"$Profile1`"" -PassThru
+    $deadline = (Get-Date).AddSeconds(60)
+    while ((Invoke-Program $Program "--status --data-dir `"$Profile1`"") -ne 0) {
+        if ($app.HasExited -or (Get-Date) -gt $deadline) { throw 'FAILED: the program does not run on another profile' }
+        Start-Sleep -Milliseconds 500
+    }
+    return $app
+}
 function Get-RegisteredProfile {
     $manifest = (Get-Item -LiteralPath $HostKey).GetValue('')
     return Get-Content -LiteralPath (Join-Path (Split-Path $manifest) 'profile.json') -Raw | ConvertFrom-Json
@@ -49,10 +59,13 @@ $printed = & (Join-Path $InstallDir 'ssdownload-cli.exe') --version | Out-String
 Assert-True ($printed -like "SSDownload $Version *") 'the installed program starts'
 Assert-True (Test-Path -LiteralPath $HostKey) 'the browser connection is registered'
 
-# An upgrade leaves the browser connected to the profile it was registered for.
+# An upgrade closes the program on the profile it was registered for and leaves the browser
+# connected to that profile.
 Assert-True ((Invoke-Program $Program "--register-host --data-dir `"$Profile1`"") -eq 0) 'another profile is registered'
 Assert-True ((Invoke-Program $Program "--enable-autostart --data-dir `"$Profile1`"") -eq 0) 'it starts with Windows'
+$app = Start-OnProfile1
 Assert-True ((Invoke-Program $Setup[0].FullName '/S') -eq 0) 'Setup installs over the installed copy'
+Assert-True $app.HasExited 'Setup closed the program that ran on the other profile'
 Assert-True ((Get-RegisteredProfile) -eq $Profile1) 'the upgrade keeps the registered profile'
 
 # With `_?=` the uninstaller runs in place, so its exit code can be read; it then cannot delete
@@ -68,7 +81,9 @@ Assert-True (Test-Path -LiteralPath $Program -PathType Leaf) 'the program is sti
 Assert-True (Test-Path -LiteralPath $HostKey) 'the browser connection is still registered'
 
 New-Item -ItemType File -Path $ToolsFile -Force | Out-Null
+$app = Start-OnProfile1
 Assert-True ((Invoke-Program $Uninstaller $uninstall) -eq 0) 'the uninstall finishes'
+Assert-True $app.HasExited 'the uninstall closed the program that ran on the other profile'
 Assert-True (-not (Test-Path -LiteralPath $UninstallKey)) 'Windows lists the program no more'
 Assert-True (-not (Test-Path -LiteralPath $Program)) 'the program is gone'
 Assert-True (-not (Test-Path -LiteralPath $HostKey)) 'the registration for the other profile is gone'

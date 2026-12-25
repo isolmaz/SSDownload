@@ -338,9 +338,10 @@ The Basic level shows only **General**, with the concurrent jobs and connections
 | `--remove-extension-policies`, `--browser-setup` | Remove the force-install policy that versions up to 1.6.1 wrote; open the browser setup page |
 | `--enable-autostart`, `--disable-autostart` | Start with Windows. An entry switched off in Task Manager counts as off, also in Settings, and enabling it here or there switches it on again |
 | `--background`, `--data-dir DIR`, `--debug`, `--quit`, `--version` | Start options |
+| `--quit-registered` | Close the app that runs on the profile this copy is registered for. Setup and the uninstaller call it after `--quit`, which closes the one on the default profile |
 
 - **Files:** a `FILE` can be `-` for standard input. UTF-8 (with or without a byte order mark) and UTF-16 with one are read, so files that Windows PowerShell writes work.
-- **Starting the app:** a command that adds or changes something starts the app in the background when it is not running. `--status`, `--get-settings`, `--pause`, `--pause-all` and `--quit` never start it.
+- **Starting the app:** a command that adds or changes something starts the app in the background when it is not running. `--status`, `--get-settings`, `--pause`, `--pause-all`, `--quit` and `--quit-registered` never start it.
 
 | Exit code | Meaning |
 |---|---|

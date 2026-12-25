@@ -407,6 +407,9 @@ fn profile_dir(args: &[String]) -> Result<Option<PathBuf>> {
         return bridge::registered_profile(&std::env::current_exe()?);
     }
     let named = value(args, "--data-dir")?.map(PathBuf::from);
+    if named.is_none() && has(args, "--quit-registered") {
+        return Ok(install::registered_profile());
+    }
     let of_setup = [
         "--register-host",
         "--enable-autostart",
@@ -614,7 +617,7 @@ fn parse_action(args: &[String]) -> Result<Option<Action>> {
         })
     } else if has(args, "--browser-setup") {
         Some(Action::BrowserSetup)
-    } else if has(args, "--quit") {
+    } else if has(args, "--quit") || has(args, "--quit-registered") {
         Some(Action::Quit)
     } else {
         None
@@ -1131,6 +1134,7 @@ const FLAGS: &[&str] = &[
     "--unregister-host",
     "--remove-extension-policies",
     "--quit",
+    "--quit-registered",
     "--diagnose",
     "--debug",
     "--playlist",
@@ -1186,6 +1190,7 @@ const COMMANDS: &[&str] = &[
     "--unregister-host",
     "--remove-extension-policies",
     "--quit",
+    "--quit-registered",
     "--diagnose",
     "--enable-autostart",
     "--disable-autostart",
@@ -1429,6 +1434,7 @@ mod tests {
         assert!(validate_arguments(&argv(&["--disable-autostart"])).is_ok());
         assert!(validate_arguments(&argv(&["--enable-autostart", "--pause-all"])).is_err());
         assert!(validate_arguments(&argv(&["--disable-autostart", "--quit"])).is_err());
+        assert!(validate_arguments(&argv(&["--quit", "--quit-registered"])).is_err());
     }
 
     /// The handoff policy is a pure function, so the schedule a second launch walks through
@@ -1852,6 +1858,7 @@ mod tests {
             (&["--pause", "id"][..], true),
             (&["--pause-all"][..], true),
             (&["--quit"][..], true),
+            (&["--quit-registered"][..], true),
             (&["--resume", "id"][..], false),
             (&["--resume-all"][..], false),
             (&["--remove", "id"][..], false),
