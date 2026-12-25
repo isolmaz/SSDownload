@@ -898,6 +898,23 @@ pub(crate) fn acknowledge(paths: &AppPaths, job: &Job) -> Result<()> {
     end_move(paths, &job.id, None)
 }
 
+/// The files the job `id` has published at `path`: the one there, or each file of a playlist.
+pub(crate) fn published_files(paths: &AppPaths, id: &str, path: &Path) -> Vec<PathBuf> {
+    if path.is_file() {
+        return vec![path.to_path_buf()];
+    }
+    let Ok(Some(receipt)) = read_receipt(paths, id) else {
+        return Vec::new();
+    };
+    let mut files = receipt
+        .files
+        .iter()
+        .map(|entry| path.join(&entry.relative))
+        .collect::<Vec<_>>();
+    files.sort();
+    files
+}
+
 /// A change of the folder of a job that goes on elsewhere. The record stands from before the work
 /// folder moves until the job is saved in the place that holds it.
 #[derive(Serialize, Deserialize)]

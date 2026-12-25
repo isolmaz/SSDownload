@@ -37,6 +37,7 @@ mod completion;
 mod finalize;
 mod folders;
 mod hold;
+mod program;
 mod refresh;
 mod scheduling;
 mod sync;
@@ -44,6 +45,7 @@ use completion::*;
 use finalize::*;
 use folders::*;
 use hold::*;
+use program::run_for_finished_files;
 use refresh::*;
 use scheduling::*;
 pub(crate) use sync::verify_file_result;
@@ -140,6 +142,8 @@ enum WorkerEvent {
         result: std::result::Result<(), String>,
         reply: Reply<()>,
     },
+    /// The program for finished files did not start.
+    ProgramFailed { message: String },
 }
 
 #[derive(Debug)]
@@ -538,6 +542,7 @@ impl Engine {
             store.save_jobs(&queue_migrations)?;
         }
         let mut removed_ids = BTreeSet::new();
+        let mut finished = Vec::new();
         let moves = crate::recovery::begun_moves(&paths);
         for job in &mut jobs {
             if job.remove_requested.is_none() && moves.contains(&job.id) {
@@ -577,6 +582,7 @@ impl Engine {
                                     job.downloaded
                                 )),
                         );
+                        finished.push(job.clone());
                         if let Err(error) = crate::recovery::acknowledge(&paths, job) {
                             store.warnings.push(leftovers_text(&error));
                         }
@@ -639,6 +645,9 @@ impl Engine {
         initial.warning = warning.clone();
         let snapshot = Arc::new(RwLock::new(initial));
         let (sender, receiver) = mpsc::sync_channel(CHANNEL_CAPACITY);
+        for job in &finished {
+            run_for_finished_files(&paths, &settings, job, &sender);
+        }
         let actor_sender = sender.clone();
         let actor_snapshot = snapshot.clone();
         let actor_network = network.clone();
@@ -3892,6 +3901,10 @@ impl Actor {
                 let outcome = self.finish_folder_change(&id, result);
                 respond(reply, outcome);
             }
+            WorkerEvent::ProgramFailed { message } => {
+                self.warning = Some(message);
+                self.publish();
+            }
             WorkerEvent::SynchronizationFinished {
                 policy: started,
                 result,
@@ -4142,6 +4155,7 @@ impl Actor {
             Ok(()) => {
                 self.jobs.insert(id.into(), job.clone());
                 if job.state == JobState::Completed {
+                    run_for_finished_files(&self.paths, &self.settings, &job, &self.sender);
                     if let Err(error) = crate::recovery::acknowledge(&self.paths, &job) {
                         job.error = Some(leftovers_text(&error));
                         self.warning = job.error.clone();
@@ -4391,7 +4405,9 @@ impl Actor {
         self.persistence_error = None;
         for id in completed {
             self.retry_at.remove(&id);
-            if let Err(error) = crate::recovery::acknowledge(&self.paths, &self.jobs[&id]) {
+            let job = &self.jobs[&id];
+            run_for_finished_files(&self.paths, &self.settings, job, &self.sender);
+            if let Err(error) = crate::recovery::acknowledge(&self.paths, job) {
                 self.warning = Some(error.to_string());
             }
         }

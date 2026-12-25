@@ -297,6 +297,7 @@ pub(crate) fn validate_settings(settings: &Settings) -> Result<()> {
         }
     }
     validate_transfer_options(settings)?;
+    validate_file_program(settings)?;
     if settings.folder_rules.len() > 256 {
         bail!(
             "{}",
@@ -513,6 +514,37 @@ pub(crate) fn file_extensions(text: &str) -> Vec<String> {
         }
     }
     extensions
+}
+
+/// The program that is started for each finished file runs without a shell, which a batch file
+/// needs.
+fn validate_file_program(settings: &Settings) -> Result<()> {
+    let program = &settings.file_program;
+    if !program.as_os_str().is_empty()
+        && (!program.is_absolute()
+            || program
+                .extension()
+                .is_none_or(|extension| !extension.eq_ignore_ascii_case("exe")))
+    {
+        bail!(
+            "{}",
+            crate::i18n::ui(
+                "Biten dosyalar için tam yoluyla bir .exe programı seçin.",
+                "Choose a .exe program with its full path for finished files."
+            )
+        );
+    }
+    let arguments = &settings.file_program_arguments;
+    if arguments.len() > 4096 || arguments.contains('\0') {
+        bail!(
+            "{}",
+            crate::i18n::ui(
+                "Bitiş programı argümanı geçersiz.",
+                "Invalid completion program argument."
+            )
+        );
+    }
+    Ok(())
 }
 
 fn validate_folder_rule(rule: &FolderRule) -> Result<()> {
@@ -1111,6 +1143,25 @@ mod tests {
             ["zip", "pdf", "tar.gz", "7z"]
         );
         assert!(file_extensions(" , ").is_empty());
+    }
+
+    #[test]
+    fn the_program_for_finished_files_is_an_exe_with_its_full_path_or_none() {
+        let accepted = |program: &str, arguments: &str| {
+            validate_file_program(&Settings {
+                file_program: program.into(),
+                file_program_arguments: arguments.into(),
+                ..Settings::default()
+            })
+            .is_ok()
+        };
+        assert!(accepted("", "{file}"));
+        assert!(accepted(r"C:\Tools\scan.EXE", "-quick {file}"));
+        for program in ["scan.exe", r"C:\Tools\scan.bat", r"C:\Tools\scan.cmd", r"C:\Tools"] {
+            assert!(!accepted(program, "{file}"), "{program}");
+        }
+        assert!(!accepted(r"C:\Tools\scan.exe", "a\0b"));
+        assert!(!accepted(r"C:\Tools\scan.exe", &"a".repeat(4097)));
     }
 
     #[test]

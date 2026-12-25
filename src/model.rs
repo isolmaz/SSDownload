@@ -709,6 +709,10 @@ pub struct Settings {
     pub completion_sound: bool,
     /// The extension hands ordinary browser downloads over to SSDownload.
     pub browser_takeover: bool,
+    /// The program started for each finished file; empty: none.
+    pub file_program: PathBuf,
+    /// The arguments of `file_program` as on a command line; `{file}` is the path of the file.
+    pub file_program_arguments: String,
     /// Completed jobs older than this many days leave the list (files stay); 0 = never.
     pub history_days: u32,
     /// Double-click on a completed row: `open` the file or show it in its `folder`.
@@ -835,6 +839,8 @@ impl Default for Settings {
             keep_awake: true,
             completion_sound: true,
             browser_takeover: false,
+            file_program: PathBuf::new(),
+            file_program_arguments: "{file}".into(),
             history_days: 0,
             double_click: "open".into(),
             completion_card: true,

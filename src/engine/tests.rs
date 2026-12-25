@@ -2,6 +2,7 @@ use super::*;
 use std::fs;
 
 mod folders;
+mod program;
 mod resilience;
 
 static LIVE_JOBS: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
