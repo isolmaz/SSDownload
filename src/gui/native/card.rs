@@ -158,6 +158,9 @@ struct CardUi {
     title: String,
     controls: Vec<Shown>,
     next_id: i32,
+    /// The window owns the state and its last message frees it. `create_card` owns it until the
+    /// window is there: one that Windows refuses does not always get a `WM_DESTROY`.
+    owned: bool,
     callbacks: usize,
     destroyed: bool,
 }
@@ -170,7 +173,7 @@ impl Drop for CardCallback {
         unsafe {
             let state = &mut *self.0;
             state.callbacks -= 1;
-            if state.callbacks == 0 && state.destroyed {
+            if state.callbacks == 0 && state.destroyed && state.owned {
                 delete_card_fonts(state);
                 drop(Box::from_raw(self.0));
             }
@@ -321,6 +324,7 @@ unsafe fn create_card(owner: HWND, app: App, kind: CardKind, dpi: u32) -> HWND {
         title: String::new(),
         controls: Vec::new(),
         next_id: FIRST_CONTROL_ID,
+        owned: false,
         callbacks: 0,
         destroyed: false,
     }));
@@ -344,6 +348,7 @@ unsafe fn create_card(owner: HWND, app: App, kind: CardKind, dpi: u32) -> HWND {
         drop(Box::from_raw(raw));
         return null_mut();
     }
+    (*raw).owned = true;
     // Windows 11 rounds the corners; older builds ignore the attribute.
     let corner: u32 = 2;
     DwmSetWindowAttribute(
@@ -2242,6 +2247,43 @@ mod tests {
                 DestroyWindow(opened);
             });
         });
+    }
+
+    thread_local! {
+        /// The message of a new card at which `refuse_card` destroys it.
+        static REFUSED_AT: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    }
+
+    /// Destroys a card while Windows creates it, as a program that watches new windows can.
+    unsafe extern "system" fn refuse_card(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        let sent = &*(lparam as *const CWPSTRUCT);
+        if sent.message == REFUSED_AT.get() && window_class(sent.hwnd) == CLASS_CARD {
+            REFUSED_AT.set(0);
+            DestroyWindow(sent.hwnd);
+        }
+        CallNextHookEx(null_mut(), code, wparam, lparam)
+    }
+
+    #[test]
+    fn a_card_that_windows_refuses_frees_its_state_once() {
+        for message in [WM_NCCREATE, WM_NCCALCSIZE, WM_CREATE, WM_SIZE, WM_MOVE] {
+            with_card(jobs, |card| unsafe {
+                let hook = SetWindowsHookExW(
+                    WH_CALLWNDPROC,
+                    Some(refuse_card),
+                    null_mut(),
+                    windows_sys::Win32::System::Threading::GetCurrentThreadId(),
+                );
+                assert!(!hook.is_null(), "the new card can be watched");
+                REFUSED_AT.set(message);
+                let refused = create_card(null_mut(), card.app.clone(), CardKind::Panel, 96);
+                UnhookWindowsHookEx(hook);
+                assert_eq!(REFUSED_AT.get(), 0, "{message:#x}: the card is destroyed");
+                assert!(refused.is_null(), "{message:#x}: no card is there");
+                assert_eq!(FREED.get(), 1, "{message:#x}");
+                assert_eq!(CARDS.with(|cards| cards.borrow().clone()), [card.hwnd]);
+            });
+        }
     }
 
     #[test]
