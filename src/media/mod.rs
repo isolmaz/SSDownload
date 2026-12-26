@@ -279,26 +279,16 @@ fn run_inspection(
         recheck_plugin_dirs(&mut command_args, plugins.as_ref());
         let mut retried_args = command_args.clone();
         retried_args.extend(["--impersonate".into(), "".into()]);
-        let retry_headers = SensitiveInputs::headers_for_impersonation(&request.headers);
-        let mut retry_secrets = SensitiveInputs::create(
-            &request.url,
-            &retry_headers,
-            request.referer.as_deref(),
-            request.page_url.as_deref(),
-            &request.session_cookies,
-        )?;
+        secrets.impersonate();
         captured = run_ytdlp_capture(
             yt_dlp,
             &retried_args,
-            &mut retry_secrets.config,
-            &mut retry_secrets.redactions,
+            &mut secrets.config,
+            &mut secrets.redactions,
             INSPECT_TIMEOUT,
             control,
             network,
         )?;
-        secrets
-            .redactions
-            .extend(std::mem::take(&mut retry_secrets.redactions));
     }
     let document = (captured.stdout.len() <= MAX_INSPECT_OUTPUT)
         .then(|| serde_json::from_slice::<Value>(&captured.stdout));
@@ -833,14 +823,9 @@ fn attempt(
 
     // The address the tool is started with when no analysis is loaded into it: the analysed one.
     let source_url = info.analysed_url.as_deref().unwrap_or(&request.url);
-    let initial_headers = if reconnects.as_browser {
-        SensitiveInputs::headers_for_impersonation(&request.headers)
-    } else {
-        request.headers.clone()
-    };
     let mut secrets = SensitiveInputs::create_for_download(
         source_url,
-        &initial_headers,
+        &request.headers,
         effective_referer,
         request.page_url.as_deref(),
         &request.session_cookies,
@@ -1074,6 +1059,10 @@ fn attempt(
         let mut args = base_args.clone();
         if compatibility_retry {
             args.extend(["--impersonate".into(), "".into()]);
+            secrets.impersonate();
+            if let Some(source_info) = &source_info {
+                forget_analysis_browser(&source_info.info_path, &request.headers)?;
+            }
         }
         args.extend([
             "--concurrent-fragments".into(),
@@ -1303,18 +1292,6 @@ fn attempt(
                     if !compatibility_retry && is_forbidden(&error) && completed_files.is_empty() {
                         compatibility_retry = true;
                         reconnects.as_browser = true;
-                        let retry_headers =
-                            SensitiveInputs::headers_for_impersonation(&request.headers);
-                        let prior_redactions = std::mem::take(&mut secrets.redactions);
-                        secrets = SensitiveInputs::create_for_download(
-                            source_url,
-                            &retry_headers,
-                            effective_referer,
-                            request.page_url.as_deref(),
-                            &request.session_cookies,
-                            source_info.is_none(),
-                        )?;
-                        secrets.redactions.extend(prior_redactions);
                         progress(TransferProgress {
                             ranges: None,
                             resumable: None,

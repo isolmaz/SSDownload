@@ -7285,32 +7285,195 @@ fn impersonation_retry_strips_user_agent_but_preserves_other_headers_referer_and
         host_only: true,
         ..Default::default()
     }];
-    let filtered = SensitiveInputs::headers_for_impersonation(&headers);
-    assert!(!filtered
-        .keys()
-        .any(|name| name.eq_ignore_ascii_case("user-agent")));
-    assert_eq!(
-        filtered.get("Origin").map(String::as_str),
-        Some("https://player.example.test")
-    );
-    assert_eq!(
-        filtered.get("Accept-Language").map(String::as_str),
-        Some("tr-TR,tr;q=0.9")
-    );
-
-    let input = SensitiveInputs::create(
+    let mut input = SensitiveInputs::create(
         "https://cdn.example.test/video.m3u8",
-        &filtered,
+        &headers,
         Some("https://watch.example.test/episode/1"),
         Some("https://watch.example.test/episode/1"),
         &cookies,
     )
     .unwrap();
+    let observed = String::from_utf8(input.config.clone()).unwrap();
+    assert!(observed.contains("CustomBrowser/1.0") && observed.contains("Lowercase/1.0"));
+    input.impersonate();
     let config = std::str::from_utf8(&input.config).unwrap();
     assert!(!config.to_ascii_lowercase().contains("user-agent"));
-    assert!(config.contains("Origin: https://player.example.test"));
-    assert!(config.contains("Accept-Language: tr-TR,tr;q=0.9"));
+    // Each remaining header has its option, and everything behind the headers is as it was.
+    assert_eq!(
+        config,
+        format!(
+            "--add-headers\n\"Accept-Language: tr-TR,tr;q=0.9\"\n\
+             --add-headers\n\"Origin: https://player.example.test\"\n{}",
+            &observed[observed.find("--cookies").unwrap()..]
+        )
+    );
     assert!(config.contains("--referer"));
     assert!(config.contains("https://watch.example.test/episode/1"));
     assert!(config.contains("--cookies"));
+}
+
+/// The browser that was observed, the cookie that came with it and the one the site sets later.
+const OBSERVED_BROWSER: &str = "Mozilla/5.0 Observed/1.0";
+const GIVEN_COOKIE: &str = "given-cookie-4711";
+const SITE_COOKIE: &str = "site-cookie-4712";
+
+fn observed_headers() -> std::collections::BTreeMap<String, String> {
+    [
+        ("Accept-Language".to_owned(), "tr-TR,tr;q=0.9".to_owned()),
+        ("User-Agent".to_owned(), OBSERVED_BROWSER.to_owned()),
+    ]
+    .into()
+}
+
+fn given_cookie(domain: &str) -> Vec<ScopedCookie> {
+    vec![ScopedCookie {
+        name: "sid".into(),
+        value: GIVEN_COOKIE.into(),
+        domain: domain.into(),
+        path: "/".into(),
+        host_only: true,
+        ..ScopedCookie::default()
+    }]
+}
+
+/// What a scripted run does with the cookie file named in its configuration, `%%j`.
+fn with_jar(command: &str) -> String {
+    format!(
+        "for /f \"delims=\" %%j in ('findstr ssdownload-cookie- \"%~dp0call%n%.txt\"') do {command}\r\n"
+    )
+}
+
+/// A run in which the site sets a cookie and then refuses the media.
+fn refused_with_a_cookie() -> String {
+    format!(
+        "{}>&2 echo ERROR: unable to download video data: HTTP Error 403: Forbidden\r\nexit /b 1\r\n",
+        with_jar(&format!(
+            ">>%%j echo cdn.example\tFALSE\t/\tFALSE\t0\tclearance\t{SITE_COOKIE}"
+        ))
+    )
+}
+
+/// The cookie file a call of the tool was given.
+fn jar_of(call: &str) -> PathBuf {
+    let line = call
+        .lines()
+        .find(|line| line.contains("ssdownload-cookie-"));
+    line.unwrap()
+        .trim()
+        .trim_matches('"')
+        .replace("\\\\", "\\")
+        .into()
+}
+
+#[test]
+fn an_analysis_retried_as_a_browser_keeps_the_cookies_the_site_set() {
+    let show = with_jar("type %%j > \"%~dp0jar.txt\"");
+    let scripted = ScriptedTools::new(&[
+        refused_with_a_cookie(),
+        format!("{show}{}", analysis_answer()),
+    ]);
+    let request = InspectRequest {
+        url: "https://media.example/film".into(),
+        headers: observed_headers(),
+        session_cookies: given_cookie("media.example"),
+        ..InspectRequest::default()
+    };
+    inspect_document_with_tools(
+        &request,
+        None,
+        &scripted.tools,
+        &TransferControl::default(),
+        &NetworkGovernor::new(2),
+    )
+    .unwrap();
+
+    let calls = scripted.calls();
+    assert_eq!(calls.len(), 2);
+    let jar = fs::read_to_string(scripted.root.join("jar.txt")).unwrap();
+    assert!(
+        jar.contains(GIVEN_COOKIE) && jar.contains(SITE_COOKIE),
+        "{jar}"
+    );
+    assert!(calls[0].contains(OBSERVED_BROWSER) && !calls[1].contains("User-Agent"));
+    assert!(calls[1].contains("Accept-Language: tr-TR"));
+    assert!(!jar_of(&calls[0]).exists() && !jar_of(&calls[1]).exists());
+}
+
+#[test]
+fn a_download_retried_as_a_browser_keeps_the_sites_cookies_and_names_no_other_browser() {
+    let show = format!(
+        "{}for %%a in (%*) do if \"%%~nxa\"==\"source.info.json\" type \"%%~a\" > \"%~dp0seen\\info.json\"\r\n\
+         >&2 echo [debug] ffmpeg command line: ffmpeg -cookies clearance={SITE_COOKIE}",
+        with_jar("type %%j > \"%~dp0seen\\jar.txt\"")
+    );
+    let mut stream = ScriptedStream::new(4, "", &[&refused_with_a_cookie(), &show]);
+    stream.request.headers = observed_headers();
+    stream.request.session_cookies = given_cookie("127.0.0.1");
+    let analysis = stream.scripted.root.join("analysis.json");
+    let mut document: Value = serde_json::from_slice(&fs::read(&analysis).unwrap()).unwrap();
+    document["formats"][0]["http_headers"] =
+        json!({"User-Agent": OBSERVED_BROWSER, "Accept-Language": "tr-TR"});
+    fs::write(&analysis, document.to_string()).unwrap();
+    let error = format!("{:#}", stream.run());
+
+    // The analysis, the refused run and the retry.
+    let calls = stream.scripted.calls();
+    assert_eq!(calls.len(), 3);
+    let jar = fs::read_to_string(stream.file("seen", "jar.txt")).unwrap();
+    assert!(
+        jar.contains(GIVEN_COOKIE) && jar.contains(SITE_COOKIE),
+        "{jar}"
+    );
+    assert!(calls[1].contains(OBSERVED_BROWSER) && !calls[2].contains("User-Agent"));
+    assert!(calls[2].contains("Accept-Language: tr-TR"));
+    let loaded = fs::read_to_string(stream.file("seen", "info.json")).unwrap();
+    assert!(
+        loaded.contains("Accept-Language") && !loaded.contains("User-Agent"),
+        "{loaded}"
+    );
+
+    for call in &calls {
+        assert!(!jar_of(call).exists());
+    }
+    let logged = crate::logging::recorded_job_events("job-1")
+        .into_iter()
+        .filter_map(|event| event.detail)
+        .filter(|detail| detail.contains("-cookies clearance="))
+        .collect::<Vec<_>>();
+    assert!(!logged.is_empty());
+    for text in logged.iter().chain([&error]) {
+        assert!(!text.contains(SITE_COOKIE), "{text}");
+    }
+}
+
+#[test]
+fn a_loaded_analysis_forgets_its_browser_and_keeps_the_one_an_extractor_chose() {
+    let path = std::env::temp_dir().join(format!("ssdownload-info-{}.json", uuid::Uuid::new_v4()));
+    let headers = |agent: &str| json!({"User-Agent": agent, "Accept": "*/*"});
+    let tool = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) \
+                Chrome/153.0.0.0 Safari/537.36";
+    let document = json!({
+        "http_headers": headers(OBSERVED_BROWSER),
+        "formats": [
+            {"http_headers": headers(tool)},
+            {"http_headers": headers("facebookexternalhit/1.1")},
+        ],
+        "entries": [{"formats": [{"http_headers": headers(OBSERVED_BROWSER)}]}],
+    });
+    fs::write(&path, document.to_string()).unwrap();
+    let outcome = forget_analysis_browser(&path, &observed_headers());
+    let left: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let _ = fs::remove_file(&path);
+    outcome.unwrap();
+    assert_eq!(
+        left,
+        json!({
+            "http_headers": {"Accept": "*/*"},
+            "formats": [
+                {"http_headers": {"Accept": "*/*"}},
+                {"http_headers": headers("facebookexternalhit/1.1")},
+            ],
+            "entries": [{"formats": [{"http_headers": {"Accept": "*/*"}}]}],
+        })
+    );
 }
