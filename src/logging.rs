@@ -922,9 +922,9 @@ fn embedded_url_start(word: &str) -> Option<usize> {
 }
 
 /// What follows the `://` of the first address of `word`, up to its closing quote, when it stands
-/// in a quoted text as in JSON. The closing quote has as many backslashes as the opening one and is
-/// followed by what can follow a text. Any other quote is taken for a part of the address, so that
-/// nothing of its query stays.
+/// in a quoted text as in JSON. The closing quote is the next one with as many backslashes as the
+/// opening one. When nothing that can follow a text comes after it, this is no proper quoted text,
+/// and nothing tells where the address ends.
 fn quoted_address(word: &str) -> Option<std::ops::Range<usize>> {
     let start = word.find("://")? + 3;
     let (before, address) = word.split_at(start);
@@ -938,8 +938,8 @@ fn quoted_address(word: &str) -> Option<std::ops::Range<usize>> {
     let closing = address
         .match_indices(&before[opening..=opening])
         .map(|(at, _)| at)
-        .find(|&at| backslashes(&address[..at]) == depth && ends_text(&address[at + 1..]))?;
-    Some(start..start + closing - depth)
+        .find(|&at| backslashes(&address[..at]) == depth)?;
+    ends_text(&address[closing + 1..]).then_some(start..start + closing - depth)
 }
 
 /// Adds `address`, what follows the `://` of one, without user information, query and fragment.
@@ -1651,10 +1651,14 @@ mod tests {
                 r#"{\"a\":\"https://a.example/x?REDACTED\",\"b\":\"https://b.example/y?REDACTED\"}"#,
             ),
             (
-                r#"{"a":"https://a.example/x?q=\"b\",token=S1","b":"https://b.example/?q="c"&token=S2"}"#,
+                r#"{"a":"https://a.example/x?q=\"b\",token=S1","b":"https://b.example/?t=S2"}"#,
                 r#"{"a":"https://a.example/x?REDACTED","b":"https://b.example/?REDACTED"}"#,
             ),
-            // Without quotes nothing tells where a query ends.
+            // Without proper quotes nothing tells where a query ends.
+            (
+                r#"{"url":"https://a.example/x?q="b",token=SECRET"}"#,
+                r#"{"url":"https://a.example/x?REDACTED"#,
+            ),
             (
                 "wss://u:pw@a.example/x?token=S1,https://b.example/y?token=S2",
                 "wss://a.example/x?REDACTED",
