@@ -7316,6 +7316,7 @@ fn impersonation_retry_strips_user_agent_but_preserves_other_headers_referer_and
 const OBSERVED_BROWSER: &str = "Mozilla/5.0 Observed/1.0";
 const GIVEN_COOKIE: &str = "given-cookie-4711";
 const SITE_COOKIE: &str = "site-cookie-4712";
+const RENEWED_COOKIE: &str = "renewed-cookie-4713";
 
 fn observed_headers() -> std::collections::BTreeMap<String, String> {
     [
@@ -7443,6 +7444,81 @@ fn a_download_retried_as_a_browser_keeps_the_sites_cookies_and_names_no_other_br
     assert!(!logged.is_empty());
     for text in logged.iter().chain([&error]) {
         assert!(!text.contains(SITE_COOKIE), "{text}");
+    }
+}
+
+/// A run in which the site replaces its cookie, and which names the old and the new one in the
+/// line that starts with `said`.
+fn renews_its_cookie(said: &str) -> String {
+    format!(
+        "{}>&2 echo {said} clearance={SITE_COOKIE} clearance={RENEWED_COOKIE}\r\nexit /b 1\r\n",
+        with_jar(&format!(
+            ">%%j echo cdn.example\tFALSE\t/\tFALSE\t0\tclearance\t{RENEWED_COOKIE}"
+        ))
+    )
+}
+
+#[test]
+fn an_error_of_an_analysis_names_no_cookie_the_site_set_during_a_run() {
+    let scripted = ScriptedTools::new(&[
+        refused_with_a_cookie(),
+        renews_its_cookie("ERROR: no answer for"),
+    ]);
+    let request = InspectRequest {
+        url: "https://media.example/film".into(),
+        session_cookies: given_cookie("media.example"),
+        ..InspectRequest::default()
+    };
+    let error = inspect_document_with_tools(
+        &request,
+        None,
+        &scripted.tools,
+        &TransferControl::default(),
+        &NetworkGovernor::new(2),
+    )
+    .unwrap_err();
+    let error = format!("{error:#}");
+    assert_eq!(scripted.calls().len(), 2);
+    assert!(error.contains("no answer for clearance="), "{error}");
+    assert!(
+        !error.contains(SITE_COOKIE) && !error.contains(RENEWED_COOKIE),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_download_names_no_cookie_the_site_set_during_a_run() {
+    let mut stream = ScriptedStream::new(
+        4,
+        "",
+        &[
+            &refused_with_a_cookie(),
+            &renews_its_cookie("[download] Skipping fragment 2 of"),
+            &renews_its_cookie("ERROR: no answer for"),
+        ],
+    );
+    stream.request.headers = observed_headers();
+    stream.request.session_cookies = given_cookie("127.0.0.1");
+    let error = format!("{:#}", stream.run());
+
+    // The analysis, the refused run, the retry that loses a fragment and the run after it.
+    let calls = stream.scripted.calls();
+    assert_eq!(calls.len(), 4);
+    assert!(!calls[2].contains("User-Agent") && !calls[3].contains("User-Agent"));
+    assert!(error.contains("no answer for clearance="), "{error}");
+    let logged = crate::logging::recorded_job_events("job-1")
+        .into_iter()
+        .filter_map(|event| Some((event.event, event.detail?)))
+        .filter(|(_, detail)| detail.contains("clearance=") && !detail.contains("-cookies"))
+        .collect::<Vec<_>>();
+    for event in ["download.fragment_loss_output", "download.failed_output"] {
+        assert!(logged.iter().any(|(name, _)| *name == event), "{event}");
+    }
+    for text in logged.iter().map(|(_, detail)| detail).chain([&error]) {
+        assert!(
+            !text.contains(SITE_COOKIE) && !text.contains(RENEWED_COOKIE),
+            "{text}"
+        );
     }
 }
 

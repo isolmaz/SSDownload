@@ -181,6 +181,41 @@ fn details_that_get_shorter_show_their_end_and_no_empty_space() {
 }
 
 #[test]
+fn a_selection_in_lines_that_are_gone_does_not_move_to_other_text() {
+    in_each_theme(|window| unsafe {
+        let in_modern = modern();
+        let edit = (*window.raw).details;
+        // The text shown after the lines at the end of the details are gone, with what was
+        // selected from `from` to the end of the address.
+        let left_of = |from: &str| {
+            let mut jobs = [long_job("one")];
+            window.show_jobs(jobs.to_vec());
+            window.select_only("one");
+            read_jobs(window, &jobs);
+            let before = text(edit);
+            let start = before.find(from).unwrap();
+            SendMessageW(edit, EM_SETSEL, start, before.trim_end().len() as isize);
+            let last = SendMessageW(edit, EM_LINEFROMCHAR, before.len(), 0);
+
+            jobs[0].path = "short".into();
+            read_jobs(window, &jobs);
+            assert!((line_count(edit) as isize) < last, "modern {in_modern}");
+            (text(edit), selection(edit).2)
+        };
+        let (_, selected) = left_of("RL: https");
+        assert_eq!(selected, "", "modern {in_modern}: all of it is gone");
+        // The part that is left stays selected, to the end of the text.
+        let (shown, selected) = left_of("Schedule");
+        let start = shown.find("Schedule").unwrap();
+        assert_eq!(
+            selected,
+            shown[start..],
+            "modern {in_modern}: its end is gone"
+        );
+    });
+}
+
+#[test]
 fn another_download_or_another_tab_starts_at_the_top_of_its_details() {
     in_each_theme(|window| unsafe {
         let in_modern = modern();

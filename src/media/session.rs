@@ -16,10 +16,22 @@ impl Drop for SensitiveInputs {
     }
 }
 impl SensitiveInputs {
+    /// Keeps the cookies in the jar out of logs and errors. A run writes those the site set back
+    /// into it, so this comes after each run and before its output is used.
+    pub(super) fn redact_jar(&mut self) {
+        let Some(Ok(jar)) = self.cookie_jar.as_ref().map(fs::read_to_string) else {
+            return;
+        };
+        for value in jar.lines().filter_map(|line| line.split('\t').nth(6)) {
+            if value.len() >= 4 && !self.redactions.iter().any(|known| known == value) {
+                self.redactions.push(value.to_owned());
+            }
+        }
+    }
+
     /// Makes the inputs fit a run with `--impersonate`. Without the observed `User-Agent` the
     /// tool sends the one that belongs to the connection of the client it impersonates. The
-    /// cookie jar stays the same file: a run writes the cookies the site set back into it, and
-    /// they are secrets like the ones it started with.
+    /// cookie jar stays the same file, with what the site set in it.
     pub(super) fn impersonate(&mut self) {
         let mut config = Vec::with_capacity(self.config.len());
         let mut lines = self.config.split_inclusive(|byte| *byte == b'\n');
@@ -37,16 +49,6 @@ impl SensitiveInputs {
         }
         self.config.fill(0);
         self.config = config;
-
-        let jar = self.cookie_jar.as_ref().map(fs::read_to_string);
-        if let Some(Ok(jar)) = jar {
-            self.redactions.extend(
-                jar.lines()
-                    .filter_map(|cookie| cookie.split('\t').nth(6))
-                    .filter(|value| value.len() >= 4)
-                    .map(str::to_owned),
-            );
-        }
     }
 
     pub(super) fn create(
