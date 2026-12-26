@@ -1774,41 +1774,15 @@ unsafe extern "system" fn main_proc(
             1
         }
         WM_NCPAINT => {
-            // Exclude the custom-painted menu bar strip from DefWindowProcW so
-            // Windows never flashes the light system strip underneath it.
+            // The default draws a light line under the menu bar, so the strip is
+            // painted after it. The update region goes on as it came: with one
+            // of our own the window loses the frame that Windows composes and
+            // gets the basic one.
+            let value = DefWindowProcW(hwnd, msg, wparam, lparam);
             if menu_strip_painted(hwnd) {
-                if let Some(strip) = menu_strip(ui) {
-                    let full = CreateRectRgnIndirect(&strip.window);
-                    let bar_screen = RECT {
-                        left: strip.window.left + strip.bar.left,
-                        top: strip.window.top + strip.bar.top,
-                        right: strip.window.left + strip.bar.right,
-                        bottom: strip.window.top + strip.bar.bottom,
-                    };
-                    let exclude = CreateRectRgnIndirect(&bar_screen);
-                    if !full.is_null() && !exclude.is_null() {
-                        if wparam > 1 {
-                            CombineRgn(full, full, wparam as HRGN, RGN_AND);
-                        }
-                        CombineRgn(full, full, exclude, RGN_DIFF);
-                        let value = DefWindowProcW(hwnd, msg, full as WPARAM, lparam);
-                        DeleteObject(exclude as HGDIOBJ);
-                        DeleteObject(full as HGDIOBJ);
-                        paint_menu_strip(ui);
-                        return value;
-                    }
-                    if !exclude.is_null() {
-                        DeleteObject(exclude as HGDIOBJ);
-                    }
-                    if !full.is_null() {
-                        DeleteObject(full as HGDIOBJ);
-                    }
-                }
-                let value = DefWindowProcW(hwnd, msg, wparam, lparam);
                 paint_menu_strip(ui);
-                return value;
             }
-            DefWindowProcW(hwnd, msg, wparam, lparam)
+            value
         }
         WM_NCACTIVATE => {
             // Activation and deactivation repaint the frame in the light theme,
@@ -4246,6 +4220,8 @@ unsafe fn layout_modern(ui: &MainUi) {
     fit_combo_height(ui.filter, filter_height);
     fit_last_column(ui);
     SendMessageW(ui.status, WM_SIZE, 0, 0);
+    // As in Classic, the batch can move the details over the status line.
+    InvalidateRect(ui.status, null(), 1);
     sync_details_scrollbar(ui);
 }
 

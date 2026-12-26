@@ -1,6 +1,6 @@
 //! What a window paints while its colours change or while it opens. Each paint is looked at when it
 //! is done and not only at the end, because the screen can show every one of them. And what a
-//! window still shows of its old size after it got another one.
+//! window still shows of its old size after it got another one, and whose frame it has.
 
 use super::super::dialogs::{every_dialog, foreign_share, picture, unfold};
 use super::*;
@@ -577,4 +577,156 @@ fn the_main_window_shows_nothing_of_its_old_size() {
             );
         }
     }
+}
+
+/// Who draws the frame of `window`: whether it is the desktop composition, and whether the window
+/// has a region, which Windows sets for the frame it draws without composition.
+unsafe fn frame_of(window: HWND) -> (bool, bool) {
+    let mut composed: BOOL = 0;
+    DwmGetWindowAttribute(
+        window,
+        DWMWA_NCRENDERING_ENABLED as u32,
+        (&mut composed as *mut BOOL).cast(),
+        size_of::<BOOL>() as u32,
+    );
+    let region = CreateRectRgn(0, 0, 0, 0);
+    let kind = GetWindowRgn(window, region);
+    DeleteObject(region as HGDIOBJ);
+    (composed != 0, kind != RGN_ERROR)
+}
+
+/// What is wrong with the frame of the shown `window`. A window of the same style that Windows draws
+/// alone tells what is right: without composition, as a machine without a screen can be, every
+/// window has the other frame.
+unsafe fn frame_fault(window: HWND) -> Option<String> {
+    let class = wide("SsdPlainFrame");
+    let mut registration: WNDCLASSEXW = zeroed();
+    registration.cbSize = size_of::<WNDCLASSEXW>() as u32;
+    registration.lpfnWndProc = Some(DefWindowProcW);
+    registration.lpszClassName = class.as_ptr();
+    RegisterClassExW(&registration);
+    let plain = CreateWindowExW(
+        GetWindowLongPtrW(window, GWL_EXSTYLE) as u32,
+        class.as_ptr(),
+        null(),
+        GetWindowLongPtrW(window, GWL_STYLE) as u32 & !WS_VISIBLE,
+        0,
+        0,
+        400,
+        300,
+        null_mut(),
+        null_mut(),
+        null_mut(),
+        null(),
+    );
+    assert!(!plain.is_null(), "the plain window opens");
+    ShowWindow(plain, SW_SHOWNOACTIVATE);
+    pump_messages();
+    let (frame, right) = (frame_of(window), frame_of(plain));
+    DestroyWindow(plain);
+    (frame != right).then(|| format!("composed and with a region: {frame:?}, not {right:?}"))
+}
+
+/// What is wrong with the menu bar right after Windows has asked for the frame, before a message
+/// that is posted then can mend it. Nothing while Windows draws the bar.
+unsafe fn menu_bar_fault(window: &MainWindow) -> Option<String> {
+    let hwnd = window.hwnd;
+    if !menu_strip_painted(hwnd) {
+        return None;
+    }
+    let frame = RDW_FRAME | RDW_INVALIDATE | RDW_UPDATENOW;
+    RedrawWindow(hwnd, null(), null_mut(), frame);
+    let bar = menu_strip(&*window.raw)
+        .expect("the menu bar is measured")
+        .bar;
+    let (ground, edge) = if modern() {
+        let base = main_palette(hwnd).base;
+        (base, base)
+    } else {
+        (DARK_BACKGROUND, DARK_BORDER)
+    };
+    // The sides of a maximized window lie outside the screen.
+    let side = GetSystemMetrics(SM_CXSIZEFRAME) + GetSystemMetrics(SM_CXPADDEDBORDER);
+    let columns = (bar.left + side..bar.right - side).step_by(8);
+    let dc = GetWindowDC(hwnd);
+    let share = |y, colour| {
+        let same = columns.clone().filter(|&x| GetPixel(dc, x, y) == colour);
+        same.count() * 100 / columns.len()
+    };
+    // The names of the menus take some of the middle row.
+    let shares = (
+        share((bar.top + bar.bottom) / 2, ground),
+        share(bar.bottom - 1, edge),
+    );
+    ReleaseDC(hwnd, dc);
+    (shares.0 < 60 || shares.1 < 100)
+        .then(|| format!("the menu bar has {shares:?} % of its ground and of its edge"))
+}
+
+#[test]
+fn the_main_window_keeps_the_frame_that_windows_draws() {
+    let mut faults = Vec::new();
+    for in_modern in [false, true] {
+        for mode in [ColorMode::Light, ColorMode::Dark] {
+            let seed = |app: &App| set_mode(app, mode);
+            let found = on_main_window(in_modern, seed, |window| unsafe {
+                let (hwnd, raw) = (window.hwnd, window.raw);
+                let mut faults = Vec::new();
+                let mut check = |what: &str| {
+                    let found = [frame_fault(hwnd), menu_bar_fault(window)];
+                    let found = found.into_iter().flatten();
+                    faults.extend(found.map(|fault| format!("{what}: {fault}")));
+                };
+                check("at the start");
+                let mut place: RECT = zeroed();
+                GetWindowRect(hwnd, &mut place);
+                let (width, height) = (place.right - place.left, place.bottom - place.top);
+                resize(hwnd, width + 60, height + 40);
+                check("resized");
+                for (show, what) in [(SW_MAXIMIZE, "maximized"), (SW_RESTORE, "restored")] {
+                    ShowWindow(hwnd, show);
+                    check(what);
+                }
+                let other = other_window();
+                for (active, what) in [(other, "deactivated"), (hwnd, "activated")] {
+                    SetActiveWindow(active);
+                    check(what);
+                }
+                DestroyWindow(other);
+                let turned = match mode {
+                    ColorMode::Dark => ColorMode::Light,
+                    _ => ColorMode::Dark,
+                };
+                for mode in [turned, mode] {
+                    set_mode(&window.app, mode);
+                    refresh(&mut *raw, false);
+                    check(&format!("turned {mode:?}"));
+                }
+                let dpi = (*raw).dpi as usize;
+                for to in [dpi * 2, dpi] {
+                    let place = &place as *const RECT as isize;
+                    SendMessageW(hwnd, WM_DPICHANGED, (to << 16) | to, place);
+                    check("on another monitor");
+                }
+                ShowWindow(hwnd, SW_HIDE);
+                show_main(&*raw);
+                check("back from the tray");
+                let under = Rc::new(RefCell::new(Vec::new()));
+                let found = under.clone();
+                let looked = when_shown(CLASS_ALERT, move |alert| {
+                    *found.borrow_mut() = vec![frame_fault(alert), frame_fault(hwnd)];
+                    SendMessageW(alert, WM_COMMAND, IDOK as usize, 0);
+                });
+                run_alert(hwnd, "A message", "Title", MB_OK);
+                assert!(looked.get(), "the alert is shown");
+                check("after an alert");
+                let under = under.take().into_iter().flatten();
+                faults.extend(under.map(|fault| format!("with an alert open: {fault}")));
+                faults
+            });
+            let what = format!("modern {in_modern}, {mode:?}");
+            faults.extend(found.into_iter().map(|fault| format!("{what}, {fault}")));
+        }
+    }
+    assert!(faults.is_empty(), "{faults:#?}");
 }
