@@ -227,11 +227,13 @@ function observeLimitFacts(list) {
   facts.push("noCandidate");
   return facts.join(" ");
 }
+// Every source of a media element is a player with an id of its own; `element` stays with the element.
 function playerIdentity(media) {
   const current = media.currentSrc || media.src || "";
   let identity = playerIds.get(media);
   if (!identity || (identity.current && current && identity.current !== current)) {
-    identity = {id:String(++playerSequence), current, since:Date.now()}; playerIds.set(media, identity);
+    const id = String(++playerSequence);
+    identity = {id, element:identity?.element || id, current, since:Date.now()}; playerIds.set(media, identity);
   }
   if (current) identity.current = current;
   return identity;
@@ -382,7 +384,7 @@ function players(found = queryMediaRoots("video, audio")) {
     // Media under `visibility: hidden` (a seek-bar preview the player keeps loaded) is laid out
     // but not shown, which checkVisibility() without options does not see.
     const concealed=media.checkVisibility?.()!==false && media.checkVisibility?.({visibilityProperty:true})===false;
-    return {id:identity.id, urls:[current, ...[...media.querySelectorAll("source[src]")].map(s=>s.src)].map(absoluteUrl).filter(Boolean),
+    return {id:identity.id, element:identity.element, urls:[current, ...[...media.querySelectorAll("source[src]")].map(s=>s.src)].map(absoluteUrl).filter(Boolean),
       title:elementTitle || pageTitle(), explicitTitle:!!elementTitle, titleSource:elementTitle?"element":"page",
       poster:media.poster || "", active:media.paused === false, played:media.currentTime>0 || media.readyState>=2,
       visible:!rect || (tileFits(media, rect) && media.checkVisibility?.()!==false), concealed,

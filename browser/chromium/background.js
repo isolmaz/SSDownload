@@ -529,6 +529,45 @@ function descriptiveTitle(value, host, siteNames = []) {
   return title;
 }
 
+// Whether the user watches a blob: player. Concealed media that is not playing (a seek-bar preview) is none.
+const watchedBlob = player => (!player.concealed || player.active) && (player.active || player.played || player.visible !== false)
+  && player.urls.some(url => url.startsWith("blob:"));
+// The titles a page gives the film in a player, the frame's and the tab's own among them.
+const filmTitles = (player, pageTitle, tabTitle) => [player.title, pageTitle, tabTitle].map(withoutUnreadCount).join("\n");
+// What tells the film of a blob: player from another one: its titles and its length, gathered over the reports
+// (`known`) that show the same source. `named` says that a title names content. Such a title that changes while the
+// film plays can be the next film's already, so the film has none. The length of a live stream grows, so it is no length.
+function describeFilm(known, player, titles, named) {
+  const length = known?.length || player.duration || 0, changed = !!known && known.titles !== titles;
+  return { titles: known?.titles === null || (changed && known.named && known.played) ? null : titles, named,
+    renamed: changed || known?.renamed === true, played: player.played || known?.played === true, length,
+    grows: known?.grows === true || Math.abs((player.duration || length) - length) > 1, watched: watchedBlob(player) };
+}
+// A player leaves the source that showed `film` (null: nothing tells whose the playlists are): marks the playlists
+// seen until its last report with that film. Without a length a changed title tells nothing.
+function markManifests(tabId, frameId, film, until) {
+  const length = film && !film.grows ? film.length : 0;
+  const mark = { titles: film && (length || !film.renamed) ? film.titles : null, length, live: !film || (film.played && !length), until };
+  for (const item of mediaByTab.get(tabId)?.values() || []) {
+    if (item.frameId === frameId && ["hls","dash"].includes(item.kind) && item.firstSeen <= until && ofShownFilm(item)) item.film = mark;
+  }
+}
+// A playlist without a mark, or one requested again since, belongs to the film the player shows. A live
+// stream requests its playlist all the time, also after the last report that showed it.
+const ofShownFilm = item => !item.film || (!item.film.live && Number(item.requestContext?.observedAt) > item.film.until);
+// The playlists a blob: player may hand over. Without one of its own film it takes those of an earlier source only
+// when that showed the same film: under the same titles, with the same length. A length the player does not know yet
+// decides nothing, and where no length was known the titles have to name content. Everything else leaves the page
+// address, which the app may not be able to use but which never names another film.
+function filmManifests(manifests, player, titles) {
+  const own = manifests.filter(ofShownFilm);
+  if (own.length) return own;
+  const same = manifests.filter(({ film }) => film.titles === titles
+    && (film.length ? Math.abs(film.length - player.film.length) <= 1 : player.film.named));
+  const latest = Math.max(...same.map(item => item.film.until));
+  return same.filter(item => item.film.until === latest);
+}
+
 function videoRecords(tabId) {
   const items = [...(mediaByTab.get(tabId)?.values() || [])].filter(s => ["hls","dash","video","audio","blob","webrtc"].includes(s.kind));
   const tabFrames = [...frames.values()].filter(f => f.tabId === tabId);
@@ -552,11 +591,12 @@ function videoRecords(tabId) {
     const inFrameDocument=item=>item.frameId===frame.frameId && (item.documentId?item.documentId===frame.documentId:item.pageUrl?item.pageUrl===frame.url:item.lastSeen>=frame.since);
     const directByPlayer=new Map(frame.players.map(p=>[p,roots.filter(item=>item.downloadable && inFrameDocument(item) && [...descendants(item)].some(u=>p.urls.includes(u)))]));
     const assigned=new Set([...directByPlayer.values()].flat());
-    const manifests=roots.filter(item=>inFrameDocument(item) && ["hls","dash"].includes(item.kind) && item.lastSeen>=frame.since && !assigned.has(item));
+    const observed=roots.filter(item=>inFrameDocument(item) && ["hls","dash"].includes(item.kind) && item.lastSeen>=frame.since && !assigned.has(item));
     // Concealed media that is not playing (a seek-bar preview) is no player the user watches:
     // it neither offers a candidate nor makes the page's one blob player ambiguous.
     const shown=frame.players.filter(p=>!p.concealed || p.active);
-    const eligible=shown.filter(p=>(p.active || p.played || p.visible!==false) && p.urls.some(u=>u.startsWith("blob:")) && !directByPlayer.get(p).length);
+    const eligible=shown.filter(p=>watchedBlob(p) && !directByPlayer.get(p).length);
+    const manifests=eligible.length===1 ? filmManifests(observed,eligible[0],filmTitles(eligible[0],frame.pageTitle,frame.tabTitle)) : [];
     for (const player of shown) {
       if (!player.urls.length && !player.active && !player.played) continue;
       if (player.visible === false && !player.active && !player.played) continue;
@@ -1555,7 +1595,8 @@ async function sessionMetadata(tabId, item) {
 // page names this video only when the frame is the one frame of the tab that holds a player, an
 // embed or a player signal: with another one, the desktop could take that one for the video the
 // user acted on. The embed a document lists for this very frame is the frame itself and does not
-// count, and neither does the signal of a document that lists it or of the top document.
+// count, and neither does the signal of a document that lists it or of the top document. Suspected
+// advertisements, previews and players that cannot be downloaded name no video the user acted on.
 async function topPageUrl(tabId, item) {
   if (!Number.isInteger(item.frameId) || item.frameId === 0) return null;
   const frameHref = safeUrl(item.pageUrl)?.href;
@@ -2066,7 +2107,7 @@ async function handleContentMessage(message, sender) {
       });
       const signals=Array.isArray(p.adSignals)?[...new Set(p.adSignals.filter(value=>allowedAdSignals.has(value)))]:Array.from({length:Math.min(3,Number(p.adSignals)||0)},(_,index)=>`legacy-${index}`);
       const duration=Number(p.duration);
-      return {id,title:String(p.title || sender.tab.title || t("videoTitleFallback")).slice(0,180),
+      return {id,element:String(p.element || id).slice(0,100),title:String(p.title || sender.tab.title || t("videoTitleFallback")).slice(0,180),
         urls:(p.urls || []).filter(u => typeof u === "string" && u.length <= 16384 && (u.startsWith("blob:") || !!safeUrl(u))).slice(0,20), poster:safeUrl(p.poster)?.href || null,
         explicitTitle:p.explicitTitle === true, titleSource:p.titleSource==="element"?"element":"page", visible:p.visible!==false, concealed:p.concealed===true, played:p.played===true,
         active:p.active === true, adSignals:signals.slice(0,6),tracks,duration:Number.isFinite(duration)&&duration>=0&&duration<=604800?duration:null,
@@ -2077,14 +2118,13 @@ async function handleContentMessage(message, sender) {
     // The same document at another address goes on with the film it plays unless a player changed as well.
     const moved = previous && !otherDocument && previous.url !== frameUrl;
     const movedAt = otherDocument ? undefined : previous?.movedAt;
-    // In an unchanged document at an unchanged address, a MediaSource player may recreate its
-    // blob: URL during startup, quality switch or seek recovery without leaving the current film;
-    // keep freshly captured manifests in that frame instead of wiping them on the swap.
-    const sameUrlBlobSwap = (old, current) => !otherDocument && !moved && movedAt === undefined
-      && current.id === old.id
-      && old.urls.every(u => u.startsWith("blob:"))
-      && current.urls.length > 0 && current.urls.every(u => u.startsWith("blob:"));
-    const replaced = previous && previous.players.some(old=>old.urls.length && !players.some(p=>p.id===old.id && (!p.urls.length || p.urls.some(u=>old.urls.includes(u)) || sameUrlBlobSwap(old, p))));
+    // In an unchanged document at an unchanged address, a MediaSource player gets another blob: URL at its
+    // start, at a quality switch, at a seek recovery and for another film alike. The manifests stay, marked
+    // with the film they were seen for, and `filmManifests` tells whether they are the shown one's.
+    const blobs = urls => urls.length > 0 && urls.every(u => u.startsWith("blob:"));
+    const blobSwap = (old, current) => !otherDocument && !moved && movedAt === undefined
+      && current.element === old.element && blobs(old.urls) && blobs(current.urls);
+    const replaced = previous && previous.players.some(old=>old.urls.length && !players.some(p=>(p.id===old.id && (!p.urls.length || p.urls.some(u=>old.urls.includes(u)))) || blobSwap(old, p)));
     // What was observed before this belongs to the film that is gone: the new one began when the page changed
     // its address, or else after the last report that still showed the old one.
     const since = otherDocument || replaced ? movedAt ?? previous.updatedAt : previous?.since || 0;
@@ -2117,8 +2157,27 @@ async function handleContentMessage(message, sender) {
       : (otherDocument || moved ? null : previous?.playerSignals ?? null);
     const pending = pendingCapabilities.get(key);
     const siteNames=(Array.isArray(message.siteNames)?message.siteNames:[]).filter(name=>typeof name==="string").slice(0,4).map(name=>name.slice(0,120));
+    const pageTitle=String(message.pageTitle||"").slice(0,180), tabTitle=String(sender.tab.title||"").slice(0,180), tabHost=urlHost(sender.tab.url)||"";
+    for (const player of players) {
+      const old = otherDocument ? null : previous?.players.find(p => p.element === player.element);
+      if (!player.urls.length) {
+        // The film the element showed last, until it shows another one.
+        if (old?.film) player.film = old.urls.length ? {...old.film, urls:old.urls, until:previous.updatedAt} : old.film;
+        continue;
+      }
+      if (!player.urls.some(u => u.startsWith("blob:"))) continue;
+      const goesOn = !!old?.film && (old.film.urls || old.urls).some(u => player.urls.includes(u));
+      if (old?.film && !goesOn) {
+        // The source of a preview says nothing about the film beside it, and with two films nothing tells whose a manifest is.
+        const beside = previous.players.some(p => p !== old && watchedBlob(p));
+        if (old.film.watched || !beside) markManifests(tabId, frameId, beside ? null : old.film, old.film.until ?? previous.updatedAt);
+      }
+      const named = [player.title, pageTitle].some(title => descriptiveTitle(title, urlHost(frameUrl), siteNames))
+        || !!descriptiveTitle(tabTitle, tabHost, frameId === 0 ? siteNames : frames.get(`${tabId}\n0`)?.siteNames);
+      player.film = describeFilm(goesOn ? old.film : null, player, filmTitles(player, pageTitle, tabTitle), named);
+    }
     frames.set(key, {tabId, frameId, documentId, url:frameUrl, opaque:sender.origin==="null", players,responseStatus,playerSignals,
-      pageTitle:String(message.pageTitle||"").slice(0,180), tabTitle:String(sender.tab.title||"").slice(0,180), tabHost:urlHost(sender.tab.url)||"", siteNames,
+      pageTitle, tabTitle, tabHost, siteNames,
       observationCapabilities:(!otherDocument ? previous?.observationCapabilities : null)
         || (pending?.documentId === documentId ? pending.capabilities : null),
       since, updatedAt:Date.now()});
