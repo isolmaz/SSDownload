@@ -1472,7 +1472,7 @@ fn write_native_message(output: &mut impl Write, response: &BridgeResponse) -> R
 // Native host termination is not evidence that Chrome stopped an in-flight fetch.
 // The extension must abort its readers and explicitly end every granted request after
 // reconnecting; releasing transfer ownership here could oversubscribe the shared budget.
-fn process_started_at(handle: HANDLE) -> Result<u64> {
+pub(crate) fn process_started_at(handle: HANDLE) -> Result<u64> {
     let zero = || FILETIME {
         dwLowDateTime: 0,
         dwHighDateTime: 0,

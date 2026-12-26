@@ -9,7 +9,7 @@ use ssdownload::{
     install, logging,
     model::*,
     paths::AppPaths,
-    update::WatchedStart,
+    update::{process_age, WatchedStart},
 };
 use std::{
     io::{self, Read, Write},
@@ -75,7 +75,7 @@ fn main() {
                 "SSDownload could not start:\n\n{error:#}",
                 error = error
             );
-            report_failed_start(watched, &text, show_error);
+            report_failed_start(watched, process_age(), &text, show_error);
         } else {
             let response = BridgeResponse {
                 result: None,
@@ -93,8 +93,13 @@ fn main() {
     }
 }
 /// Leaves the error of a start the install helper watches to that helper, and shows any other.
-fn report_failed_start(watched: Option<WatchedStart>, text: &str, show: impl FnOnce(&str)) {
-    if !watched.is_some_and(|start| start.leave(text)) {
+fn report_failed_start(
+    watched: Option<WatchedStart>,
+    age: Option<Duration>,
+    text: &str,
+    show: impl FnOnce(&str),
+) {
+    if !watched.is_some_and(|start| start.leave(text, age)) {
         show(text);
     }
 }
@@ -1799,19 +1804,26 @@ mod tests {
     #[test]
     fn a_start_that_the_update_helper_watches_fails_without_a_window() {
         let marker = std::env::temp_dir().join(format!("ssd-start-{}.json", uuid::Uuid::new_v4()));
+        let (young, old) = (Duration::from_secs(1), Duration::from_secs(11));
         std::env::set_var("SSDOWNLOAD_UPDATE_MARKER", &marker);
-        report_failed_start(WatchedStart::take(), "no profile", |_| {
+        report_failed_start(WatchedStart::take(), Some(young), "no profile", |_| {
             panic!("the helper waits for the end of the program")
         });
         let left = std::fs::read_to_string(&marker).unwrap();
         assert!(left.contains("no profile"), "{left}");
+        std::fs::remove_file(&marker).unwrap();
 
-        let mut shown = String::new();
-        report_failed_start(WatchedStart::take(), "no profile", |text| {
-            shown = text.into()
+        // Any other start, and one the helper no longer watches.
+        let mut shown = Vec::new();
+        report_failed_start(WatchedStart::take(), Some(young), "other", |text| {
+            shown.push(text.to_owned())
         });
-        assert_eq!(shown, "no profile");
-        std::fs::remove_file(&marker).ok();
+        std::env::set_var("SSDOWNLOAD_UPDATE_MARKER", &marker);
+        report_failed_start(WatchedStart::take(), Some(old), "late", |text| {
+            shown.push(text.to_owned())
+        });
+        assert_eq!(shown, ["other", "late"]);
+        assert!(!marker.exists());
     }
 
     #[test]
