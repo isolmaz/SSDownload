@@ -5196,7 +5196,7 @@ fn run_job(
         let scratch = crate::recovery::prepare_work(job)?;
         if let Some(done) = crate::recovery::finished_result(job)? {
             let settings = settings();
-            find_missing_kind(job, &settings, control, network)?;
+            find_missing_kind(job, &done.path, &settings, control, network)?;
             return publish_result(paths, job, done, &settings, control);
         }
         scratch

@@ -92,28 +92,29 @@ pub(super) fn record_found_kind(job: &Job, use_media: bool) -> Result<()> {
     }
 }
 
-/// Asks the source of the finished download `job` for its type when a folder rule can go by it and
-/// no run has recorded it, as with one that version 1.12.1 finished.
+/// Asks the source of the finished download `job` for its type when the folder of `result` depends
+/// on it and no run has recorded it, as with one that version 1.12.1 finished.
 pub(super) fn find_missing_kind(
     job: &Job,
+    result: &Path,
     settings: &Settings,
     control: &TransferControl,
     network: &NetworkGovernor,
 ) -> Result<()> {
-    let request = &job.request;
-    let by_kind = |rule: &FolderRule| rule.enabled && !rule.kinds.is_empty();
-    if request.kind != DownloadKind::Auto
-        || request.directory.is_some()
-        || !settings.folder_rules.iter().any(by_kind)
-        || found_kind(job).is_some()
-    {
+    let folder = |kind| final_folder(settings, job, result, kind);
+    // The answer is one of these two types.
+    let depends = || {
+        let open = folder(DownloadKind::Auto);
+        folder(DownloadKind::File) != open || folder(DownloadKind::Video) != open
+    };
+    if job.request.kind != DownloadKind::Auto || found_kind(job).is_some() || !depends() {
         return Ok(());
     }
     // Only the media tools record.
     if job.live {
         return record_found_kind(job, true);
     }
-    match transfer::prepare_auto(request, control, network) {
+    match transfer::prepare_auto(&job.request, control, network) {
         Ok((use_media, _)) => record_found_kind(job, use_media),
         Err(error) if control.stop_requested() => Err(error),
         // The address need not answer any more; the type then stays open.
@@ -129,9 +130,14 @@ fn final_kind(job: &Job) -> DownloadKind {
     }
 }
 
-/// Where the finished file `result` of `job` belongs when its final name and type lead to another
-/// folder than what was known of it when the download began.
-fn final_folder(settings: &Settings, job: &Job, result: &Path) -> Option<PathBuf> {
+/// Where the finished file `result` of `job` belongs when its final name and its type `kind` lead to
+/// another folder than what was known of it when the download began.
+fn final_folder(
+    settings: &Settings,
+    job: &Job,
+    result: &Path,
+    kind: DownloadKind,
+) -> Option<PathBuf> {
     let request = &job.request;
     if request.directory.is_some() || request.playlist {
         return None;
@@ -145,7 +151,7 @@ fn final_folder(settings: &Settings, job: &Job, result: &Path) -> Option<PathBuf
         .publish_as
         .as_deref()
         .filter(|name| crate::output::real_extension(Path::new(name)).is_some());
-    let last = folder(final_kind(job), given.or(result.file_name()?.to_str())?);
+    let last = folder(kind, given.or(result.file_name()?.to_str())?);
     let first = folder(request.kind, job.path.file_name()?.to_str()?);
     if last == first {
         return None;
@@ -164,7 +170,7 @@ pub(super) fn publish_result(
     settings: &Settings,
     control: &TransferControl,
 ) -> Result<TransferResult> {
-    let Some(folder) = final_folder(settings, job, &result.path) else {
+    let Some(folder) = final_folder(settings, job, &result.path, final_kind(job)) else {
         return crate::recovery::publish(paths, job, result);
     };
     match publish_elsewhere(paths, job, &folder, result.clone(), control) {
