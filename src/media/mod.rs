@@ -275,6 +275,7 @@ fn run_inspection(
             network,
         )?;
     }
+    secrets.redact_jar();
     if !captured.status.success() && is_forbidden(&captured.stderr) {
         recheck_plugin_dirs(&mut command_args, plugins.as_ref());
         let mut retried_args = command_args.clone();
@@ -289,6 +290,7 @@ fn run_inspection(
             control,
             network,
         )?;
+        secrets.redact_jar();
     }
     let document = (captured.stdout.len() <= MAX_INSPECT_OUTPUT)
         .then(|| serde_json::from_slice::<Value>(&captured.stdout));
@@ -1032,6 +1034,7 @@ fn attempt(
     let mut completed_files = HashSet::new();
     let mut last_path = None;
     let mut compatibility_retry = reconnects.as_browser;
+    let mut impersonates = false;
     let mut fragment_restarts = 0u32;
     let mut stall_restarts = 0u32;
     let mut errors = Vec::new();
@@ -1059,9 +1062,11 @@ fn attempt(
         let mut args = base_args.clone();
         if compatibility_retry {
             args.extend(["--impersonate".into(), "".into()]);
-            secrets.impersonate();
-            if let Some(source_info) = &source_info {
-                forget_analysis_browser(&source_info.info_path, &request.headers)?;
+            if !std::mem::replace(&mut impersonates, true) {
+                secrets.impersonate();
+                if let Some(source_info) = &source_info {
+                    forget_analysis_browser(&source_info.info_path, &request.headers)?;
+                }
             }
         }
         args.extend([
@@ -1130,6 +1135,7 @@ fn attempt(
             &mut last_path,
             live_gauge.as_mut(),
         )?;
+        secrets.redact_jar();
         if let Some(fragments) = &running.fragments {
             reconnects.skipped.extend(fragments.skipped());
         }

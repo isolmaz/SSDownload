@@ -6655,10 +6655,13 @@ unsafe fn set_details(ui: &MainUi, tab: usize, jobs: &[&Job], value: &str) {
         sync_details_scrollbar(ui);
     }
     if same {
-        let [start, end] = selection.map(|(line, column)| match send(EM_LINEINDEX, line, 0) {
-            -1 => -1,
-            start => start + column.min(send(EM_LINELENGTH, start as usize, 0)),
-        });
+        // A line that is gone answers -1 in 32 bits. As the start of a selection that means none,
+        // as its end the end of the text.
+        let [start, end] =
+            selection.map(|(line, column)| match send(EM_LINEINDEX, line, 0) as i32 {
+                -1 => -1,
+                start => start as isize + column.min(send(EM_LINELENGTH, start as usize, 0)),
+            });
         send(EM_SETSEL, start as usize, end);
     }
     let last = last_details_top(ui.details);
