@@ -1,5 +1,6 @@
 //! What a window paints while its colours change or while it opens. Each paint is looked at when it
-//! is done and not only at the end, because the screen can show every one of them.
+//! is done and not only at the end, because the screen can show every one of them. And what a
+//! window still shows of its old size after it got another one.
 
 use super::super::dialogs::{every_dialog, foreign_share, picture, unfold};
 use super::*;
@@ -424,4 +425,156 @@ fn every_dialog_changes_its_colours_in_one_paint() {
         }
     }
     assert!(faults.is_empty(), "{faults:#?}");
+}
+
+const REPAINT: u32 = RDW_ERASE | RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW;
+
+/// How many pixels of what `look` sees of `window` are another colour once all of it is painted
+/// again. The window has painted what it was asked to before.
+unsafe fn stale_pixels(window: HWND, look: unsafe fn(HWND) -> Vec<u32>) -> usize {
+    pump_messages();
+    let shown = look(window);
+    RedrawWindow(window, null(), null_mut(), REPAINT);
+    let fresh = look(window);
+    assert_eq!(shown.len(), fresh.len());
+    shown.iter().zip(&fresh).filter(|(a, b)| a != b).count()
+}
+
+unsafe fn resize(window: HWND, width: i32, height: i32) {
+    let keep = SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE;
+    SetWindowPos(window, null_mut(), 0, 0, width, height, keep);
+}
+
+#[test]
+fn an_alert_on_a_monitor_of_another_scale_shows_nothing_of_its_old_size() {
+    for in_modern in [false, true] {
+        on_main_window(
+            in_modern,
+            |app| set_mode(app, ColorMode::Light),
+            |window| unsafe {
+                let stale = Rc::new(RefCell::new(None));
+                let found = stale.clone();
+                when_shown(CLASS_ALERT, move |alert| {
+                    let ui = GetWindowLongPtrW(alert, GWLP_USERDATA) as *const AlertUi;
+                    let dpi = (*ui).dpi as usize;
+                    let moved = [dpi * 2, dpi].map(|to| {
+                        pump_messages();
+                        let mut place: RECT = zeroed();
+                        GetWindowRect(alert, &mut place);
+                        let place = &place as *const RECT as isize;
+                        SendMessageW(alert, WM_DPICHANGED, (to << 16) | to, place);
+                        stale_pixels(alert, surface)
+                    });
+                    *found.borrow_mut() = Some(moved);
+                    SendMessageW(alert, WM_COMMAND, IDOK as usize, 0);
+                });
+                run_alert(window.hwnd, "A message", "Title", MB_OK);
+                let stale = stale.take().expect("the alert is shown");
+                assert_eq!(
+                    stale,
+                    [0, 0],
+                    "modern {in_modern}: to twice the scale and back"
+                );
+            },
+        );
+    }
+}
+
+#[test]
+fn a_dialog_shows_nothing_of_its_old_size() {
+    let mut faults = Vec::new();
+    let mut thumbs = 0;
+    for (title, kind) in every_dialog() {
+        for (in_modern, dark) in [(false, false), (false, true), (true, true)] {
+            let (found, thumb) = on_private_desktop(|| {
+                with_common_controls_6(|| unsafe {
+                    OleInitialize(null());
+                    set_modern(in_modern);
+                    let mode = if dark {
+                        ColorMode::Dark
+                    } else {
+                        ColorMode::Light
+                    };
+                    let dialog = HiddenDialog::seeded(kind(), 760, 260, |app| set_mode(app, mode));
+                    show_painted(dialog.hwnd);
+                    KillTimer(dialog.hwnd, TIMER_DIALOG);
+                    pump_messages();
+                    let mut frame: RECT = zeroed();
+                    GetWindowRect(dialog.hwnd, &mut frame);
+                    let (width, low) = (frame.right - frame.left, frame.bottom - frame.top);
+                    let scrolls = || (*dialog.raw).scroll_range.get() > 0;
+                    let thumb = !in_modern
+                        && dark
+                        && scrolls()
+                        && surface(dialog.hwnd).contains(&DARK_MUTED);
+
+                    let mut found = Vec::new();
+                    let mut check = |what: &str| {
+                        let stale = stale_pixels(dialog.hwnd, surface);
+                        if stale > 0 {
+                            found.push(format!("{what}: {stale} pixels"));
+                        }
+                    };
+                    resize(dialog.hwnd, width, 1000);
+                    check("higher");
+                    resize(dialog.hwnd, width + 90, low);
+                    check("lower and wider");
+                    resize(dialog.hwnd, width, low);
+                    check("narrower");
+                    // A monitor with more room, at the same scale.
+                    let room = RECT {
+                        bottom: frame.top + 1000,
+                        ..frame
+                    };
+                    let dpi = (*dialog.raw).dpi as usize;
+                    let room = &room as *const RECT as isize;
+                    SendMessageW(dialog.hwnd, WM_DPICHANGED, (dpi << 16) | dpi, room);
+                    check("on another monitor");
+                    drop(dialog);
+                    OleUninitialize();
+                    (found, thumb)
+                })
+            });
+            thumbs += usize::from(thumb);
+            let what = format!("{title}, modern {in_modern}, dark {dark}");
+            faults.extend(found.into_iter().map(|fault| format!("{what}, {fault}")));
+        }
+    }
+    assert!(
+        thumbs > 0,
+        "a dialog of dark Classic shows its scroll thumb"
+    );
+    assert!(faults.is_empty(), "{faults:#?}");
+}
+
+#[test]
+fn the_main_window_shows_nothing_of_its_old_size() {
+    for in_modern in [false, true] {
+        for mode in [ColorMode::Light, ColorMode::Dark] {
+            on_main_window(
+                in_modern,
+                |app| set_mode(app, mode),
+                |window| unsafe {
+                    list_downloads(window);
+                    let mut frame: RECT = zeroed();
+                    GetWindowRect(window.hwnd, &mut frame);
+                    let (width, height) = (frame.right - frame.left, frame.bottom - frame.top);
+                    // Windows can resize the window while the split is dragged, for example with
+                    // the Windows key and an arrow, and the mouse does not have to move after it.
+                    for splitting in [None, Some(0)] {
+                        (*window.raw).splitting = splitting.filter(|_| in_modern);
+                        for (width, height) in [(width + 60, height + 90), (width, height)] {
+                            resize(window.hwnd, width, height);
+                            let stale = stale_pixels(window.hwnd, picture);
+                            assert_eq!(
+                                stale, 0,
+                                "modern {in_modern}, {mode:?}, split {splitting:?}, {height} high"
+                            );
+                        }
+                    }
+                    (*window.raw).splitting = None;
+                },
+            );
+        }
+    }
 }

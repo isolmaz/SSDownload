@@ -583,6 +583,8 @@ struct MainUi {
     /// The Job log tab's page with the job and the file stamps it was read
     /// for: a refresh that finds the same stamps keeps the page.
     job_log: std::cell::RefCell<Option<JobLogPage>>,
+    /// What the details box shows: the page of the tabs and the downloads it is about.
+    details_page: std::cell::RefCell<(usize, Vec<String>)>,
     taskbar_created: u32,
     /// What the shell sends once the window has a new taskbar button.
     taskbar_button_created: u32,
@@ -1495,6 +1497,7 @@ unsafe fn create_main_window(
         visible_ids: Vec::new(),
         row_cache: HashMap::new(),
         job_log: std::cell::RefCell::new(None),
+        details_page: std::cell::RefCell::new((0, Vec::new())),
         taskbar_created: RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()),
         taskbar_button_created: RegisterWindowMessageW(wide("TaskbarButtonCreated").as_ptr()),
         selection_posted: std::cell::Cell::new(false),
@@ -1951,7 +1954,11 @@ unsafe extern "system" fn main_proc(
         }
         WM_SIZE => {
             layout_main(ui);
-            if modern() && ui.splitting.is_none() {
+            if ui.splitting.is_some() {
+                // During a split drag the layout moves the controls without painting them.
+                let all = RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN;
+                RedrawWindow(hwnd, null(), null_mut(), all);
+            } else if modern() {
                 InvalidateRect(hwnd, null(), 1);
             }
             0
@@ -4109,6 +4116,8 @@ unsafe fn layout_classic(ui: &MainUi) {
     moves.push((ui.details, m, details_y, w - 2 * m, details_h, true));
     apply_moves(&moves);
     SendMessageW(ui.status, WM_SIZE, 0, 0);
+    // The batch can move the details box over the status bar, which then takes those pixels along.
+    InvalidateRect(ui.status, null(), 1);
 }
 
 /// The command row on top (buttons left, search and filter right), the list card, the
@@ -6475,6 +6484,8 @@ unsafe fn update_details(ui: &MainUi) {
     if jobs.is_empty() {
         set_details(
             ui,
+            0,
+            &jobs,
             crate::i18n::ui(
                 "Bir indirme işi seçin. URL eklemek için Ctrl+N tuşlarına basın veya bağlantıyı pencereye sürükleyin.",
                 "Select a download job. Press Ctrl+N to add a URL or drag a link onto the window.",
@@ -6537,12 +6548,7 @@ unsafe fn update_details(ui: &MainUi) {
             },
             _ => String::new(),
         };
-        let changed = text(ui.details) != page;
-        set_details(ui, &page);
-        // A changed log shows its newest lines.
-        if changed && tab == JOB_LOG_PAGE {
-            SendMessageW(ui.details, EM_LINESCROLL, 0, isize::MAX >> 1);
-        }
+        set_details(ui, tab, &jobs, &page);
         update_status(ui);
         return;
     }
@@ -6563,6 +6569,8 @@ unsafe fn update_details(ui: &MainUi) {
         let speed: u64 = jobs.iter().map(|job| job.speed).sum();
         set_details(
             ui,
+            tab,
+            &jobs,
             &format!(
                 "{} {}\r\n{}: {}\r\n{}: {}\r\n\r\n{}",
                 jobs.len(),
@@ -6605,20 +6613,77 @@ unsafe fn update_details(ui: &MainUi) {
         crate::i18n::ui("Konum", "Location"), job.path.display(),
         crate::i18n::ui("URL", "URL"), display_url(&job.request.url),
         job.error.as_ref().map(|error| format!("\r\n{}: {}", crate::i18n::ui("Hata", "Error"), without_component_names(&error_summary(job, error), &job_own_text(job, &ui.app.paths().base_dir)))).unwrap_or_default());
-    set_details(ui, &body);
+    set_details(ui, tab, &jobs, &body);
     update_status(ui);
 }
 
-/// Writes the details text. Modern shows the page's scroll bar only while
-/// the text overflows; Classic keeps it.
-unsafe fn set_details(ui: &MainUi, value: &str) {
-    if text(ui.details) == value {
+/// Writes the text of a page of the tabs about `jobs`. Another page or other downloads start at
+/// the top, the job log at its newest lines. A new text about the same keeps the lines in view and
+/// the selection; the job log follows new lines only while its last line is in view. Modern shows
+/// the page's scroll bar only while the text overflows; Classic keeps it.
+unsafe fn set_details(ui: &MainUi, tab: usize, jobs: &[&Job], value: &str) {
+    let same = {
+        let page = ui.details_page.borrow();
+        page.0 == tab && page.1.iter().eq(jobs.iter().map(|job| &job.id))
+    };
+    if same && text(ui.details) == value {
         return;
     }
-    set_text(ui.details, value);
+    if !same {
+        let ids = jobs.iter().map(|job| job.id.clone()).collect();
+        ui.details_page.replace((tab, ids));
+    }
+    let send = |message, wparam: usize, lparam| SendMessageW(ui.details, message, wparam, lparam);
+    let first = send(EM_GETFIRSTVISIBLELINE, 0, 0);
+    let newest = tab == JOB_LOG_PAGE && (!same || first >= last_details_top(ui.details));
+    let (mut start, mut end) = (0u32, 0u32);
+    send(
+        EM_GETSEL,
+        &mut start as *mut _ as usize,
+        &mut end as *mut _ as isize,
+    );
+    // The lines above the selection can get longer or shorter.
+    let selection = [start, end].map(|offset| {
+        let line = send(EM_LINEFROMCHAR, offset as usize, 0) as usize;
+        (line, offset as isize - send(EM_LINEINDEX, line, 0))
+    });
+
+    // Nothing is drawn before the text stands at its place.
+    send(WM_SETREDRAW, 0, 0);
+    SetWindowTextW(ui.details, wide(value).as_ptr());
     if modern() {
         sync_details_scrollbar(ui);
     }
+    if same {
+        let [start, end] = selection.map(|(line, column)| match send(EM_LINEINDEX, line, 0) {
+            -1 => -1,
+            start => start + column.min(send(EM_LINELENGTH, start as usize, 0)),
+        });
+        send(EM_SETSEL, start as usize, end);
+    }
+    let last = last_details_top(ui.details);
+    let top = match (newest, same) {
+        (true, _) => last,
+        (_, true) => first.min(last),
+        _ => 0,
+    };
+    send(EM_LINESCROLL, 0, top - send(EM_GETFIRSTVISIBLELINE, 0, 0));
+    send(WM_SETREDRAW, 1, 0);
+    RedrawWindow(
+        ui.details,
+        null(),
+        null_mut(),
+        RDW_INVALIDATE | RDW_ERASE | RDW_FRAME,
+    );
+}
+
+/// The first line in view when the details box is scrolled to its end.
+unsafe fn last_details_top(edit: HWND) -> isize {
+    let mut area: RECT = zeroed();
+    SendMessageW(edit, EM_GETRECT, 0, &mut area as *mut _ as isize);
+    let font = SendMessageW(edit, WM_GETFONT, 0, 0) as HFONT;
+    let in_view = (area.bottom - area.top) / line_height(edit, font).max(1);
+    (SendMessageW(edit, EM_GETLINECOUNT, 0, 0) - in_view as isize).max(0)
 }
 
 /// Ctrl+A. Text controls keep their own select-all behavior, so the shortcut
@@ -10114,7 +10179,8 @@ unsafe extern "system" fn dialog_proc(
         }
         WM_SIZE => {
             layout_dialog(dlg);
-            if modern() || dlg.scroll_range.get() > 0 {
+            // Modern's surfaces and the dark scroll thumb stand at places that depend on the size.
+            if modern() || dialog_is_dark(dlg) {
                 InvalidateRect(hwnd, null(), 1);
             }
             0
