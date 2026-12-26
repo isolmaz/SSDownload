@@ -13356,13 +13356,40 @@ fn paint_buffer_copies_pixels_for_ltr_and_rtl_and_handles_null_target() {
                 right: 24,
                 bottom: 28,
             };
+            let first = RECT {
+                right: 7,
+                bottom: 10,
+                ..sub
+            };
+            let last = RECT {
+                left: 22,
+                top: 24,
+                ..sub
+            };
             {
                 let buf = PaintBuffer::new(target, sub);
-                assert!(!buf.dc().is_null());
+                assert!(!buf.dc().is_null() && buf.dc() != target);
                 super::fill_colour(buf.dc(), &sub, 0x0044_5566);
+                super::fill_colour(buf.dc(), &first, 0x0077_8899);
+                super::fill_colour(buf.dc(), &last, 0x00aa_bbcc);
             }
-            assert_eq!(GetPixel(target, 10, 12), 0x0044_5566, "rtl={rtl} inside");
-            assert_eq!(GetPixel(target, 1, 1), 0x0010_2030, "rtl={rtl} outside");
+            let within = |area: &RECT, x: i32, y: i32| {
+                (area.left..area.right).contains(&x) && (area.top..area.bottom).contains(&y)
+            };
+            for y in 0..40 {
+                for x in 0..40 {
+                    let expected = if within(&first, x, y) {
+                        0x0077_8899
+                    } else if within(&last, x, y) {
+                        0x00aa_bbcc
+                    } else if within(&sub, x, y) {
+                        0x0044_5566
+                    } else {
+                        0x0010_2030
+                    };
+                    assert_eq!(GetPixel(target, x, y), expected, "rtl={rtl} at {x}, {y}");
+                }
+            }
             SelectObject(target, prev);
             DeleteObject(bitmap);
             DeleteDC(target);
@@ -13442,6 +13469,25 @@ fn update_status_writes_warning_once_without_flipping_through_counters() {
 #[test]
 fn wm_paint_menu_paints_strip_without_invalidating_client_area() {
     use super::*;
+    use std::cell::Cell;
+
+    thread_local! {
+        static REPAINTS: Cell<u32> = const { Cell::new(0) };
+        static PREV_PROC: Cell<isize> = const { Cell::new(0) };
+    }
+    unsafe extern "system" fn count_repaints(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        if matches!(msg, WM_NCPAINT | WM_ERASEBKGND | WM_PAINT) {
+            REPAINTS.with(|count| count.set(count.get() + 1));
+        }
+        let proc: unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT =
+            std::mem::transmute(PREV_PROC.with(Cell::get));
+        CallWindowProcW(Some(proc), hwnd, msg, wparam, lparam)
+    }
 
     on_private_desktop(|| {
         with_common_controls_6(|| unsafe {
@@ -13465,7 +13511,40 @@ fn wm_paint_menu_paints_strip_without_invalidating_client_area() {
             ValidateRect(hwnd, null());
             let mut dirty: RECT = zeroed();
             assert_eq!(GetUpdateRect(hwnd, &mut dirty, 0), 0);
+
+            // The strip loses its picture and gets it back.
+            let bar = menu_strip(&*raw).expect("the menu bar is measured").bar;
+            let foreign = 0x00ff_00ff;
+            let foreign_pixels = || {
+                let dc = GetWindowDC(hwnd);
+                let middle = (bar.top + bar.bottom) / 2;
+                let count = (bar.left..bar.right)
+                    .filter(|&x| GetPixel(dc, x, middle) == foreign)
+                    .count();
+                ReleaseDC(hwnd, dc);
+                count
+            };
+            let dc = GetWindowDC(hwnd);
+            fill_colour(dc, &bar, foreign);
+            ReleaseDC(hwnd, dc);
+            assert!(foreign_pixels() > 0);
+
+            REPAINTS.with(|count| count.set(0));
+            PREV_PROC.with(|prev| {
+                prev.set(SetWindowLongPtrW(
+                    hwnd,
+                    GWLP_WNDPROC,
+                    count_repaints as *const () as isize,
+                ));
+            });
             SendMessageW(hwnd, WM_PAINT_MENU, 0, 0);
+            SetWindowLongPtrW(hwnd, GWLP_WNDPROC, PREV_PROC.with(Cell::get));
+            assert_eq!(foreign_pixels(), 0, "WM_PAINT_MENU paints the strip");
+            assert_eq!(
+                REPAINTS.with(Cell::get),
+                0,
+                "WM_PAINT_MENU must not repaint the frame or the client area"
+            );
             assert_eq!(
                 GetUpdateRect(hwnd, &mut dirty, 0),
                 0,
