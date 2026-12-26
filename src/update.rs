@@ -22,7 +22,11 @@ use std::{
     fs,
     io::{Read, Seek, Write},
     path::{Path, PathBuf},
-    time::{Duration, Instant},
+    time::Duration,
+};
+use windows_sys::Win32::{
+    Foundation::{FILETIME, HANDLE},
+    System::{SystemInformation::GetSystemTimeAsFileTime, Threading::GetCurrentProcess},
 };
 
 /// Release feed base for the published product: the assets of the newest
@@ -759,12 +763,11 @@ const WATCHED_START: &str = "SSDOWNLOAD_UPDATE_MARKER";
 /// fails: while it waits in a window, the helper takes it for one that runs.
 pub struct WatchedStart {
     marker: PathBuf,
-    since: Instant,
 }
 
 impl WatchedStart {
-    /// How long a failure is left to the helper. Its watch begins before the program can count,
-    /// so this ends well before `START_WATCH`.
+    /// The age of the process up to which a failure is left to the helper. Its watch begins once
+    /// the process is there, so this ends well before `START_WATCH`.
     const LIMIT: Duration = Duration::from_secs(10);
 
     /// `None` for every other start. The variable goes, so no program this one starts inherits it.
@@ -773,14 +776,13 @@ impl WatchedStart {
         std::env::remove_var(WATCHED_START);
         Some(Self {
             marker: marker.into(),
-            since: Instant::now(),
         })
     }
 
     /// Writes `reason` into the marker, for the previous version to report. False when the helper
-    /// may no longer watch: the error has to be shown then.
-    pub fn leave(&self, reason: &str) -> bool {
-        if self.since.elapsed() >= Self::LIMIT {
+    /// may no longer watch a process of `age` (see `process_age`): the error has to be shown then.
+    pub fn leave(&self, reason: &str, age: Option<Duration>) -> bool {
+        if age.is_none_or(|age| age >= Self::LIMIT) {
             return false;
         }
         // A marker that is there tells why Setup failed, which came first. When there can be none,
@@ -794,6 +796,24 @@ impl WatchedStart {
         }
         true
     }
+}
+
+/// The time since this process was created, also that before `main`. `None` when Windows does not
+/// tell it or the clock was set back meanwhile.
+pub fn process_age() -> Option<Duration> {
+    age_of(unsafe { GetCurrentProcess() })
+}
+
+fn age_of(process: HANDLE) -> Option<Duration> {
+    let created = crate::bridge::process_started_at(process).ok()?;
+    let mut now = FILETIME {
+        dwLowDateTime: 0,
+        dwHighDateTime: 0,
+    };
+    unsafe { GetSystemTimeAsFileTime(&mut now) };
+    let now = u64::from(now.dwLowDateTime) | (u64::from(now.dwHighDateTime) << 32);
+    // Both count in steps of 100 ns.
+    Some(Duration::from_micros(now.checked_sub(created)? / 10))
 }
 
 /// The PowerShell the detached helper runs. It waits for this exact PID, keeps a copy of the
@@ -1950,23 +1970,47 @@ mod tests {
         let paths = AppPaths::new(root.clone()).unwrap();
         let marker = root.join(INSTALL_FAILURE_MARKER);
         std::env::set_var(WATCHED_START, &marker);
-        let mut start = WatchedStart::take().expect("the helper's start");
+        let start = WatchedStart::take().expect("the helper's start");
         assert!(
             std::env::var_os(WATCHED_START).is_none(),
             "nobody inherits it"
         );
         assert!(WatchedStart::take().is_none(), "any other start");
 
-        assert!(start.leave("the profile is locked"));
-        assert!(start.leave("a later one"), "the first reason stays");
+        let young = Some(Duration::from_secs(9));
+        assert!(start.leave("the profile is locked", young));
+        assert!(start.leave("a later one", young), "the first reason stays");
         let message = crate::i18n::with_language("en", || take_install_failure(&paths)).unwrap();
         assert!(message.contains("the profile is locked"), "{message}");
         assert!(message.contains(env!("CARGO_PKG_VERSION")), "{message}");
 
-        start.since = Instant::now().checked_sub(WatchedStart::LIMIT).unwrap();
-        assert!(!start.leave("too late"), "nobody brings the old one back");
-        assert!(!marker.exists());
+        // Something held the process before it could count for itself, or its age is unknown.
+        for age in [Some(Duration::from_secs(11)), None] {
+            assert!(!start.leave("too late", age), "the helper may be gone");
+            assert!(!marker.exists());
+        }
         fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn the_age_of_a_process_counts_from_its_creation() {
+        use std::os::windows::io::AsRawHandle;
+        let before = std::time::Instant::now();
+        let mut child = std::process::Command::new("cmd.exe")
+            .args(["/c", "exit"])
+            .spawn()
+            .unwrap();
+        child.wait().unwrap();
+        let after = std::time::Instant::now();
+        std::thread::sleep(Duration::from_millis(500));
+        let least = after.elapsed();
+        let age = age_of(child.as_raw_handle()).unwrap();
+        let most = before.elapsed();
+        // The clock of Windows moves in steps of some 16 ms.
+        let step = Duration::from_millis(50);
+        assert!(age + step >= least, "{age:?} {least:?}");
+        assert!(age <= most + step, "{age:?} {most:?}");
+        assert!(process_age().is_some_and(|own| own + step >= age));
     }
 
     #[test]
