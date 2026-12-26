@@ -645,10 +645,17 @@ unsafe fn menu_bar_fault(window: &MainWindow) -> Option<String> {
     } else {
         (DARK_BACKGROUND, DARK_BORDER)
     };
-    // The sides of a maximized window lie outside the screen.
-    let side = GetSystemMetrics(SM_CXSIZEFRAME) + GetSystemMetrics(SM_CXPADDEDBORDER);
-    let columns = (bar.left + side..bar.right - side).step_by(8);
     let dc = GetWindowDC(hwnd);
+    // The window can be wider than a small screen, and only what lies on the screen can be read.
+    let mut seen: RECT = zeroed();
+    GetClipBox(dc, &mut seen);
+    let side = GetSystemMetrics(SM_CXSIZEFRAME) + GetSystemMetrics(SM_CXPADDEDBORDER);
+    let (left, right) = (bar.left + side, bar.right - side);
+    let columns = (left.max(seen.left)..right.min(seen.right)).step_by(8);
+    assert!(
+        columns.len() * 8 > bar.right as usize / 2,
+        "most of the menu bar is on the screen"
+    );
     let share = |y, colour| {
         let same = columns.clone().filter(|&x| GetPixel(dc, x, y) == colour);
         same.count() * 100 / columns.len()
