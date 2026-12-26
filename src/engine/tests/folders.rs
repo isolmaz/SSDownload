@@ -451,6 +451,30 @@ fn a_rule_for_a_type_takes_a_download_whose_type_shows_only_when_it_runs() {
     assert_eq!(done.path, videos.join("report.pdf"));
 }
 
+/// Runs `job`, whose finished file is in its work folder.
+fn run_finished(root: &TempDir, job: &Job, rules: Vec<FolderRule>) -> TransferResult {
+    let settings = Settings {
+        download_dir: root.0.join("out"),
+        folder_rules: rules,
+        ..Settings::default()
+    };
+    let allocation = ConnectionAllocation {
+        direct: 1,
+        media_fragments: 0,
+        usage_modes: UsageModes::default(),
+    };
+    run_job(
+        &paths(root),
+        job,
+        &|| settings.clone(),
+        &TransferControl::default(),
+        &NetworkGovernor::new(2),
+        allocation,
+        &mut |_| {},
+    )
+    .unwrap_or_else(|error| panic!("{error:#}"))
+}
+
 #[test]
 fn a_finished_file_without_a_record_of_its_type_reaches_the_folder_of_the_type() {
     let server = report_server();
@@ -470,31 +494,53 @@ fn a_finished_file_without_a_record_of_its_type_reaches_the_folder_of_the_type()
             let record = job.work_dir.as_ref().unwrap().join("file.bin");
             fs::write(append_path_suffix(&record, ".ssdownload.kind"), cut_off).unwrap();
         }
-        let settings = Settings {
-            download_dir: root.0.join("out"),
-            folder_rules: vec![
-                rule_for_type(DownloadKind::File, &root.0.join("files")),
-                rule_for_type(DownloadKind::Video, &root.0.join("videos")),
-            ],
-            ..Settings::default()
-        };
-        let allocation = ConnectionAllocation {
-            direct: 1,
-            media_fragments: 0,
-            usage_modes: UsageModes::default(),
-        };
-        let done = run_job(
-            &paths(&root),
-            &job,
-            &|| settings.clone(),
-            &TransferControl::default(),
-            &NetworkGovernor::new(2),
-            allocation,
-            &mut |_| {},
-        )
-        .unwrap_or_else(|error| panic!("{error:#}"));
+        let rules = vec![
+            rule_for_type(DownloadKind::File, &root.0.join("files")),
+            rule_for_type(DownloadKind::Video, &root.0.join("videos")),
+        ];
+        let done = run_finished(&root, &job, rules);
         assert_eq!(done.path, root.0.join(folder).join("report.pdf"));
         assert_eq!(fs::read(&done.path).unwrap(), b"report");
+    }
+}
+
+#[test]
+fn the_source_is_asked_for_a_type_only_when_the_folder_depends_on_it() {
+    type Change = fn(&mut Job, &mut FolderRule);
+    let cases: [(&str, Change, usize); 6] = [
+        ("a rule for the type", |_, _| {}, 1),
+        ("a playlist", |job, _| job.request.playlist = true, 0),
+        (
+            "a chosen folder",
+            |job, _| job.request.directory = job.path.parent().map(Path::to_path_buf),
+            0,
+        ),
+        (
+            "a rule for another host",
+            |_, rule| rule.host = "example.com".into(),
+            0,
+        ),
+        (
+            "a rule for other names",
+            |_, rule| rule.extensions = vec!["zip".into()],
+            0,
+        ),
+        (
+            "a rule that names the first folder",
+            |job, rule| rule.destination = job.path.parent().unwrap().to_path_buf(),
+            0,
+        ),
+    ];
+    for (case, change, asked) in cases {
+        let server = report_server();
+        let root = TempDir::new("rule-type-asked");
+        let (mut job, _) = job_with_a_report(&root);
+        job.request.kind = DownloadKind::Auto;
+        job.request.url = server.url("/file.bin");
+        let mut rule = rule_for_type(DownloadKind::File, &root.0.join("files"));
+        change(&mut job, &mut rule);
+        run_finished(&root, &job, vec![rule]);
+        assert_eq!(server.requests().len(), asked, "{case}");
     }
 }
 
