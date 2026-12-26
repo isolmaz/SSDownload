@@ -113,7 +113,7 @@
         send({channel:"ssdownload-observed-subtitle",url:base,format:subtitle},"*");
         return;
       }
-      if (text.length > LIMIT / 2) return;
+      if (text.length > LIMIT) return;
       const trimmed=text.trimStart();
       const kind=trimmed.startsWith("#EXTM3U")?"hls":(/<MPD(?:\s|>)/i.test(trimmed.slice(0,2048)) || /dash\+xml|\.mpd(?:$|[?#])/i.test(`${type} ${base}`))?"dash":null;
       if(!kind) return;
@@ -135,13 +135,37 @@
   // observe()'s own enabled check, so an in-flight promise from before a disable
   // still reports nothing. A proxy keeps the name, the length and the native look of the
   // function behind it, so a page that inspects its own functions finds nothing changed.
+  function looksLikeTextManifest(value) {
+    const bytes = value instanceof Uint8Array
+      ? value
+      : ArrayBuffer.isView(value)
+        ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
+        : value instanceof ArrayBuffer
+          ? new Uint8Array(value)
+          : null;
+    if (!bytes || !bytes.byteLength) return false;
+    let offset = 0;
+    if (bytes.byteLength >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) offset = 3;
+    const end = Math.min(bytes.byteLength, offset + 256);
+    while (offset < end && (bytes[offset] === 0x20 || bytes[offset] === 0x09 || bytes[offset] === 0x0a || bytes[offset] === 0x0d)) offset++;
+    if (offset >= end) return false;
+    const first = bytes[offset];
+    if (first !== 0x23 && first !== 0x3c && first !== 0x57) return false;
+    const head = new TextDecoder().decode(bytes.subarray(offset, end));
+    return /^(?:#EXTM3U|<MPD(?:\s|>)|<\?xml\b|WEBVTT(?:[ \t]|\r?\n|$))/i.test(head);
+  }
+  function shouldDecodeBytes(value, type, url) {
+    if (!value || !(value.byteLength <= LIMIT)) return false;
+    if (/mpegurl|dash\+xml|\.(?:m3u8|mpd)(?:$|[?#])/i.test(`${type} ${url}`)) return true;
+    return looksLikeTextManifest(value);
+  }
   function responseWrapper(method, original) {
     return new Proxy(original, {apply(target, response, args) {
       return Reflect.apply(target, response, args).then(value => {
         try {
           const type=response.headers.get("content-type") || "";
           if (method === "text") observe(value, response.url, type);
-          else if (value.byteLength <= LIMIT && /mpegurl|dash\+xml|\.(?:m3u8|mpd)(?:$|[?#])/i.test(`${type} ${response.url}`)) observe(new TextDecoder().decode(value), response.url, type);
+          else if (shouldDecodeBytes(value, type, response.url)) observe(new TextDecoder().decode(value), response.url, type);
         } catch (_) {}
         return value;
       });
@@ -153,7 +177,7 @@
         try {
           const type=request.getResponseHeader("content-type") || "";
           if (!request.responseType || request.responseType === "text") observe(request.responseText, request.responseURL, type);
-          else if (request.responseType === "arraybuffer" && request.response?.byteLength <= LIMIT && /mpegurl|dash\+xml|\.(?:m3u8|mpd)(?:$|[?#])/i.test(`${type} ${request.responseURL}`)) observe(new TextDecoder().decode(request.response), request.responseURL, type);
+          else if (request.responseType === "arraybuffer" && shouldDecodeBytes(request.response, type, request.responseURL)) observe(new TextDecoder().decode(request.response), request.responseURL, type);
         } catch (_) {}
       };
       // Called on anything but a request, the function itself says so.
@@ -166,7 +190,8 @@
     if (!next && !wrappers) return;
     if (next) {
       wrappers = {};
-      for (const method of ["text", "arrayBuffer"]) {
+      for (const method of ["text", "arrayBuffer", "bytes"]) {
+        if (typeof Response.prototype[method] !== "function") continue;
         originals[method] = Response.prototype[method];
         wrappers[method] = responseWrapper(method, originals[method]);
         try { Response.prototype[method] = wrappers[method]; } catch (_) {}
@@ -174,11 +199,12 @@
       originals.send = XMLHttpRequest.prototype.send;
       wrappers.send = sendWrapper(originals.send);
       try { XMLHttpRequest.prototype.send = wrappers.send; } catch (_) {}
-      capabilities.pageFetchConsumed = ["text", "arrayBuffer"].some(method => Response.prototype[method] === wrappers[method]);
+      capabilities.pageFetchConsumed = ["text", "arrayBuffer", "bytes"].some(method => wrappers[method] && Response.prototype[method] === wrappers[method]);
       capabilities.pageXhrConsumed = XMLHttpRequest.prototype.send === wrappers.send;
       installed = true;
     } else {
-      for (const method of ["text", "arrayBuffer"]) {
+      for (const method of Object.keys(wrappers)) {
+        if (method === "send") continue;
         try { if (Response.prototype[method] === wrappers[method]) Response.prototype[method] = originals[method]; } catch (_) {}
       }
       try { if (XMLHttpRequest.prototype.send === wrappers.send) XMLHttpRequest.prototype.send = originals.send; } catch (_) {}

@@ -13308,3 +13308,232 @@ fn turning_clipboard_watching_on_announces_a_link_already_on_the_clipboard() {
         ));
     }
 }
+
+#[test]
+fn paint_buffer_copies_pixels_for_ltr_and_rtl_and_handles_null_target() {
+    use super::PaintBuffer;
+    use std::ptr::null_mut;
+    use windows_sys::Win32::{
+        Foundation::RECT,
+        Graphics::Gdi::{
+            CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetPixel,
+            ReleaseDC, SelectObject, SetLayout, LAYOUT_RTL,
+        },
+    };
+
+    unsafe {
+        let null_buf = PaintBuffer::new(
+            null_mut(),
+            RECT {
+                left: 0,
+                top: 0,
+                right: 16,
+                bottom: 16,
+            },
+        );
+        assert!(null_buf.dc().is_null());
+        drop(null_buf);
+
+        let screen = GetDC(null_mut());
+        assert!(!screen.is_null());
+        for rtl in [false, true] {
+            let target = CreateCompatibleDC(screen);
+            let bitmap = CreateCompatibleBitmap(screen, 40, 40);
+            let prev = SelectObject(target, bitmap);
+            if rtl {
+                SetLayout(target, LAYOUT_RTL);
+            }
+            let bg = RECT {
+                left: 0,
+                top: 0,
+                right: 40,
+                bottom: 40,
+            };
+            super::fill_colour(target, &bg, 0x0010_2030);
+            let sub = RECT {
+                left: 4,
+                top: 8,
+                right: 24,
+                bottom: 28,
+            };
+            {
+                let buf = PaintBuffer::new(target, sub);
+                assert!(!buf.dc().is_null());
+                super::fill_colour(buf.dc(), &sub, 0x0044_5566);
+            }
+            assert_eq!(GetPixel(target, 10, 12), 0x0044_5566, "rtl={rtl} inside");
+            assert_eq!(GetPixel(target, 1, 1), 0x0010_2030, "rtl={rtl} outside");
+            SelectObject(target, prev);
+            DeleteObject(bitmap);
+            DeleteDC(target);
+        }
+        ReleaseDC(null_mut(), screen);
+    }
+}
+
+#[test]
+fn update_status_writes_warning_once_without_flipping_through_counters() {
+    use super::*;
+    use std::cell::Cell;
+
+    thread_local! {
+        static WRITES: Cell<u32> = const { Cell::new(0) };
+        static PREV_PROC: Cell<isize> = const { Cell::new(0) };
+    }
+    unsafe extern "system" fn count_settext(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        if msg == WM_SETTEXT {
+            WRITES.with(|count| count.set(count.get() + 1));
+        }
+        let proc: unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT =
+            std::mem::transmute(PREV_PROC.with(Cell::get));
+        CallWindowProcW(Some(proc), hwnd, msg, wparam, lparam)
+    }
+
+    on_private_desktop(|| {
+        with_common_controls_6(|| unsafe {
+            register_test_classes();
+            let root = std::env::temp_dir().join(format!(
+                "ssdownload-status-flicker-{}",
+                uuid::Uuid::new_v4()
+            ));
+            let app = App::open(crate::paths::AppPaths::new(root.clone()).unwrap()).unwrap();
+            let mut settings = app.snapshot().settings;
+            settings.theme = "modern".into();
+            settings.onboarding_version = ONBOARDING_VERSION;
+            settings.tour_seen = true;
+            settings.global_hotkey = false;
+            app.update_settings_quiet(settings).unwrap();
+            let snapshot = app.snapshot();
+            set_modern(true);
+            let (raw, hwnd) = create_main_window(app, &snapshot, true).unwrap();
+            KillTimer(hwnd, TIMER_REFRESH);
+            (*raw).snapshot.warning = Some("Engine warning active".into());
+            update_status(&*raw);
+            assert_eq!(text((*raw).status), "Engine warning active");
+
+            WRITES.with(|count| count.set(0));
+            PREV_PROC.with(|prev| {
+                prev.set(SetWindowLongPtrW(
+                    (*raw).status,
+                    GWLP_WNDPROC,
+                    count_settext as *const () as isize,
+                ));
+            });
+            update_status(&*raw);
+            update_status(&*raw);
+            SetWindowLongPtrW((*raw).status, GWLP_WNDPROC, PREV_PROC.with(Cell::get));
+            assert_eq!(
+                WRITES.with(Cell::get),
+                0,
+                "unchanged warning must not rewrite the status bar"
+            );
+            DestroyWindow(hwnd);
+            drop(Box::from_raw(raw));
+            let _ = std::fs::remove_dir_all(root);
+        });
+    });
+}
+
+#[test]
+fn wm_paint_menu_paints_strip_without_invalidating_client_area() {
+    use super::*;
+
+    on_private_desktop(|| {
+        with_common_controls_6(|| unsafe {
+            register_test_classes();
+            let root = std::env::temp_dir()
+                .join(format!("ssdownload-menu-paint-{}", uuid::Uuid::new_v4()));
+            let app = App::open(crate::paths::AppPaths::new(root.clone()).unwrap()).unwrap();
+            let mut settings = app.snapshot().settings;
+            settings.theme = "modern".into();
+            settings.color_mode = "dark".into();
+            settings.onboarding_version = ONBOARDING_VERSION;
+            settings.tour_seen = true;
+            settings.global_hotkey = false;
+            app.update_settings_quiet(settings).unwrap();
+            let snapshot = app.snapshot();
+            set_modern(true);
+            let (raw, hwnd) = create_main_window(app, &snapshot, true).unwrap();
+            KillTimer(hwnd, TIMER_REFRESH);
+            ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            pump_messages();
+            ValidateRect(hwnd, null());
+            let mut dirty: RECT = zeroed();
+            assert_eq!(GetUpdateRect(hwnd, &mut dirty, 0), 0);
+            SendMessageW(hwnd, WM_PAINT_MENU, 0, 0);
+            assert_eq!(
+                GetUpdateRect(hwnd, &mut dirty, 0),
+                0,
+                "WM_PAINT_MENU must not invalidate the main window client area"
+            );
+            DestroyWindow(hwnd);
+            drop(Box::from_raw(raw));
+            let _ = std::fs::remove_dir_all(root);
+        });
+    });
+}
+
+#[test]
+fn progress_dialog_skips_redundant_bar_position_and_state_messages() {
+    use super::*;
+    use crate::model::JobState;
+    use std::cell::Cell;
+
+    thread_local! {
+        static POS_CALLS: Cell<u32> = const { Cell::new(0) };
+        static STATE_CALLS: Cell<u32> = const { Cell::new(0) };
+        static PREV_BAR_PROC: Cell<isize> = const { Cell::new(0) };
+    }
+    unsafe extern "system" fn count_bar(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        if msg == PBM_SETPOS {
+            POS_CALLS.with(|c| c.set(c.get() + 1));
+        } else if msg == PBM_SETSTATE {
+            STATE_CALLS.with(|c| c.set(c.get() + 1));
+        }
+        let proc: unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT =
+            std::mem::transmute(PREV_BAR_PROC.with(Cell::get));
+        CallWindowProcW(Some(proc), hwnd, msg, wparam, lparam)
+    }
+
+    with_download_window(false, false, |bar, show| unsafe {
+        show(JobState::Downloading);
+        POS_CALLS.with(|c| c.set(0));
+        STATE_CALLS.with(|c| c.set(0));
+        PREV_BAR_PROC.with(|p| {
+            p.set(SetWindowLongPtrW(
+                bar,
+                GWLP_WNDPROC,
+                count_bar as *const () as isize,
+            ));
+        });
+        show(JobState::Downloading);
+        show(JobState::Downloading);
+        assert_eq!(
+            POS_CALLS.with(Cell::get),
+            0,
+            "unchanged progress must not resend PBM_SETPOS"
+        );
+        assert_eq!(
+            STATE_CALLS.with(Cell::get),
+            0,
+            "unchanged state must not resend PBM_SETSTATE"
+        );
+        show(JobState::Failed);
+        assert_eq!(
+            STATE_CALLS.with(Cell::get),
+            1,
+            "state change sends PBM_SETSTATE once"
+        );
+        SetWindowLongPtrW(bar, GWLP_WNDPROC, PREV_BAR_PROC.with(Cell::get));
+    });
+}

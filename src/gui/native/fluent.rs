@@ -745,6 +745,8 @@ pub(super) unsafe fn paint_main_surfaces(ui: &MainUi, dc: HDC) {
     let palette = main_palette(ui.hwnd);
     let mut client: RECT = zeroed();
     GetClientRect(ui.hwnd, &mut client);
+    let buffer = PaintBuffer::new(dc, client);
+    let dc = buffer.dc();
     fill_colour(dc, &client, palette.base);
     if ui.list.is_null() || ui.details.is_null() {
         return;
@@ -799,20 +801,17 @@ pub(super) const SEARCH_MIN: i32 = 140;
 pub(super) const SEARCH_MAX: i32 = 240;
 const SEARCH_GLYPH: i32 = 32;
 
-/// Puts the search edit inside its frame, centred on the frame's height and
-/// clear of the glyph.
-pub(super) unsafe fn place_search(edit: HWND, frame: RECT, dpi: u32) {
+/// Computes the search edit's target rectangle inside `frame`.
+pub(super) unsafe fn search_rect(edit: HWND, frame: RECT, dpi: u32) -> (i32, i32, i32, i32) {
     let font = SendMessageW(edit, WM_GETFONT, 0, 0) as HFONT;
     let height = line_height(edit, font).max(1);
     let left = frame.left + scale(INPUT_PAD_LEFT, dpi);
-    MoveWindow(
-        edit,
+    (
         left,
         (frame.top + frame.bottom - height) / 2,
         frame.right - scale(SEARCH_GLYPH, dpi) - left,
         height,
-        1,
-    );
+    )
 }
 
 /// A text field's fill and text: the control fill, or the system's window
@@ -996,6 +995,21 @@ unsafe fn paint_cue(hwnd: HWND, dc: HDC) {
     SelectObject(dc, previous);
 }
 
+/// Adjusts a combo box's closed selection-field height to match `height` after
+/// the box has been positioned.
+pub(super) unsafe fn fit_combo_height(combo: HWND, height: i32) {
+    for _ in 0..3 {
+        let mut closed: RECT = zeroed();
+        GetWindowRect(combo, &mut closed);
+        let field = SendMessageW(combo, CB_GETITEMHEIGHT, usize::MAX, 0);
+        let difference = (height - (closed.bottom - closed.top)) as isize;
+        if difference == 0 || field + difference < 1 {
+            break;
+        }
+        SendMessageW(combo, CB_SETITEMHEIGHT, usize::MAX, field + difference);
+    }
+}
+
 /// Places a drop-down list box so that its closed box is `rect`. The closed
 /// box is the selection field plus a frame whose size the theme decides, and
 /// moving the box measures the field from the font again, so the field is
@@ -1010,16 +1024,7 @@ pub(super) unsafe fn place_combo(combo: HWND, rect: RECT, dpi: u32) {
         height + scale(200, dpi),
         1,
     );
-    for _ in 0..3 {
-        let mut closed: RECT = zeroed();
-        GetWindowRect(combo, &mut closed);
-        let field = SendMessageW(combo, CB_GETITEMHEIGHT, usize::MAX, 0);
-        let difference = (height - (closed.bottom - closed.top)) as isize;
-        if difference == 0 || field + difference < 1 {
-            break;
-        }
-        SendMessageW(combo, CB_SETITEMHEIGHT, usize::MAX, field + difference);
-    }
+    fit_combo_height(combo, height);
 }
 
 /// The width of a combo box's chevron area.
@@ -1091,6 +1096,10 @@ pub(super) unsafe extern "system" fn combo_proc(
             paint_combo(hwnd, wparam as HDC);
             return 0;
         }
+        WM_PRINT if lparam as u32 & PRF_CLIENT as u32 != 0 => {
+            paint_combo(hwnd, wparam as HDC);
+            return 0;
+        }
         WM_ERASEBKGND => return 1,
         WM_MOUSEMOVE if GetPropW(hwnd, hot_prop()).is_null() => {
             SetPropW(hwnd, hot_prop(), 1usize as HANDLE);
@@ -1108,10 +1117,19 @@ pub(super) unsafe extern "system" fn combo_proc(
             InvalidateRect(hwnd, null(), 0);
         }
         // The states the face shows: focus, keyboard cues, enabled, open.
+        // Suppress direct native face painting while the base proc updates its
+        // internal state, then repaint our custom face once.
         WM_SETFOCUS | WM_KILLFOCUS | WM_ENABLE | WM_UPDATEUISTATE | WM_LBUTTONDOWN
         | WM_LBUTTONUP | WM_KEYDOWN | CB_SHOWDROPDOWN | CB_SETCURSEL => {
-            let result = call_previous(hwnd, msg, wparam, lparam);
+            let result = call_previous_quiet(hwnd, msg, wparam, lparam);
             InvalidateRect(hwnd, null(), 0);
+            if SendMessageW(hwnd, CB_GETDROPPEDSTATE, 0, 0) != 0 {
+                let mut info: COMBOBOXINFO = zeroed();
+                info.cbSize = size_of::<COMBOBOXINFO>() as u32;
+                if GetComboBoxInfo(hwnd, &mut info) != 0 && !info.hwndList.is_null() {
+                    InvalidateRect(info.hwndList, null(), 0);
+                }
+            }
             return result;
         }
         WM_NCDESTROY => {
@@ -1125,6 +1143,8 @@ pub(super) unsafe extern "system" fn combo_proc(
 unsafe fn paint_combo(hwnd: HWND, dc: HDC) {
     let mut client: RECT = zeroed();
     GetClientRect(hwnd, &mut client);
+    let buffer = PaintBuffer::new(dc, client);
+    let dc = buffer.dc();
     let dpi = GetDpiForWindow(hwnd).max(96);
     // The filter sits on the base layer, a dialog's box on its content card.
     let palette = if GetDlgCtrlID(hwnd) == ID_FILTER {
@@ -2282,6 +2302,8 @@ pub(super) unsafe fn draw_filter_item(ui: &MainUi, item: &DRAWITEMSTRUCT) {
     let hot = item.itemState & ODS_SELECTED != 0;
     let index = item.itemID as i32;
     let rect = item.rcItem;
+    let buffer = PaintBuffer::new(dc, rect);
+    let dc = buffer.dc();
     let text_colour = if contrast {
         let (back, fore) = if hot {
             (COLOR_HIGHLIGHT, COLOR_HIGHLIGHTTEXT)
@@ -2592,6 +2614,10 @@ pub(super) unsafe extern "system" fn modern_progress_proc(
                 paint_modern_progress(hwnd, wparam as HDC);
                 return 0;
             }
+            WM_PRINT if lparam as u32 & PRF_CLIENT as u32 != 0 => {
+                paint_modern_progress(hwnd, wparam as HDC);
+                return 0;
+            }
             WM_ERASEBKGND => return 1,
             _ => {}
         }
@@ -2649,6 +2675,8 @@ unsafe fn paint_modern_progress(hwnd: HWND, dc: HDC) {
     if GetClientRect(hwnd, &mut client) == 0 {
         return;
     }
+    let buffer = PaintBuffer::new(dc, client);
+    let dc = buffer.dc();
     let palette = card_palette(GetParent(hwnd));
     let dpi = GetDpiForWindow(hwnd).max(96);
     fill_colour(dc, &client, palette.card);
@@ -2703,8 +2731,9 @@ unsafe fn list_frame(parent: HWND, list: HWND, dpi: u32) -> RECT {
 /// card, the selected entry's tinted backplate with the accent pill, the focus
 /// ring on the focused entry, and the text 12 epx in.
 unsafe fn paint_list_item(item: &DRAWITEMSTRUCT, dpi: u32, palette: &MainPalette, font: HFONT) {
-    let dc = item.hDC;
     let rect = item.rcItem;
+    let buffer = PaintBuffer::new(item.hDC, rect);
+    let dc = buffer.dc();
     let selected = item.itemState & ODS_SELECTED != 0;
     let focused = item.itemState & ODS_FOCUS != 0
         && SendMessageW(item.hwndItem, WM_QUERYUISTATE, 0, 0) as u32 & UISF_HIDEFOCUS == 0;
@@ -3333,6 +3362,8 @@ pub(super) unsafe fn refresh_add_ok(dlg: &DialogUi, f: &AddFields) {
 unsafe fn paint_modern_surfaces(dlg: &DialogUi, form: &ModernForm, dc: HDC, palette: &MainPalette) {
     let mut client: RECT = zeroed();
     GetClientRect(dlg.hwnd, &mut client);
+    let buffer = PaintBuffer::new(dc, client);
+    let dc = buffer.dc();
     let footer_top = footer_top(dlg, &client);
     fill_colour(
         dc,
@@ -3487,12 +3518,6 @@ pub(super) unsafe fn refresh_main_surfaces(ui: &mut MainUi) {
         &caption as *const _ as *const c_void,
         size_of::<u32>() as u32,
     );
-    RedrawWindow(
-        ui.hwnd,
-        null(),
-        null_mut(),
-        RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME,
-    );
 }
 
 /// Fonts and sizes that follow the DPI and the language: the type ramp fonts,
@@ -3547,6 +3572,12 @@ pub(super) unsafe fn apply_main_metrics(ui: &mut MainUi) {
     SendMessageW(ui.status, SB_SETMINHEIGHT, scale(24, ui.dpi) as usize, 0);
     SendMessageW(ui.status, WM_SIZE, 0, 0);
     refresh_main_surfaces(ui);
+    RedrawWindow(
+        ui.hwnd,
+        null(),
+        null_mut(),
+        RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME,
+    );
 }
 
 /// Space on each side of a tab's label.

@@ -7268,3 +7268,49 @@ fn a_refreshed_source_goes_on_beside_a_recording_and_finished_items() {
         }
     }
 }
+
+#[test]
+fn impersonation_retry_strips_user_agent_but_preserves_other_headers_referer_and_cookies() {
+    let mut headers = std::collections::BTreeMap::new();
+    headers.insert("User-Agent".into(), "Mozilla/5.0 CustomBrowser/1.0".into());
+    headers.insert("user-agent".into(), "Mozilla/5.0 Lowercase/1.0".into());
+    headers.insert("Origin".into(), "https://player.example.test".into());
+    headers.insert("Accept-Language".into(), "tr-TR,tr;q=0.9".into());
+    let cookies = vec![ScopedCookie {
+        name: "sid".into(),
+        value: "secret-cookie-value".into(),
+        domain: "cdn.example.test".into(),
+        path: "/".into(),
+        secure: true,
+        host_only: true,
+        ..Default::default()
+    }];
+    let filtered = SensitiveInputs::headers_for_impersonation(&headers);
+    assert!(!filtered
+        .keys()
+        .any(|name| name.eq_ignore_ascii_case("user-agent")));
+    assert_eq!(
+        filtered.get("Origin").map(String::as_str),
+        Some("https://player.example.test")
+    );
+    assert_eq!(
+        filtered.get("Accept-Language").map(String::as_str),
+        Some("tr-TR,tr;q=0.9")
+    );
+
+    let input = SensitiveInputs::create(
+        "https://cdn.example.test/video.m3u8",
+        &filtered,
+        Some("https://watch.example.test/episode/1"),
+        Some("https://watch.example.test/episode/1"),
+        &cookies,
+    )
+    .unwrap();
+    let config = std::str::from_utf8(&input.config).unwrap();
+    assert!(!config.to_ascii_lowercase().contains("user-agent"));
+    assert!(config.contains("Origin: https://player.example.test"));
+    assert!(config.contains("Accept-Language: tr-TR,tr;q=0.9"));
+    assert!(config.contains("--referer"));
+    assert!(config.contains("https://watch.example.test/episode/1"));
+    assert!(config.contains("--cookies"));
+}

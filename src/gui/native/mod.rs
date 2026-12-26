@@ -49,10 +49,10 @@ use windows_sys::Win32::{
             SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
         },
         Input::KeyboardAndMouse::{
-            EnableWindow, GetFocus, GetKeyState, IsWindowEnabled, RegisterHotKey, ReleaseCapture,
-            SetCapture, SetFocus, TrackMouseEvent, UnregisterHotKey, MOD_CONTROL, MOD_NOREPEAT,
-            MOD_SHIFT, TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT, VK_DELETE, VK_DOWN, VK_END,
-            VK_F2, VK_F5, VK_HOME, VK_MENU, VK_NEXT, VK_PRIOR, VK_RETURN, VK_TAB, VK_UP,
+            EnableWindow, GetCapture, GetFocus, GetKeyState, IsWindowEnabled, RegisterHotKey,
+            ReleaseCapture, SetCapture, SetFocus, TrackMouseEvent, UnregisterHotKey, MOD_CONTROL,
+            MOD_NOREPEAT, MOD_SHIFT, TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT, VK_DELETE, VK_DOWN,
+            VK_END, VK_F2, VK_F5, VK_HOME, VK_MENU, VK_NEXT, VK_PRIOR, VK_RETURN, VK_TAB, VK_UP,
         },
         Shell::*,
         WindowsAndMessaging::*,
@@ -1612,14 +1612,14 @@ unsafe fn register_classes() -> Result<()> {
     let main_class_name = wide(CLASS_MAIN);
     let main_class = WNDCLASSEXW {
         cbSize: size_of::<WNDCLASSEXW>() as u32,
-        style: CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS,
+        style: CS_DBLCLKS,
         lpfnWndProc: Some(main_proc),
         cbClsExtra: 0,
         cbWndExtra: 0,
         hInstance: instance,
         hIcon: icon,
         hCursor: LoadCursorW(null_mut(), IDC_ARROW),
-        hbrBackground: (COLOR_WINDOW + 1) as HBRUSH,
+        hbrBackground: null_mut(),
         lpszMenuName: null(),
         lpszClassName: main_class_name.as_ptr(),
         hIconSm: icon,
@@ -1637,14 +1637,14 @@ unsafe fn register_classes() -> Result<()> {
     let dialog_class_name = wide(CLASS_DIALOG);
     let dialog_class = WNDCLASSEXW {
         cbSize: size_of::<WNDCLASSEXW>() as u32,
-        style: CS_HREDRAW | CS_VREDRAW,
+        style: 0,
         lpfnWndProc: Some(dialog_proc),
         cbClsExtra: 0,
         cbWndExtra: 0,
         hInstance: instance,
         hIcon: icon,
         hCursor: LoadCursorW(null_mut(), IDC_ARROW),
-        hbrBackground: (COLOR_WINDOW + 1) as HBRUSH,
+        hbrBackground: null_mut(),
         lpszMenuName: null(),
         lpszClassName: dialog_class_name.as_ptr(),
         hIconSm: icon,
@@ -1662,14 +1662,14 @@ unsafe fn register_classes() -> Result<()> {
     let alert_class_name = wide(CLASS_ALERT);
     let alert_class = WNDCLASSEXW {
         cbSize: size_of::<WNDCLASSEXW>() as u32,
-        style: CS_HREDRAW | CS_VREDRAW,
+        style: 0,
         lpfnWndProc: Some(alert_proc),
         cbClsExtra: 0,
         cbWndExtra: 0,
         hInstance: instance,
         hIcon: icon,
         hCursor: LoadCursorW(null_mut(), IDC_ARROW),
-        hbrBackground: (COLOR_WINDOW + 1) as HBRUSH,
+        hbrBackground: null_mut(),
         lpszMenuName: null(),
         lpszClassName: alert_class_name.as_ptr(),
         hIconSm: icon,
@@ -1764,14 +1764,48 @@ unsafe extern "system" fn main_proc(
             update_details(ui);
             0
         }
+        WM_ERASEBKGND => {
+            let mut rect: RECT = zeroed();
+            GetClientRect(hwnd, &mut rect);
+            FillRect(wparam as HDC, &rect, GetSysColorBrush(COLOR_WINDOW));
+            1
+        }
         WM_NCPAINT => {
-            // The default paints the frame and the system's menu bar strip; the
-            // strip is repainted here so the whole bar sits on the base layer.
-            let value = DefWindowProcW(hwnd, msg, wparam, lparam);
+            // Exclude the custom-painted menu bar strip from DefWindowProcW so
+            // Windows never flashes the light system strip underneath it.
             if menu_strip_painted(hwnd) {
+                if let Some(strip) = menu_strip(ui) {
+                    let full = CreateRectRgnIndirect(&strip.window);
+                    let bar_screen = RECT {
+                        left: strip.window.left + strip.bar.left,
+                        top: strip.window.top + strip.bar.top,
+                        right: strip.window.left + strip.bar.right,
+                        bottom: strip.window.top + strip.bar.bottom,
+                    };
+                    let exclude = CreateRectRgnIndirect(&bar_screen);
+                    if !full.is_null() && !exclude.is_null() {
+                        if wparam > 1 {
+                            CombineRgn(full, full, wparam as HRGN, RGN_AND);
+                        }
+                        CombineRgn(full, full, exclude, RGN_DIFF);
+                        let value = DefWindowProcW(hwnd, msg, full as WPARAM, lparam);
+                        DeleteObject(exclude as HGDIOBJ);
+                        DeleteObject(full as HGDIOBJ);
+                        paint_menu_strip(ui);
+                        return value;
+                    }
+                    if !exclude.is_null() {
+                        DeleteObject(exclude as HGDIOBJ);
+                    }
+                    if !full.is_null() {
+                        DeleteObject(full as HGDIOBJ);
+                    }
+                }
+                let value = DefWindowProcW(hwnd, msg, wparam, lparam);
                 paint_menu_strip(ui);
+                return value;
             }
-            value
+            DefWindowProcW(hwnd, msg, wparam, lparam)
         }
         WM_NCACTIVATE => {
             // Activation and deactivation repaint the frame in the light theme,
@@ -1896,12 +1930,7 @@ unsafe extern "system" fn main_proc(
         }
         WM_PAINT_MENU => {
             if menu_strip_painted(hwnd) {
-                RedrawWindow(
-                    hwnd,
-                    std::ptr::null_mut(),
-                    std::ptr::null_mut(),
-                    RDW_FRAME | RDW_INVALIDATE | RDW_UPDATENOW,
-                );
+                paint_menu_strip(ui);
             }
             0
         }
@@ -1922,6 +1951,9 @@ unsafe extern "system" fn main_proc(
         }
         WM_SIZE => {
             layout_main(ui);
+            if modern() && ui.splitting.is_none() {
+                InvalidateRect(hwnd, null(), 1);
+            }
             0
         }
         WM_DPICHANGED => {
@@ -3033,7 +3065,7 @@ unsafe fn split_geometry(ui: &MainUi) -> SplitGeometry {
 /// show a repaint half done. A mirrored window paints on screen all the same: its list prints
 /// the frame and the scroll bar at the wrong side.
 unsafe fn present_client(hwnd: HWND) {
-    if GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_LAYOUTRTL != 0 {
+    if GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_LAYOUTRTL != 0 || IsIconic(hwnd) != 0 {
         RedrawWindow(
             hwnd,
             null(),
@@ -3046,16 +3078,52 @@ unsafe fn present_client(hwnd: HWND) {
     GetWindowRect(hwnd, &mut window);
     let mut client: RECT = zeroed();
     GetClientRect(hwnd, &mut client);
+    let width = window.right - window.left;
+    let height = window.bottom - window.top;
+    if width <= 0 || height <= 0 || client.right <= 0 || client.bottom <= 0 {
+        RedrawWindow(
+            hwnd,
+            null(),
+            null_mut(),
+            RDW_ERASE | RDW_FRAME | RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW,
+        );
+        return;
+    }
     let mut origin = POINT { x: 0, y: 0 };
     ClientToScreen(hwnd, &mut origin);
     // Without DCX_CLIPCHILDREN the blit covers the controls as well.
     let target = GetDCEx(hwnd, null_mut(), DCX_CACHE);
+    if target.is_null() {
+        RedrawWindow(
+            hwnd,
+            null(),
+            null_mut(),
+            RDW_ERASE | RDW_FRAME | RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW,
+        );
+        return;
+    }
     let memory = CreateCompatibleDC(target);
-    let bitmap = CreateCompatibleBitmap(
-        target,
-        window.right - window.left,
-        window.bottom - window.top,
-    );
+    let bitmap = if memory.is_null() {
+        null_mut()
+    } else {
+        CreateCompatibleBitmap(target, width, height)
+    };
+    if memory.is_null() || bitmap.is_null() {
+        if !bitmap.is_null() {
+            DeleteObject(bitmap);
+        }
+        if !memory.is_null() {
+            DeleteDC(memory);
+        }
+        ReleaseDC(hwnd, target);
+        RedrawWindow(
+            hwnd,
+            null(),
+            null_mut(),
+            RDW_ERASE | RDW_FRAME | RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW,
+        );
+        return;
+    }
     let previous = SelectObject(memory, bitmap);
     SendMessageW(
         hwnd,
@@ -3946,6 +4014,28 @@ unsafe fn layout_main(ui: &MainUi) {
     }
 }
 
+/// Moves a batch of child controls atomically via `DeferWindowPos`, falling
+/// back to individual `MoveWindow` calls if deferred positioning fails.
+unsafe fn apply_moves(moves: &[(HWND, i32, i32, i32, i32, bool)]) {
+    if moves.is_empty() {
+        return;
+    }
+    let mut hdwp = BeginDeferWindowPos(moves.len() as i32);
+    for &(hwnd, x, y, w, h, repaint) in moves {
+        if hdwp.is_null() {
+            break;
+        }
+        let flags = SWP_NOZORDER | SWP_NOACTIVATE | if repaint { 0 } else { SWP_NOREDRAW };
+        hdwp = DeferWindowPos(hdwp, hwnd, null_mut(), x, y, w, h, flags);
+    }
+    if !hdwp.is_null() && EndDeferWindowPos(hdwp) != 0 {
+        return;
+    }
+    for &(hwnd, x, y, w, h, repaint) in moves {
+        MoveWindow(hwnd, x, y, w, h, repaint as BOOL);
+    }
+}
+
 /// Classic: the button row, the search row with its label and the filter,
 /// the list and the details box, with 10 px margins.
 unsafe fn layout_classic(ui: &MainUi) {
@@ -3964,11 +4054,12 @@ unsafe fn layout_classic(ui: &MainUi) {
         scale(76, ui.dpi),
         scale(78, ui.dpi),
     ];
+    let mut moves = Vec::with_capacity(10);
     let mut x = m;
     for (i, &button) in ui.toolbar.iter().take(5).enumerate() {
         // A longer translation widens its button instead of being cut off.
         let width = widths[i].max(text_width(button) + scale(24, ui.dpi));
-        MoveWindow(button, x, top, width, bh, 1);
+        moves.push((button, x, top, width, bh, true));
         x += width + gap;
     }
     x = m;
@@ -3978,44 +4069,45 @@ unsafe fn layout_classic(ui: &MainUi) {
     // "Search:" is wider than "Ara:", so the label follows its own text.
     let label_w = (text_width(label) + scale(2, ui.dpi)).max(scale(30, ui.dpi));
     let search_w = (w - x - filter_w - m * 2 - label_w - scale(6, ui.dpi)).max(scale(120, ui.dpi));
-    MoveWindow(
+    moves.push((
         label,
         x,
         search_top + scale(8, ui.dpi),
         label_w,
         scale(20, ui.dpi),
-        1,
-    );
+        true,
+    ));
     x += label_w + scale(4, ui.dpi);
-    MoveWindow(
+    moves.push((
         ui.search,
         x,
         search_top + scale(2, ui.dpi),
         search_w,
         scale(27, ui.dpi),
-        1,
-    );
-    MoveWindow(
+        true,
+    ));
+    moves.push((
         ui.filter,
         x + search_w + gap,
         search_top + scale(2, ui.dpi),
         filter_w,
         scale(240, ui.dpi),
-        1,
-    );
+        true,
+    ));
     let status_h = scale(24, ui.dpi);
     let details_h = (h / 4).clamp(scale(130, ui.dpi), scale(210, ui.dpi));
     let list_top = search_top + bh + scale(10, ui.dpi);
     let details_y = h - status_h - details_h - m;
-    MoveWindow(
+    moves.push((
         ui.list,
         m,
         list_top,
         w - 2 * m,
         (details_y - list_top - gap).max(scale(100, ui.dpi)),
-        1,
-    );
-    MoveWindow(ui.details, m, details_y, w - 2 * m, details_h, 1);
+        true,
+    ));
+    moves.push((ui.details, m, details_y, w - 2 * m, details_h, true));
+    apply_moves(&moves);
     SendMessageW(ui.status, WM_SIZE, 0, 0);
 }
 
@@ -4037,20 +4129,17 @@ unsafe fn layout_modern(ui: &MainUi) {
     let filter_x = w - m - filter_w;
     // Like a button, the box reaches FOCUS_MARGIN past its face for the ring.
     let ring = s(FOCUS_MARGIN);
-    place_combo(
-        ui.filter,
-        inflate(
-            RECT {
-                left: filter_x,
-                top,
-                right: filter_x + filter_w,
-                bottom: top + row,
-            },
-            ring,
-            ring,
-        ),
-        ui.dpi,
+    let filter_rect = inflate(
+        RECT {
+            left: filter_x,
+            top,
+            right: filter_x + filter_w,
+            bottom: top + row,
+        },
+        ring,
+        ring,
     );
+    let filter_height = filter_rect.bottom - filter_rect.top;
     // The search box gives way first: it shrinks to SEARCH_MIN before the
     // buttons lose their labels, and the tooltip then carries the command names.
     let room = filter_x - gap - m;
@@ -4064,25 +4153,13 @@ unsafe fn layout_modern(ui: &MainUi) {
         bottom: top + row,
     };
     ui.search_frame.set(frame);
-    place_search(ui.search, frame, ui.dpi);
+    let (sx, sy, sw, sh) = search_rect(ui.search, frame, ui.dpi);
     if ui.labels_hidden.replace(!labels) == labels {
         for button in MAIN_BUTTONS {
             InvalidateRect(GetDlgItem(ui.hwnd, button.0), null(), 0);
         }
     }
     SendMessageW(ui.tooltip, TTM_ACTIVATE, !labels as usize, 0);
-    let mut x = m;
-    for ((id, _, _), width) in MAIN_BUTTONS.iter().zip(button_widths(ui, labels)) {
-        MoveWindow(
-            GetDlgItem(ui.hwnd, *id),
-            x - ring,
-            top - ring,
-            width + 2 * ring,
-            row + 2 * ring,
-            1,
-        );
-        x += width + gap;
-    }
 
     let geometry = split_geometry(ui);
     let (pad_x, pad_y) = (s(PAGE_PAD_X), s(PAGE_PAD_Y));
@@ -4093,29 +4170,12 @@ unsafe fn layout_modern(ui: &MainUi) {
     let inset = s(LIST_INSET);
     // A split drag repaints the whole window after each layout, so its moves
     // leave the screen alone until then.
-    let repaint = ui.splitting.is_none() as i32;
-    MoveWindow(
-        ui.list,
-        m + inset,
-        geometry.list_top + inset,
-        w - 2 * m - 2 * inset,
-        list_bottom - geometry.list_top - 2 * inset,
-        repaint,
-    );
-    fit_last_column(ui);
+    let repaint = ui.splitting.is_none();
     // The first tab's label starts where the page text starts.
     let text_x = m + pad_x + loword(SendMessageW(ui.details, EM_GETMARGINS, 0, 0) as usize) as i32;
     let mut first: RECT = zeroed();
     SendMessageW(ui.tabs, TCM_GETITEMRECT, 0, &mut first as *mut _ as isize);
     let tabs_x = text_x - first.left - s(TAB_PAD);
-    MoveWindow(
-        ui.tabs,
-        tabs_x,
-        tabs_top,
-        w - m - tabs_x,
-        geometry.tabs,
-        repaint,
-    );
     // The page shows whole lines; what is left over below them stays card.
     let card = RECT {
         left: m,
@@ -4126,14 +4186,56 @@ unsafe fn layout_modern(ui: &MainUi) {
     ui.page_card.set(card);
     let line = line_height(ui.details, ui.details_font).max(1);
     let lines = ((page_h - 2 * pad_y) / line).max(1);
-    MoveWindow(
+
+    let mut moves = Vec::with_capacity(10);
+    moves.push((
+        ui.filter,
+        filter_rect.left,
+        filter_rect.top,
+        filter_rect.right - filter_rect.left,
+        filter_height + s(200),
+        true,
+    ));
+    moves.push((ui.search, sx, sy, sw, sh, true));
+    let mut x = m;
+    for ((id, _, _), width) in MAIN_BUTTONS.iter().zip(button_widths(ui, labels)) {
+        moves.push((
+            GetDlgItem(ui.hwnd, *id),
+            x - ring,
+            top - ring,
+            width + 2 * ring,
+            row + 2 * ring,
+            true,
+        ));
+        x += width + gap;
+    }
+    moves.push((
+        ui.list,
+        m + inset,
+        geometry.list_top + inset,
+        w - 2 * m - 2 * inset,
+        list_bottom - geometry.list_top - 2 * inset,
+        repaint,
+    ));
+    moves.push((
+        ui.tabs,
+        tabs_x,
+        tabs_top,
+        w - m - tabs_x,
+        geometry.tabs,
+        repaint,
+    ));
+    moves.push((
         ui.details,
         m + pad_x,
         page_top + pad_y,
         w - 2 * m - 2 * pad_x,
         lines * line,
         repaint,
-    );
+    ));
+    apply_moves(&moves);
+    fit_combo_height(ui.filter, filter_height);
+    fit_last_column(ui);
     SendMessageW(ui.status, WM_SIZE, 0, 0);
     sync_details_scrollbar(ui);
 }
@@ -5840,29 +5942,33 @@ unsafe fn update_status(ui: &MainUi) {
     if message_held(ui) {
         return;
     }
-    let active = ui
-        .snapshot
-        .jobs
-        .iter()
-        .filter(|j| j.state.is_active())
-        .count();
-    let queued = ui
-        .snapshot
-        .jobs
-        .iter()
-        .filter(|j| matches!(j.state, JobState::Queued | JobState::Scheduled))
-        .count();
-    let failed = ui
-        .snapshot
-        .jobs
-        .iter()
-        .filter(|j| j.state == JobState::Failed)
-        .count();
-    let speed: u64 = ui.snapshot.jobs.iter().map(|j| j.speed).sum();
-    let selection = SendMessageW(ui.list, LVM_GETSELECTEDCOUNT, 0, 0);
-    set_text(
-        ui.status,
-        &format!(
+    let status = if let Some(warning) = &ui.snapshot.warning {
+        without_component_names(
+            warning,
+            &profile_text(&ui.app.paths().base_dir, &ui.snapshot.settings),
+        )
+    } else {
+        let active = ui
+            .snapshot
+            .jobs
+            .iter()
+            .filter(|j| j.state.is_active())
+            .count();
+        let queued = ui
+            .snapshot
+            .jobs
+            .iter()
+            .filter(|j| matches!(j.state, JobState::Queued | JobState::Scheduled))
+            .count();
+        let failed = ui
+            .snapshot
+            .jobs
+            .iter()
+            .filter(|j| j.state == JobState::Failed)
+            .count();
+        let speed: u64 = ui.snapshot.jobs.iter().map(|j| j.speed).sum();
+        let selection = SendMessageW(ui.list, LVM_GETSELECTEDCOUNT, 0, 0);
+        format!(
             "{} {} · {} {} · {} {} · {} {} · {}{}{}",
             ui.snapshot.jobs.len(),
             if ui.snapshot.jobs.len() == 1 {
@@ -5891,17 +5997,9 @@ unsafe fn update_status(ui: &MainUi) {
                 .notice()
                 .map(|notice| format!(" · {notice}"))
                 .unwrap_or_default()
-        ),
-    );
-    if let Some(warning) = &ui.snapshot.warning {
-        set_text(
-            ui.status,
-            &without_component_names(
-                warning,
-                &profile_text(&ui.app.paths().base_dir, &ui.snapshot.settings),
-            ),
-        );
-    }
+        )
+    };
+    set_text(ui.status, &status);
 }
 
 /// Every selected row, in queue order whatever order the list shows. The list
@@ -6028,7 +6126,7 @@ unsafe fn update_rows(ui: &mut MainUi, force: bool) {
         None
     };
     let rebuild = force || ids != ui.visible_ids;
-    let mut changed = rebuild;
+    let mut changed_rows: Vec<i32> = Vec::new();
     // Deleting every item scrolls the list back to the top; the row that was on
     // top is brought back once the rows are in again.
     let top_row = SendMessageW(ui.list, LVM_GETTOPINDEX, 0, 0).max(0);
@@ -6075,12 +6173,16 @@ unsafe fn update_rows(ui: &mut MainUi, force: bool) {
             job.path.to_string_lossy().into_owned(),
         ];
         let old = ui.row_cache.get(&job.id);
+        let mut row_changed = false;
         for (view, &column) in ui.columns.iter().enumerate() {
             let value = &cells[column];
             if old.and_then(|values| values.get(column)) != Some(value) {
                 set_list_cell(ui.list, index as i32, view as i32, value);
-                changed = true;
+                row_changed = true;
             }
+        }
+        if row_changed && !rebuild {
+            changed_rows.push(index as i32);
         }
         ui.row_cache.insert(job.id.clone(), cells);
     }
@@ -6146,14 +6248,35 @@ unsafe fn update_rows(ui: &mut MainUi, force: bool) {
                 );
             }
         }
-    }
-    SendMessageW(ui.list, WM_SETREDRAW, 1, 0);
-    if rebuild && modern() {
-        // A changed row count can bring or take away the vertical scroll bar.
-        fit_last_column(ui);
-    }
-    if changed {
+        SendMessageW(ui.list, WM_SETREDRAW, 1, 0);
+        if modern() {
+            // A changed row count can bring or take away the vertical scroll bar.
+            fit_last_column(ui);
+        }
         InvalidateRect(ui.list, null(), 0);
+    } else if !changed_rows.is_empty() {
+        let mut range_start = changed_rows[0];
+        let mut range_end = range_start;
+        for &row in &changed_rows[1..] {
+            if row == range_end + 1 {
+                range_end = row;
+            } else {
+                SendMessageW(
+                    ui.list,
+                    LVM_REDRAWITEMS,
+                    range_start as usize,
+                    range_end as isize,
+                );
+                range_start = row;
+                range_end = row;
+            }
+        }
+        SendMessageW(
+            ui.list,
+            LVM_REDRAWITEMS,
+            range_start as usize,
+            range_end as isize,
+        );
     }
 }
 unsafe fn set_list_cell(list: HWND, row: i32, col: i32, value: &str) {
@@ -6489,6 +6612,9 @@ unsafe fn update_details(ui: &MainUi) {
 /// Writes the details text. Modern shows the page's scroll bar only while
 /// the text overflows; Classic keeps it.
 unsafe fn set_details(ui: &MainUi, value: &str) {
+    if text(ui.details) == value {
+        return;
+    }
     set_text(ui.details, value);
     if modern() {
         sync_details_scrollbar(ui);
@@ -9980,8 +10106,17 @@ unsafe extern "system" fn dialog_proc(
             info.ptMinTrackSize.y = y;
             0
         }
+        WM_ERASEBKGND => {
+            let mut rect: RECT = zeroed();
+            GetClientRect(hwnd, &mut rect);
+            FillRect(wparam as HDC, &rect, GetSysColorBrush(COLOR_WINDOW));
+            1
+        }
         WM_SIZE => {
             layout_dialog(dlg);
+            if modern() || dlg.scroll_range.get() > 0 {
+                InvalidateRect(hwnd, null(), 1);
+            }
             0
         }
         WM_DPICHANGED => {
@@ -10046,6 +10181,10 @@ unsafe extern "system" fn dialog_proc(
             let dc = BeginPaint(hwnd, &mut paint);
             paint_scroll_thumb(dlg, dc);
             EndPaint(hwnd, &paint);
+            0
+        }
+        WM_PRINTCLIENT => {
+            paint_scroll_thumb(dlg, wparam as HDC);
             0
         }
         WM_MOUSEWHEEL => {

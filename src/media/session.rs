@@ -16,6 +16,19 @@ impl Drop for SensitiveInputs {
     }
 }
 impl SensitiveInputs {
+    /// Returns a copy of `headers` without `User-Agent` (case-insensitive), so that a
+    /// `--impersonate` retry lets `curl_cffi` send the impersonated client's matching
+    /// `User-Agent` instead of creating a TLS/HTTP2-vs-UA fingerprint mismatch.
+    pub(super) fn headers_for_impersonation(
+        headers: &std::collections::BTreeMap<String, String>,
+    ) -> std::collections::BTreeMap<String, String> {
+        headers
+            .iter()
+            .filter(|(name, _)| !name.eq_ignore_ascii_case("user-agent"))
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect()
+    }
+
     pub(super) fn create(
         url: &str,
         headers: &std::collections::BTreeMap<String, String>,

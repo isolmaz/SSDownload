@@ -683,6 +683,120 @@ pub(super) unsafe fn call_previous(
         std::mem::transmute(previous);
     CallWindowProcW(Some(proc), hwnd, msg, wparam, lparam)
 }
+/// Offscreen GDI memory DC for flicker-free painting of `rect` onto `target`.
+/// Restores the prior bitmap and deletes owned GDI handles on drop, falling
+/// back to painting directly onto `target` when GDI allocation fails.
+pub(super) struct PaintBuffer {
+    target: HDC,
+    memory: HDC,
+    bitmap: HBITMAP,
+    previous: HGDIOBJ,
+    rect: RECT,
+}
+
+impl PaintBuffer {
+    pub(super) unsafe fn new(target: HDC, rect: RECT) -> Self {
+        let width = rect.right - rect.left;
+        let height = rect.bottom - rect.top;
+        if target.is_null() || width <= 0 || height <= 0 {
+            return Self {
+                target,
+                memory: null_mut(),
+                bitmap: null_mut(),
+                previous: null_mut(),
+                rect,
+            };
+        }
+        let memory = CreateCompatibleDC(target);
+        if memory.is_null() {
+            return Self {
+                target,
+                memory: null_mut(),
+                bitmap: null_mut(),
+                previous: null_mut(),
+                rect,
+            };
+        }
+        let bitmap = CreateCompatibleBitmap(target, width, height);
+        if bitmap.is_null() {
+            DeleteDC(memory);
+            return Self {
+                target,
+                memory: null_mut(),
+                bitmap: null_mut(),
+                previous: null_mut(),
+                rect,
+            };
+        }
+        let previous = SelectObject(memory, bitmap as HGDIOBJ);
+        let layout = GetLayout(target);
+        if layout != GDI_ERROR as u32 && layout != 0 {
+            SetLayout(memory, layout);
+        }
+        if rect.left != 0 || rect.top != 0 {
+            SetWindowOrgEx(memory, rect.left, rect.top, null_mut());
+        }
+        Self {
+            target,
+            memory,
+            bitmap,
+            previous,
+            rect,
+        }
+    }
+
+    pub(super) fn dc(&self) -> HDC {
+        if self.memory.is_null() {
+            self.target
+        } else {
+            self.memory
+        }
+    }
+}
+
+impl Drop for PaintBuffer {
+    fn drop(&mut self) {
+        if self.memory.is_null() {
+            return;
+        }
+        unsafe {
+            let width = self.rect.right - self.rect.left;
+            let height = self.rect.bottom - self.rect.top;
+            BitBlt(
+                self.target,
+                self.rect.left,
+                self.rect.top,
+                width,
+                height,
+                self.memory,
+                self.rect.left,
+                self.rect.top,
+                SRCCOPY,
+            );
+            SelectObject(self.memory, self.previous);
+            DeleteObject(self.bitmap as HGDIOBJ);
+            DeleteDC(self.memory);
+        }
+    }
+}
+
+/// Calls `call_previous` while suppressing direct native painting to the screen
+/// DC when a visible custom-painted control owns its face.
+pub(super) unsafe fn call_previous_quiet(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    if IsWindowVisible(hwnd) == 0 {
+        return call_previous(hwnd, msg, wparam, lparam);
+    }
+    call_previous(hwnd, WM_SETREDRAW, 0, 0);
+    let result = call_previous(hwnd, msg, wparam, lparam);
+    call_previous(hwnd, WM_SETREDRAW, 1, 0);
+    result
+}
+
 /// Paints the header cells: comctl32 keeps the themed header light even with
 /// the dark subtheme applied, and it answers the list's custom draw itself, so
 /// the whole client area is painted here.
@@ -691,6 +805,8 @@ pub(super) unsafe fn paint_header_classic(hwnd: HWND, dc: HDC) {
     if GetClientRect(hwnd, &mut client) == 0 {
         return;
     }
+    let buffer = PaintBuffer::new(dc, client);
+    let dc = buffer.dc();
     let dpi = GetDpiForWindow(hwnd).max(96);
     FillRect(dc, &client, palette_brush(DARK_BACKGROUND));
     let font = SendMessageW(hwnd, WM_GETFONT, 0, 0);
@@ -772,7 +888,18 @@ pub(super) unsafe extern "system" fn header_proc_classic(
                 paint_header_classic(hwnd, wparam as HDC);
                 return 0;
             }
+            WM_PRINT if lparam as u32 & PRF_CLIENT as u32 != 0 => {
+                paint_header_classic(hwnd, wparam as HDC);
+                return 0;
+            }
             WM_ERASEBKGND => return 1,
+            WM_MOUSEMOVE if GetCapture() != hwnd => return 0,
+            WM_MOUSELEAVE => return 0,
+            WM_LBUTTONDOWN | WM_LBUTTONUP | WM_CAPTURECHANGED => {
+                let result = call_previous_quiet(hwnd, msg, wparam, lparam);
+                InvalidateRect(hwnd, null(), 0);
+                return result;
+            }
             _ => {}
         }
     }
@@ -789,6 +916,8 @@ pub(super) unsafe fn paint_header(hwnd: HWND, dc: HDC) {
     if GetClientRect(hwnd, &mut client) == 0 {
         return;
     }
+    let buffer = PaintBuffer::new(dc, client);
+    let dc = buffer.dc();
     let dpi = GetDpiForWindow(hwnd).max(96);
     let palette = main_palette(hwnd);
     fill_colour(dc, &client, palette.card);
@@ -941,11 +1070,20 @@ pub(super) unsafe extern "system" fn header_proc(
     if !modern() {
         return header_proc_classic(hwnd, msg, wparam, lparam);
     }
-    // The control draws a pressed or hot item itself as the pointer acts, so
-    // the states are taken after it ran and the invalidation repaints over it.
+    let custom_face = !high_contrast();
     match msg {
         WM_MOUSEMOVE => {
-            let result = call_previous(hwnd, msg, wparam, lparam);
+            // While not captured, comctl32 only uses WM_MOUSEMOVE to paint its
+            // native hot-track chrome; skip it when custom paint owns the face.
+            let result = if custom_face && GetCapture() != hwnd {
+                0
+            } else if custom_face {
+                let result = call_previous_quiet(hwnd, msg, wparam, lparam);
+                InvalidateRect(hwnd, null(), 0);
+                result
+            } else {
+                call_previous(hwnd, msg, wparam, lparam)
+            };
             if header_state(hwnd, header_hot_prop()).is_none() {
                 let mut track = TRACKMOUSEEVENT {
                     cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
@@ -959,17 +1097,33 @@ pub(super) unsafe extern "system" fn header_proc(
             return result;
         }
         WM_MOUSELEAVE => {
-            let result = call_previous(hwnd, msg, wparam, lparam);
+            let result = if custom_face {
+                0
+            } else {
+                call_previous(hwnd, msg, wparam, lparam)
+            };
             set_header_state(hwnd, header_hot_prop(), None);
             return result;
         }
         WM_LBUTTONDOWN => {
-            let result = call_previous(hwnd, msg, wparam, lparam);
+            let result = if custom_face {
+                let result = call_previous_quiet(hwnd, msg, wparam, lparam);
+                InvalidateRect(hwnd, null(), 0);
+                result
+            } else {
+                call_previous(hwnd, msg, wparam, lparam)
+            };
             set_header_state(hwnd, header_pressed_prop(), header_item_at(hwnd, lparam));
             return result;
         }
         WM_LBUTTONUP | WM_CAPTURECHANGED => {
-            let result = call_previous(hwnd, msg, wparam, lparam);
+            let result = if custom_face {
+                let result = call_previous_quiet(hwnd, msg, wparam, lparam);
+                InvalidateRect(hwnd, null(), 0);
+                result
+            } else {
+                call_previous(hwnd, msg, wparam, lparam)
+            };
             set_header_state(hwnd, header_pressed_prop(), None);
             return result;
         }
@@ -990,7 +1144,7 @@ pub(super) unsafe extern "system" fn header_proc(
         }
         return result;
     }
-    if !high_contrast() {
+    if custom_face {
         match msg {
             WM_PAINT => {
                 let mut paint: PAINTSTRUCT = zeroed();
@@ -1000,6 +1154,10 @@ pub(super) unsafe extern "system" fn header_proc(
                 return 0;
             }
             WM_PRINTCLIENT => {
+                paint_header(hwnd, wparam as HDC);
+                return 0;
+            }
+            WM_PRINT if lparam as u32 & PRF_CLIENT as u32 != 0 => {
                 paint_header(hwnd, wparam as HDC);
                 return 0;
             }
@@ -1945,6 +2103,8 @@ pub(super) unsafe fn paint_status_classic(hwnd: HWND, dc: HDC) {
     if GetClientRect(hwnd, &mut client) == 0 {
         return;
     }
+    let buffer = PaintBuffer::new(dc, client);
+    let dc = buffer.dc();
     let dpi = GetDpiForWindow(hwnd).max(96);
     FillRect(dc, &client, palette_brush(DARK_SURFACE));
     let edge = RECT {
@@ -2033,6 +2193,8 @@ pub(super) unsafe fn paint_status(hwnd: HWND, dc: HDC) {
     if GetClientRect(hwnd, &mut client) == 0 {
         return;
     }
+    let buffer = PaintBuffer::new(dc, client);
+    let dc = buffer.dc();
     let dpi = GetDpiForWindow(hwnd).max(96);
     let palette = main_palette(hwnd);
     fill_colour(dc, &client, palette.base);
@@ -2113,6 +2275,10 @@ pub(super) unsafe extern "system" fn status_proc(
                 return 0;
             }
             WM_PRINTCLIENT => {
+                paint_status(hwnd, wparam as HDC);
+                return 0;
+            }
+            WM_PRINT if lparam as u32 & PRF_CLIENT as u32 != 0 => {
                 paint_status(hwnd, wparam as HDC);
                 return 0;
             }
@@ -2588,8 +2754,8 @@ pub(super) unsafe fn apply_scheme(hwnd: HWND, dark: bool, own: impl FnOnce()) {
     set_dark_caption(hwnd, dark);
     if shown {
         paint_again(hwnd);
+        redraw_caption(hwnd, framed);
     }
-    redraw_caption(hwnd, framed);
 }
 unsafe fn set_dark_mode(hwnd: HWND, enabled: bool) {
     dark_app_mode(enabled);
@@ -2700,6 +2866,8 @@ pub(super) unsafe fn paint_tabs(hwnd: HWND, dc: HDC) {
     if GetClientRect(hwnd, &mut client) == 0 {
         return;
     }
+    let buffer = PaintBuffer::new(dc, client);
+    let dc = buffer.dc();
     let dpi = GetDpiForWindow(hwnd).max(96);
     if modern() {
         paint_selector_tabs(hwnd, dc, &client, dpi);
@@ -2882,6 +3050,10 @@ pub(super) unsafe extern "system" fn tabs_proc(
             paint_tabs(hwnd, wparam as HDC);
             return 0;
         }
+        WM_PRINT if lparam as u32 & PRF_CLIENT as u32 != 0 => {
+            paint_tabs(hwnd, wparam as HDC);
+            return 0;
+        }
         WM_ERASEBKGND => return 1,
         // The focus ring follows the keyboard focus.
         WM_SETFOCUS | WM_KILLFOCUS => {
@@ -2933,6 +3105,8 @@ pub(super) unsafe fn paint_progress(hwnd: HWND, dc: HDC) {
     if GetClientRect(hwnd, &mut client) == 0 {
         return;
     }
+    let buffer = PaintBuffer::new(dc, client);
+    let dc = buffer.dc();
     FillRect(dc, &client, palette_brush(DARK_SURFACE));
     let mut range = PBRANGE {
         iLow: 0,
@@ -3015,6 +3189,10 @@ pub(super) unsafe extern "system" fn progress_proc(
                 return 0;
             }
             WM_PRINTCLIENT => {
+                paint_progress(hwnd, wparam as HDC);
+                return 0;
+            }
+            WM_PRINT if lparam as u32 & PRF_CLIENT as u32 != 0 => {
                 paint_progress(hwnd, wparam as HDC);
                 return 0;
             }

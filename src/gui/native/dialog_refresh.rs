@@ -109,16 +109,17 @@ pub(super) unsafe fn dialog_timer(dlg: &mut DialogUi) {
                 snapshot.tool_progress.as_ref(),
                 &dlg.app.paths().tools_dir,
             );
-            if let Some(p) = &snapshot.tool_progress {
-                let percent = p
-                    .total
-                    .filter(|t| *t > 0)
-                    .map(|t| (p.downloaded.saturating_mul(100) / t).min(100))
-                    .unwrap_or(0);
-                SendMessageW(f.progress, PBM_SETPOS, percent as usize, 0);
-            } else {
-                // Nothing runs, so the bar is empty, not full.
-                SendMessageW(f.progress, PBM_SETPOS, 0, 0);
+            let percent = snapshot
+                .tool_progress
+                .as_ref()
+                .and_then(|p| {
+                    p.total
+                        .filter(|t| *t > 0)
+                        .map(|t| (p.downloaded.saturating_mul(100) / t).min(100) as usize)
+                })
+                .unwrap_or(0);
+            if SendMessageW(f.progress, PBM_GETPOS, 0, 0) as usize != percent {
+                SendMessageW(f.progress, PBM_SETPOS, percent, 0);
             }
             if body != f.last_render {
                 set_text(f.status, &body);
@@ -394,22 +395,18 @@ pub(super) unsafe fn refresh_job_view(
     let stopped = job_view_job(snapshot, f)
         .is_some_and(|job| matches!(job.state, JobState::Failed | JobState::Cancelled));
     if !processing {
-        SendMessageW(
-            f.progress,
-            PBM_SETPOS,
-            if stopped { 1000 } else { percent },
-            0,
-        );
+        let target_pos = if stopped { 1000 } else { percent };
+        if SendMessageW(f.progress, PBM_GETPOS, 0, 0) as usize != target_pos {
+            SendMessageW(f.progress, PBM_SETPOS, target_pos, 0);
+        }
     }
     if modern() {
         set_progress_state(f.progress, job_view_job(snapshot, f).map(|job| job.state));
     } else {
-        SendMessageW(
-            f.progress,
-            PBM_SETSTATE,
-            if stopped { PBST_ERROR } else { PBST_NORMAL } as usize,
-            0,
-        );
+        let bar_state = if stopped { PBST_ERROR } else { PBST_NORMAL };
+        if SendMessageW(f.progress, PBM_GETSTATE, 0, 0) as u32 != bar_state {
+            SendMessageW(f.progress, PBM_SETSTATE, bar_state as usize, 0);
+        }
     }
     enable_control(f.action, can_control);
     enable_control(f.cancel, can_cancel);

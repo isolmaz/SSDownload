@@ -4116,3 +4116,57 @@ test("a capability mismatch is reported as such, not as a connection error", asy
   await h.settle();
   assert.equal((await popupState(h)).capabilityError, "The desktop app's capability protocol is incompatible. Update the SSDownload desktop app.");
 });
+
+test("same-document blob URL swap preserves freshly captured manifests instead of falling back to the page", async () => {
+  const h = backgroundHarness();
+  const frameUrl = "https://player.example/embed/1";
+  const manifestUrl = "https://cdn.example/film/master.m3u8";
+  // 1. Initial scan with blob A.
+  await h.content({ channel: "ssdownload-content", event: "scan", documentId: "doc-1", pageUrl: frameUrl, pageTitle: "Film",
+    players: [{ id: "p1", title: "Film", urls: ["blob:https://player.example/blob-a"], active: true }], sources: [] }, 7, 2);
+  // 2. Network observes HLS manifest for this frame.
+  await h.events.headers.listeners[0]({ tabId: 7, frameId: 2, documentId: "doc-1", documentUrl: frameUrl, type: "xmlhttprequest",
+    url: manifestUrl, requestId: "hls-1", statusCode: 200,
+    responseHeaders: [{ name: "Content-Type", value: "application/vnd.apple.mpegurl" }] });
+  // 3. A periodic scan lands before the player swaps its blob URL, pushing previous.updatedAt ahead of manifest.lastSeen.
+  await h.content({ channel: "ssdownload-content", event: "scan", documentId: "doc-1", pageUrl: frameUrl, pageTitle: "Film",
+    players: [{ id: "p1", title: "Film", urls: ["blob:https://player.example/blob-a"], active: true }], sources: [] }, 7, 2);
+  vm.runInContext('frames.get("7\\n2").updatedAt = Date.now() + 50;', h.context);
+  // 4. Player recreates its MediaSource blob URL (blob A -> blob B) on the same document and URL.
+  await h.content({ channel: "ssdownload-content", event: "scan", documentId: "doc-1", pageUrl: frameUrl, pageTitle: "Film",
+    players: [{ id: "p1", title: "Film", urls: ["blob:https://player.example/blob-b"], active: true }], sources: [] }, 7, 2);
+  const state = await h.state(7);
+  assert.equal(state.videos.length, 1);
+  assert.equal(state.videos[0].url, manifestUrl, "manifest survives same-document blob swap");
+  assert.equal(state.videos[0].kind, "hls");
+});
+
+test("top_page_url ignores suspected ads, muted previews and non-downloadable records in other frames", async () => {
+  const top = "https://clips.example/watch/7";
+  // A suspected ad in the top document does not suppress top_page_url for the embedded player.
+  const withAd = await framePlayerHandoff({
+    others: [[0, { documentId: "dt", pageUrl: top, players: [{ id: "ad", title: "Ad", urls: ["https://ads.example/ad.mp4"], active: true, adSignals: ["player-identity", "skip-control"] }] }]],
+    observed: [[0, "https://ads.example/ad.mp4"]]
+  });
+  assert.equal(withAd.top_page_url, top);
+
+  // A muted looping unactivated preview in the top document does not suppress top_page_url.
+  const withPreview = await framePlayerHandoff({
+    others: [[0, { documentId: "dt", pageUrl: top, players: [{ id: "prev", title: "Preview", urls: ["https://cdn.example/prev.mp4"], active: true, loop: true, muted: true, userActivated: false }] }]],
+    observed: [[0, "https://cdn.example/prev.mp4"]]
+  });
+  assert.equal(withPreview.top_page_url, top);
+
+  // A blocked (403, non-downloadable) player in another frame does not suppress top_page_url.
+  const h = backgroundHarness({ tabUrl: top });
+  const frameUrl = "https://player.example/embed/frame.html";
+  await h.events.headers.listeners[0]({ tabId: 7, frameId: 3, documentId: "db", type: "sub_frame", url: "https://blocked.example/embed", statusCode: 403, responseHeaders: [] });
+  await h.content({ channel: "ssdownload-content", event: "scan", documentId: "db", pageUrl: "https://blocked.example/embed",
+    players: [{ id: "b", title: "Blocked", urls: ["blob:https://blocked.example/b"], active: true }], sources: [] }, 7, 3);
+  const message = { channel: "ssdownload-content", documentId: "df", pageUrl: frameUrl, pageTitle: "",
+    players: [{ id: "inner", title: "", urls: ["blob:https://player.example/inner"], active: true }], sources: [] };
+  await h.content({ ...message, event: "scan" }, 7, 2);
+  await h.content({ ...message, event: "download-video", mediaKind: "video", playerId: "inner" }, 7, 2);
+  const handoff = h.nativeRequests.find(request => request?.action?.type === "browser_media");
+  assert.equal(handoff?.action?.request?.top_page_url, top);
+});
