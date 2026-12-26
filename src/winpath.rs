@@ -6,7 +6,20 @@
 //! and an unprefixed buffer then fails with `ERROR_PATH_NOT_FOUND` even though
 //! the file is reachable through Rust's own APIs.
 
-use std::{ffi::OsStr, path::Path};
+use std::{
+    ffi::OsStr,
+    path::{Path, PathBuf},
+};
+
+/// The final path of an existing `path`, with every link in it followed. Windows has none for a
+/// volume the mount manager does not know, such as some RAM disks; there it is the absolute
+/// path.
+pub(crate) fn resolved(path: &Path) -> std::io::Result<PathBuf> {
+    path.canonicalize().or_else(|error| match path.metadata() {
+        Err(missing) if missing.kind() == std::io::ErrorKind::NotFound => Err(error),
+        _ => std::path::absolute(path),
+    })
+}
 
 /// NUL-terminated UTF-16 buffer for a Win32 path parameter.
 ///
@@ -39,6 +52,15 @@ fn prefix_verbatim(value: &OsStr) -> String {
     }
 }
 
+/// The path `text` without the `\\?\` prefix.
+pub(crate) fn without_prefix(text: &str) -> String {
+    if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{rest}")
+    } else {
+        text.strip_prefix(r"\\?\").unwrap_or(text).to_owned()
+    }
+}
+
 /// Path text for shell calls (`ShellExecute` and friends).
 ///
 /// The shell cannot open a verbatim (`\\?\`) path, and for an empty or root-only target it
@@ -51,13 +73,7 @@ pub(crate) fn shell_target(path: &Path) -> Result<String, String> {
     if trimmed.is_empty() {
         return Err(crate::i18n::ui("Açılacak yol boş", "The path to open is empty").into());
     }
-    let plain = if let Some(rest) = trimmed.strip_prefix(r"\\?\UNC\") {
-        format!(r"\\{rest}")
-    } else if let Some(rest) = trimmed.strip_prefix(r"\\?\") {
-        rest.to_owned()
-    } else {
-        trimmed.to_owned()
-    };
+    let plain = without_prefix(trimmed);
     // The empty check above runs before the verbatim strip, so a bare `\\?\`
     // would otherwise reach the shell as "" and surface its own failure dialog.
     if plain.is_empty() {

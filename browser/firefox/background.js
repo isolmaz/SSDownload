@@ -15,15 +15,21 @@ const MAX_MEDIA_PER_TAB = 200;
 const REQUEST_CONTEXT_MAX_AGE = 120000;
 const CAPABILITY_CACHE_AGE = 60000;
 const CAPABILITY_ERROR_AGE = 5000;
+const CAPABILITY_MISMATCH = "SSD-BRG-006";
 const SESSION_SAVE_DELAY = 750;
+const MANIFEST_READ_DELAY = 1500;
 const DUPLICATE_ADD_WINDOW = 10000;
+// How many links of a page one hand-over may carry, and how many bytes: the native message that
+// takes them to the desktop holds 1 MiB. The desktop refuses more links than this.
+const MAX_PAGE_LINKS = 2000;
+const PAGE_LINKS_BYTES = 768 * 1024;
 // The page markup a handoff may carry for the error report, bounded in bytes: a truncated
 // capture says so in place, and neither side of the wire ever sees more than the bound.
 const PAGE_HTML_LIMIT = 192 * 1024;
 const PAGE_HTML_TRUNCATION = "<!-- ssdownload:page-html-truncated -->";
 const mediaByTab = new Map();
-const tabStatus = new Map();
-const playTimes = new Map();
+// Tab ID -> the sign of DRM its page gave, "license" or "eme", which the popup tells the user.
+const drmCues = new Map();
 const tickets = new Map();
 // launch key -> { id, tabId, url, at }; persisted so a service-worker restart
 // reuses the desktop launch the user is still looking at instead of re-analysing.
@@ -34,48 +40,49 @@ const frameResponses = new Map();
 const manifestLinks = new Map();
 const manifestTasks = new Map();
 const observationLimits = new Set();
+// Addresses a page sent a form to, newest last (see `takeoverCandidate`).
+const postedAddresses = new Set();
 let manifestActive = 0;
 let detectionEnabled = true;
 let capabilityState = { status:"unknown", usageModes:null, sourceRefreshJobs:[], checkedAt:0, error:t("capabilitiesNotVerified") };
 let capabilityTask = null;
+// The desktop's lists for the download takeover as it last sent them: the file types it takes over,
+// null for an older app, which has none and gets TAKEOVER_EXTENSIONS, and the sites whose downloads
+// stay in the browser. The local store keeps them for a worker that starts without the app.
+let takeoverRules = { extensions: null, hosts: [] };
 // Signature of the last capability state broadcast to the tabs; a refresh that
 // computes the same signature changes nothing for them and is not re-broadcast.
 let capabilitySignature = null;
-// Per-worker correlation token, not page authentication: the MAIN-world bridge
-// is page-visible. Privacy and submission authorization are enforced here.
-const observerToken = (() => {
-  try {
-    const bytes = new Uint8Array(16);
-    crypto.getRandomValues(bytes);
-    return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
-  } catch (_) { return null; }
-})();
-// Observation capabilities per frame key, held for a record an eviction removed:
-// the page world sends them once per document, and this copy restores them when
-// the frame's next report recreates its record.
+// Observation capabilities per frame key, held while the frame has no record: the page
+// world sends them once per document, and this copy restores them with the next report.
 const pendingCapabilities = new Map();
+// Tabs that lost the record of a frame with a player to the limit below. An unchanged page
+// reports nothing, so such a tab is asked for its players once the user turns to it: asking
+// at once would only push out the next tab's record.
+const evictedTabs = new Set();
+const MAX_FRAMES = 50;
 
-// The frame map is capped at 50 and the least recently reporting frame goes first;
-// a still-live document that lost its record is asked for its observation
-// capabilities again, because the page world only ever sends them once.
+// A frame without a player or a player signal has nothing to offer and goes first, then the
+// frame that reported longest ago.
 function evictOldestFrames() {
-  const evicted = [];
-  while (frames.size > 50) {
-    let oldest = null, oldestAt = Infinity;
-    for (const [key, frame] of frames) {
-      const at = Number(frame.updatedAt) || 0;
-      if (at < oldestAt) { oldestAt = at; oldest = key; }
-    }
-    frames.delete(oldest);
-    evicted.push(oldest);
+  while (frames.size > MAX_FRAMES) {
+    const all = [...frames], idle = all.filter(([, frame]) => !frame.players.length && !frame.playerSignals);
+    const [key, frame] = (idle.length ? idle : all).reduce((oldest, entry) => entry[1].updatedAt < oldest[1].updatedAt ? entry : oldest);
+    frames.delete(key);
+    if (frame.observationCapabilities) holdCapabilities(key, frame.documentId, frame.observationCapabilities);
+    if (!idle.length) evictedTabs.add(frame.tabId);
   }
-  for (const key of evicted) {
-    if (!api.tabs?.sendMessage) continue;
-    const [tabId, frameId] = key.split("\n");
-    invoke(api.tabs, "sendMessage", Number(tabId),
-      { channel: "ssdownload-background", command: "observation-capabilities-refresh" },
-      { frameId: Number(frameId) }).catch(() => {});
-  }
+}
+function holdCapabilities(key, documentId, capabilities) {
+  pendingCapabilities.set(key, { documentId, capabilities });
+  while (pendingCapabilities.size > 200) pendingCapabilities.delete(pendingCapabilities.keys().next().value);
+}
+// The documents answer with an ordinary report before this resolves; a page too busy to
+// answer holds up what the user opened for half a second at most.
+async function recoverFrames(tabId) {
+  if (!evictedTabs.delete(tabId)) return;
+  const asked = invoke(api.tabs, "sendMessage", tabId, { channel: "ssdownload-background", command: "report" }).catch(() => {});
+  await Promise.race([asked, new Promise(resolve => setTimeout(resolve, 500))]);
 }
 
 function invoke(target, method, ...args) {
@@ -135,14 +142,15 @@ async function applyActionState() {
 }
 function clearDiscoveries() {
   mediaByTab.clear();
+  postedAddresses.clear();
   frames.clear();
+  evictedTabs.clear();
   pendingCapabilities.clear();
   requestContexts.clear();
   manifestLinks.clear();
   manifestTasks.clear();
   frameResponses.clear();
-  tabStatus.clear();
-  playTimes.clear();
+  drmCues.clear();
 }
 async function setDetectionEnabled(enabled) {
   detectionEnabled = enabled === true;
@@ -162,9 +170,18 @@ function toggleDetection() {
   }).catch(() => {});
   return toggleTask;
 }
+// The manifests also inject into blob:, data: and filesystem: frames (match_origin_as_fallback):
+// the browser ran the script there for the origin that created the frame, so only a frame this
+// extension's own pages created is refused. A data: frame has an opaque origin and names no creator.
+function fallbackFrame(sender) {
+  const scheme = /^(?:blob|data|filesystem):/i.exec(String(sender.url || ""))?.[0];
+  if (!scheme) return false;
+  const creator = typeof sender.origin === "string" ? sender.origin : String(sender.url).slice(scheme.length);
+  return !`${creator}/`.startsWith(api.runtime.getURL(""));
+}
 function isExtensionContent(sender) {
   return sender?.id===api.runtime?.id && Number.isInteger(sender.tab?.id)
-    && (!!safeUrl(sender.url) || sender.url==="about:blank" || sender.url==="about:srcdoc");
+    && (!!safeUrl(sender.url) || sender.url==="about:blank" || sender.url==="about:srcdoc" || fallbackFrame(sender));
 }
 function validBrowserTabId(value) { return Number.isInteger(value) && value >= 0; }
 function validTicket(key, value) {
@@ -195,10 +212,12 @@ function extensionVersion() {
 }
 // Validates an inbound relay batch exactly like this context's own events:
 // every field passes through SSDownloadEvents.log, invalid entries are dropped.
+// The desktop learns which page the user is on only from what the user hands over,
+// so a page's event never carries a host.
 function enqueueRelayEvents(events) {
   if (!Array.isArray(events)) return 0;
   let accepted = 0;
-  for (const raw of events.slice(0, 50)) if (raw && typeof raw === "object" && logEvent(raw.event, raw)) accepted += 1;
+  for (const raw of events.slice(0, 50)) if (raw && typeof raw === "object" && logEvent(raw.event, { ...raw, host: null })) accepted += 1;
   return accepted;
 }
 function submitDetail(request) {
@@ -248,13 +267,20 @@ function noteNativeReply(action, response) {
   }
 }
 
-async function loadPrivacySetting() {
+async function loadStoredSettings() {
   try {
-    const saved = await invoke(api.storage.local, "get", { detectionEnabled: true });
+    const saved = await invoke(api.storage.local, "get", { detectionEnabled: true, takeoverRules: null });
+    takeoverRules = readTakeoverRules(saved.takeoverRules?.extensions, saved.takeoverRules?.hosts);
     detectionEnabled = saved.detectionEnabled !== false;
   } catch (_) {
     detectionEnabled = false;
   }
+}
+// Consent given in a private window belongs to the session store alone (see `grantSessionConsent`).
+const PRIVATE_COOKIE_STORE = isFirefoxRuntime ? "firefox-private" : "1";
+async function dropStoredPrivateConsent() {
+  const scopes = await consentScopes("local"), kept = scopes.filter(scope => scope?.storeId !== PRIVATE_COOKIE_STORE);
+  if (kept.length < scopes.length) await invoke(api.storage.local, "set", { sessionScopes: kept });
 }
 let sessionError = null;
 const sessionReady = (async () => {
@@ -262,7 +288,8 @@ const sessionReady = (async () => {
   // text produced before the desktop answers, speaks it.
   await SSDownloadI18n.load();
   refreshLanguageBoundState();
-  await loadPrivacySetting();
+  await loadStoredSettings();
+  await dropStoredPrivateConsent();
   const saved = await invoke(api.storage.session, "get", ["discovery", "downloadTickets", "browserLaunches", "completion"]);
   for (const [key, value] of (saved.downloadTickets || [])) if(validTicket(key,value))tickets.set(key,value);
   for (const [key, value] of (saved.browserLaunches || [])) if(validLaunch(key,value))launches.set(key,value);
@@ -274,9 +301,10 @@ const sessionReady = (async () => {
   }
   if (!saved.discovery || !detectionEnabled) return;
   for (const [tabId, entries] of saved.discovery.media) mediaByTab.set(tabId, new Map(entries.map(([,item])=>[sourceKey(item),item])));
-  for (const [tabId, status] of saved.discovery.status) tabStatus.set(tabId, status);
-  for (const [tabId, time] of saved.discovery.plays) playTimes.set(tabId, time);
-   for (const [key, frame] of saved.discovery.frames || []) frames.set(key, frame);
+  for (const [tabId, cue] of saved.discovery.drm || []) drmCues.set(tabId, cue);
+  for (const url of saved.discovery.posted || []) postedAddresses.add(url);
+  for (const [key, frame] of saved.discovery.frames || []) frames.set(key, frame);
+  for (const tabId of saved.discovery.evicted || []) evictedTabs.add(tabId);
   for (const [key, children] of saved.discovery.links || []) manifestLinks.set(key, normalizeRelations(children));
   for (const [key, context] of saved.discovery.contexts || []) if (context && Date.now()-Number(context.observedAt||0)<=REQUEST_CONTEXT_MAX_AGE) requestContexts.set(key,context);
 })().then(
@@ -321,15 +349,15 @@ function writeSession() {
       }
       if (entries.length) media.unshift([tabId, entries]);
     }
-    const retained = new Set(media.map(([id])=>id));
-    const discovery = { media, status: Array.from(tabStatus), plays: Array.from(playTimes),
-      frames:boundedEntries(Array.from(frames).filter(([,f])=>retained.has(f.tabId)),1024*1024),
+    const discovery = { media, drm: Array.from(drmCues),
+      frames:boundedEntries(Array.from(frames),1024*1024), evicted: Array.from(evictedTabs),
       links:boundedEntries(Array.from(manifestLinks),1024*1024),
-      contexts:boundedEntries(Array.from(requestContexts).filter(([,context])=>retained.has(context.tabId) && Date.now()-context.observedAt<=REQUEST_CONTEXT_MAX_AGE),512*1024) };
+      posted:boundedEntries(Array.from(postedAddresses),256*1024),
+      contexts:boundedEntries(Array.from(requestContexts).filter(([,context])=>Date.now()-context.observedAt<=REQUEST_CONTEXT_MAX_AGE),512*1024) };
     sessionWrite = sessionWrite
       .then(() => invoke(api.storage.session, "set", { discovery }))
       // A later successful save clears an earlier failure so a transient storage
-      // error does not stick to every status the worker reports.
+      // error does not stay in the popup.
       .then(() => { sessionError = null; })
       .catch(() => { sessionError = t("sessionSaveFailed"); });
 }
@@ -423,17 +451,29 @@ function hlsRelations(text, base) {
 }
 function sourceKey(item) { return `${item.frameId ?? -1}\n${item.kind}\n${item.url}`; }
 function manifestKey(tabId, item) { return `${tabId}\n${item.frameId ?? -1}\n${item.url}`; }
+// Everything an incognito tab shows stays out of requests of the worker's own, which come from the
+// regular profile, and off the disk. A tab that is gone cannot tell and counts as one.
+async function isIncognito(tabId) {
+  try { return (await invoke(api.tabs, "get", tabId)).incognito === true; } catch (_) { return true; }
+}
 async function linkManifest(tabId, item, values) {
   const key = manifestKey(tabId, item);
   const observed = values.get(sourceKey(item))?.generation;
+  const current = () => mediaByTab.get(tabId) === values && values.get(sourceKey(item))?.generation === observed;
   // Prefetch only a manifest the browser itself requested (a webRequest record or
   // a matching observed request context). A page-declared type/src pair is enough
   // to list the source, but it must not turn the service worker into a fetcher
   // for a host the page chose without any request of its own.
   const observedByBrowser = item.source === "network" || !!item.requestContext;
-  if (item.kind !== "hls" || !observedByBrowser || manifestTasks.has(key) || manifestActive>=4 || typeof fetch !== "function") return;
+  if (item.kind !== "hls" || !observedByBrowser || manifestTasks.has(key) || typeof fetch !== "function") return;
   // Bounded, credential-free metadata read. Authenticated manifests are handled by the engine after site consent.
   const task = (async () => {
+    // The page observer usually describes a playlist as soon as the page has read it; only one it
+    // could not see is requested a second time.
+    await new Promise(resolve => setTimeout(resolve, MANIFEST_READ_DELAY));
+    if (manifestLinks.has(key) || !current() || await isIncognito(tabId)) return;
+    // Four at a time; the next request for this one starts over.
+    if (manifestActive >= 4) { manifestTasks.delete(key); return; }
     ++manifestActive;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 5000);
@@ -451,7 +491,7 @@ async function linkManifest(tabId, item, values) {
         }
         text += decoder.decode();
       } finally { await reader.cancel().catch(() => {}); }
-      if (mediaByTab.get(tabId) === values && values.get(sourceKey(item))?.generation === observed) {
+      if (current()) {
         if (!manifestLinks.has(key)) manifestLinks.set(key, hlsRelations(text, item.url));
         while(manifestLinks.size>400) manifestLinks.delete(manifestLinks.keys().next().value);
         saveSession();
@@ -512,7 +552,8 @@ function videoRecords(tabId) {
     const inFrameDocument=item=>item.frameId===frame.frameId && (item.documentId?item.documentId===frame.documentId:item.pageUrl?item.pageUrl===frame.url:item.lastSeen>=frame.since);
     const directByPlayer=new Map(frame.players.map(p=>[p,roots.filter(item=>item.downloadable && inFrameDocument(item) && [...descendants(item)].some(u=>p.urls.includes(u)))]));
     const assigned=new Set([...directByPlayer.values()].flat());
-    const manifests=roots.filter(item=>inFrameDocument(item) && ["hls","dash"].includes(item.kind) && item.lastSeen>=frame.since && !assigned.has(item));
+    const observed=roots.filter(item=>inFrameDocument(item) && ["hls","dash"].includes(item.kind) && item.lastSeen>=frame.since && !assigned.has(item));
+    const newer=observed.filter(item=>item.lastSeen>=frame.startedOver), manifests=newer.length?newer:observed;
     // Concealed media that is not playing (a seek-bar preview) is no player the user watches:
     // it neither offers a candidate nor makes the page's one blob player ambiguous.
     const shown=frame.players.filter(p=>!p.concealed || p.active);
@@ -611,16 +652,25 @@ function videoRecords(tabId) {
   for (const item of roots) {
     if (used.has(`${item.frameId}\n${item.url}`) || !item.downloadable) continue;
     if (tabFrames.some(frame=>frame.frameId===item.frameId && frame.players.length)) continue;
-    result.push({...item, videoId:`network:${item.frameId}:${item.url}`, unassociated:true});
+    // The page and the network can name one address by two media types.
+    const videoId=`network:${item.frameId}:${item.url}`;
+    if (result.some(listed=>listed.videoId===videoId)) continue;
+    result.push({...item, videoId, selectable:true, unassociated:true});
   }
   return result;
 }
 
-function clearTabContext(tabId, keepDocumentResponses=false) {
-  for (const [key, frame] of frames) if (frame.tabId === tabId) frames.delete(key);
-  if(!keepDocumentResponses) for(const key of frameResponses.keys()) if(key.startsWith(`${tabId}\n`))frameResponses.delete(key);
-  for (const map of [requestContexts, manifestLinks, manifestTasks, pendingCapabilities]) for (const key of map.keys()) if (key.startsWith(`${tabId}\n`)) map.delete(key);
-  for (const key of observationLimits) if (key.startsWith(`${tabId}\n`)) observationLimits.delete(key);
+// Drops what the tab's documents left behind. `shown` is the document the tab shows from now on:
+// its first requests can be reported before its navigation is, and they stay.
+function forgetDocuments(tabId, shown = null) {
+  const own = `${tabId}\n`, stays = value => !!shown && value.documentId === shown;
+  for (const map of [frames, requestContexts, pendingCapabilities]) for (const [key, value] of map) if (key.startsWith(own) && !stays(value)) map.delete(key);
+  for (const keyed of [manifestLinks, manifestTasks, observationLimits]) for (const key of [...keyed.keys()]) if (key.startsWith(own)) keyed.delete(key);
+  const values = mediaByTab.get(tabId);
+  if (values) for (const [key, item] of values) if (!stays(item)) values.delete(key);
+  if (!values?.size) mediaByTab.delete(tabId);
+  evictedTabs.delete(tabId);
+  drmCues.delete(tabId);
 }
 
 async function pruneFrames(tabId) {
@@ -638,7 +688,25 @@ async function pruneFrames(tabId) {
     saveSession();
   } catch (_) { /* Tab may be closing. */ }
 }
-if(api.webNavigation?.onCommitted) api.webNavigation.onCommitted.addListener(details=>{pruneFrames(details.tabId).catch(()=>{});});
+// Discovery follows documents. Only a commit gives a frame another one: a new top document ends
+// everything of the tab, a new embedded one what belonged to its frame. pushState, replaceState
+// and hash links commit nothing.
+api.webNavigation?.onCommitted?.addListener(async details => {
+  await sessionReady;
+  if (details.frameId === 0) { forgetDocuments(details.tabId, details.documentId); saveSession(); }
+  await pruneFrames(details.tabId);
+});
+// A document that changes its address may show another film from then on; the next report tells
+// whether it does (see `handleContentMessage`).
+const noteAddressChange = async details => {
+  await sessionReady;
+  const frame = frames.get(`${details.tabId}\n${details.frameId}`);
+  if (!frame || frame.url === details.url) return;
+  frame.movedAt ??= Date.now();
+  saveSession();
+};
+api.webNavigation?.onHistoryStateUpdated?.addListener(noteAddressChange);
+api.webNavigation?.onReferenceFragmentUpdated?.addListener(noteAddressChange);
 async function ancestorUrl(tabId, frameId) {
   if (!api.webNavigation?.getFrame) return null;
   for (let id = frameId, depth = 0; id >= 0 && depth < 8; depth++) {
@@ -698,7 +766,24 @@ function rememberUnavailableContext(details) {
   return context;
 }
 
+// The Sec-Fetch-Site header of each tab's last top-level request, by tab.
+const navigationSites = new Map();
+// Whether the browser itself opened an address: the user typed it, chose a bookmark or came from another
+// program. Then the request names nobody who asked. Firefox does not name a page of an opaque origin
+// either, and Chrome none the extension may not read, so the header decides. A request without
+// encryption has no such header: Chrome's silence is enough there, Firefox's is not.
+function openedByBrowser(details) {
+  if (details.originUrl || details.initiator) return false;
+  const seen = navigationSites.get(details.tabId);
+  return seen?.site && seen.requestId === details.requestId ? seen.site === "none" : !isFirefoxRuntime;
+}
+
 if (api.webRequest.onBeforeSendHeaders) {
+  const observe = (listener, types) => {
+    const filter = {urls:["http://*/*","https://*/*"],types};
+    try { api.webRequest.onBeforeSendHeaders.addListener(listener, filter, ["requestHeaders","extraHeaders"]); }
+    catch (_) { api.webRequest.onBeforeSendHeaders.addListener(listener, filter, ["requestHeaders"]); }
+  };
   const capture = async details => {
     // The stored preference decides before anything is recorded: after a worker
     // restart nothing is captured until the session has loaded, so an OFF switch
@@ -709,16 +794,20 @@ if (api.webRequest.onBeforeSendHeaders) {
     const key=`${details.tabId}\n${details.requestId}`;
     const previous=requestContexts.get(key);
     const context={requestId:String(details.requestId||""),url:details.url,frameId:details.frameId,tabId:details.tabId,
-      documentId:details.documentId||previous?.documentId||null,documentUrl:safeUrl(details.documentUrl || details.initiator)?.href||previous?.documentUrl||null,
+      type:details.type||previous?.type||null,
+      documentId:details.documentId||previous?.documentId||null,parentDocumentId:details.parentDocumentId||previous?.parentDocumentId||null,
+      documentUrl:safeUrl(details.documentUrl || details.initiator)?.href||previous?.documentUrl||null,
       observedAt:Date.now(),role:requestRole(details),redirects:previous?.redirects||[],headerObservation:"observed",
       headers:safeRequestHeaders(details.requestHeaders)};
     requestContexts.delete(key);requestContexts.set(key,context);
     while (requestContexts.size > 1000) requestContexts.delete(requestContexts.keys().next().value);
     saveSession();
   };
-  const filter = {urls:["http://*/*","https://*/*"],types:["media","xmlhttprequest","other"]};
-  try { api.webRequest.onBeforeSendHeaders.addListener(capture, filter, ["requestHeaders","extraHeaders"]); }
-  catch (_) { api.webRequest.onBeforeSendHeaders.addListener(capture, filter, ["requestHeaders"]); }
+  observe(capture, ["media","xmlhttprequest","other","sub_frame"]);
+  observe(details => {
+    const site = (details.requestHeaders || []).find(header => header.name.toLowerCase() === "sec-fetch-site")?.value;
+    navigationSites.set(details.tabId, { requestId: details.requestId, site });
+  }, ["main_frame"]);
 }
 if(api.webRequest.onBeforeRedirect) api.webRequest.onBeforeRedirect.addListener(async details=>{
   // Resumes in call order behind the header capture of the same request, so the
@@ -729,7 +818,7 @@ if(api.webRequest.onBeforeRedirect) api.webRequest.onBeforeRedirect.addListener(
   context.redirects=[...(context.redirects||[]),{url:details.url,status:details.statusCode}].slice(-10);
   context.url=details.redirectUrl;context.observedAt=Date.now();context.role=requestRole({...details,url:details.redirectUrl});
   saveSession();
-},{urls:["http://*/*","https://*/*"],types:["media","xmlhttprequest","other"]});
+},{urls:["http://*/*","https://*/*"],types:["media","xmlhttprequest","other","sub_frame"]});
 
 // A text/plain (or extensionless) manifest is identified only after the player
 // consumes its body. Join the earlier request by exact URL AND document context.
@@ -772,7 +861,6 @@ function record(tabId, item) {
   }
   const key = sourceKey(item);
   let previous = values.get(key);
-  const fresh = !previous;
   if (!previous) for (const [oldKey, old] of values) {
     const frame = frames.get(`${tabId}\n${item.frameId}`);
     if (frame?.players.length===1 && old.frameId === item.frameId && old.kind === item.kind && old.url !== item.url && signedResourceIdentity(old.url) === signedResourceIdentity(item.url)) {
@@ -785,18 +873,18 @@ function record(tabId, item) {
   values.set(key, {
     ...previous,
     ...item,
+    // Not kept from the earlier find: a document that names the file as well loads it itself.
+    navigation: item.navigation || null,
     source:previous?.source==="network" ? "network" : item.source,
     generation: previous?.generation || crypto.randomUUID(),
     firstSeen: previous ? previous.firstSeen : Date.now(),
-    lastSeen: Date.now(),
-    afterPlay: Date.now() >= (playTimes.get(tabId) || Number.MAX_SAFE_INTEGER)
+    lastSeen: Date.now()
   });
   while (values.size > MAX_MEDIA_PER_TAB) values.delete(values.keys().next().value);
   mediaByTab.delete(tabId);
   mediaByTab.set(tabId, values);
-  if (fresh && ["hls", "dash", "video", "audio"].includes(item.kind)) {
-    logEvent("ext.capture", { level: "info", outcome: "ok", host: urlHost(item.url), detail: item.kind === "video" ? "mp4" : item.kind });
-  }
+  // A source without a player changes no report of the page that would refresh the menu.
+  if (!previous) scheduleMenuRefresh();
   linkManifest(tabId, item, values);
   saveSession();
 }
@@ -815,6 +903,15 @@ function sameDocumentContext(item,context) {
   if(item.documentId || context.documentId) return !!item.documentId && item.documentId===context.documentId;
   return !!item.pageUrl && item.pageUrl===context.documentUrl;
 }
+function matchesSubFrameContext(tabId,item,context) {
+  if(context.type!=="sub_frame" || context.tabId!==tabId || context.url!==item.url || item.kind!=="page") return false;
+  if(Number.isInteger(item.frameId) && item.frameId>0 && item.url===item.pageUrl) return context.frameId===item.frameId;
+  if(String(item.videoId||"").includes(":embed:")) {
+    if(item.documentId && (context.parentDocumentId===item.documentId || context.documentId===item.documentId)) return true;
+    return !!item.pageUrl && context.documentUrl===item.pageUrl;
+  }
+  return false;
+}
 function publicSource(tabId,item) {
   const roles=relationRoles(tabId,item);
   const chain=[];
@@ -827,10 +924,16 @@ function publicSource(tabId,item) {
       responseStatus:Number.isInteger(context.status)?context.status:null});
   };
   if(item.requestContext) add({...item.requestContext,headers:item.requestHeaders||{},status:item.networkStatus},"root",item.requestHeaders,true);
+  let latestSubFrame=null;
   for(const context of requestContexts.values()) {
+    if(context.type==="sub_frame") {
+      if(matchesSubFrameContext(tabId,item,context) && (!latestSubFrame || Number(context.observedAt||0)>=Number(latestSubFrame.observedAt||0))) latestSubFrame=context;
+      continue;
+    }
     const role=context.url===item.url?"root":roles.get(context.url);
     if(role) add(context,role,context.headers);
   }
+  if(latestSubFrame) add(latestSubFrame,"root",latestSubFrame.headers,true);
   chain.sort((a,b)=>Number(a.role!=="root")-Number(b.role!=="root") || a.observedAt-b.observedAt);
   while(chain.length>64 || JSON.stringify(chain).length>65536) chain.pop();
   let own=chain.find(value=>value.role==="root" && value.url===item.url);
@@ -853,6 +956,11 @@ api.webRequest.onHeadersReceived.addListener(async (details) => {
     const key=`${details.tabId}\n${details.frameId}`;
     frameResponses.set(key,{status:details.statusCode,documentId:details.documentId,url:details.url});
     while(frameResponses.size>100)frameResponses.delete(frameResponses.keys().next().value);
+    if(details.method && details.method!=="GET") {
+      postedAddresses.delete(details.url);postedAddresses.add(details.url);
+      while(postedAddresses.size>100)postedAddresses.delete(postedAddresses.values().next().value);
+      saveSession();
+    }
   }
   let requestContext=requestContexts.get(`${details.tabId}\n${details.requestId}`);
   if(!requestContext && !["main_frame","sub_frame"].includes(details.type)) requestContext=rememberUnavailableContext(details);
@@ -867,14 +975,18 @@ api.webRequest.onHeadersReceived.addListener(async (details) => {
   if(classification?.kind==="file" && mime==="application/octet-stream" && !suggested && !/\.(?:zip|rar|7z|exe|msi|iso|dmg|apk|pdf)(?:$|[?#])/i.test(details.url)) classification=null;
   if (!classification) {
     if (likelyDrmUrl(details.url)) {
-      const current = tabStatus.get(details.tabId) || {};
-      tabStatus.set(details.tabId, { ...current, drmCue: t("drmCueLicense") });
+      drmCues.set(details.tabId, "license");
       saveSession();
     }
     return;
   }
+  // A navigation of the tab is no request of the document it shows. Firefox names the one that asked for
+  // it only as `originUrl`; an address the browser opened itself is its own page.
+  const navigation = details.type !== "main_frame" ? null : openedByBrowser(details) ? "browser" : "page";
+  const page = navigation === "browser" ? details.url : details.documentUrl || (navigation && details.originUrl) || details.initiator;
   record(details.tabId, {
     url: details.url,
+    navigation,
     kind: classification.kind,
     label: classification.label,
     contentType: mime,
@@ -883,7 +995,7 @@ api.webRequest.onHeadersReceived.addListener(async (details) => {
     filename: dispositionFilename(details.responseHeaders) || "",
     source: "network",
     networkStatus: details.statusCode,
-    pageUrl: safeUrl(details.documentUrl || details.initiator)?.href || null,
+    pageUrl: safeUrl(page)?.href || null,
     frameId: details.frameId,
     documentId: details.documentId,
     requestHeaders: requestContext?.headerObservation==="observed"?requestContext.headers:{},
@@ -896,23 +1008,10 @@ api.webRequest.onHeadersReceived.addListener(async (details) => {
 
 api.tabs.onRemoved.addListener(async (tabId) => {
   await sessionReady;
-  mediaByTab.delete(tabId);
-  clearTabContext(tabId);
-  tabStatus.delete(tabId);
-  playTimes.delete(tabId);
+  forgetDocuments(tabId);
+  navigationSites.delete(tabId);
+  for (const key of frameResponses.keys()) if (key.startsWith(`${tabId}\n`)) frameResponses.delete(key);
   saveSession();
-});
-api.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
-  await sessionReady;
-  if (changeInfo.status === "loading" || changeInfo.url) {
-    mediaByTab.delete(tabId);
-    // Chrome may emit this after the new document's response headers.
-    // Responses are joined only by document identity and URL, never by tab alone.
-    clearTabContext(tabId, true);
-    tabStatus.delete(tabId);
-    playTimes.delete(tabId);
-  saveSession();
-  }
 });
 
 // Chrome's wording when no native host is registered: the app is not installed (or not on Windows).
@@ -941,8 +1040,27 @@ async function sendNative(action) {
 
 // The queue is forwarded through the existing native path; a failed call is
 // retried once inside events.js and then dropped without touching the caller.
+// Every call starts a native host process, so a desktop the last probe could not
+// reach is sent nothing.
 if (globalThis.SSDownloadEvents?.connect) {
-  globalThis.SSDownloadEvents.connect(events => sendNative({ type: "log", request: { events } }));
+  // In Firefox the lines are technical data that the user allows or refuses when installing the
+  // add-on and later in its settings. Nothing is sent before the answer is known.
+  let allowed = true, answer = null;
+  if (isFirefoxRuntime) {
+    let changed = false;
+    const names = value => value?.data_collection?.includes("technicalAndInteraction") === true;
+    const follow = value => { allowed = value; globalThis.SSDownloadEvents.allow(value); };
+    const change = value => { changed = true; follow(value); };
+    api.permissions.onAdded?.addListener(added => { if (names(added)) change(true); });
+    api.permissions.onRemoved?.addListener(removed => { if (names(removed)) change(false); });
+    // The answer can be older than a change that is reported before it.
+    const settle = value => { if (!changed) follow(value); };
+    answer = invoke(api.permissions, "getAll").then(all => settle(names(all)), () => settle(false));
+  }
+  globalThis.SSDownloadEvents.connect(async events => {
+    await answer;
+    return !allowed || capabilityState.status === "error" ? null : sendNative({ type: "log", request: { events } });
+  });
 }
 
 // The markup the content script hands over is bounded in bytes before it leaves the worker:
@@ -987,7 +1105,9 @@ function validateCapabilities(response) {
     // An app with a later protocol or capability set than this extension knows makes the
     // extension the side to update; anything else asks for the app's update.
     const laterApp=value?.protocol>2 || (value?.protocol===2 && value?.capability_version>3);
-    throw new Error(laterApp?t("capabilityExtensionOutdated"):t("capabilityProtocolMismatch"));
+    const error=new Error(laterApp?t("capabilityExtensionOutdated"):t("capabilityProtocolMismatch"));
+    error.code=CAPABILITY_MISMATCH;
+    throw error;
   }
   // Authorized source refreshes are the only jobs the browser transfer may start;
   // the desktop lists them here and re-checks the identity on every start.
@@ -995,7 +1115,7 @@ function validateCapabilities(response) {
     .filter(job=>job && typeof job.id==="string" && job.id)
     .map(job=>({id:job.id.slice(0,128),title:String(job.title||"").slice(0,180),pageUrl:safeUrl(job.page_url||"")?.href||null}))
     .slice(0,32);
-  return {status:"ready",protocol:2,capabilityVersion:3,siteEntries:value.site_entries===true,browserTakeover:value.browser_takeover===true,addStatus:value.add_status===true,
+  return {status:"ready",protocol:2,capabilityVersion:3,siteEntries:value.site_entries===true,browserTakeover:value.browser_takeover===true,addStatus:value.add_status===true,pageLinks:value.page_links===true,crossSitePartitions:value.cross_site_partitions===true,
     usageModes:{video:modes.video,file:modes.file,audio:modes.audio},
     sourceRefreshJobs,onboardingVersion:Number(value.onboarding_version)||0,settingsRevision:Number(value.settings_revision)||0,
     completedJobs:Number.isInteger(value.completed_jobs)?value.completed_jobs:null,checkedAt:Date.now(),error:null};
@@ -1021,12 +1141,23 @@ function adoptAppLanguage(value) {
   invoke(api.storage.local, "set", { [SSDownloadI18n.STORAGE_KEY]: value }).catch(() => {});
   if (SSDownloadI18n.language() !== before) languageChanged();
 }
+function readTakeoverRules(extensions, hosts) {
+  const texts = value => value.filter(entry => typeof entry === "string").slice(0, 256);
+  return { extensions: Array.isArray(extensions) ? texts(extensions) : null, hosts: Array.isArray(hosts) ? texts(hosts) : [] };
+}
+function adoptTakeoverRules(value) {
+  const rules = readTakeoverRules(value.takeover_extensions, value.takeover_excluded_hosts);
+  if (JSON.stringify(rules) === JSON.stringify(takeoverRules)) return;
+  takeoverRules = rules;
+  invoke(api.storage.local, "set", { takeoverRules }).catch(() => {});
+}
 async function broadcastCapabilities() {
   if(!api.tabs?.query || !api.tabs?.sendMessage) return;
   try {
-    const tabs=await invoke(api.tabs,"query",{});
+    const tabs=await invoke(api.tabs,"query",{}), hiddenPrivately=await hiddenHosts("session");
     for(const tab of tabs||[]) if(Number.isInteger(tab.id)) invoke(api.tabs,"sendMessage",tab.id,{channel:"ssdownload-background",command:"usage-modes",
-      status:capabilityState.status,usageModes:capabilityState.usageModes,siteEntries:capabilityState.siteEntries===true,observerToken,error:capabilityState.error}).catch(()=>{});
+      status:capabilityState.status,usageModes:capabilityState.usageModes,siteEntries:capabilityState.siteEntries===true,tabHost:urlHost(tab.url),
+      hiddenInPrivate:tab.incognito===true&&hiddenPrivately.includes(urlHost(tab.url)),error:capabilityState.error}).catch(()=>{});
   } catch (_) {}
 }
 async function refreshCapabilities() {
@@ -1045,10 +1176,12 @@ async function refreshCapabilities() {
       if(response && response.ok===false) throw new Error(String(response.message||""));
       capabilityState=validateCapabilities(response);
       adoptAppLanguage(response.result.capabilities.language);
+      adoptTakeoverRules(response.result.capabilities);
       if (capabilityState.completedJobs !== null) noteCompletedJobs(capabilityState.completedJobs);
     } catch(error) {
       const raw=String(error?.message||error);
-      capabilityState={status:"error",usageModes:null,sourceRefreshJobs:[],checkedAt:Date.now(),error:nativeErrorMessage(error),
+      capabilityState={status:"error",usageModes:null,sourceRefreshJobs:[],checkedAt:Date.now(),
+        error:error?.code===CAPABILITY_MISMATCH?raw:nativeErrorMessage(error),
         appMissing:APP_MISSING.test(raw)&&!/forbidden/i.test(raw)};
     }
     // A tab switch or a debounced discovery refresh re-reads facts the tabs
@@ -1066,7 +1199,8 @@ async function refreshCapabilities() {
 }
 function modeAllows(kind) {
   const modes=capabilityState.status==="ready"?capabilityState.usageModes:null;
-  if(kind==="media"||kind==="inspect"||kind==="relay") return !!modes&&(modes.video||modes.audio||modes.file);
+  if(kind==="media") return !!modes&&(modes.video||modes.audio);
+  if(kind==="inspect"||kind==="relay") return !!modes&&(modes.video||modes.audio||modes.file);
   return !!modes?.[kind];
 }
 
@@ -1132,7 +1266,7 @@ function samePartition(left, right) {
 }
 function partitionSite(partition) {
   const value = partition?.topLevelSite;
-  if (typeof value !== "string" || Boolean(partition?.hasCrossSiteAncestor)) return null;
+  if (typeof value !== "string") return null;
   try {
     const parsed = new URL(value);
     return /^https?:$/.test(parsed.protocol) && !parsed.username && !parsed.password && parsed.pathname === "/" && !parsed.search && !parsed.hash ? parsed.origin : null;
@@ -1150,6 +1284,16 @@ async function frameStillShows(tabId, frameId, item) {
   // the source itself in the frame (its page is then the initiator), the source's.
   const shown = safeUrl(frame.url)?.origin;
   return !safeUrl(item.pageUrl) || (!!shown && [item.pageUrl, item.url].some(value => safeUrl(value)?.origin === shown));
+}
+// Whether an address is on a site: on its host or below it, with the same scheme.
+function inSite(url, site) {
+  const target = safeUrl(url), top = safeUrl(site);
+  return Boolean(target && top) && target.protocol === top.protocol && sameOrParentHost(target.hostname, top.hostname);
+}
+// What a page's own requests (not navigations) carry to another site. Firefox sends a cookie
+// without a SameSite attribute there, Chrome does not.
+function sentCrossSite(cookie) {
+  return cookie.sameSite === "no_restriction" || (isFirefoxRuntime && cookie.sameSite !== "lax" && cookie.sameSite !== "strict");
 }
 // Firefox exposes no URL's site, but its cookies.getAll refuses a partition key without a
 // cross-site ancestor for a URL cross-site to topLevelSite, judged by its own public suffix list.
@@ -1171,20 +1315,30 @@ function frameAddress(url) {
   if (/^blob:/i.test(String(url))) { try { return new URL(url).origin; } catch (_) { return null; } }
   return /^about:(blank|srcdoc)([?#]|$)/i.test(String(url)) ? "inherit" : url;
 }
+// The http(s) address a document stands for, also that of a blob: page.
+function pageAddress(url) { return safeUrl(frameAddress(url))?.href || null; }
+// The address of the document in the frame that was clicked, null when the frame is gone.
+async function clickedPage(tabId, frameId, frameUrl) {
+  return pageAddress(frameUrl) || (await ancestorUrl(tabId, frameId))?.href || null;
+}
 // Firefox has no cookies.getPartitionKey. A frame whose ancestors are all same-site with the
-// top document has no cross-site ancestor; any other frame may have one, so it is reported as
-// one and its partition is refused.
+// top document has no cross-site ancestor. A frame below a document of no known site, or below
+// none of the tab's, may have one: it counts as one, and its partition stays unknown.
 async function firefoxFramePartition(tabId, frameId, storeId) {
   if (typeof api.webNavigation?.getAllFrames !== "function") throw new Error(t("partitionedScopeUnverifiable"));
   const frames = new Map((await invoke(api.webNavigation, "getAllFrames", { tabId }) || []).map(frame => [frame.frameId, frame]));
   const top = safeUrl(frames.get(0)?.url)?.origin;
-  let frame = frames.get(frameId), steps = 0;
+  let frame = frames.get(frameId), steps = 0, crossSite = false, known = true;
   while (top && frame && frame.frameId !== 0 && steps++ < frames.size) {
     const address = frameAddress(frame.url);
-    if (address !== "inherit" && !await firefoxSameSite(address, top, storeId)) break;
+    if (address !== "inherit") {
+      known &&= Boolean(safeUrl(address));
+      crossSite ||= !await firefoxSameSite(address, top, storeId);
+    }
     frame = frames.get(frame.parentFrameId);
   }
-  return { topLevelSite: top || null, hasCrossSiteAncestor: !top || frame?.frameId !== 0 };
+  known &&= frame?.frameId === 0;
+  return { topLevelSite: top || null, hasCrossSiteAncestor: crossSite || !known, known };
 }
 function sameOrParentHost(host, parent) {
   return host === parent || host.endsWith(`.${parent}`);
@@ -1193,14 +1347,15 @@ function sameOrParentHost(host, parent) {
 // which it does not otherwise expose: a returned key is in the frame's partition when its site
 // is the top host or a parent of it. Firefox sets hasCrossSiteAncestor on every partitioned
 // cookie of a host cross-site to that site, which a first-party frame still sends; on a
-// same-site host it marks a cookie of a cross-site embed, which this frame never sends.
+// same-site host it marks a cookie of a cross-site embed, which only such a frame sends.
 function inFirefoxPartition(cookie, partition) {
-  const key = cookie.partitionKey, site = safeUrl(partitionSite({ topLevelSite: key?.topLevelSite })), top = safeUrl(partition?.topLevelSite);
+  const key = cookie.partitionKey, site = safeUrl(partitionSite(key)), top = safeUrl(partition?.topLevelSite);
   if (!site || !top || site.protocol !== top.protocol || !sameOrParentHost(top.hostname, site.hostname)) return false;
+  if (partition.hasCrossSiteAncestor) return Boolean(key.hasCrossSiteAncestor);
   return !key.hasCrossSiteAncestor || !sameOrParentHost(String(cookie.domain || "").replace(/^\./, "").toLowerCase(), site.hostname);
 }
 function hasSessionConsent(scopes, site, storeId) {
-  return Array.isArray(scopes) && scopes.some(scope => scope?.site === site && scope?.storeId === storeId);
+  return scopes.some(scope => scope?.site === site && scope?.storeId === storeId);
 }
 async function currentCookieStore(tabId) {
   const tab = await invoke(api.tabs, "get", tabId);
@@ -1222,32 +1377,53 @@ function cookieTargets(item) {
 }
 // Cookie consent is granted only through the explicit context-menu gesture and is
 // scoped to one site origin and one cookie store. Nothing is read by default.
-async function grantSessionConsent(tabId, pageUrl) {
-  const site = siteOf(pageUrl);
-  if (!site) throw new Error(t("sessionGrantNeedsPage"));
+// The consent of an incognito tab is kept in the session store: it ends with the
+// browser session and never reaches the disk.
+async function consentScopes(area) {
+  const { sessionScopes } = await invoke(api.storage[area], "get", ["sessionScopes"]);
+  return Array.isArray(sessionScopes) ? sessionScopes : [];
+}
+// `framePage` is the promise of `clickedPage` when the site is that of the clicked frame.
+async function grantSessionConsent(tabId, pageUrl, framePage = null) {
+  if (!framePage && !siteOf(pageUrl)) throw new Error(t("sessionGrantNeedsPage"));
+  // Firefox takes this for the user's request only before the click's handler has waited for anything.
   const granted = await invoke(api.permissions, "request", { permissions: ["cookies"] });
   if (!granted?.granted && granted !== true) throw new Error(t("cookiePermissionDenied"));
+  const site = siteOf(framePage ? await framePage : pageUrl);
+  if (!site) throw new Error(t("sessionGrantNeedsPage"));
   const storeId = await currentCookieStore(tabId);
-  const scopes = (await invoke(api.storage.local, "get", { sessionScopes: [] })).sessionScopes || [];
-  const next = [...scopes.filter(scope => !(scope?.site === site && scope?.storeId === storeId)), { site, storeId, grantedAt: Date.now() }];
-  await invoke(api.storage.local, "set", { sessionScopes: next.slice(-64) });
-  logEvent("ext.session.consent", { level: "info", outcome: "ok", host: new URL(site).hostname, detail: "granted" });
+  const area = await isIncognito(tabId) ? "session" : "local";
+  const others = (await consentScopes(area)).filter(scope => !(scope?.site === site && scope?.storeId === storeId));
+  await invoke(api.storage[area], "set", { sessionScopes: [...others, { site, storeId, grantedAt: Date.now() }].slice(-64) });
+  logEvent("ext.session.consent", { level: "info", outcome: "ok", detail: "granted" });
   return { site, storeId };
 }
-async function revokeSessionConsent(tabId, pageUrl) {
-  const site = siteOf(pageUrl) || siteOf((await invoke(api.tabs, "get", tabId))?.url);
-  if (!site) throw new Error(t("sessionRevokeNeedsPage"));
-  const scopes = (await invoke(api.storage.local, "get", { sessionScopes: [] })).sessionScopes || [];
-  await invoke(api.storage.local, "set", { sessionScopes: scopes.filter(scope => scope?.site !== site) });
-  logEvent("ext.session.consent", { level: "info", outcome: "ok", host: new URL(site).hostname, detail: "revoked" });
-  return { site };
+async function forgetConsent(site) {
+  for (const area of ["local", "session"]) {
+    await invoke(api.storage[area], "set", { sessionScopes: (await consentScopes(area)).filter(scope => scope?.site !== site) });
+  }
 }
-// The consent scopes when the user recorded session consent for `site`, otherwise null.
+async function revokeSessionConsent(tabId, pageUrl, framePage = null) {
+  const page = framePage ? await framePage : null;
+  const sites = [framePage ? siteOf(page) : siteOf(pageUrl) || siteOf((await invoke(api.tabs, "get", tabId))?.url)];
+  if (!sites[0]) throw new Error(t("sessionRevokeNeedsPage"));
+  await forgetConsent(sites[0]);
+  // The consent of the tab's page can cover the links of the frame too.
+  const covering = framePage ? siteOf(await linkConsentPage(tabId, pageUrl, page)) : sites[0];
+  if (covering !== sites[0]) {
+    await forgetConsent(covering);
+    sites.push(covering);
+  }
+  logEvent("ext.session.consent", { level: "info", outcome: "ok", detail: "revoked" });
+  return { site: sites.join(", ") };
+}
+// The consent scopes when the user recorded session consent for `site`, otherwise null; what
+// was allowed in an incognito tab counts only for such a tab (`tabId`).
 // The cookies permission is checked first and then the site's scope; no cookie store is
 // resolved here, so a site without consent never touches the cookie API. A failing
 // permission query is an error and never "not granted": that would silently drop the
 // consent the user recorded. A genuine false still means no permission and ships no cookies.
-async function recordedConsent(site) {
+async function recordedConsent(site, tabId) {
   let granted;
   try {
     granted = await invoke(api.permissions, "contains", { permissions: ["cookies"] });
@@ -1257,9 +1433,22 @@ async function recordedConsent(site) {
     throw error;
   }
   if (!granted) return null;
-  const scopes = (await invoke(api.storage.local, "get", { sessionScopes: [] })).sessionScopes || [];
-  return Array.isArray(scopes) && scopes.some(scope => scope?.site === site) ? scopes : null;
+  const scopes = await consentScopes("local");
+  if (tabId !== undefined && await isIncognito(tabId)) scopes.push(...await consentScopes("session"));
+  return scopes.some(scope => scope?.site === site) ? scopes : null;
 }
+// The page whose consent decides about a link clicked in a frame: the frame's own. For a frame on the
+// site of the tab's page, also on another host of it, the consent of that page is enough.
+async function linkConsentPage(tabId, pageUrl, framePage) {
+  const page = siteOf(pageUrl);
+  if (!page || page === siteOf(framePage) || !await recordedConsent(page, tabId)) return framePage;
+  if (isFirefoxRuntime) return await firefoxSameSite(framePage, page, await currentCookieStore(tabId)) ? pageUrl : framePage;
+  // `sessionMetadata` refuses a browser that names no partition.
+  if (typeof api.cookies?.getPartitionKey !== "function") return pageUrl;
+  const answer = await invoke(api.cookies, "getPartitionKey", { tabId, frameId: 0 });
+  return inSite(framePage, partitionSite(answer?.partitionKey)) ? pageUrl : framePage;
+}
+function cookieKey(cookie) { return JSON.stringify([cookie.name, cookie.domain, cookie.path, cookie.partition_key]); }
 function scopedCookie(cookie, storeId, partitionKey) {
   return { name: cookie.name, value: cookie.value, domain: cookie.domain, path: cookie.path || "/", secure: Boolean(cookie.secure),
     http_only: Boolean(cookie.httpOnly), host_only: Boolean(cookie.hostOnly), expires: cookie.expirationDate || null,
@@ -1270,20 +1459,24 @@ function scopedCookie(cookie, storeId, partitionKey) {
 // a site without consent never touches the cookie API; once a scope exists, a store
 // or partition that cannot be verified is an explicit error, never a silent empty
 // export for a site the user granted.
+// Only cookies the browser would send with the request itself are exported. A document's own
+// request to its site carries all of them, one to another site only those `sentCrossSite`. A
+// clicked link (`openedBy`, the document that holds it) and a `navigation` of the tab carry all but
+// the SameSite=Strict ones when another site's page started them, and to another site none of this
+// page's partition. An address the browser opened itself carries all of its site, in that site's
+// own partition, whatever the tab shows.
 async function sessionMetadata(tabId, item) {
   const observed = item.requestHeaders || {};
   const headers = {};
   for (const name of ["origin", "accept", "accept-language", "user-agent"]) if (observed[name]) headers[name] = observed[name];
-  // Only the observed Referer travels; an unobserved request is never given one.
+  // Only the observed Referer travels; a request that was not observed, or too long ago for its
+  // headers to be kept (see `publicSource`), is never given one.
   const referer = observed.referer || null;
-  const page = safeUrl(item.pageUrl)?.href || null;
-  if (item.requestContext?.observedAt && Date.now() - item.requestContext.observedAt > REQUEST_CONTEXT_MAX_AGE) {
-    const error = new Error(t("requestContextExpired"));
-    error.code = "SSD-EXT-005";
-    throw error;
-  }
-  const site = siteOf(page) || siteOf(item.url);
-  const scopes = site ? await recordedConsent(site) : null;
+  // The page's consent decides, which in an embedded player is not the tab's. A source without a page
+  // was asked for by a document without a site, and no consent covers it. A link has its page from
+  // `linkConsentPage`; its cookies are those of a navigation of the tab, whichever frame holds it.
+  const site = siteOf("openedBy" in item ? item.consentPage : item.pageUrl);
+  const scopes = site ? await recordedConsent(site, tabId) : null;
   if (!scopes) return { headers, referer };
   const storeId = await currentCookieStore(tabId);
   if (!hasSessionConsent(scopes, site, storeId)) {
@@ -1292,39 +1485,66 @@ async function sessionMetadata(tabId, item) {
     throw error;
   }
   const frameId = Number.isInteger(item.frameId) ? item.frameId : 0;
-  if (!await frameStillShows(tabId, frameId, item)) {
+  // A navigation of the tab is of no document, and the tab's next one ends its record.
+  if (!item.navigation && !await frameStillShows(tabId, frameId, item)) {
     const error = new Error(t("requestContextExpired"));
     error.code = "SSD-EXT-005";
     throw error;
   }
-  let partition, query, inPartition, sendsUnpartitioned = async () => true;
-  if (typeof api.cookies?.getPartitionKey === "function") {
+  const link = "openedBy" in item || Boolean(item.navigation), frame = frames.get(`${tabId}\n${frameId}`);
+  // Every site is another one to a document with an opaque origin, also that of the page around
+  // it. Its own address (that page's for about:srcdoc) is no request it made.
+  if (!link && frame?.opaque && item.url !== frame.url) return { headers, referer };
+  let partition, query, inPartition, sameSite;
+  if (item.navigation === "browser") {
+    // Both browsers take an address of a site for the site, and answer with the site's name.
+    partition = query = { topLevelSite: site, hasCrossSiteAncestor: false };
+    inPartition = cookie => inFirefoxPartition(cookie, partition);
+    sameSite = async url => siteOf(url) === site;
+  } else if (typeof api.cookies?.getPartitionKey === "function") {
     const partitionResult = await invoke(api.cookies, "getPartitionKey", { tabId, frameId });
     partition = query = partitionResult?.partitionKey || partitionResult;
     inPartition = cookie => samePartition(cookie.partitionKey, partition);
+    sameSite = async url => inSite(url, partition.topLevelSite);
   } else if (isFirefoxRuntime) {
     partition = await firefoxFramePartition(tabId, frameId, storeId);
     // Firefox rejects hasCrossSiteAncestor:false for a URL cross-site to topLevelSite.
-    query = { topLevelSite: partition.topLevelSite };
+    query = { topLevelSite: partition.topLevelSite, ...(partition.hasCrossSiteAncestor ? { hasCrossSiteAncestor: true } : {}) };
     inPartition = cookie => inFirefoxPartition(cookie, partition);
-    // Total Cookie Protection keeps a host's unpartitioned cookies out of requests made under a
-    // site cross-site to it; such a target gets only the partition's cookies.
-    sendsUnpartitioned = target => firefoxSameSite(target, partition.topLevelSite, storeId);
+    sameSite = url => firefoxSameSite(url, partition.topLevelSite, storeId);
   } else {
     throw new Error(t("partitionedScopeUnverifiable"));
   }
   if (!partitionSite(partition)) throw new Error(t("partitionScopeUntransferable"));
+  // Every request of a frame with a cross-site ancestor is one to another site, also to its own
+  // host or the tab's. Its partition is not the top document's own, which an app has to be told
+  // (`partition_cross_site`): one that does not know the field refuses such a cookie.
+  const embedded = Boolean(partition.hasCrossSiteAncestor);
+  const readsPartition = !embedded || (!link && partition.known !== false && capabilityState.crossSitePartitions === true);
+  const fromSite = await sameSite("openedBy" in item ? item.openedBy : item.pageUrl);
   const cookies = new Map();
   for (const target of cookieTargets(item)) {
-    const ordinary = await sendsUnpartitioned(target) ? await invoke(api.cookies, "getAll", { url: target, storeId }) : [];
-    const partitioned = await invoke(api.cookies, "getAll", { url: target, storeId, partitionKey: query });
+    const own = !embedded && await sameSite(target);
+    const sent = cookie => own && fromSite || (own || link ? cookie.sameSite !== "strict" : sentCrossSite(cookie));
+    // Total Cookie Protection keeps a host's unpartitioned cookies out of requests a page of
+    // another site makes; such a target gets only the partition's cookies.
+    const ordinary = own || link || !isFirefoxRuntime ? await invoke(api.cookies, "getAll", { url: target, storeId }) : [];
+    const partitioned = readsPartition && (own || !link) ? await invoke(api.cookies, "getAll", { url: target, storeId, partitionKey: query }) : [];
     // Only the partitioned query's partitioned cookies count, so whether an unpartitioned cookie
     // travels is decided by the ordinary query alone.
     for (const cookie of [...ordinary, ...partitioned.filter(cookie => cookie?.partitionKey)]) {
       if (cookie?.storeId !== storeId || !cookieMatchesTarget(cookie, target)) continue;
-      if (cookie.partitionKey && !inPartition(cookie)) continue;
-      const value = scopedCookie(cookie, storeId, cookie.partitionKey ? partitionSite({ topLevelSite: cookie.partitionKey.topLevelSite }) : null);
-      cookies.set(JSON.stringify([value.name, value.domain, value.path, value.partition_key]), value);
+      if (cookie.partitionKey && !inPartition(cookie) || !sent(cookie)) continue;
+      const value = scopedCookie(cookie, storeId, cookie.partitionKey ? partitionSite(cookie.partitionKey) : null);
+      if (cookie.partitionKey) {
+        // The app holds one value of a cookie. The browser sends its own site the ordinary one in any
+        // case, another site the partitioned one: it can be set to block the other's ordinary cookies.
+        const ordinaryKey = cookieKey({ ...value, partition_key: null });
+        if (own && cookies.has(ordinaryKey)) continue;
+        cookies.delete(ordinaryKey);
+        if (embedded) value.partition_cross_site = true;
+      }
+      cookies.set(cookieKey(value), value);
       if (cookies.size > 500) throw new Error(t("cookieLimit"));
     }
   }
@@ -1336,7 +1556,8 @@ async function sessionMetadata(tabId, item) {
 // page names this video only when the frame is the one frame of the tab that holds a player, an
 // embed or a player signal: with another one, the desktop could take that one for the video the
 // user acted on. The embed a document lists for this very frame is the frame itself and does not
-// count, and neither does the signal of a document that lists it or of the top document.
+// count, and neither does the signal of a document that lists it or of the top document. Suspected
+// advertisements, previews and players that cannot be downloaded name no video the user acted on.
 async function topPageUrl(tabId, item) {
   if (!Number.isInteger(item.frameId) || item.frameId === 0) return null;
   const frameHref = safeUrl(item.pageUrl)?.href;
@@ -1345,6 +1566,7 @@ async function topPageUrl(tabId, item) {
   const listsFrame = record => isEmbed(record) && frameHref && safeUrl(record.url)?.href === frameHref;
   const listing = new Set(records.filter(listsFrame).map(record => record.frameId));
   const elsewhere = records.some(record => record.frameId !== item.frameId && !listsFrame(record)
+    && record.suspectedAd !== true && record.preview !== true && record.downloadable === true
     && (record.playerId != null || record.unassociated || isEmbed(record) || (record.frameId !== 0 && !listing.has(record.frameId))));
   if (elsewhere) return null;
   try {
@@ -1360,17 +1582,18 @@ async function mediaRequest(tabId, item, session, kind, pageHtml) {
   // The picker's error report carries the acted-on document's own markup when the page
   // could produce it; a page that answered nothing leaves the field out entirely.
   if (pageHtml) request.page_html = pageHtml;
-  if (session.session_cookies?.length) request.session_cookies = session.session_cookies;
+  const jar = new Map((session.session_cookies || []).map(cookie => [cookieKey(cookie), cookie]));
   const identity = item.candidateId || item.videoId;
   if (identity) request.source_identity = { video_id: identity, frame_id: item.frameId || 0, document_id: item.documentId || null, page_url: item.pageUrl || null };
   const tracks = (item.tracks || []).filter(track => ["subtitles", "captions"].includes(track.kind) && safeUrl(track.url) && track.language);
   for (const track of tracks) {
     const context = item.requestChain?.find(entry => entry.url === track.url);
-    const access = await sessionMetadata(tabId, { ...item, url: track.url, requestHeaders: context?.headers || {}, requestContext: context || item.requestContext, requestChain: [] });
+    const access = await sessionMetadata(tabId, { ...item, url: track.url, requestHeaders: context?.requestHeaders || {}, requestContext: context || item.requestContext, requestChain: [] });
     (request.external_subtitles ||= []).push({ url: track.url, language: track.language, label: track.label || track.language,
       kind: track.kind, is_default: Boolean(track.isDefault), headers: access.headers, referer: access.referer });
-    if (access.session_cookies?.length) (request.session_cookies ||= []).push(...access.session_cookies);
+    for (const cookie of access.session_cookies || []) jar.set(cookieKey(cookie), cookie);
   }
+  if (jar.size) request.session_cookies = [...jar.values()];
   return request;
 }
 // Opens the native picker for one explicit candidate. The candidate list is never
@@ -1388,13 +1611,12 @@ async function openMediaPicker(tabId, item, frameId, requestedKind) {
   const request = await mediaRequest(tabId, source, session, kind, await pageHtmlFor(tabId, frame));
   const launch_id = launchIdFor(tabId, source, frame);
   try {
-    const response = await sendNative({ type: "browser_media", launch_id, session_consent: Boolean(session.session_cookies?.length), request });
+    const response = await sendNative({ type: "browser_media", launch_id, session_consent: Boolean(request.session_cookies?.length), request });
     if (!response.ok) throw new Error(String(response.message || "") || t("pickerOpenFailed"));
     logEvent("ext.media.open", { level: "info", outcome: "ok", host: urlHost(source.url) });
     return response;
   } catch (error) {
     logEvent("ext.media.fail", { level: "warn", outcome: "failed", code: replyCode(error) || "SSD-BRG-005", host: urlHost(source.url), detail: String(error?.message || error).slice(0,300) });
-    if (replyCode(error) === "SSD-MED-002") notifyNoSingleMedia(tabId);
     throw error;
   }
 }
@@ -1404,9 +1626,13 @@ async function sha256(parts) {
 }
 // Direct context-menu submissions keep the existing digest de-duplication so a
 // repeated click cannot queue the same job twice.
-async function contextAdd(tabId, target, kind, pageUrl, label, frameId) {
+async function contextAdd(tabId, target, kind, pageUrl, label, frameId, frameUrl) {
   noteHandoff();
-  const session = await sessionMetadata(tabId, { url: target, pageUrl });
+  // A link in a frame is opened by the frame's document, not by the tab's page.
+  const frame = frames.get(`${tabId}\n${frameId || 0}`);
+  const openedBy = frame ? (frame.opaque ? null : frame.url) : (frameId ? null : pageUrl);
+  const consentPage = frameId ? await linkConsentPage(tabId, pageUrl, await clickedPage(tabId, frameId, frameUrl)) : pageUrl;
+  const session = await sessionMetadata(tabId, { url: target, pageUrl, openedBy, consentPage });
   const request = { url: target, kind, headers: session.headers, referer: session.referer, page_url: pageUrl || null, playlist: false,
     container: kind === "video" ? "mp4" : null, filename: kind === "file" ? fileName(label) : baseFilename({ url: target, filename: label }) };
   // A plain file link is an address the user pointed at, not a page handoff: the markup
@@ -1420,15 +1646,19 @@ async function contextAdd(tabId, target, kind, pageUrl, label, frameId) {
   // is another request, not a repeat. Some cookies change on their own (a load balancer's stickiness cookie), and two
   // clicks a few seconds apart must stay one request. So for DUPLICATE_ADD_WINDOW after an add, the same link with
   // cookies sent (or not sent) alike is that add, whatever the values. An add stamped in the future (the clock went
-  // back) is outside the window. Only digests of the keys are kept.
+  // back) is outside the window. An add the desktop has not confirmed keeps its ID until it does, so that a repeat
+  // cannot queue it twice. Only digests of the keys are kept.
   const jar = (request.session_cookies || []).map(cookie => JSON.stringify([cookie.name, cookie.domain, cookie.path, cookie.partition_key, cookie.value])).sort();
   const key = await sha256([tabId, kind, target, request.filename, jar]);
   const plain = await sha256([tabId, kind, target, request.filename, jar.length > 0]);
   const now = Date.now();
-  let ticket = tickets.get(key) || Array.from(tickets.values()).find(entry => entry.plain === plain && entry.at <= now && now - entry.at < DUPLICATE_ADD_WINDOW);
+  const recent = entry => entry.at <= now && now - entry.at < DUPLICATE_ADD_WINDOW;
+  const same = tickets.get(key);
+  let ticket = same && (!same.submitted || recent(same)) ? same : Array.from(tickets.values()).find(entry => entry.plain === plain && recent(entry));
   if (ticket && ticket.tabId === undefined) ticket.tabId = tabId;
   if (!ticket) {
     ticket = { id: crypto.randomUUID(), submitted: false, tabId, plain, at: now };
+    tickets.delete(key);
     tickets.set(key, ticket);
     while (tickets.size > 100) tickets.delete(tickets.keys().next().value);
   }
@@ -1439,6 +1669,40 @@ async function contextAdd(tabId, target, kind, pageUrl, label, frameId) {
   noteNativeReply(action, response);
   if (response.ok) { ticket.submitted = true; await invoke(api.storage.session, "set", { downloadTickets: Array.from(tickets) }); }
   return response;
+}
+// An older app does not know the hand-over, and the links are file downloads.
+function pageLinksOffered() { return capabilityState.pageLinks === true && modeAllows("file"); }
+function linkUrl(value) {
+  if (typeof value !== "string" || value.length > 16384) return null;
+  try {
+    const url = new URL(value);
+    if (!["http:", "https:", "ftp:"].includes(url.protocol) || !url.hostname) return null;
+    // The desktop refuses an http address with a user name in it.
+    if (url.protocol !== "ftp:" && (url.username || url.password)) return null;
+    url.hash = "";
+    return url.href;
+  } catch (_) { return null; }
+}
+// Hands the links of one document to the desktop, which lists them for the user to choose from. The
+// document is read only here, after the user's click. Only addresses and link texts travel, with the
+// page's address: no cookies, no request headers and no markup.
+async function openPageLinks(tabId, frameId, documentUrl) {
+  noteHandoff();
+  const reply = await invoke(api.tabs, "sendMessage", tabId,
+    { channel: "ssdownload-background", command: "page-links", limit: MAX_PAGE_LINKS }, { frameId }).catch(() => null);
+  if (!Array.isArray(reply?.links)) throw new Error(t("pageNotTracked"));
+  const encoder = new TextEncoder(), links = new Map();
+  let bytes = 0, truncated = reply.truncated === true;
+  for (const entry of reply.links) {
+    const url = linkUrl(entry?.url);
+    if (!url || links.has(url)) continue;
+    const link = { url, label: String(entry.label || "").slice(0, 200).toWellFormed() };
+    bytes += encoder.encode(JSON.stringify(link)).length + 1;
+    if (links.size === MAX_PAGE_LINKS || bytes > PAGE_LINKS_BYTES) { truncated = true; break; }
+    links.set(url, link);
+  }
+  if (!links.size) throw new Error(t("pageLinksNone"));
+  return sendNative({ type: "page_links", request: { page_url: documentUrl, links: [...links.values()], truncated } });
 }
 // The relay control surface stays worker-internal: relay-background.js exports it in
 // the same service-worker global and the explicit context-menu job action below is
@@ -1465,20 +1729,27 @@ async function startRelayForJob(tabId, job, restart) {
 // Per-tab explicit candidates and authorized source refreshes. Ambiguous, preview
 // and ad-suspected entries never reach the picker implicitly; the submenu lists
 // every selectable source the discovery cap retains (MAX_MEDIA_PER_TAB), in the
-// discovered order so an entry's index stays stable, each with its ordinal and a
-// separator every CANDIDATE_MENU_GROUP entries that groups the list without
-// truncating it.
-const candidateMenus = new Map(), relayMenus = new Map();
+// discovered order, each with its ordinal and a separator every CANDIDATE_MENU_GROUP entries that groups the list without
+// truncating it. An entry carries the ID of what it stands for: the browser keeps
+// the menu while the worker is stopped and the page's list changes its order.
+const CANDIDATE_ENTRY = "ssdownload-candidate:", RELAY_ENTRY = "ssdownload-relay:", RELAY_RESTART_ENTRY = "ssdownload-relay-restart:";
 const CANDIDATE_MENU_GROUP = 24;
+// Firefox counts a click inside a frame as "frame" where Chrome counts it as "page" as well.
+const PAGE_CONTEXTS = isFirefoxRuntime ? ["page", "frame"] : ["page"];
 let menuTask = null, menuSignature = null;
+function sourceId(item) { return item.candidateId || item.videoId; }
+function sourceAddress(item) { return [urlHost(item.url), pathFilename(item.url)].filter(Boolean).join("/"); }
 function menuCandidateLabel(item) {
-  const title = String(item.title || item.filename || urlHost(item.url) || t("candidateFallbackTitle")).slice(0, 60);
+  const title = String(item.title || item.filename || sourceAddress(item) || t("candidateFallbackTitle")).slice(0, 60);
   const flags = [item.preview ? t("candidateFlagPreview") : null, item.suspectedAd ? t("candidateFlagSuspectedAd") : null, item.ambiguous ? t("candidateFlagAmbiguous") : null].filter(Boolean).join(", ");
-  return flags ? `${title} · ${flags}` : title;
+  // The sources of one player share its title.
+  return [title, flags, item.ambiguous ? sourceAddress(item).slice(0, 80) : ""].filter(Boolean).join(" · ");
 }
-async function activeTabId() {
-  if (!api.tabs?.query) return null;
-  try { const tabs = await invoke(api.tabs, "query", { active: true, currentWindow: true }); return Number.isInteger(tabs?.[0]?.id) ? tabs[0].id : null; } catch (_) { return null; }
+async function activeTab() {
+  try {
+    const [tab] = await invoke(api.tabs, "query", { active: true, currentWindow: true });
+    return Number.isInteger(tab?.id) ? tab : null;
+  } catch (_) { return null; }
 }
 async function createMenus() {
   await refreshCapabilities();
@@ -1486,50 +1757,57 @@ async function createMenus() {
   menuTask=(async()=>{
   // The active tab and its candidates are read inside the serialized task so a
   // debounced rebuild cannot overwrite a newer menu with a stale signature.
-  const active = await activeTabId();
-  const selectable = active === null ? [] : selectableRecords(active).slice(0, MAX_MEDIA_PER_TAB);
-  const candidates = selectable.map(item => publicSource(active, item));
+  const active = await activeTab();
+  if (active) await recoverFrames(active.id);
+  const listed = active ? selectableRecords(active.id).slice(0, MAX_MEDIA_PER_TAB) : [];
+  const candidates = listed.map(item => ({ id: sourceId(item), label: menuCandidateLabel(item) }));
+  // The user allows the site of an embedded player by its name, beside the tab's own.
+  const ownSite = siteOf(active?.url);
+  const embeddedSites = [...new Set(listed.map(item => siteOf(item.pageUrl)))].filter(site => site && site !== ownSite);
   const relays = capabilityState.status==="ready" ? (capabilityState.sourceRefreshJobs||[]) : [];
-  const signature=JSON.stringify([SSDownloadI18n.language(),capabilityState.status,capabilityState.appMissing===true,capabilityState.usageModes,capabilityState.siteEntries===true,detectionEnabled,active,selectable.length,
-    candidates.map(item=>[item.candidateId||item.videoId||item.url,item.title||"",item.kind]),
-    relays.map(job=>[job.id,job.title,job.pageUrl])]);
+  const signature=JSON.stringify([SSDownloadI18n.language(),capabilityState.status,capabilityState.appMissing===true,capabilityState.usageModes,capabilityState.siteEntries===true,pageLinksOffered(),detectionEnabled,active?.id,
+    candidates,embeddedSites.length?[ownSite,...embeddedSites]:[],relays.map(job=>[job.id,job.title,job.pageUrl])]);
   if(signature===menuSignature)return;
   menuSignature=signature;
   await invoke(api.contextMenus, "removeAll");
-  candidateMenus.clear();relayMenus.clear();
   const entries = [];
   if(modeAllows("file")) entries.push({ id:"ssdownload-link",title:t("menuDownloadLink"),contexts:["link"] });
   if(modeAllows("video")) {
     entries.push({id:"ssdownload-video",title:t("menuDownloadVideo"),contexts:["video"]});
     // The page's own entry is the desktop's privilege, never an extension default: a
     // desktop that does not offer site entries never sees the item registered at all.
-    if(capabilityState.siteEntries===true) entries.push({id:"ssdownload-page",title:t("menuDownloadPage"),contexts:["page"]});
+    if(capabilityState.siteEntries===true) entries.push({id:"ssdownload-page",title:t("menuDownloadPage"),contexts:PAGE_CONTEXTS});
   }
+  if(pageLinksOffered()) entries.push({id:"ssdownload-page-links",title:t("menuPageLinks"),contexts:PAGE_CONTEXTS});
   if(modeAllows("audio")) entries.push({id:"ssdownload-audio",title:t("menuDownloadAudio"),contexts:["audio"]});
-  if(modeAllows("media")) entries.push({id:"ssdownload-media",title:t("menuOpenPicker"),contexts:["page","video","audio"]});
-  if(candidates.length && active !== null && capabilityState.appMissing!==true) {
-    candidateMenus.set(active, candidates);
-    const contexts = ["page","video","audio"];
+  if(modeAllows("media")) entries.push({id:"ssdownload-media",title:t("menuOpenPicker"),contexts:[...PAGE_CONTEXTS,"video","audio"]});
+  if(candidates.length && capabilityState.appMissing!==true) {
+    const contexts = [...PAGE_CONTEXTS,"video","audio"];
     entries.push({id:"ssdownload-candidates",title:t("menuChooseSource",candidates.length),contexts});
     candidates.forEach((item,index)=>{
       if(index && index % CANDIDATE_MENU_GROUP === 0) entries.push({id:`ssdownload-candidate-sep:${index}`,parentId:"ssdownload-candidates",type:"separator",contexts});
-      entries.push({id:`ssdownload-candidate:${index}`,parentId:"ssdownload-candidates",title:`${index+1}. ${menuCandidateLabel(item)}`,contexts});
+      entries.push({id:CANDIDATE_ENTRY+item.id,parentId:"ssdownload-candidates",title:`${index+1}. ${item.label}`,contexts});
     });
   }
-  if(relays.length && active !== null) {
-    relayMenus.set(active, relays);
-    const contexts = ["page","video","audio","link"];
-    entries.push({id:"ssdownload-relay",title:t("menuBrowserTransfer"),contexts});
-    relays.forEach((job,index)=>{
-      entries.push({id:`ssdownload-relay:${index}`,parentId:"ssdownload-relay",title:job.title||job.id,contexts});
-      entries.push({id:`ssdownload-relay-restart:${index}`,parentId:"ssdownload-relay",title:t("menuRelayRestart",job.title||job.id),contexts});
-    });
+  const everywhere = [...PAGE_CONTEXTS,"video","audio","link"];
+  if(relays.length && active) {
+    entries.push({id:"ssdownload-relay",title:t("menuBrowserTransfer"),contexts:everywhere});
+    for (const job of relays) {
+      entries.push({id:RELAY_ENTRY+job.id,parentId:"ssdownload-relay",title:job.title||job.id,contexts:everywhere});
+      entries.push({id:RELAY_RESTART_ENTRY+job.id,parentId:"ssdownload-relay",title:t("menuRelayRestart",job.title||job.id),contexts:everywhere});
+    }
   }
   // Without the app installed the extension stays out of the context menu entirely.
   if(capabilityState.appMissing!==true) {
-    entries.push({id:"ssdownload-session-grant",title:t("menuSessionGrant"),contexts:["page","video","audio","link"]});
-    entries.push({id:"ssdownload-session-revoke",title:t("menuSessionRevoke"),contexts:["page","video","audio","link"]});
-    entries.push({id:"ssdownload-app",title:t("menuOpenApp"),contexts:["page","video","audio","link"]});
+    // A frame that holds only links lists no media to name its site by.
+    const consentEntries = (id, title, named, framed) => {
+      entries.push({id,title:embeddedSites.length && ownSite?named(ownSite):title,contexts:everywhere});
+      for (const site of embeddedSites) entries.push({id:`${id}:${site}`,title:named(site),contexts:everywhere});
+      entries.push({id:`${id}:frame`,title:framed,contexts:["frame"]});
+    };
+    consentEntries("ssdownload-session-grant", t("menuSessionGrant"), site => t("menuSessionGrantFor", safeUrl(site).host), t("menuSessionGrantFrame"));
+    consentEntries("ssdownload-session-revoke", t("menuSessionRevoke"), site => t("menuSessionRevokeFor", safeUrl(site).host), t("menuSessionRevokeFrame"));
+    entries.push({id:"ssdownload-app",title:t("menuOpenApp"),contexts:everywhere});
   }
   for (const entry of entries) {
     try {
@@ -1541,13 +1819,9 @@ async function createMenus() {
 }
 // The desktop window may be hidden behind the browser; a status line on the page
 // affordance is the only feedback a context-menu action can produce.
-function notifyTab(tabId, message, error = false) {
+function notifyTab(tabId, message, error = false, frameId = 0) {
   if (!api.tabs?.sendMessage || !Number.isInteger(tabId)) return;
-  invoke(api.tabs, "sendMessage", tabId, { channel: "ssdownload-background", command: "status", message, error }).catch(() => {});
-}
-function notifyNoSingleMedia(tabId) {
-  if (!api.tabs?.sendMessage || !Number.isInteger(tabId)) return;
-  invoke(api.tabs, "sendMessage", tabId, { channel: "ssdownload-background", command: "no-single-media" }).catch(() => {});
+  invoke(api.tabs, "sendMessage", tabId, { channel: "ssdownload-background", command: "status", message, error }, { frameId }).catch(() => {});
 }
 // Candidate flags change while the page runs, so the explicit-selection submenu is
 // rebuilt on a short debounce; the menu signature keeps an unchanged list free.
@@ -1556,7 +1830,7 @@ function scheduleMenuRefresh() {
   if (menuRefreshTimer) return;
   menuRefreshTimer = setTimeout(() => { menuRefreshTimer = null; createMenus().catch(() => {}); }, 250);
 }
-async function runGuarded(tabId, purpose, task, host) {
+async function runGuarded(tabId, purpose, task, host, frameId = 0) {
   try {
     // A click that wakes a suspended worker is handled before the stored switch has been
     // read; the default would let a submission through while the switch is off.
@@ -1568,19 +1842,36 @@ async function runGuarded(tabId, purpose, task, host) {
     if(!modeAllows(purpose)) throw new Error(capabilityState.error || t("usageModeOffInDesktop"));
     const response = await task();
     if (response && response.ok === false) throw new Error(response.message || t("operationFailed"));
-    tabStatus.set(tabId, { message: response?.message || (response?.duplicate ? t("alreadyQueued") : null), error: false });
+    if (response?.duplicate) notifyTab(tabId, t("alreadyQueued"), false, frameId);
     logEvent("ext.menu.submit", { level: "info", outcome: "ok", host, detail: purpose });
     return response;
   } catch (error) {
-    tabStatus.set(tabId, { message: error.message, error: true });
     logEvent("ext.menu.fail", { level: "warn", outcome: "failed", code: replyCode(error) || "SSD-EXT-010", host, detail: purpose });
-    notifyTab(tabId, String(error?.message || error), true);
+    notifyTab(tabId, String(error?.message || error), true, frameId);
     throw error;
   }
 }
+// The document itself or an embed it loads, owned by no player: a site-level entry, which the
+// desktop offers only with site entries. A player's own page candidate is no such entry.
+function isPageLevel(item) {
+  return item.kind === "page" && item.playerId === null;
+}
 // Every selectable source of one tab, flags included, so the submenu can list them.
 function selectableRecords(tabId) {
-  return videoRecords(tabId).filter(item => item.selectable === true && item.downloadable === true);
+  return videoRecords(tabId).filter(item => item.selectable === true && item.downloadable === true
+    && (capabilityState.siteEntries === true || !isPageLevel(item)));
+}
+// Hands over the source the user chose from a list. The list is read again and the source found in
+// it by its ID; `missing` words the answer when it is not there any more.
+function openListed(tabId, id, missing, frameId = 0) {
+  return runGuarded(tabId, "media", () => {
+    const item = selectableRecords(tabId).find(listed => sourceId(listed) === id);
+    if (!item) {
+      createMenus().catch(() => {});
+      throw new Error(missing());
+    }
+    return openMediaPicker(tabId, item, item.frameId, item.kind === "audio" ? "audio" : "video");
+  }, null, frameId);
 }
 // One exact source for a context-menu gesture. The acted-on address wins when exactly one
 // source has it; a page with exactly one selectable source is unambiguous; anything else
@@ -1629,6 +1920,8 @@ api.runtime.onInstalled.addListener(details=>{createMenus().catch(()=>{});sessio
 api.runtime.onStartup.addListener(()=>{createMenus().catch(()=>{});sessionReady.then(()=>applyActionState()).catch(()=>{});});
 api.runtime.onSuspend?.addListener(flushSession);
 api.tabs?.onActivated?.addListener?.(() => { createMenus().catch(() => {}); });
+// Another window shows another tab. A negative ID says that the browser itself lost the focus.
+api.windows?.onFocusChanged?.addListener(windowId => { if (windowId >= 0) createMenus().catch(() => {}); });
 api.tabs?.onUpdated?.addListener?.((_tabId, change) => { if (change?.url || change?.status === "complete") createMenus().catch(() => {}); });
 createMenus().catch(()=>{});
 // A restarted worker must present the persisted switch, not a default label.
@@ -1643,35 +1936,35 @@ api.contextMenus.onClicked.addListener((info, tab) => {
   const menuId = String(info.menuItemId || "");
   const pageUrl = info.pageUrl || (tab && tab.url) || null;
   const target = info.linkUrl || info.srcUrl || pageUrl;
-  if (menuId.startsWith("ssdownload-candidate:")) {
-    const chosen = candidateMenus.get(tabId)?.[Number(menuId.slice("ssdownload-candidate:".length))];
-    if (!chosen) { notifyTab(tabId, t("candidateListRefreshed"), true); return; }
-    const chosenKind = chosen.kind === "audio" ? "audio" : "video";
-    runGuarded(tabId, chosenKind, () => openMediaPicker(tabId, { ...chosen, confirmed: true }, chosen.frameId, chosenKind), urlHost(chosen.url)).catch(() => {});
+  const frameId = Number.isInteger(info.frameId) ? info.frameId : 0;
+  if (menuId.startsWith(CANDIDATE_ENTRY)) {
+    openListed(tabId, menuId.slice(CANDIDATE_ENTRY.length), () => t("candidateListRefreshed"), frameId).catch(() => {});
     return;
   }
-  if (menuId.startsWith("ssdownload-relay-restart:") || menuId.startsWith("ssdownload-relay:")) {
-    const restart = menuId.startsWith("ssdownload-relay-restart:");
-    const index = Number(menuId.slice((restart ? "ssdownload-relay-restart:" : "ssdownload-relay:").length));
-    const job = relayMenus.get(tabId)?.[index];
-    if (!job) { notifyTab(tabId, t("relayListRefreshed"), true); return; }
-    runGuarded(tabId, "relay", () => startRelayForJob(tabId, job, restart), urlHost(job.pageUrl)).catch(() => {});
+  if (menuId.startsWith(RELAY_RESTART_ENTRY) || menuId.startsWith(RELAY_ENTRY)) {
+    const restart = menuId.startsWith(RELAY_RESTART_ENTRY);
+    const jobId = menuId.slice((restart ? RELAY_RESTART_ENTRY : RELAY_ENTRY).length);
+    runGuarded(tabId, "relay", () => {
+      const job = capabilityState.sourceRefreshJobs.find(listed => listed.id === jobId);
+      if (!job) throw new Error(t("relayListRefreshed"));
+      return startRelayForJob(tabId, job, restart);
+    }, null, frameId).catch(() => {});
     return;
   }
-  if (menuId === "ssdownload-session-grant") {
-    grantSessionConsent(tabId, pageUrl || target).then(result => notifyTab(tabId, t("sessionGranted", result.site))).catch(error => notifyTab(tabId, error.message, true));
-    return;
-  }
-  if (menuId === "ssdownload-session-revoke") {
-    revokeSessionConsent(tabId, pageUrl || target).then(result => notifyTab(tabId, t("sessionRevoked", result.site))).catch(error => notifyTab(tabId, error.message, true));
+  const consent = /^ssdownload-session-(grant|revoke)(?::(.+))?$/.exec(menuId);
+  if (consent) {
+    const framePage = consent[2] === "frame" ? clickedPage(tabId, frameId, info.frameUrl) : null;
+    const site = framePage ? pageUrl : consent[2] || pageUrl || target;
+    const change = consent[1] === "grant"
+      ? grantSessionConsent(tabId, site, framePage).then(result => t("sessionGranted", result.site))
+      : revokeSessionConsent(tabId, site, framePage).then(result => t("sessionRevoked", result.site));
+    change.then(message => notifyTab(tabId, message, false, frameId), error => notifyTab(tabId, error.message, true, frameId));
     return;
   }
   if (menuId === "ssdownload-app") {
     sendNative({ type: "show_window" })
-      .then(() => { tabStatus.set(tabId, { message: null, error: false }); })
       .catch(error => {
-        tabStatus.set(tabId, { message: error.message, error: true });
-        notifyTab(tabId, error.message, true);
+        notifyTab(tabId, error.message, true, frameId);
         logEvent("ext.app.open", { level: "warn", outcome: "failed", code: replyCode(error) || "SSD-BRG-005", detail: String(error?.message || error).slice(0,300) });
       });
     return;
@@ -1679,79 +1972,139 @@ api.contextMenus.onClicked.addListener((info, tab) => {
   if (menuId === "ssdownload-link") {
     if (!safeUrl(target)) return;
     // A normal file is the only direct submission left; media always opens the picker.
-    runGuarded(tabId, "file", () => contextAdd(tabId, target, "file", pageUrl, null, info.frameId), urlHost(target)).catch(() => {});
+    runGuarded(tabId, "file", () => contextAdd(tabId, target, "file", pageUrl, null, info.frameId, info.frameUrl), urlHost(target), frameId).catch(() => {});
     return;
   }
-  if (menuId === "ssdownload-media" || menuId === "ssdownload-video" || menuId === "ssdownload-page" || menuId === "ssdownload-audio") {
+  if (menuId === "ssdownload-page-links") {
+    // The document that was clicked: a frame's own links are the frame's.
+    const documentUrl = pageAddress(frameId ? info.frameUrl : "") || pageAddress(pageUrl);
+    runGuarded(tabId, "file", () => openPageLinks(tabId, frameId, documentUrl), urlHost(documentUrl), frameId).catch(() => {});
+    return;
+  }
+  if (menuId === "ssdownload-media") {
+    runGuarded(tabId, "media", () => {
+      const kind = modeAllows("video") ? "video" : "audio";
+      return openMediaPicker(tabId, mediaCandidate(tabId, info, tab, kind), null, kind);
+    }, urlHost(target), frameId).catch(() => {});
+    return;
+  }
+  if (menuId === "ssdownload-video" || menuId === "ssdownload-page" || menuId === "ssdownload-audio") {
     const kind = menuId === "ssdownload-audio" ? "audio" : "video";
-    runGuarded(tabId, kind, () => openMediaPicker(tabId, mediaCandidate(tabId, info, tab, kind), null, kind), urlHost(target)).catch(() => {});
+    runGuarded(tabId, kind, () => openMediaPicker(tabId, mediaCandidate(tabId, info, tab, kind), null, kind), urlHost(target), frameId).catch(() => {});
     return;
   }
   if (!safeUrl(target)) return;
 });
 
+// The address of the document a message comes from.
+// Chrome keeps MessageSender.url at the content script's initial document URL
+// across history navigation. The script reports the current location; accept
+// its same-origin changes without letting a page claim another sender origin.
+// An about:blank/srcdoc frame has no http(s) sender.url: its identity is the
+// origin the browser reports for it, or, when that origin is opaque (a sandboxed
+// frame), the address of its nearest http(s) ancestor frame. A document.baseURI
+// from the page is kept only when it matches that origin.
+async function documentAddress(tabId, sender, claimed) {
+  const senderUrl = safeUrl(sender.url), pageUrl = safeUrl(claimed);
+  const senderOrigin = senderUrl?.origin || safeUrl(sender.origin)?.origin || null;
+  return (senderOrigin
+    ? (pageUrl?.origin === senderOrigin ? pageUrl : senderUrl || new URL(`${senderOrigin}/`))
+    : await ancestorUrl(tabId, sender.frameId || 0))?.href;
+}
+// Whether a host is this computer or in its own network: by its address, or by a name that no
+// public server has.
+function privateHost(name) {
+  const host = name.replace(/^\[|\]$|\.$/g, "").toLowerCase();
+  // An IPv4 address, also inside the IPv6 forms that carry one.
+  const carried = /^(?:::(?:ffff:)?|64:ff9b::)([0-9a-f]{1,4}):[0-9a-f]{1,4}$/.exec(host);
+  const [, first, second] = carried ? [0, parseInt(carried[1], 16) >> 8, parseInt(carried[1], 16) & 255] : (/^(\d+)\.(\d+)\.\d+\.\d+$/.exec(host) || []).map(Number);
+  if (first !== undefined) return [0, 10, 127].includes(first) || (first === 100 && second >= 64 && second < 128) || (first === 169 && second === 254)
+    || (first === 172 && second >= 16 && second < 32) || (first === 192 && second === 168);
+  if (host.includes(":")) return /^(?:::1?|f[cd][0-9a-f]{2}:.*|fe[89ab][0-9a-f]:.*)$/.test(host);
+  return !host.includes(".") || /\.(?:localhost|local|internal|lan|home\.arpa)$/.test(host);
+}
 async function handleContentMessage(message, sender) {
   await sessionReady;
   if(!isExtensionContent(sender) || !message || message.channel!=="ssdownload-content")return;
   const tabId=sender.tab.id;
-  if(message.event==="log") { enqueueRelayEvents(message.events); return {ok:true}; }
+  if(message.event==="log") {
+    if(detectionEnabled && sender.tab.incognito!==true) enqueueRelayEvents(message.events);
+    return {ok:true};
+  }
   if(message.event==="usage-modes") {
     await refreshCapabilities();
     return {ok:capabilityState.status==="ready",status:capabilityState.status,usageModes:capabilityState.usageModes,
-      siteEntries:capabilityState.siteEntries===true,observerToken,error:capabilityState.error};
+      siteEntries:capabilityState.siteEntries===true,tabHost:urlHost(sender.tab.url),
+      hiddenInPrivate:sender.tab.incognito===true&&(await hiddenHosts("session")).includes(urlHost(sender.tab.url)),error:capabilityState.error};
+  }
+  if(message.event==="hide-site") {
+    await hideSite(sender.tab,true);
+    return {ok:true};
   }
   if (!detectionEnabled) {
     if (message.event === "download-video" || message.event === "download-page") throw new Error(t("extensionOff"));
     return;
   }
+  if (message.event === "subtitle") {
+    return { observed: Boolean(observedSourceContext(tabId, sender, String(message.url || ""), safeUrl(sender.url)?.href).requestContext) };
+  }
   if (Array.isArray(message.players)) {
     const frameId = sender.frameId || 0;
     const key = `${tabId}\n${frameId}`;
-    // Chrome keeps MessageSender.url at the content script's initial document URL
-    // across history navigation. The script reports the current location; accept
-    // its same-origin changes without letting a page claim another sender origin.
-    // An about:blank/srcdoc frame has no http(s) sender.url: its identity is the
-    // origin the browser reports for it, or, when that origin is opaque (a sandboxed
-    // frame), the address of its nearest http(s) ancestor frame. A document.baseURI
-    // from the page is kept only when it matches that origin.
-    const senderUrl = safeUrl(sender.url), pageUrl = safeUrl(message.pageUrl);
-    const senderOrigin = senderUrl?.origin || safeUrl(sender.origin)?.origin || null;
-    const frameUrl = (senderOrigin
-      ? (pageUrl?.origin === senderOrigin ? pageUrl : senderUrl || new URL(`${senderOrigin}/`))
-      : await ancestorUrl(tabId, frameId))?.href;
+    const frameUrl = await documentAddress(tabId, sender, message.pageUrl);
     if (!frameUrl) return;
     const previous = frames.get(key);
     const documentId = String(sender.documentId || message.documentId || "").slice(0,100);
+    // The app would fetch a subtitle from inside the user's network, where a public page cannot reach.
+    const inNetwork=privateHost(new URL(frameUrl).hostname);
     const allowedAdSignals=new Set(["player-identity","ad-container","request-host","promotional-link","playback-pattern","skip-control"]);
     const players = message.players.slice(0,100).map(p => {
       const id=String(p.id).slice(0,100);
       const tracks=(Array.isArray(p.tracks)?p.tracks:[]).slice(0,32).flatMap(track=>{
-        const url=safeUrl(track?.url)?.href;
-        if(!url || String(track.playerId||id)!==id) return [];
-        return [{url,language:String(track.language||"").slice(0,35),label:String(track.label||"").slice(0,180),
+        const url=safeUrl(track?.url);
+        if(!url || String(track.playerId||id)!==id || (!inNetwork && privateHost(url.hostname))) return [];
+        return [{url:url.href,language:String(track.language||"").slice(0,35),label:String(track.label||"").slice(0,180),
           kind:String(track.kind||"subtitles").slice(0,32),isDefault:track.isDefault===true,playerId:id}];
       });
       const signals=Array.isArray(p.adSignals)?[...new Set(p.adSignals.filter(value=>allowedAdSignals.has(value)))]:Array.from({length:Math.min(3,Number(p.adSignals)||0)},(_,index)=>`legacy-${index}`);
       const duration=Number(p.duration);
-      return {id,title:String(p.title || sender.tab.title || t("videoTitleFallback")).slice(0,180),
+      return {id,element:String(p.element || id).slice(0,100),title:String(p.title || sender.tab.title || t("videoTitleFallback")).slice(0,180),
         urls:(p.urls || []).filter(u => typeof u === "string" && u.length <= 16384 && (u.startsWith("blob:") || !!safeUrl(u))).slice(0,20), poster:safeUrl(p.poster)?.href || null,
         explicitTitle:p.explicitTitle === true, titleSource:p.titleSource==="element"?"element":"page", visible:p.visible!==false, concealed:p.concealed===true, played:p.played===true,
         active:p.active === true, adSignals:signals.slice(0,6),tracks,duration:Number.isFinite(duration)&&duration>=0&&duration<=604800?duration:null,
         loop:p.loop === true, muted:p.muted === true, userActivated:p.userActivated === true};
     });
     while (players.length && JSON.stringify(players).length > 32768) players.pop();
-    const navigated = previous && (previous.documentId !== documentId || previous.url !== frameUrl);
-    const replaced = previous && previous.players.some(old=>old.urls.length && !players.some(p=>p.id===old.id && (!p.urls.length || p.urls.some(u=>old.urls.includes(u)))));
-    if (navigated || replaced) {
+    const otherDocument = previous && (previous.documentId !== documentId || (!documentId && previous.url !== frameUrl));
+    // The same document at another address goes on with the film it plays unless a player changed as well.
+    const moved = previous && !otherDocument && previous.url !== frameUrl;
+    const movedAt = otherDocument ? undefined : previous?.movedAt;
+    const sameSource = (old, p) => p.id===old.id && (!p.urls.length || p.urls.some(u=>old.urls.includes(u)));
+    // Whether the source ever held data: a player that is torn down reports it once more, without any.
+    for (const p of players) p.loaded = p.played || !!previous?.players.some(old => old.loaded && sameSource(old, p));
+    // In an unchanged document at an unchanged address, a player that recreates its MediaSource before it held any data
+    // is still starting its film, so the manifests stay. Any later change of the source can be another film.
+    const startsOver = (old, p) => !otherDocument && !moved && movedAt === undefined && !old.loaded
+      && p.element === old.element && p.title === old.title
+      && old.urls.every(u => u.startsWith("blob:"))
+      && p.urls.length > 0 && p.urls.every(u => u.startsWith("blob:"));
+    const replaced = previous && previous.players.some(old=>old.urls.length && !players.some(p=>sameSource(old, p) || startsOver(old, p)));
+    // What was observed before this belongs to the film that is gone: the new one began when the page changed
+    // its address, or else after the last report that still showed the old one.
+    const since = otherDocument || replaced ? movedAt ?? previous.updatedAt : previous?.since || 0;
+    // What a player that started over kept is only a fallback for what was seen from this time on.
+    const startedOver = otherDocument || replaced ? undefined
+      : previous?.players.some(old=>old.urls.length && !players.some(p=>sameSource(old, p))) ? previous.updatedAt : previous?.startedOver;
+    if (otherDocument || replaced) {
       const values = mediaByTab.get(tabId);
-      if (values) for (const [key,item] of values) if (item.frameId === frameId && (navigated
-        ? item.source!=="network" || (item.documentId ? item.documentId!==documentId : item.lastSeen<previous.updatedAt)
-        : item.lastSeen<previous.updatedAt || item.source!=="network")) {
+      if (values) for (const [key,item] of values) if (item.frameId === frameId && (otherDocument
+        ? item.source!=="network" || (item.documentId ? item.documentId!==documentId : item.lastSeen<since)
+        : item.lastSeen<since || (item.source!=="network" && movedAt===undefined))) {
         values.delete(key); manifestLinks.delete(manifestKey(tabId,item)); manifestTasks.delete(manifestKey(tabId,item));
       }
     }
     const response=frameResponses.get(key);
-    const responseStatus=response && (!response.documentId || response.documentId===documentId) && response.url===frameUrl ? response.status : (!navigated?previous?.responseStatus:undefined);
+    const responseStatus=response && (!response.documentId || response.documentId===documentId) && response.url===frameUrl ? response.status : (otherDocument || moved ? undefined : previous?.responseStatus);
     // Player signals are page markup facts, not user data: they only say that this
     // document renders a player without a media element of its own. Every address is
     // re-validated here and the list stays bounded, exactly like the sources above.
@@ -1768,14 +2121,14 @@ async function handleContentMessage(message, sender) {
     const playerSignals = declared
       ? (embeds.length || declared.containers === true || declared.playerScripts === true
         ? {embeds,containers:declared.containers===true,playerScripts:declared.playerScripts===true} : null)
-      : (navigated ? null : previous?.playerSignals ?? null);
+      : (otherDocument || moved ? null : previous?.playerSignals ?? null);
     const pending = pendingCapabilities.get(key);
     const siteNames=(Array.isArray(message.siteNames)?message.siteNames:[]).filter(name=>typeof name==="string").slice(0,4).map(name=>name.slice(0,120));
-    frames.set(key, {tabId, frameId, documentId, url:frameUrl, players,responseStatus,playerSignals,
+    frames.set(key, {tabId, frameId, documentId, url:frameUrl, opaque:sender.origin==="null", players,responseStatus,playerSignals,
       pageTitle:String(message.pageTitle||"").slice(0,180), tabTitle:String(sender.tab.title||"").slice(0,180), tabHost:urlHost(sender.tab.url)||"", siteNames,
-      observationCapabilities:(!navigated ? previous?.observationCapabilities : null)
+      observationCapabilities:(!otherDocument ? previous?.observationCapabilities : null)
         || (pending?.documentId === documentId ? pending.capabilities : null),
-      since:(navigated || replaced)?previous.updatedAt:(previous?.since || 0), updatedAt:Date.now()});
+      since, startedOver, updatedAt:Date.now()});
     pendingCapabilities.delete(key);
     evictOldestFrames();
   }
@@ -1790,17 +2143,10 @@ async function handleContentMessage(message, sender) {
     if (frame && frame.documentId === documentId) {
       frame.observationCapabilities=frameCapabilities;
     } else if (!frame) {
-      // The record was evicted before this one-shot report could land; hold the
-      // capabilities until the frame's next heartbeat recreates its record.
-      pendingCapabilities.set(capabilitiesKey, { documentId, capabilities: frameCapabilities });
-      while (pendingCapabilities.size > 200) pendingCapabilities.delete(pendingCapabilities.keys().next().value);
+      holdCapabilities(capabilitiesKey, documentId, frameCapabilities);
     }
   }
-  if (message.event === "play") playTimes.set(tabId, Date.now());
-  if (message.event === "drm") {
-    const current = tabStatus.get(tabId) || {};
-    tabStatus.set(tabId, { ...current, drmCue: t("drmCueEme") });
-  }
+  if (message.event === "drm") drmCues.set(tabId, "eme");
   saveSession();
   if (Array.isArray(message.sources)) {
     for (const source of message.sources.slice(0, 100)) {
@@ -1808,7 +2154,7 @@ async function handleContentMessage(message, sender) {
       // Content-script messages originate in a page process.  Keep their storage
       // footprint subject to the same URL bound used for network observations.
       if (!sourceUrl || sourceUrl.length > 16384) continue;
-      const pageUrl = safeUrl(source.pageUrl)?.href || null;
+      const pageUrl = await documentAddress(tabId, sender, source.pageUrl) || null;
       const frame=frames.get(`${tabId}\n${sender.frameId||0}`);
       const claimedPlayer=frame?.players.find(player=>player.id===String(source.playerId||""));
       const matchingPlayers=frame?.players.filter(player=>player.urls.includes(sourceUrl))||[];
@@ -1885,7 +2231,6 @@ async function handleContentMessage(message, sender) {
     // The requested kind travels with the handoff: without it the picker would open a
     // video request for the audio affordance of the same player.
     const response = await openMediaPicker(tabId, item, frameId, mediaKind);
-    tabStatus.set(tabId, { message: null, error: false });
     return { ok: true, request_id: response?.result?.request_id || null };
   }
   if (message.event === "download-page") {
@@ -1908,11 +2253,10 @@ async function handleContentMessage(message, sender) {
     // for - no genuine player evidence, preview-only, a blocked response - has no such
     // record, and its refusal states what discovery knows instead of handing the page
     // address over as if it were the film.
-    const page=videoRecords(tabId).find(item=>item.playerId===null && item.kind==="page" && item.frameId===frameId && item.url===frame.url);
+    const page=videoRecords(tabId).find(item=>isPageLevel(item) && item.frameId===frameId && item.url===frame.url);
     if (!page) throw new Error(t("pageNoVerifiedSource"));
     if (page.downloadable !== true) throw new Error(page.note || t("pageNotDownloadable"));
     const response = await openMediaPicker(tabId, page, frameId, mediaKind);
-    tabStatus.set(tabId, { message: null, error: false });
     return { ok: true, request_id: response?.result?.request_id || null };
   }
   if(message.event==="manifest" && message.manifest && safeUrl(message.manifest.url)) {
@@ -1928,18 +2272,18 @@ async function handleContentMessage(message, sender) {
       saveSession();
     }
   }
-  // A frame that reported players or observation capabilities but produced no
-  // usable candidate is recorded once per document for the failure report.
-  if (Array.isArray(message.players)) {
+  // A frame that reported players or signs of one but produced no usable
+  // candidate is recorded once per document for the failure report,
+  // without its address: the user has handed nothing over.
+  if (Array.isArray(message.players) && sender.tab.incognito !== true) {
     const frameId = sender.frameId || 0;
     const frame = frames.get(`${tabId}\n${frameId}`);
     const key = `${tabId}\n${frameId}\n${frame?.documentId || ""}`;
-    if (frame && !observationLimits.has(key) && (frame.players.length || frame.observationCapabilities)
+    if (frame && !observationLimits.has(key) && (frame.players.length || frame.playerSignals)
       && !videoRecords(tabId).some(video => video.frameId === frameId && video.downloadable === true)) {
       observationLimits.add(key);
       while (observationLimits.size > 200) observationLimits.delete(observationLimits.values().next().value);
-      logEvent("ext.observe.limit", { level: "warn", outcome: "failed", code: "SSD-EXT-010",
-        host: urlHost(frame.url), detail: observationFacts(frame) });
+      logEvent("ext.observe.limit", { level: "warn", outcome: "failed", code: "SSD-EXT-010", detail: observationFacts(frame) });
     }
   }
   if (Array.isArray(message.players) || Array.isArray(message.sources)) scheduleMenuRefresh();
@@ -1950,13 +2294,25 @@ function isPopupSender(sender) {
   // A content script shares the extension id, so the popup is told apart by its own page address.
   return sender?.id === api.runtime.id && sender?.url === api.runtime.getURL("popup.html");
 }
-async function hiddenHosts() {
-  try { const saved = await invoke(api.storage.local, "get", { hiddenHosts: [] }); return Array.isArray(saved.hiddenHosts) ? saved.hiddenHosts : []; } catch (_) { return []; }
+// The sites that show no button. Those a private tab hides are kept in the session store: they are
+// hidden in private tabs only, until the browser closes, and never reach the disk. The pages read
+// the local list themselves; the session store is closed to them, so the worker tells them.
+async function hiddenHosts(area) {
+  try { const saved = await invoke(api.storage[area], "get", { hiddenHosts: [] }); return Array.isArray(saved.hiddenHosts) ? saved.hiddenHosts : []; } catch (_) { return []; }
 }
-async function popupTab() {
-  const tabs = await invoke(api.tabs, "query", { active: true, currentWindow: true });
-  const tab = tabs?.[0];
-  return Number.isInteger(tab?.id) ? tab : null;
+async function siteHidden(tab) {
+  const host = urlHost(tab?.url);
+  return !!host && ((await hiddenHosts("local")).includes(host) || (tab.incognito === true && (await hiddenHosts("session")).includes(host)));
+}
+async function hideSite(tab, hide) {
+  const host = urlHost(tab?.url), own = tab?.incognito === true ? "session" : "local";
+  if (!host) return;
+  for (const area of hide || own === "local" ? [own] : ["session", "local"]) {
+    const hosts = await hiddenHosts(area);
+    if (hosts.includes(host) === hide) continue;
+    await invoke(api.storage[area], "set", { hiddenHosts: hide ? [...hosts, host].slice(-500) : hosts.filter(entry => entry !== host) });
+  }
+  if (own === "session") await broadcastCapabilities();
 }
 async function popupState() {
   pendingCompletions = 0;
@@ -1964,15 +2320,16 @@ async function popupState() {
   saveCompletion();
   applyActionState();
   await refreshCapabilities().catch(() => {});
-  const tab = await popupTab();
-  const host = safeUrl(tab?.url || "")?.hostname || "";
-  const hidden = await hiddenHosts();
+  const tab = await activeTab();
+  if (tab) await recoverFrames(tab.id);
+  const host = urlHost(tab?.url) || "";
   const selectable = tab ? selectableRecords(tab.id).slice(0, MAX_MEDIA_PER_TAB) : [];
-  const media = selectable.map((item, index) => {
-    const source = publicSource(tab.id, item);
-    return { index, label: menuCandidateLabel(source), kind: source.kind === "audio" ? "audio" : "video" };
-  });
-  return { detectionEnabled, host, siteHidden: !!host && hidden.includes(host), media,
+  const media = selectable.map(item => ({ id: sourceId(item), label: menuCandidateLabel(item), kind: item.kind === "audio" ? "audio" : "video" }));
+  const drmCue = tab ? drmCues.get(tab.id) : null;
+  const drmNotice = drmCue === "license" ? t("drmCueLicense") : drmCue === "eme" ? t("drmCueEme") : null;
+  return { detectionEnabled, host, siteHidden: await siteHidden(tab), media,
+    pageLinks: detectionEnabled && !!pageAddress(tab?.url) && pageLinksOffered(),
+    notice: sessionError || drmNotice,
     capabilityError: capabilityState.status === "ready" ? null : String(capabilityState.error || ""),
     appMissing: capabilityState.status !== "ready" && capabilityState.appMissing === true };
 }
@@ -1983,24 +2340,17 @@ async function handlePopupMessage(message) {
   switch (message.command) {
     case "state": return popupState();
     case "set-detection": await setDetectionEnabled(message.value === true); return popupState();
-    case "hide-site": {
-      const tab = await popupTab();
-      const host = safeUrl(tab?.url || "")?.hostname || "";
-      if (host) {
-        const hosts = new Set(await hiddenHosts());
-        if (message.value === true) hosts.add(host); else hosts.delete(host);
-        await invoke(api.storage.local, "set", { hiddenHosts: [...hosts].slice(-500) });
-      }
-      return popupState();
-    }
+    case "hide-site": await hideSite(await activeTab(), message.value === true); return popupState();
     case "open-media": {
-      const tab = await popupTab();
+      const tab = await activeTab();
       if (!tab) throw new Error(t("popupNoActiveTab"));
-      const item = selectableRecords(tab.id).slice(0, MAX_MEDIA_PER_TAB)[Number(message.index)];
-      if (!item) throw new Error(t("popupListRefreshed"));
-      const chosen = publicSource(tab.id, item);
-      const kind = chosen.kind === "audio" ? "audio" : "video";
-      await runGuarded(tab.id, kind, () => openMediaPicker(tab.id, { ...chosen, confirmed: true }, chosen.frameId, kind), urlHost(chosen.url));
+      await openListed(tab.id, message.id, () => t("popupListRefreshed"));
+      return { ok: true };
+    }
+    case "page-links": {
+      const tab = await activeTab();
+      if (!tab) throw new Error(t("popupNoActiveTab"));
+      await runGuarded(tab.id, "file", () => openPageLinks(tab.id, 0, pageAddress(tab.url)), urlHost(tab.url));
       return { ok: true };
     }
     case "open-app": {
@@ -2033,28 +2383,69 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
 // answers `add_status` (capability add_status) keeps Chrome's paused copy until the job has
 // received file bytes: only then is the copy erased, and a job that failed before that hands
 // the download back to Chrome (`checkTakeovers`, one question for all waiting copies). An older
-// desktop erases the copy as soon as it accepted the job. Incognito, blob/data and
-// extension-made downloads always stay in the browser. Cookies leave the browser on this path
+// desktop erases the copy as soon as it accepted the job. Firefox pauses a download by cancelling
+// its request: a file that is sent only once, or not in ranges, would be lost, so its copy goes on
+// until it is erased. Incognito, blob/data and extension-made downloads, a file whose type is not
+// known or not listed, one of a listed site and one a form asked for always stay in the browser. Cookies leave the browser on this path
 // only for a site whose session consent the user recorded (`takeoverCookies`); without consent
 // none does.
 const TAKEOVER_EXTENSIONS = new Set(["7z","aac","apk","avi","bin","bz2","cab","deb","dmg","doc","docx","epub","exe","flac","gz","img","iso","jar","m4a","mkv","mov","mp3","mp4","msi","msix","ogg","pdf","pkg","ppt","pptx","rar","rpm","tar","tgz","torrent","wav","webm","xls","xlsx","xz","zip","zst"]);
-function takeoverExtension(item) {
-  const name = String(item?.filename || "").split(/[\\/]/).pop() || pathFilename(item?.finalUrl || item?.url || "") || "";
-  const match = /\.([a-z0-9]{1,8})$/i.exec(name);
-  return match ? match[1].toLowerCase() : "";
+// The file types a media type stands for, for a download whose addresses name none. One that no
+// single file type stands for counts while every type of its kind is listed.
+const TAKEOVER_TYPES = [
+  [/^audio\/(?:mpeg|mp3)$/, "mp3"], [/^audio\/(?:mp4|(?:x-)?m4a)$/, "m4a"], [/^audio\/(?:x-)?(?:aac|aacp)$/, "aac"], [/^audio\/(?:x-)?flac$/, "flac"],
+  [/^(?:audio|video)\/(?:ogg|opus|vorbis)$/, "ogg"], [/^audio\/(?:(?:x-)?wav|wave|vnd\.wave)$/, "wav"], [/^(?:audio|video)\/webm$/, "webm"],
+  [/^audio\/(?!(?:x-)?mpegurl$).+/, "aac flac m4a mp3 ogg wav"],
+  [/^video\/mp4$/, "mp4"], [/^video\/(?:x-)?matroska$/, "mkv"], [/^video\/quicktime$/, "mov"], [/^video\/(?:x-msvideo|avi)$/, "avi"],
+  [/^video\/.+/, "avi mkv mov mp4 webm"],
+  [/^application\/epub\+zip$/, "epub"], [/^application\/(?:x-)?gzip$/, "gz"], [/^application\/java-archive$/, "jar"], [/^application\/msword$/, "doc"],
+  [/^application\/pdf$/, "pdf"], [/^application\/(?:zip|x-zip-compressed)$/, "zip"], [/^application\/zstd$/, "zst"],
+  [/^application\/vnd\.android\.package-archive$/, "apk"], [/^application\/vnd\.debian\.binary-package$/, "deb"],
+  [/^application\/(?:vnd\.microsoft\.portable-executable|x-msdownload)$/, "exe"], [/^application\/vnd\.ms-cab-compressed$/, "cab"],
+  [/^application\/vnd\.ms-excel$/, "xls"], [/^application\/vnd\.ms-powerpoint$/, "ppt"],
+  [/^application\/vnd\.openxmlformats-officedocument\.wordprocessingml\..+/, "docx"],
+  [/^application\/vnd\.openxmlformats-officedocument\.spreadsheetml\..+/, "xlsx"],
+  [/^application\/vnd\.openxmlformats-officedocument\.presentationml\..+/, "pptx"],
+  [/^application\/vnd\.openxmlformats-officedocument\..+/, "docx pptx xlsx"],
+  [/^application\/(?:vnd\.rar|x-rar-compressed)$/, "rar"], [/^application\/x-7z-compressed$/, "7z"], [/^application\/x-apple-diskimage$/, "dmg"],
+  [/^application\/x-bittorrent$/, "torrent"], [/^application\/x-bzip2$/, "bz2"], [/^application\/x-iso9660-image$/, "iso"], [/^application\/x-msi$/, "msi"],
+  [/^application\/x-rpm$/, "rpm"], [/^application\/x-tar$/, "tar"], [/^application\/x-xz$/, "xz"]
+];
+function fileExtension(name) { return /\.([a-z0-9]{1,8})$/i.exec(name)?.[1].toLowerCase() || ""; }
+// The name the browser has given the file decides. Chrome has none yet when it announces the
+// download: the address the file comes from stands in for it, then the one before its redirects
+// unless the answer is a web page, then the media type. An address that ends in no common file
+// type (a script's) says nothing.
+function takeoverFile(item) {
+  const listed = takeoverRules.extensions ? new Set(takeoverRules.extensions) : TAKEOVER_EXTENSIONS;
+  const named = fileExtension(String(item.filename || "").split(/[\\/]/).pop());
+  if (named) return listed.has(named);
+  const type = String(item.mime || "").split(";", 1)[0].trim().toLowerCase();
+  for (const url of type === "text/html" ? [item.finalUrl || item.url] : [item.finalUrl, item.url]) {
+    const ending = fileExtension(pathFilename(url || ""));
+    if (listed.has(ending)) return true;
+    if (TAKEOVER_EXTENSIONS.has(ending)) return false;
+  }
+  return TAKEOVER_TYPES.find(([pattern]) => pattern.test(type))?.[1].split(" ").every(extension => listed.has(extension)) === true;
+}
+// The user names a site by its page or by the server of its files, so the page that started the
+// download counts as well as the addresses it went through.
+function takeoverExcluded(item) {
+  const hosts = [item.referrer, item.url, item.finalUrl].map(url => (urlHost(url) || "").replace(/^\[|\]$|\.$/g, "")).filter(Boolean);
+  return takeoverRules.hosts.some(site => hosts.some(host => sameOrParentHost(host, site)));
 }
 function takeoverCandidate(item) {
-  if (!item || item.incognito || item.byExtensionId || item.state !== "in_progress") return false;
-  const address = safeUrl(item.finalUrl || item.url);
-  if (!address || !/^https?:$/.test(address.protocol)) return false;
-  return TAKEOVER_EXTENSIONS.has(takeoverExtension(item));
+  if (!item || item.incognito || item.byExtensionId || item.state !== "in_progress" || !safeUrl(item.finalUrl || item.url)) return false;
+  // The app can only ask for an address, which gives another answer than the form that was sent to it.
+  return !postedAddresses.has(item.url) && !postedAddresses.has(item.finalUrl) && takeoverFile(item) && !takeoverExcluded(item);
 }
 // A takeover candidate is never incognito and a DownloadItem names no tab, so its cookie store
-// cannot be read from a tab as `currentCookieStore` does. It is the one store that holds the
-// browser's regular (non-incognito) tabs: tabs.query takes no `incognito` filter, so every tab is
-// listed and the tab's own flag decides, and a store counts only when the store list names one of
-// those tabs in it. Anything but exactly one such store (no regular tab open, several regular
-// stores as with containers, no store list) is unverifiable and throws.
+// cannot be read from a tab as `currentCookieStore` does. Firefox names the store of a download
+// (`cookieStoreId`); in Chrome it is the one store that holds the browser's regular (non-incognito)
+// tabs: tabs.query takes no `incognito` filter, so every tab is listed and the tab's own flag
+// decides, and a store counts only when the store list names one of those tabs in it. Anything but
+// exactly one such store (no regular tab open, several regular stores, no store list) is
+// unverifiable and throws.
 function consentError(message) {
   const error = new Error(message);
   error.code = "SSD-EXT-001";
@@ -2068,6 +2459,25 @@ async function regularCookieStore() {
   if (stores.length !== 1) throw consentError(t("takeoverStoreUnverifiable"));
   return stores[0].id;
 }
+// Whether the page that started a download is on the site of its address.
+async function sameSiteDownload(target, page, jar, storeId) {
+  if (isFirefoxRuntime) return firefoxSameSite(target, page, storeId);
+  // Two hosts share a site when one is below the other or when a cookie of the download's host
+  // covers the page's too: no cookie covers a public suffix.
+  const from = new URL(page);
+  if (inSite(target, page) || inSite(page, target) || (from.protocol === new URL(target).protocol
+    && jar.some(cookie => cookie?.hostOnly === false && cookieMatchesTarget(cookie, target) && sameOrParentHost(from.hostname, String(cookie.domain).replace(/^\./, "").toLowerCase())))) return true;
+  // Chrome names a site only for a tab: any that is on a site of both hosts proves it. The tab has to be
+  // on a host below the site's own, because a hosting domain (a public suffix) is the site of its own
+  // page and of none below it.
+  if (typeof api.cookies.getPartitionKey !== "function") return false;
+  for (const tab of await invoke(api.tabs, "query", {})) {
+    const answer = await invoke(api.cookies, "getPartitionKey", { tabId: tab.id, frameId: 0 }).catch(() => null);
+    const site = partitionSite(answer?.partitionKey);
+    if (inSite(tab.url, site) && new URL(tab.url).hostname !== new URL(site).hostname && inSite(page, site) && inSite(target, site)) return true;
+  }
+  return false;
+}
 // The cookies a takeover hands over, or null when the download's page has no recorded consent.
 // The page is the download's referrer and only its site counts: a download without a referrer
 // carries no cookies, because the page that starts a download controls whether it has one and a
@@ -2078,21 +2488,25 @@ async function regularCookieStore() {
 // exporting nothing. A top-level download has no embedding context, so only unpartitioned cookies
 // are read. The app attaches cookies only to requests on the origin of the address it is given,
 // so the first address of a redirect chain, which is all Chrome reports besides the final one, is
-// a cookie target only when it shares that origin.
+// a cookie target only when it shares that origin. The browser keeps SameSite=Strict cookies from
+// a download that another site's page started, so they are left out there (`sameSiteDownload`).
 async function takeoverCookies(item, address) {
   const site = siteOf(item.referrer);
   const scopes = site ? await recordedConsent(site) : null;
   if (!scopes) return null;
-  const storeId = await regularCookieStore();
+  const storeId = item.cookieStoreId || await regularCookieStore();
   if (!hasSessionConsent(scopes, site, storeId)) throw consentError(t("takeoverSessionWrongStore"));
   const first = safeUrl(item.url);
   const chain = first && first.origin === new URL(address).origin ? [{ url: first.href }] : [];
   const cookies = new Map();
   for (const target of cookieTargets({ url: address, requestChain: chain })) {
-    for (const cookie of await invoke(api.cookies, "getAll", { url: target, storeId })) {
+    const jar = await invoke(api.cookies, "getAll", { url: target, storeId });
+    let own;
+    for (const cookie of jar) {
       if (cookie?.storeId !== storeId || cookie.partitionKey || !cookieMatchesTarget(cookie, target)) continue;
+      if (cookie.sameSite === "strict" && !(own ??= await sameSiteDownload(target, site, jar, storeId))) continue;
       const value = scopedCookie(cookie, storeId, null);
-      cookies.set(JSON.stringify([value.name, value.domain, value.path]), value);
+      cookies.set(cookieKey(value), value);
       if (cookies.size > 500) throw consentError(t("cookieLimit"));
     }
   }
@@ -2103,9 +2517,15 @@ async function takeOverDownload(item) {
   await sessionReady;
   if (!detectionEnabled || !takeoverCandidate(item)) return;
   const state = await refreshCapabilities();
-  if (state.status !== "ready" || state.browserTakeover !== true || !modeAllows("file")) return;
-  const address = safeUrl(item.finalUrl || item.url).href;
-  try { await invoke(api.downloads, "pause", item.id); } catch (_) { return; }
+  // The answer may have brought other lists than the kept ones.
+  if (state.status !== "ready" || state.browserTakeover !== true || !modeAllows("file") || !takeoverCandidate(item)) return;
+  const address = safeUrl(item.finalUrl || item.url).href, original = safeUrl(item.url)?.href;
+  const host = urlHost(address);
+  const refused = (code, detail) => { logEvent("ext.takeover.refused", { level: "warn", outcome: "failed", code, host, detail }); };
+  const failed = error => refused(error?.code, String(error?.message || error).slice(0, 300));
+  // Whatever keeps the download in the browser is known before the download is touched.
+  let cookies;
+  try { cookies = await takeoverCookies(item, address); } catch (error) { failed(error); return; }
   const referer = safeUrl(item.referrer || "")?.href || null;
   // No request header travels besides the referrer: a DownloadItem names neither its request nor
   // its tab, and a navigation download is outside the capture filter, so no observed header can
@@ -2113,35 +2533,52 @@ async function takeOverDownload(item) {
   const request = { url: address, kind: "file", headers: {}, referer, page_url: referer, playlist: false,
     container: null, filename: fileName(String(item.filename || "").split(/[\\/]/).pop()),
     request_id: crypto.randomUUID() };
-  let accepted = false;
+  // A signed final address stops working after a while; the one the site linked gives a new one.
+  if (original && original !== address) request.original_url = original;
+  if (cookies?.length) request.session_cookies = cookies;
+  const offer = { downloadId: item.id, startTime: item.startTime, requestId: request.request_id, host };
+  try { await changeCopies("takeoverOffers", list => [...list, offer].slice(-TAKEOVER_LIMIT)); } catch (_) { return; }
+  if (!await claimBrowserCopy(item.id)) { await dropOffer(offer); return; }
+  let accepted = false, asked = false;
   try {
-    const cookies = await takeoverCookies(item, address);
-    if (cookies?.length) request.session_cookies = cookies;
     const response = await sendNative({ type: "add", request });
-    accepted = response?.ok === true;
-    logEvent(accepted ? "ext.takeover.ok" : "ext.takeover.refused", { level: accepted ? "info" : "warn",
-      outcome: accepted ? "ok" : "failed", host: urlHost(address), code: accepted ? undefined : (replyCode(response) || undefined) });
-  } catch (error) {
-    logEvent("ext.takeover.refused", { level: "warn", outcome: "failed", code: error?.code, host: urlHost(address), detail: String(error?.message || error).slice(0, 300) });
-  }
+    accepted = response.ok;
+    // A desktop that asks the user first names the request alone, and no job.
+    asked = typeof response.result?.request_id === "string" && !response.result.job_ids?.length;
+    if (!accepted) refused(replyCode(response) || undefined);
+  } catch (error) { failed(error); }
   if (accepted) {
+    logEvent("ext.takeover.ok", { level: "info", outcome: "ok", host });
     noteHandoff();
-    if (state.addStatus === true) await holdBrowserCopy(item.id, request.request_id, urlHost(address));
+    if (state.addStatus === true) await holdBrowserCopy(item, request.request_id, host, asked);
     else await discardBrowserCopy(item.id);
-  } else {
+  } else if (!isFirefoxRuntime) {
     try { await invoke(api.downloads, "resume", item.id); } catch (_) {}
   }
+  await dropOffer(offer);
+}
+// Only a download that still runs is handed over: one that has finished, or that the user
+// cancelled or paused meanwhile, is the browser's.
+async function claimBrowserCopy(downloadId) {
+  try {
+    const [item] = await invoke(api.downloads, "search", { id: downloadId });
+    if (item?.state !== "in_progress" || item.paused === true) return false;
+    if (!isFirefoxRuntime) await invoke(api.downloads, "pause", downloadId);
+    return true;
+  } catch (_) { return false; }
 }
 async function discardBrowserCopy(downloadId) {
   try { await invoke(api.downloads, "cancel", downloadId); await invoke(api.downloads, "erase", { id: downloadId }); } catch (_) {}
 }
 
-// The paused browser copies that wait for the desktop's job to receive the file, as
-// { downloadId, requestId, host } in storage.local, oldest first and at most TAKEOVER_LIMIT, the
-// most request ids one `add_status` question may carry: a worker restart finds them again, and
-// the one that falls off the end stays paused in the browser. A copy waits as long as its job
-// does (queued, scheduled, held, paused). A browser that quits normally cancels its paused
-// downloads, so only a crash leaves a copy to find again after a browser restart.
+// The browser copies that wait for the desktop's job to receive the file, as
+// { downloadId, startTime, requestId, host } in storage.local, with `asked` when the desktop asks the
+// user about the download first: true until the user has answered, then false; oldest first and at most
+// TAKEOVER_LIMIT, the most request ids one `add_status` question may carry: a worker restart finds
+// them again, and the one that falls off the end stays in the browser as it is. A copy waits as
+// long as its job does (queued, scheduled, held, paused). Chrome cancels its paused downloads when
+// it quits normally, so only a crash leaves a copy to find again after a browser restart. Firefox
+// numbers its downloads anew in every session: the start time tells the copy from another download.
 const TAKEOVER_LIMIT = 100;
 const TAKEOVER_ALARM = "ssdownload-takeover-poll";
 const TAKEOVER_POLL_FIRST = 2000;
@@ -2153,52 +2590,86 @@ let takeoverRunning = null;
 function validTakeover(entry) {
   return Number.isInteger(entry?.downloadId) && typeof entry.requestId === "string" && entry.requestId.length > 0 && entry.requestId.length <= 128;
 }
-// Reads, changes and writes the list in turn: two takeovers or a poll never overwrite each other.
-// `change` returns the list unchanged to leave the stored one alone.
-function updateTakeovers(change) {
+// Reads, changes and writes a stored list of copies in turn: two takeovers or a poll never overwrite
+// each other. `change` returns the list unchanged to leave the stored one alone.
+function changeCopies(key, change) {
   const run = takeoverQueue.then(async () => {
-    const saved = await invoke(api.storage.local, "get", { takeovers: [] });
-    const list = (Array.isArray(saved.takeovers) ? saved.takeovers : []).filter(validTakeover);
+    const saved = await invoke(api.storage.local, "get", { [key]: [] });
+    const list = (Array.isArray(saved[key]) ? saved[key] : []).filter(validTakeover);
     const next = change(list);
-    if (next !== list) await invoke(api.storage.local, "set", { takeovers: next });
+    if (next !== list) await invoke(api.storage.local, "set", { [key]: next });
     return next;
   });
   takeoverQueue = run.catch(() => {});
   return run;
 }
+function updateTakeovers(change) { return changeCopies("takeovers", change); }
 function releaseTakeover(downloadId) {
   return updateTakeovers(list => list.some(entry => entry.downloadId === downloadId) ? list.filter(entry => entry.downloadId !== downloadId) : list);
 }
-// Keeps the paused browser copy of a download the desktop accepted until its job has the file.
-async function holdBrowserCopy(downloadId, requestId, host) {
+// Keeps the browser copy of a download the desktop accepted until its job has the file.
+async function holdBrowserCopy({ id: downloadId, startTime }, requestId, host, asked = false) {
   try {
-    await updateTakeovers(list => [...list.filter(entry => entry.downloadId !== downloadId), { downloadId, requestId, host }].slice(-TAKEOVER_LIMIT));
+    await rememberTakeover({ downloadId, startTime, requestId, host, ...(asked ? { asked } : {}) });
   } catch (_) {
-    // Nothing would remember the paused copy, so it follows the older desktops' way.
-    await discardBrowserCopy(downloadId);
+    // Nothing would remember a paused copy, and the job has not received the file yet.
+    if (!isFirefoxRuntime) await invoke(api.downloads, "resume", downloadId).catch(() => {});
     return;
   }
   wakeTakeovers();
 }
-// Whether the browser's copy is still the paused one this extension left: a copy that is gone,
-// finished, cancelled or resumed by the user is theirs now. A paused copy whose connection the
-// server closed meanwhile is interrupted but resumable, and still ours.
-async function browserCopyHeld(downloadId) {
+function rememberTakeover(copy) {
+  return updateTakeovers(list => [...list.filter(entry => entry.downloadId !== copy.downloadId), copy].slice(-TAKEOVER_LIMIT));
+}
+function dropOffer({ requestId }) {
+  return changeCopies("takeoverOffers", list => list.filter(entry => entry.requestId !== requestId)).catch(() => {});
+}
+// The copies whose worker stopped before the desktop answered (`takeoverOffers`, the entries of
+// `takeovers`). One whose job the desktop knows waits for it like the others; any other goes on in
+// the browser, also when the desktop cannot be asked: a file that arrives twice is better than none.
+async function settleOffers() {
+  const offers = await changeCopies("takeoverOffers", list => list);
+  if (!offers.length) return;
+  let answers = [];
+  try {
+    const response = await sendNative({ type: "add_status", request_ids: offers.map(offer => offer.requestId) });
+    if (response.ok === true && Array.isArray(response.result?.add_status)) answers = response.result.add_status;
+  } catch (_) {}
+  for (const offer of offers) {
+    const answer = answers.find(status => status?.request_id === offer.requestId);
+    try {
+      if (answer?.found === true) await rememberTakeover(typeof answer.state === "string" ? offer : { ...offer, asked: true });
+      else if (!isFirefoxRuntime && await browserCopyHeld(offer)) await invoke(api.downloads, "resume", offer.downloadId);
+    } catch (_) {}
+    await dropOffer(offer);
+  }
+}
+// Whether the browser's copy is still as this extension left it, paused in Chrome and running in
+// Firefox: a copy that is gone, finished, cancelled, or resumed or paused by the user is theirs
+// now. A paused copy whose connection the server closed meanwhile is interrupted but resumable,
+// and still ours. An entry without a start time comes from version 1.12.1 or earlier, which paused
+// the copy in Firefox as well. Chrome gives a number once; in Firefox it may name another download
+// by now, so the server has to agree.
+async function browserCopyHeld({ downloadId, startTime, host }) {
   try {
     const [item] = await invoke(api.downloads, "search", { id: downloadId });
-    return !!item && ((item.state === "in_progress" && item.paused === true) || (item.state === "interrupted" && item.canResume === true));
+    if (!item || (startTime ? item.startTime !== startTime : isFirefoxRuntime && urlHost(item.url) !== host)) return false;
+    if (isFirefoxRuntime && startTime) return item.state === "in_progress";
+    return ((item.state === "in_progress" && item.paused === true) || (item.state === "interrupted" && item.canResume === true));
   } catch (_) { return true; }
 }
 // What the desktop's answer for one copy means for the browser's copy: "wait" for an answer
-// that is missing or unreadable and for a job that has not received a byte yet; "forget" for a
-// job the user removed, which they may have cancelled on purpose; "erase" once the job has the
-// file; "resume" for a job that ended, or waits for a new address, without a byte.
-function takeoverVerdict(status) {
+// that is missing or unreadable, while the user is asked and for a job that has not received a
+// byte yet; "forget" for a job the user removed, which they may have cancelled on purpose; "erase"
+// once the job receives the file or has it; "resume" for a job that failed or waits for a new
+// address, whatever it had received, and for a download the user was `asked` about that the desktop
+// no longer knows: it forgets an open question, and the choice of a download in its list, when it closes.
+function takeoverVerdict(status, asked) {
   if (typeof status?.found !== "boolean") return "wait";
-  if (!status.found || status.state === "cancelled") return "forget";
-  if (status.received === true || status.state === "completed") return "erase";
+  if (!status.found) return asked ? "resume" : "forget";
+  if (status.state === "cancelled") return "forget";
   if (status.state === "failed" || status.state === "awaiting_source") return "resume";
-  return "wait";
+  return status.received === true || status.state === "completed" ? "erase" : "wait";
 }
 async function noticeTakeoverReturned() {
   try {
@@ -2209,37 +2680,48 @@ async function noticeTakeoverReturned() {
 // The browser's copy is erased or resumed before its entry is dropped, so a worker that stops in
 // between finds the entry again and decides the same way.
 async function settleTakeover(entry, status) {
-  const verdict = takeoverVerdict(status);
-  if (verdict === "wait") return;
-  if (verdict === "erase") await discardBrowserCopy(entry.downloadId);
+  const verdict = takeoverVerdict(status, entry.asked !== undefined);
+  if (verdict === "wait") {
+    // A state is a job's: the user has answered, and a closed desktop keeps that job.
+    if (entry.asked && typeof status?.state === "string") {
+      await updateTakeovers(list => list.map(known => known.requestId === entry.requestId ? { ...known, asked: false } : known));
+    }
+    return;
+  }
+  // Without its start time a copy in Firefox is not certain enough to be deleted.
+  const certain = !isFirefoxRuntime || !!entry.startTime;
+  if (verdict === "erase" && certain) await discardBrowserCopy(entry.downloadId);
   if (verdict === "resume") {
     try {
-      await invoke(api.downloads, "resume", entry.downloadId);
-      logEvent("ext.takeover.returned", { level: "warn", outcome: "failed", code: status.error_code, host: entry.host, detail: `state=${status.state}` });
+      if (!isFirefoxRuntime || !certain) await invoke(api.downloads, "resume", entry.downloadId);
+      logEvent("ext.takeover.returned", { level: "warn", outcome: "failed", code: status.error_code, host: entry.host, detail: `state=${status.state ?? "unconfirmed"}` });
       await noticeTakeoverReturned();
     } catch (_) {}
   }
   await releaseTakeover(entry.downloadId);
 }
-// One pass over the waiting copies: a copy that is not the paused one any more is dropped, and
+// One pass over the waiting copies: a copy that is not as it was left any more is dropped, and
 // the desktop is asked about all the others in one question. Resolves to how many still wait and
 // whether the desktop could not be asked.
 async function checkTakeovers() {
   const held = [];
   for (const entry of await updateTakeovers(list => list)) {
     try {
-      if (await browserCopyHeld(entry.downloadId)) held.push(entry);
+      if (await browserCopyHeld(entry)) held.push(entry);
       else await releaseTakeover(entry.downloadId);
     } catch (_) {}
   }
-  let answers = null;
+  let answers = null, closed = false;
   if (held.length) {
     try {
       const response = await sendNative({ type: "add_status", request_ids: held.map(entry => entry.requestId) });
       if (response.ok === true && Array.isArray(response.result?.add_status)) answers = response.result.add_status;
+      closed = response.ok !== true && replyCode(response) === "SSD-BRG-005";
     } catch (_) {}
     for (const entry of held) {
-      try { await settleTakeover(entry, answers?.find(answer => answer?.request_id === entry.requestId)); } catch (_) {}
+      // A closed desktop keeps its jobs, but no window still asks about this download.
+      const status = closed && entry.asked ? { found: false } : answers?.find(answer => answer?.request_id === entry.requestId);
+      try { await settleTakeover(entry, status); } catch (_) {}
     }
   }
   return { waiting: (await updateTakeovers(list => list)).length, unreachable: held.length > 0 && answers === null };
@@ -2284,4 +2766,4 @@ function runTakeoverCheck() {
 if (api.downloads?.onCreated) api.downloads.onCreated.addListener(item => { takeOverDownload(item).catch(() => {}); });
 // A worker that starts with copies still waiting (after an idle suspension or a browser restart)
 // asks about them once; a pass that the alarm started at the same time is the same pass.
-sessionReady.then(() => updateTakeovers(list => list)).then(list => { if (list.length) return runTakeoverCheck(); }).catch(() => {});
+sessionReady.then(settleOffers).then(() => updateTakeovers(list => list)).then(list => { if (list.length) return runTakeoverCheck(); }).catch(() => {});

@@ -33,11 +33,19 @@ use windows_sys::Win32::{
     },
 };
 
+mod completion;
+mod finalize;
+mod folders;
 mod hold;
+mod program;
 mod refresh;
 mod scheduling;
 mod sync;
+use completion::*;
+use finalize::*;
+use folders::*;
 use hold::*;
+use program::{run_for, run_for_finished_files};
 use refresh::*;
 use scheduling::*;
 pub(crate) use sync::verify_file_result;
@@ -58,6 +66,9 @@ struct EngineInner {
     closed: AtomicBool,
 }
 
+/// Commands and worker events that can wait for the actor.
+const CHANNEL_CAPACITY: usize = 512;
+
 // Commands cross a bounded actor channel; the largest payload carries Settings/Job
 // and boxing every variant would churn every match arm for a stack-sized value.
 #[allow(clippy::large_enum_variant)]
@@ -68,9 +79,9 @@ enum Message {
 
 enum Command {
     Add(Box<AddRequest>, Reply<Vec<String>>),
-    Pause(String, Reply<()>),
-    Resume(String, Reply<()>),
-    Remove(String, bool, Reply<()>),
+    Pause(Vec<String>, Reply<()>),
+    Resume(Vec<String>, Reply<()>),
+    Remove(Vec<String>, bool, Reply<()>),
     PauseAll(Reply<()>),
     SetSpeedLimit(Vec<String>, u64, Reply<()>),
     Reorder(Vec<String>, bool, Reply<()>),
@@ -85,12 +96,14 @@ enum Command {
     UpdateSettings(Box<Settings>, Reply<()>),
     BeginSourceRefresh(String, Reply<SourceRefreshTicket>),
     CompleteSourceRefresh(String, String, Box<AddRequest>, bool, Reply<()>),
+    BeginFolderChange(String, PathBuf, Reply<Option<FolderChange>>),
     CreateQueue(String, Reply<String>),
     RenameQueue(String, String, Reply<()>),
     DeleteQueue(String, Reply<()>),
     MoveToQueue(Vec<String>, String, Reply<()>),
     UpdateQueuePolicy(QueuePolicy, Reply<()>),
     CancelCompletionAction(String, Reply<()>),
+    SetShutdownWhenDone(bool, Reply<()>),
     RunSynchronization(String, Reply<()>),
     BeginBrowserTransfer(String, u32, u64, bool, Reply<(Job, u64)>),
     BrowserTransferPrepared(String, u64, u64, Reply<()>),
@@ -120,9 +133,17 @@ enum WorkerEvent {
         result: std::result::Result<PreparedSourceRefresh, String>,
     },
     SynchronizationFinished {
-        id: String,
+        policy: SyncPolicy,
         result: std::result::Result<SyncOutcome, String>,
     },
+    /// The files of a job whose folder changes have moved, or not.
+    FolderChanged {
+        id: String,
+        result: std::result::Result<(), String>,
+        reply: Reply<()>,
+    },
+    /// The program for finished files did not start.
+    ProgramFailed { message: String },
 }
 
 #[derive(Debug)]
@@ -136,6 +157,15 @@ struct SyncOutcome {
     last_modified: Option<String>,
     content_sha256: Option<String>,
     changed: bool,
+    /// The file this run put in its place, if it did.
+    file: Option<PathBuf>,
+    /// A note on a file that was published although something about it failed.
+    warning: Option<String>,
+}
+
+struct RunningSynchronization {
+    control: TransferControl,
+    handle: JoinHandle<()>,
 }
 
 #[derive(Debug)]
@@ -398,21 +428,29 @@ struct Actor {
     active: HashMap<String, ActiveJob>,
     retry_at: HashMap<String, Instant>,
     retry_connection_caps: HashMap<String, u8>,
+    /// The jobs whose next run only finishes what they recorded of a live stream.
+    finishing: BTreeSet<String>,
     /// The most bytes each job has retained so far in this session. An attempt is progress
     /// only above it, so work that is discarded and fetched again cannot renew the budget.
     retained_high: HashMap<String, u64>,
     source_refresh: HashMap<String, SourceRefreshGrant>,
     source_refresh_workers: HashMap<u64, ActiveSourceRefresh>,
     browser_transfers: BTreeMap<String, BrowserTransferLease>,
+    /// The jobs whose files another thread is taking to a new folder.
+    moving: HashMap<String, TransferControl>,
     /// The requested host cap is already applied to new acquisitions, while
     /// this records whether pre-existing actual sockets still need to drain.
     network_limit_pending: bool,
     queue_cursor: usize,
     quota_accounted: HashMap<String, u64>,
     completion_armed: BTreeSet<String>,
-    completion_countdown: Option<CompletionCountdown>,
+    completion_countdown: Option<Countdown>,
+    /// When the scheduler last went over the countdown, or began it since.
+    countdown_checked: Instant,
+    shutdown_when_done: ShutdownWhenDone,
     completion_events: Vec<CompletionEvent>,
-    synchronization_running: BTreeSet<String>,
+    last_event_id: u64,
+    synchronization_running: HashMap<String, RunningSynchronization>,
     next_generation: u64,
     stopping: bool,
     persistence_error: Option<String>,
@@ -453,6 +491,7 @@ impl Engine {
             settings_migrated = true;
         }
         settings_migrated |= settings.adopt_current_defaults();
+        settings_migrated |= settings.proxy.drop_login_in_unused_address();
         if settings_migrated {
             store.save_settings(&settings)?;
         }
@@ -465,7 +504,9 @@ impl Engine {
             repair_settings(&mut settings, &paths);
             store.save_settings(&settings)?;
         }
-        crate::proxy::configure_site_logins(&settings.site_logins);
+        store
+            .warnings
+            .extend(crate::proxy::configure_site_logins(&settings.site_logins));
         if let Err(error) = crate::proxy::configure(&settings.proxy) {
             store.warnings.push(crate::i18n::ui_format!(
                 "Proxy ayarı uygulanamadı, doğrudan bağlanılıyor: {error:#}",
@@ -506,7 +547,20 @@ impl Engine {
             store.save_jobs(&queue_migrations)?;
         }
         let mut removed_ids = BTreeSet::new();
+        let mut finished = Vec::new();
+        let moves = crate::recovery::begun_moves(&paths);
         for job in &mut jobs {
+            if job.remove_requested.is_none() && moves.contains(&job.id) {
+                let warning = if job.state == JobState::Completed {
+                    crate::recovery::end_move(&paths, &job.id, None)
+                        .err()
+                        .map(|error| leftovers_text(&error))
+                } else {
+                    settle_move(&paths, &mut store, job)
+                        .unwrap_or_else(|error| Some(format!("{}: {error:#}", job.name)))
+                };
+                store.warnings.extend(warning);
+            }
             if let Some(delete) = job.remove_requested {
                 match crate::recovery::remove(&paths, job, delete) {
                     Ok(()) => {
@@ -522,14 +576,7 @@ impl Engine {
             } else if job.state != JobState::Completed {
                 match crate::recovery::recovered(&paths, &job.id) {
                     Ok(Some(done)) => {
-                        job.path = done.path;
-                        job.downloaded = done.bytes;
-                        job.total = Some(done.bytes);
-                        job.state = JobState::Completed;
-                        job.phase =
-                            crate::i18n::ui("Tamamlandı (kurtarıldı)", "Completed (recovered)")
-                                .into();
-                        job.request.forget_session();
+                        complete_job(&paths, job, done, recovered_phase());
                         store.save_job(job)?;
                         crate::logging::record_job(
                             &job.id,
@@ -542,12 +589,9 @@ impl Engine {
                                     job.downloaded
                                 )),
                         );
+                        finished.push(job.clone());
                         if let Err(error) = crate::recovery::acknowledge(&paths, job) {
-                            store.warnings.push(crate::i18n::ui_format!(
-                                "Geçici dosyalar temizlenemedi: {error}",
-                                "Temporary files could not be cleaned up: {error}",
-                                error = error
-                            ));
+                            store.warnings.push(leftovers_text(&error));
                         }
                     }
                     Ok(None) => {}
@@ -606,8 +650,13 @@ impl Engine {
             .collect::<BTreeSet<_>>();
         let mut initial = make_snapshot(&job_map, &settings, None, &[]);
         initial.warning = warning.clone();
+        let mut hold_monitor = HoldMonitor::new(sensors, hold_poll);
+        initial.hold = hold_monitor.current(&settings);
         let snapshot = Arc::new(RwLock::new(initial));
-        let (sender, receiver) = mpsc::sync_channel(512);
+        let (sender, receiver) = mpsc::sync_channel(CHANNEL_CAPACITY);
+        for job in &finished {
+            run_for_finished_files(&paths, &settings, job, &sender);
+        }
         let actor_sender = sender.clone();
         let actor_snapshot = snapshot.clone();
         let actor_network = network.clone();
@@ -626,17 +675,22 @@ impl Engine {
                     active: HashMap::new(),
                     retry_at: HashMap::new(),
                     retry_connection_caps: HashMap::new(),
+                    finishing: BTreeSet::new(),
                     retained_high: HashMap::new(),
                     source_refresh: HashMap::new(),
                     source_refresh_workers: HashMap::new(),
                     browser_transfers: BTreeMap::new(),
+                    moving: HashMap::new(),
                     network_limit_pending: false,
                     queue_cursor: 0,
                     quota_accounted,
                     completion_armed,
                     completion_countdown: None,
+                    countdown_checked: Instant::now(),
+                    shutdown_when_done: ShutdownWhenDone::default(),
                     completion_events: Vec::new(),
-                    synchronization_running: BTreeSet::new(),
+                    last_event_id: 0,
+                    synchronization_running: HashMap::new(),
                     next_generation: 1,
                     stopping: false,
                     persistence_error: None,
@@ -647,7 +701,7 @@ impl Engine {
                     last_recovery: Instant::now(),
                     keeping_awake: false,
                     hold: Hold::default(),
-                    hold_monitor: HoldMonitor::new(sensors, hold_poll),
+                    hold_monitor,
                     history_checked: Instant::now() - Duration::from_secs(7200),
                 }
                 .run();
@@ -693,26 +747,43 @@ impl Engine {
             let directory = request
                 .directory
                 .clone()
-                .filter(|directory| {
-                    directory.is_absolute()
-                        && !directory
-                            .components()
-                            .any(|part| matches!(part, std::path::Component::ParentDir))
-                })
-                .or_else(|| matching_folder(&settings.folder_rules, &url, request.kind))
-                .unwrap_or(settings.download_dir);
+                .filter(|directory| is_safe_folder(directory))
+                .unwrap_or_else(|| default_folder(&settings, &request, &url));
             let _ = std::fs::create_dir_all(directory);
         }
         self.request(|reply| Command::Add(Box::new(request), reply))
     }
+    /// Why `add` would refuse `request`, if it would, and the folder it would save to.
+    pub(crate) fn preview(&self, request: &AddRequest) -> Result<PathBuf> {
+        let settings = self.snapshot().settings;
+        let mut request = request.clone();
+        let url = check_request(&settings, &mut request)?;
+        Ok(request
+            .directory
+            .take()
+            .unwrap_or_else(|| default_folder(&settings, &request, &url)))
+    }
     pub fn pause(&self, id: &str) -> Result<()> {
-        self.request(|reply| Command::Pause(id.into(), reply))
+        self.pause_jobs(vec![id.into()])
     }
     pub fn resume(&self, id: &str) -> Result<()> {
-        self.request(|reply| Command::Resume(id.into(), reply))
+        self.resume_jobs(vec![id.into()])
     }
     pub fn remove(&self, id: &str, delete_file: bool) -> Result<()> {
-        self.request(|reply| Command::Remove(id.into(), delete_file, reply))
+        self.remove_jobs(vec![id.into()], delete_file)
+    }
+    /// Pauses the listed jobs. One that cannot be paused is left out; the call fails when that is
+    /// every one of them. `resume_jobs` does the same.
+    pub fn pause_jobs(&self, ids: Vec<String>) -> Result<()> {
+        self.request(|reply| Command::Pause(ids, reply))
+    }
+    pub fn resume_jobs(&self, ids: Vec<String>) -> Result<()> {
+        self.request(|reply| Command::Resume(ids, reply))
+    }
+    /// Removes the listed jobs, and with `delete_file` their files. A job whose files cannot be
+    /// deleted stays in the list with the error, which the call returns.
+    pub fn remove_jobs(&self, ids: Vec<String>, delete_file: bool) -> Result<()> {
+        self.request(|reply| Command::Remove(ids, delete_file, reply))
     }
     pub fn pause_all(&self) -> Result<()> {
         self.request(Command::PauseAll)
@@ -787,6 +858,9 @@ impl Engine {
     }
     pub fn cancel_completion_action(&self, queue_id: String) -> Result<()> {
         self.request(|reply| Command::CancelCompletionAction(queue_id, reply))
+    }
+    pub fn set_shutdown_when_done(&self, enabled: bool) -> Result<()> {
+        self.request(|reply| Command::SetShutdownWhenDone(enabled, reply))
     }
     pub fn run_synchronization(&self, id: String) -> Result<()> {
         self.request(|reply| Command::RunSynchronization(id, reply))
@@ -883,16 +957,18 @@ impl Engine {
                 crate::i18n::ui("İndirme motoru kapalı", "The download engine is closed")
             );
         }
+        self.ask(|reply| Message::Command(make(reply)))
+    }
+
+    /// Sends the actor a message and waits for its answer.
+    fn ask<T>(&self, make: impl FnOnce(Reply<T>) -> Message) -> Result<T> {
         let (sender, receiver) = mpsc::sync_channel(1);
-        self.inner
-            .sender
-            .send(Message::Command(make(sender)))
-            .map_err(|_| {
-                anyhow!(
-                    "{}",
-                    crate::i18n::ui("İndirme motoru kapalı", "The download engine is closed")
-                )
-            })?;
+        self.inner.sender.send(make(sender)).map_err(|_| {
+            anyhow!(
+                "{}",
+                crate::i18n::ui("İndirme motoru kapalı", "The download engine is closed")
+            )
+        })?;
         receiver
             .recv()
             .map_err(|_| {
@@ -922,6 +998,7 @@ impl Drop for EngineInner {
 
 impl Actor {
     fn run(mut self) {
+        self.refresh_hold();
         self.publish();
         while !self.stopping {
             let received = self.receiver.recv_timeout(Duration::from_millis(150));
@@ -929,10 +1006,20 @@ impl Actor {
             // warning and the loop keeps serving. A command's caller sees its reply dropped.
             let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 match received {
-                    Ok(Message::Command(command)) => self.command(command),
-                    Ok(Message::Worker(event)) => self.worker_event(event),
+                    Ok(message) => self.receive(message),
                     Err(mpsc::RecvTimeoutError::Timeout) => {}
                     Err(mpsc::RecvTimeoutError::Disconnected) => self.begin_shutdown(),
+                }
+                // Messages that wait already share one scheduling pass. Their number is bounded, so
+                // a steady stream of reports cannot keep the pass from running.
+                for _ in 1..CHANNEL_CAPACITY {
+                    if self.stopping {
+                        break;
+                    }
+                    match self.receiver.try_recv() {
+                        Ok(message) => self.receive(message),
+                        Err(_) => break,
+                    }
                 }
                 if self.dirty && self.last_publish.elapsed() >= Duration::from_millis(200) {
                     self.publish();
@@ -946,7 +1033,17 @@ impl Actor {
                 self.record_panic(panic.as_ref());
             }
         }
-        while !self.active.is_empty() || !self.source_refresh_workers.is_empty() {
+        let live_deadline = Instant::now() + LIVE_FINISH_BUDGET;
+        while !self.active.is_empty()
+            || !self.source_refresh_workers.is_empty()
+            || !self.synchronization_running.is_empty()
+            || !self.moving.is_empty()
+        {
+            if Instant::now() >= live_deadline {
+                for active in self.active.values() {
+                    active.control.cancel();
+                }
+            }
             match self.receiver.recv_timeout(Duration::from_millis(100)) {
                 Ok(Message::Worker(event)) => self.worker_event(event),
                 Ok(Message::Command(_)) => {}
@@ -957,17 +1054,15 @@ impl Actor {
         self.finish_shutdown();
     }
 
+    fn receive(&mut self, message: Message) {
+        match message {
+            Message::Command(command) => self.command(command),
+            Message::Worker(event) => self.worker_event(event),
+        }
+    }
+
     fn record_panic(&mut self, panic: &(dyn std::any::Any + Send)) {
-        let detail = panic
-            .downcast_ref::<&str>()
-            .map(|value| (*value).to_owned())
-            .or_else(|| panic.downcast_ref::<String>().cloned())
-            .unwrap_or_else(|| "unknown panic".into());
-        crate::logging::record(
-            crate::logging::Event::warn("engine.panic")
-                .outcome(crate::logging::Outcome::Failed)
-                .detail(crate::logging::sanitize(&detail)),
-        );
+        crate::logging::record(crate::logging::Event::panic("engine.panic", panic));
         self.warning = Some(
             crate::i18n::ui(
                 "İndirme motorunda beklenmeyen bir hata oluştu; motor çalışmaya devam ediyor. Tanılama paketi oluşturup bildirin.",
@@ -982,9 +1077,9 @@ impl Actor {
         self.last_publish = Instant::now() - Duration::from_secs(1);
         match command {
             Command::Add(request, reply) => respond(reply, self.add(*request)),
-            Command::Pause(id, reply) => respond(reply, self.pause(&id)),
-            Command::Resume(id, reply) => respond(reply, self.resume(&id)),
-            Command::Remove(id, delete, reply) => respond(reply, self.remove(&id, delete)),
+            Command::Pause(ids, reply) => respond(reply, self.transition(ids, true)),
+            Command::Resume(ids, reply) => respond(reply, self.transition(ids, false)),
+            Command::Remove(ids, delete, reply) => respond(reply, self.remove(ids, delete)),
             Command::PauseAll(reply) => respond(reply, self.pause_all()),
             Command::SetSpeedLimit(ids, kib, reply) => {
                 respond(reply, self.set_speed_limit(ids, kib))
@@ -1011,6 +1106,9 @@ impl Actor {
             Command::CompleteSourceRefresh(id, token, request, restart, reply) => {
                 self.start_source_refresh(id, token, *request, restart, reply)
             }
+            Command::BeginFolderChange(id, folder, reply) => {
+                respond(reply, self.begin_folder_change(&id, &folder))
+            }
             Command::CreateQueue(name, reply) => respond(reply, self.create_queue(name)),
             Command::RenameQueue(id, name, reply) => respond(reply, self.rename_queue(&id, name)),
             Command::DeleteQueue(id, reply) => respond(reply, self.delete_queue(&id)),
@@ -1022,6 +1120,9 @@ impl Actor {
             }
             Command::CancelCompletionAction(queue_id, reply) => {
                 respond(reply, self.cancel_completion_action(&queue_id))
+            }
+            Command::SetShutdownWhenDone(enabled, reply) => {
+                respond(reply, self.set_shutdown_when_done(enabled))
             }
             Command::RunSynchronization(id, reply) => respond(reply, self.run_synchronization(&id)),
             Command::BeginBrowserTransfer(id, sender_pid, sender_started_at, restart, reply) => {
@@ -1064,43 +1165,23 @@ impl Actor {
     }
 
     fn add(&mut self, mut request: AddRequest) -> Result<Vec<String>> {
-        crate::validation::validate_url(&request.url, false)?;
-        let url = transfer::validate_source_url(&request.url)?;
-        request.url = url.to_string();
-        validate_request_headers(&request)?;
-        crate::validation::validate_headers(&request.headers)?;
-        if request
-            .connections
-            .is_some_and(|v| v == 0 || v > crate::validation::MAX_CONNECTIONS)
-        {
-            bail!(
-                "{}",
-                crate::i18n::ui(
-                    "Bağlantı sayısı 1–16 olmalıdır",
-                    "Connection count must be between 1 and 16"
-                )
-            )
-        }
-        media::validate_options(&request)?;
-        if request.queue_id.is_none() {
-            request.queue_id = Some(DEFAULT_QUEUE_ID.into());
-        }
-        crate::validation::validate_new_job(&self.settings, &request)?;
+        let url = check_request(&self.settings, &mut request)?;
         if let Some(key) = &request.request_id {
-            if key.is_empty() || key.len() > 128 {
-                bail!(
-                    "{}",
-                    crate::i18n::ui("Geçersiz istek kimliği", "Invalid request id")
-                );
-            }
             if let Some(existing) = self
                 .jobs
                 .values()
                 .find(|job| job.request.request_id.as_ref() == Some(key))
             {
-                if serde_json::to_value(existing.request.idempotency_view())?
-                    != serde_json::to_value(request.idempotency_view())?
-                {
+                // The user can choose another folder after the submission.
+                let options = |request: &AddRequest| {
+                    serde_json::to_value(AddRequest {
+                        directory: None,
+                        // Left open, it is what the setting said when the job was added.
+                        embed_tags: request.embed_tags.or(existing.request.embed_tags),
+                        ..request.idempotency_view()
+                    })
+                };
+                if options(&existing.request)? != options(&request)? {
                     bail!(
                         "{}",
                         crate::i18n::ui(
@@ -1112,32 +1193,18 @@ impl Actor {
                 return Ok(vec![existing.id.clone()]);
             }
         }
-        if let Some(checksum) = request.checksum.as_deref() {
-            validate_checksum_text(checksum)?;
-        }
+        // Decided once, so that a job that is resumed later gives the same file.
+        request.embed_tags = request
+            .embed_tags
+            .or(self.settings.embed_tags.then_some(true));
         let id = Uuid::new_v4().to_string();
         if request.request_id.is_none() {
             request.request_id = Some(id.clone());
         }
-        if request.directory.as_deref().is_some_and(|directory| {
-            !directory.is_absolute()
-                || directory
-                    .components()
-                    .any(|part| matches!(part, std::path::Component::ParentDir))
-        }) {
-            bail!(
-                "{}",
-                crate::i18n::ui(
-                    "İndirme klasörü güvenli, mutlak bir yol olmalı.",
-                    "The download folder must be a safe, absolute path."
-                )
-            );
-        }
         let directory = request
             .directory
             .clone()
-            .or_else(|| matching_folder(&self.settings.folder_rules, &url, request.kind))
-            .unwrap_or_else(|| self.settings.download_dir.clone());
+            .unwrap_or_else(|| default_folder(&self.settings, &request, &url));
         std::fs::create_dir_all(&directory).with_context(|| {
             crate::i18n::ui_format!(
                 "İndirme klasörü oluşturulamadı: {0}",
@@ -1157,30 +1224,7 @@ impl Actor {
         } else {
             directory.join(&name)
         };
-        let mut path = self.available_path(&desired);
-        for attempt in 0..10000 {
-            match crate::recovery::claim(&path, &id) {
-                Ok(()) => break,
-                Err(error) => {
-                    if error
-                        .downcast_ref::<std::io::Error>()
-                        .is_some_and(|e| e.kind() != std::io::ErrorKind::AlreadyExists)
-                    {
-                        return Err(error);
-                    }
-                }
-            }
-            if attempt == 9999 {
-                bail!(
-                    "{}",
-                    crate::i18n::ui(
-                        "Hedef adı ayrılamadı; klasör erişimini kontrol edin",
-                        "The target name could not be reserved; check folder access"
-                    )
-                )
-            }
-            path = self.available_path(&crate::output::numbered(&desired, attempt + 1));
-        }
+        let path = self.reserve_name(&desired, &id)?;
         let local = Local::now();
         let now = local.timestamp();
         let state = job_scheduling_state_at(&self.settings, &request, &local);
@@ -1246,53 +1290,92 @@ impl Actor {
         Ok(vec![id])
     }
 
+    /// Claims `desired` for the job `id`, or the first numbered name after it that is free.
+    fn reserve_name(&self, desired: &Path, id: &str) -> Result<PathBuf> {
+        let mut path = self.available_path(desired);
+        for attempt in 1..10_000 {
+            match crate::recovery::claim(&path, id) {
+                Ok(()) => return Ok(path),
+                Err(error) if !crate::recovery::is_taken(&error) => return Err(error),
+                Err(_) => {
+                    path = self.available_path(&crate::output::numbered(desired, attempt));
+                }
+            }
+        }
+        bail!(
+            "{}",
+            crate::i18n::ui(
+                "Hedef adı ayrılamadı; klasör erişimini kontrol edin",
+                "The target name could not be reserved; check folder access"
+            )
+        )
+    }
+
+    /// The job as a pause or resume finds it, `None` when it has nothing to pause or to resume, or
+    /// why it cannot take the command.
+    fn transition_candidate(&self, id: &str, pause: bool) -> Result<Option<Job>> {
+        let job = self
+            .jobs
+            .get(id)
+            .context(crate::i18n::ui("İş bulunamadı", "Job not found"))?;
+        if job.state == JobState::Completed || job.remove_requested.is_some() {
+            bail!(
+                "{}",
+                crate::i18n::ui(
+                    "Bu işin durumu değiştirilemez",
+                    "The state of this job cannot be changed"
+                )
+            )
+        }
+        if pause {
+            // A job that ended without its file is not running or waiting.
+            return Ok((!job.state.is_terminal()).then(|| job.clone()));
+        }
+        // A job that a browser transfer was begun for belongs to that transfer until it ends.
+        // Before the receiver is ready, the job is neither authorized nor awaiting a source.
+        if job.browser_transfer_authorized || self.browser_transfers.contains_key(id) {
+            bail!(
+                "{}",
+                crate::i18n::ui(
+                    "Bu işi kaynak sekmesindeki tarayıcı aktarımından sürdürün; aktarım yöntemi değiştirilmedi.",
+                    "Resume this job from the browser transfer on its source tab; the transfer method was not changed."
+                )
+            );
+        }
+        if job.state == JobState::AwaitingSource {
+            return Err(source_refresh_required());
+        }
+        // A worker that is neither stopping nor stopped has nothing to resume.
+        let running = self
+            .active
+            .get(id)
+            .is_some_and(|active| matches!(active.desired, DesiredStop::None));
+        Ok((!running).then(|| job.clone()))
+    }
+
+    /// Pauses or resumes jobs with one commit. Those that cannot take the command are left out;
+    /// it fails when that is every one of them.
     fn transition(&mut self, ids: Vec<String>, pause: bool) -> Result<()> {
-        // The per-job events below carry the outcome; this marker keeps the call visible
-        // even when the requested job had already reached the requested state.
         let local = Local::now();
         let now = local.timestamp();
         let mut changed = Vec::new();
+        let mut accepted = false;
+        let mut refusal = None;
         for id in &ids {
-            let mut job = self
-                .jobs
-                .get(id)
-                .cloned()
-                .context(crate::i18n::ui("İş bulunamadı", "Job not found"))?;
-            if job.state == JobState::Completed || job.remove_requested.is_some() {
-                bail!(
-                    "{}",
-                    crate::i18n::ui(
-                        "Bu işin durumu değiştirilemez",
-                        "The state of this job cannot be changed"
-                    )
-                )
-            }
-            // A job that a browser transfer was begun for belongs to that transfer until it
-            // ends. Before the receiver is ready, the job is neither authorized nor awaiting a
-            // source.
-            if !pause
-                && (job.browser_transfer_authorized || self.browser_transfers.contains_key(id))
-            {
-                bail!(
-                    "{}",
-                    crate::i18n::ui(
-                        "Bu işi kaynak sekmesindeki tarayıcı aktarımından sürdürün; aktarım yöntemi değiştirilmedi.",
-                        "Resume this job from the browser transfer on its source tab; the transfer method was not changed."
-                    )
-                );
-            }
-            if !pause && job.state == JobState::AwaitingSource {
-                return Err(source_refresh_required());
-            }
-            // A worker that is neither stopping nor stopped has nothing to resume.
-            if !pause
-                && self
-                    .active
-                    .get(id)
-                    .is_some_and(|active| matches!(active.desired, DesiredStop::None))
-            {
-                continue;
-            }
+            let mut job = match self.transition_candidate(id, pause) {
+                Ok(candidate) => {
+                    accepted = true;
+                    match candidate {
+                        Some(job) => job,
+                        None => continue,
+                    }
+                }
+                Err(error) => {
+                    refusal.get_or_insert(error);
+                    continue;
+                }
+            };
+            job.force_start = false;
             job.state = if pause {
                 JobState::Paused
             } else {
@@ -1308,6 +1391,9 @@ impl Actor {
             }
             changed.push(job);
         }
+        if let Some(error) = refusal.filter(|_| !accepted) {
+            return Err(error);
+        }
         self.store.save_jobs(&changed)?;
         for job in changed {
             if pause {
@@ -1316,6 +1402,7 @@ impl Actor {
                 self.source_refresh.remove(&job.id);
             }
             if let Some(active) = self.active.get_mut(&job.id) {
+                active.forced = false;
                 if pause {
                     active.control.pause();
                     active.desired = DesiredStop::Pause;
@@ -1323,11 +1410,11 @@ impl Actor {
                     active.desired = DesiredStop::Resume;
                 }
             }
-            if !pause {
-                self.completion_armed.insert(job_queue_id(&job).to_owned());
-                self.forget_retry_state(&job.id);
+            if pause {
+                self.retry_at.remove(&job.id);
+            } else {
+                self.rearm(&job);
             }
-            self.retry_at.remove(&job.id);
             crate::logging::record_job(
                 &job.id,
                 crate::logging::Event::info(if pause { "job.paused" } else { "job.resumed" })
@@ -1339,12 +1426,16 @@ impl Actor {
         self.publish();
         Ok(())
     }
-    fn pause(&mut self, id: &str) -> Result<()> {
-        self.transition(vec![id.into()], true)
+
+    /// What a job the user starts again gets back: its whole retry budget, an attempt at a server
+    /// that was out of reach, and the completion action of its queue, which a failure withdraws.
+    fn rearm(&mut self, job: &Job) {
+        self.hold_monitor.try_again(&job.request.url);
+        self.completion_armed.insert(job_queue_id(job).to_owned());
+        self.forget_retry_state(&job.id);
+        self.retry_at.remove(&job.id);
     }
-    fn resume(&mut self, id: &str) -> Result<()> {
-        self.transition(vec![id.into()], false)
-    }
+
     /// Moves jobs to the top or bottom of the start order; the list shows the same order.
     fn reorder(&mut self, ids: Vec<String>, top: bool) -> Result<()> {
         let bound = if top {
@@ -1422,7 +1513,8 @@ impl Actor {
     fn start_now(&mut self, id: &str) -> Result<()> {
         let job = self
             .jobs
-            .get_mut(id)
+            .get(id)
+            .cloned()
             .context(crate::i18n::ui("İş bulunamadı", "Job not found"))?;
         // A job that a browser transfer was begun for belongs to that transfer until it ends (see
         // `transition`).
@@ -1436,43 +1528,69 @@ impl Actor {
                 crate::i18n::ui("Bu iş hemen başlatılamaz", "This job cannot be started now")
             );
         }
-        if self.active.contains_key(id) {
+        if self
+            .active
+            .get(id)
+            .is_some_and(|active| matches!(active.desired, DesiredStop::None))
+        {
             return Ok(());
         }
         if job.state == JobState::AwaitingSource {
             return Err(source_refresh_required());
         }
+        self.start_first(job)
+    }
+
+    /// Starts `job` outside every window, quota and concurrency limit.
+    fn start_first(&mut self, mut job: Job) -> Result<()> {
         job.force_start = true;
         job.state = JobState::Queued;
         job.request.start_at = None;
         job.error = None;
+        job.attempts = 0;
         job.phase = crate::i18n::ui("Hemen başlatılıyor", "Starting now").into();
-        let job = job.clone();
-        self.retry_at.remove(id);
         self.store.save_job(&job)?;
+        self.rearm(&job);
+        // A run that is still ending makes way for the new one.
+        if let Some(active) = self.active.get_mut(&job.id) {
+            active.desired = DesiredStop::Resume;
+        }
+        self.jobs.insert(job.id.clone(), job);
         self.publish();
         Ok(())
     }
 
-    /// Ends a running live recording now; the download keeps what it recorded.
+    /// Ends a live recording now and keeps what it holds. A job that does not run is started for
+    /// that, and asks its source for nothing.
     fn finish_recording(&mut self, id: &str) -> Result<()> {
-        let audio = self
-            .jobs
+        let running = self
+            .active
             .get(id)
-            .is_some_and(|job| job.request.kind == DownloadKind::Audio);
-        let recording = self.active.get(id).filter(|active| {
-            !audio && active.control.is_live() && matches!(active.desired, DesiredStop::None)
-        });
-        let Some(active) = recording else {
-            bail!(
-                "{}",
-                crate::i18n::ui(
-                    "Bu iş şu an canlı yayın kaydetmiyor",
-                    "This job is not recording a live stream right now"
-                )
-            );
-        };
-        active.control.finish_recording();
+            .filter(|active| matches!(active.desired, DesiredStop::None));
+        if let Some(active) = running.filter(|active| keepable_recording(active)) {
+            active.control.finish_recording_for_user();
+        } else {
+            let recording = self.jobs.get(id).filter(|job| {
+                running.is_none()
+                    && job.live
+                    && job.remove_requested.is_none()
+                    && (job.state == JobState::Failed || !job.state.is_terminal())
+            });
+            let Some(job) = recording.cloned() else {
+                bail!(
+                    "{}",
+                    crate::i18n::ui(
+                        "Bu iş şu an canlı yayın kaydetmiyor",
+                        "This job is not recording a live stream right now"
+                    )
+                );
+            };
+            self.start_first(job)?;
+            self.finishing.insert(id.into());
+            // A new address is not needed any more.
+            self.cancel_source_refresh_workers(id);
+            self.source_refresh.remove(id);
+        }
         crate::logging::record_job(id, crate::logging::Event::info("job.live_finish"));
         Ok(())
     }
@@ -1511,21 +1629,21 @@ impl Actor {
         if target == job.path {
             return Ok(());
         }
-        if target.exists() {
-            bail!(
-                "{}",
-                crate::i18n::ui(
-                    "Bu adla bir dosya zaten var.",
-                    "A file with this name already exists."
-                )
-            );
-        }
-        std::fs::rename(&job.path, &target).with_context(|| {
-            crate::i18n::ui(
+        if let Err(error) = move_file(&job.path, &target, false) {
+            if target.exists() {
+                bail!(
+                    "{}",
+                    crate::i18n::ui(
+                        "Bu adla bir dosya zaten var.",
+                        "A file with this name already exists."
+                    )
+                );
+            }
+            return Err(error).context(crate::i18n::ui(
                 "Dosya yeniden adlandırılamadı",
                 "The file could not be renamed",
-            )
-        })?;
+            ));
+        }
         if let Err(error) = crate::recovery::retarget(&self.paths, id, &target) {
             self.warning = Some(error.to_string());
         }
@@ -1560,14 +1678,20 @@ impl Actor {
 
     /// Takes the hold the sensors report now; a change reaches the event log and the snapshot.
     fn refresh_hold(&mut self) {
+        let waiting = self
+            .jobs
+            .values()
+            .filter(|job| job.state == JobState::Queued || job.state.is_active())
+            .map(|job| job.request.url.as_str());
+        self.hold_monitor.keep_waited_for(waiting);
         let hold = self.hold_monitor.current(&self.settings);
         if hold == self.hold {
             return;
         }
         self.hold = hold;
         crate::logging::record(crate::logging::Event::info("engine.hold").detail(format!(
-            "metered={} battery_saver={}",
-            hold.metered, hold.battery_saver
+            "metered={} battery_saver={} offline={}",
+            hold.metered, hold.battery_saver, hold.offline
         )));
         self.publish();
     }
@@ -1587,16 +1711,46 @@ impl Actor {
             .filter(|job| job.state == JobState::Completed && job.updated_at < cutoff)
             .map(|job| job.id.clone())
             .collect::<Vec<_>>();
-        if old.is_empty() {
-            return;
-        }
-        if self.store.delete_jobs(&old).is_ok() {
-            for id in old {
-                self.jobs.remove(&id);
-                let _ = crate::recovery::forget(&self.paths, &id);
-            }
+        if !old.is_empty() && self.drop_completed(old).is_ok() {
             self.publish();
         }
+    }
+
+    /// Takes completed jobs out of the list; their files stay. A clean-up that failed when a job
+    /// completed is tried once more: afterwards nothing leads to its work files.
+    fn drop_completed(&mut self, ids: Vec<String>) -> Result<()> {
+        let mut warning = None;
+        for job in ids.iter().filter_map(|id| self.jobs.get(id)) {
+            if let Err(error) = crate::recovery::acknowledge(&self.paths, job) {
+                warning = Some(crate::i18n::ui_format!(
+                    "Geçici dosyalar temizlenemedi: {error}",
+                    "Temporary files could not be cleaned up: {error}",
+                    error = error
+                ));
+            }
+        }
+        self.store.delete_jobs(&ids)?;
+        let mut queues = BTreeSet::new();
+        for id in ids {
+            if let Some(job) = self.jobs.remove(&id) {
+                queues.insert(job_queue_id(&job).to_owned());
+            }
+            self.quota_accounted.remove(&id);
+            if let Err(error) = crate::recovery::forget(&self.paths, &id) {
+                warning = Some(crate::i18n::ui_format!(
+                    "Eski tamamlama kaydı silinemedi: {error}",
+                    "The old completion record could not be deleted: {error}",
+                    error = error
+                ));
+            }
+        }
+        for queue_id in &queues {
+            self.disarm_if_empty(queue_id);
+        }
+        if warning.is_some() {
+            self.warning = warning;
+        }
+        Ok(())
     }
 
     fn set_speed_limit(&mut self, ids: Vec<String>, kib: u64) -> Result<()> {
@@ -1626,7 +1780,8 @@ impl Actor {
             .jobs
             .values()
             .filter(|j| {
-                !matches!(j.state, JobState::Completed | JobState::AwaitingSource)
+                !j.state.is_terminal()
+                    && j.state != JobState::AwaitingSource
                     && j.remove_requested.is_none()
             })
             .map(|j| j.id.clone())
@@ -1661,118 +1816,99 @@ impl Actor {
             .collect();
         self.transition(ids, false)
     }
-    fn remove(&mut self, id: &str, delete_file: bool) -> Result<()> {
-        let mut job = self
-            .jobs
-            .get(id)
-            .cloned()
-            .context(crate::i18n::ui("İş bulunamadı", "Job not found"))?;
-        let queue_id = job_queue_id(&job).to_owned();
-        job.legacy_completed |= job.work_dir.is_none() && job.state == JobState::Completed;
-        job.remove_requested = Some(delete_file);
-        job.state = JobState::Cancelled;
-        job.phase = crate::i18n::ui("Kaldırılıyor", "Removing").into();
-        self.store.save_job(&job)?;
-        self.jobs.insert(id.into(), job.clone());
-        self.retry_at.remove(id);
-        self.forget_retry_state(id);
-        crate::logging::record_job(
-            id,
-            crate::logging::Event::info("job.cancelled")
-                .host(source_host_of(&job))
-                .outcome(crate::logging::Outcome::Skipped)
-                .detail(if delete_file {
-                    "removed, the file will be deleted"
-                } else {
-                    "removed, the file will be kept"
-                }),
-        );
-        let refresh_running = self
-            .source_refresh_workers
-            .values()
-            .any(|active| active.id == id);
-        self.cancel_source_refresh_workers(id);
-        self.source_refresh.remove(id);
-        self.remove_browser_transfer(id);
-        self.quota_accounted.remove(id);
-        self.completion_armed.remove(&queue_id);
-        if self
-            .completion_countdown
-            .as_ref()
-            .is_some_and(|countdown| countdown.queue_id == queue_id)
-        {
-            self.completion_countdown = None;
+    /// Removes jobs. The intent is saved with one commit before any file is touched, so an
+    /// interrupted removal is finished at the next start.
+    fn remove(&mut self, ids: Vec<String>, delete_file: bool) -> Result<()> {
+        let mut removed = Vec::new();
+        for id in ids.iter().collect::<BTreeSet<_>>() {
+            let Some(mut job) = self.jobs.get(id).cloned() else {
+                continue;
+            };
+            job.legacy_completed |= job.work_dir.is_none() && job.state == JobState::Completed;
+            job.remove_requested = Some(delete_file);
+            job.state = JobState::Cancelled;
+            job.phase = crate::i18n::ui("Kaldırılıyor", "Removing").into();
+            removed.push(job);
         }
-        if let Some(active) = self.active.get_mut(id) {
-            active.control.cancel();
-            active.desired = DesiredStop::Remove { delete_file };
-            self.publish();
-            return Ok(());
+        if removed.is_empty() && !ids.is_empty() {
+            bail!("{}", crate::i18n::ui("İş bulunamadı", "Job not found"));
         }
-        if refresh_running {
-            self.publish();
-            return Ok(());
-        }
-        self.finish_remove(id, delete_file)
-    }
-    fn finish_remove(&mut self, id: &str, delete_file: bool) -> Result<()> {
-        let job = self
-            .jobs
-            .get(id)
-            .cloned()
-            .context(crate::i18n::ui("İş bulunamadı", "Job not found"))?;
-        let result = crate::recovery::remove(&self.paths, &job, delete_file);
-        if let Err(error) = result {
-            if let Some(job) = self.jobs.get_mut(id) {
-                job.error = Some(error.to_string());
-                job.phase = crate::i18n::ui(
-                    "Silinemedi; yeniden deneyebilirsiniz",
-                    "Could not be deleted; try again",
-                )
-                .into();
+        self.store.save_jobs(&removed)?;
+        let mut idle = Vec::new();
+        for job in removed {
+            let id = job.id.clone();
+            self.retry_at.remove(&id);
+            self.forget_retry_state(&id);
+            crate::logging::record_job(
+                &id,
+                crate::logging::Event::info("job.cancelled")
+                    .host(source_host_of(&job))
+                    .outcome(crate::logging::Outcome::Skipped)
+                    .detail(if delete_file {
+                        "removed, the file will be deleted"
+                    } else {
+                        "removed, the file will be kept"
+                    }),
+            );
+            self.jobs.insert(id.clone(), job);
+            let refresh_running = self
+                .source_refresh_workers
+                .values()
+                .any(|active| active.id == id);
+            self.cancel_source_refresh_workers(&id);
+            self.source_refresh.remove(&id);
+            self.remove_browser_transfer(&id);
+            self.quota_accounted.remove(&id);
+            if let Some(active) = self.active.get_mut(&id) {
+                active.control.cancel();
+                active.desired = DesiredStop::Remove { delete_file };
+            } else if let Some(control) = self.moving.get(&id) {
+                control.cancel();
+            } else if !refresh_running {
+                idle.push(id);
             }
-            self.persist_job(id);
+        }
+        self.finish_removals(idle, delete_file)
+    }
+
+    /// Deletes the files of jobs whose removal is saved, and then the jobs with one commit. The
+    /// queues are judged once, by the jobs that are left at the end.
+    fn finish_removals(&mut self, ids: Vec<String>, delete_file: bool) -> Result<()> {
+        let mut gone = Vec::new();
+        let mut kept = Vec::new();
+        let mut failure = None;
+        for id in ids {
+            let Some(job) = self.jobs.get_mut(&id) else {
+                continue;
+            };
+            match crate::recovery::remove(&self.paths, job, delete_file) {
+                Ok(()) => gone.push(id),
+                Err(error) => {
+                    job.error = Some(error.to_string());
+                    job.phase = crate::i18n::ui(
+                        "Silinemedi; yeniden deneyebilirsiniz",
+                        "Could not be deleted; try again",
+                    )
+                    .into();
+                    kept.push(job.clone());
+                    failure.get_or_insert(error);
+                }
+            }
+        }
+        if !kept.is_empty() {
+            if let Err(error) = self.store.save_jobs(&kept) {
+                self.persistence_error = Some(queue_save_stopped(&error));
+            }
+        }
+        if let Err(error) = self.store.delete_jobs(&gone) {
             self.publish();
             return Err(error);
         }
-        self.store.delete_job(id)?;
-        self.jobs.remove(id);
-        if let Err(error) = crate::recovery::forget(&self.paths, id) {
-            self.warning = Some(crate::i18n::ui_format!(
-                "Eski tamamlama kaydı silinemedi: {error}",
-                "The old completion record could not be deleted: {error}",
-                error = error
-            ));
-        }
-        self.maybe_begin_completions();
-        self.publish();
-        Ok(())
-    }
-
-    fn clear_completed(&mut self) -> Result<()> {
-        let completed = self
-            .jobs
-            .iter()
-            .filter(|&(_, job)| job.state == JobState::Completed)
-            .map(|(id, job)| (id.clone(), job_queue_id(job).to_owned()))
-            .collect::<Vec<_>>();
-        let ids = completed
-            .iter()
-            .map(|(id, _)| id.clone())
-            .collect::<Vec<_>>();
-        self.store.delete_jobs(&ids)?;
-        for queue_id in completed.iter().map(|(_, queue_id)| queue_id) {
-            self.completion_armed.remove(queue_id);
-            if self
-                .completion_countdown
-                .as_ref()
-                .is_some_and(|countdown| countdown.queue_id == queue_id.as_str())
-            {
-                self.completion_countdown = None;
+        let mut queues = BTreeSet::new();
+        for id in gone {
+            if let Some(job) = self.jobs.remove(&id) {
+                queues.insert(job_queue_id(&job).to_owned());
             }
-        }
-        for (id, _) in completed {
-            self.jobs.remove(&id);
             if let Err(error) = crate::recovery::forget(&self.paths, &id) {
                 self.warning = Some(crate::i18n::ui_format!(
                     "Eski tamamlama kaydı silinemedi: {error}",
@@ -1781,6 +1917,39 @@ impl Actor {
                 ));
             }
         }
+        for queue_id in &queues {
+            self.disarm_if_empty(queue_id);
+        }
+        if !queues.is_empty() {
+            self.maybe_begin_completions();
+        }
+        self.publish();
+        failure.map_or(Ok(()), Err)
+    }
+
+    fn disarm_if_empty(&mut self, queue_id: &str) {
+        if self.jobs.values().any(|job| job_queue_id(job) == queue_id) {
+            return;
+        }
+        self.completion_armed.remove(queue_id);
+        // An empty list ends the countdown of "Shut down when done" as well.
+        if self
+            .completion_countdown
+            .as_ref()
+            .is_some_and(|countdown| countdown.queue_id == queue_id || self.jobs.is_empty())
+        {
+            self.completion_countdown = None;
+        }
+    }
+
+    fn clear_completed(&mut self) -> Result<()> {
+        let completed = self
+            .jobs
+            .values()
+            .filter(|job| job.state == JobState::Completed)
+            .map(|job| job.id.clone())
+            .collect();
+        self.drop_completed(completed)?;
         self.publish();
         Ok(())
     }
@@ -1810,11 +1979,12 @@ impl Actor {
             }
         }
         for policy in &mut settings.synchronization_policies {
-            if let Some(saved) = self.settings.synchronization_policies.iter().find(|saved| {
-                saved.id == policy.id
-                    && saved.url == policy.url
-                    && saved.destination == policy.destination
-            }) {
+            if let Some(saved) = self
+                .settings
+                .synchronization_policies
+                .iter()
+                .find(|saved| same_sync_source(saved, policy))
+            {
                 policy.etag = saved.etag.clone();
                 policy.last_modified = saved.last_modified.clone();
                 policy.content_sha256 = saved.content_sha256.clone();
@@ -1824,6 +1994,7 @@ impl Actor {
             }
         }
         settings.settings_revision = self.settings.settings_revision.wrapping_add(1).max(1);
+        settings.proxy.drop_login_in_unused_address();
         validate_settings(&settings)?;
         let queue_ids = settings
             .queues
@@ -1882,11 +2053,12 @@ impl Actor {
             return Err(error);
         }
         if self.completion_countdown.as_ref().is_some_and(|countdown| {
-            settings
-                .queues
-                .iter()
-                .find(|queue| queue.id == countdown.queue_id)
-                .is_none_or(|queue| !queue.enabled || queue.completion != countdown.action)
+            !countdown.queue_id.is_empty()
+                && settings
+                    .queues
+                    .iter()
+                    .find(|queue| queue.id == countdown.queue_id)
+                    .is_none_or(|queue| !queue.enabled || queue.completion != countdown.action)
         }) {
             self.completion_countdown = None;
         }
@@ -1895,7 +2067,9 @@ impl Actor {
         }
         self.network.set_per_host_limit(settings.per_host_limit);
         self.network_limit_pending = self.network.per_host_limit_pending();
-        crate::proxy::configure_site_logins(&settings.site_logins);
+        if let Some(warning) = crate::proxy::configure_site_logins(&settings.site_logins) {
+            self.warning = Some(warning);
+        }
         self.settings = settings;
         self.rebalance_speed_limits();
         self.publish();
@@ -1912,6 +2086,7 @@ impl Actor {
         if job.state == JobState::Completed
             || job.remove_requested.is_some()
             || self.active.contains_key(id)
+            || self.moving.contains_key(id)
             || self.browser_transfers.contains_key(id)
         {
             bail!(
@@ -1957,12 +2132,16 @@ impl Actor {
         .into();
         job.updated_at = now;
         self.store.save_job(&job)?;
+        let mut request = grant.request.clone();
+        if let Some(name) = request.publish_as.take() {
+            request.filename = Some(name);
+        }
         let ticket = SourceRefreshTicket {
             job_id: id.into(),
             token: grant.token.clone(),
             expires_at: grant.expires_at,
             page_url,
-            request: Box::new(grant.request.clone()),
+            request: Box::new(request),
         };
         self.jobs.insert(id.into(), job);
         self.cancel_source_refresh_workers(id);
@@ -2028,7 +2207,10 @@ impl Actor {
             .get(&id)
             .cloned()
             .context(crate::i18n::ui("İş bulunamadı", "Job not found"))?;
-        if job.state != JobState::AwaitingSource || job.remove_requested.is_some() {
+        if job.state != JobState::AwaitingSource
+            || job.remove_requested.is_some()
+            || self.moving.contains_key(&id)
+        {
             bail!(
                 "{}",
                 crate::i18n::ui(
@@ -2054,8 +2236,11 @@ impl Actor {
         preserve_refresh_contract(&grant.request, &mut request);
 
         let output = refresh_output_path(&job)?;
-        let use_media = uses_media_refresh(&request);
+        let use_media = job.live || uses_media_refresh(&request);
         let control = TransferControl::default();
+        if job.live {
+            control.mark_live();
+        }
         let thread_control = control.clone();
         let paths = self.paths.clone();
         let network = self.network.clone();
@@ -2092,7 +2277,11 @@ impl Actor {
                         .map(PreparedSourceRefresh::Direct)
                     }
                 }))
-                .unwrap_or_else(|_| {
+                .unwrap_or_else(|panic| {
+                    crate::logging::record(crate::logging::Event::panic(
+                        "refresh.panic",
+                        panic.as_ref(),
+                    ));
                     Err(anyhow!(
                         "{}",
                         crate::i18n::ui(
@@ -2172,7 +2361,10 @@ impl Actor {
         }
         let output = refresh_output_path(&job)?;
         let state_path = append_path_suffix(&output, ".ssdownload.state");
-        let state_backup = (!active.restart && state_path.exists())
+        // What no download brings back stays, and so the job starts nothing over.
+        let restart = active.restart
+            && !matches!(&prepared, PreparedSourceRefresh::Media(prepared) if prepared.keeps_the_work());
+        let state_backup = (!restart && state_path.exists())
             .then(|| {
                 fs::read(&state_path).context(crate::i18n::ui(
                     "Kaynak kimliği kaydı yedeklenemedi",
@@ -2185,37 +2377,45 @@ impl Actor {
             PreparedSourceRefresh::Media(prepared) => {
                 (media::stage_source_refresh(prepared)?, false)
             }
-            PreparedSourceRefresh::Direct(prepared) if !active.restart => {
+            PreparedSourceRefresh::Direct(prepared) if !restart => {
                 (false, transfer::stage_source_refresh(prepared)?)
             }
             PreparedSourceRefresh::Direct(_) => (false, false),
         };
-        let archive = if active.restart {
+        let archive = if restart {
             archive_refresh_artifacts(&job, &output)?
         } else {
             None
         };
 
         let mut updated = job;
-        updated.request = active.request.clone();
+        let current = std::mem::replace(&mut updated.request, active.request.clone());
+        // The user can move the job and change its limit while the refresh is open.
+        updated.request.queue_id = current.queue_id;
+        updated.request.directory = current.directory;
+        updated.request.speed_limit_kib = current.speed_limit_kib;
+        updated.request.start_at = current.start_at;
+        updated.name = match &updated.request.publish_as {
+            Some(name) => safe_filename(name, &updated.id),
+            None => updated
+                .path
+                .file_name()
+                .map_or(updated.name, |name| name.to_string_lossy().into_owned()),
+        };
         updated.browser_transfer_authorized = false;
         updated.state = job_scheduling_state_at(&self.settings, &updated.request, &local);
         updated.error = None;
         updated.attempts = 0;
-        updated.downloaded = if active.restart {
-            0
-        } else {
-            updated.downloaded
-        };
-        updated.total = if active.restart { None } else { updated.total };
-        if active.restart {
+        updated.downloaded = if restart { 0 } else { updated.downloaded };
+        updated.total = if restart { None } else { updated.total };
+        if restart {
             updated.ranges = None;
         }
         // The new source's range support and identity are unknown until it is fetched.
         updated.resumable = None;
         updated.phase = if updated.state == JobState::Scheduled {
             updated.state.label().into()
-        } else if active.restart {
+        } else if restart {
             crate::i18n::ui(
                 "Kaynak yenilendi; önceki parçalar arşivlendi, baştan başlayacak",
                 "The source was refreshed; the previous parts were archived and the download will start over",
@@ -2290,7 +2490,7 @@ impl Actor {
 
         // A refresh that starts the download over starts its count again; any other goes on from
         // the most the job has counted, which its last report can be below.
-        let counted = if active.restart {
+        let counted = if restart {
             0
         } else {
             self.quota_accounted
@@ -2483,18 +2683,12 @@ impl Actor {
             .into_iter()
             .filter(|source| source != queue_id)
         {
-            self.completion_armed.remove(&source_queue);
-            if self
-                .completion_countdown
-                .as_ref()
-                .is_some_and(|countdown| countdown.queue_id == source_queue)
-            {
-                self.completion_countdown = None;
-            }
+            self.disarm_if_empty(&source_queue);
         }
         if moved_pending {
             self.completion_armed.insert(queue_id.into());
         }
+        self.maybe_begin_completions();
         self.publish();
         Ok(())
     }
@@ -2564,6 +2758,7 @@ impl Actor {
         self.completion_countdown = None;
         // Cancelling also cancels the shutdown and program actions waiting behind this one, so
         // none of them starts in its place.
+        self.shutdown_when_done = ShutdownWhenDone::default();
         self.completion_armed.remove(queue_id);
         for queue in &self.settings.queues {
             if matches!(
@@ -2573,16 +2768,32 @@ impl Actor {
                 self.completion_armed.remove(&queue.id);
             }
         }
-        self.completion_events.push(CompletionEvent {
-            queue_id: queue_id.into(),
-            occurred_at: Utc::now().timestamp(),
-            message: crate::i18n::ui(
+        self.push_completion_event(
+            queue_id,
+            crate::i18n::ui(
                 "Bitiş eylemi kullanıcı tarafından iptal edildi.",
                 "The completion action was cancelled by the user.",
             )
             .into(),
-        });
-        self.trim_completion_events();
+        );
+        self.publish();
+        Ok(())
+    }
+
+    fn set_shutdown_when_done(&mut self, enabled: bool) -> Result<()> {
+        if self.shutdown_when_done.enabled != enabled {
+            self.shutdown_when_done = ShutdownWhenDone {
+                enabled,
+                work_seen: false,
+            };
+            if self
+                .completion_countdown
+                .as_ref()
+                .is_some_and(|countdown| countdown.queue_id.is_empty())
+            {
+                self.completion_countdown = None;
+            }
+        }
         self.publish();
         Ok(())
     }
@@ -2613,9 +2824,13 @@ impl Actor {
                 crate::i18n::ui("İş bulunamadı", "Job not found")
             );
         };
+        // The file of the browser would take the place of what a recording or a playlist has.
         if job.state == JobState::Completed
+            || job.live
+            || job.request.playlist
             || job.remove_requested.is_some()
             || self.active.contains_key(id)
+            || self.moving.contains_key(id)
             || self.browser_transfers.contains_key(id)
         {
             crate::bail_code!(
@@ -3207,11 +3422,11 @@ impl Actor {
             "İş çalışma klasörü eksik",
             "The job work folder is missing",
         ))?;
-        let canonical_work = std::fs::canonicalize(work).context(crate::i18n::ui(
+        let canonical_work = crate::winpath::resolved(work).context(crate::i18n::ui(
             "İş çalışma klasörü bulunamadı",
             "The job work folder was not found",
         ))?;
-        let canonical_path = std::fs::canonicalize(&path).context(crate::i18n::ui(
+        let canonical_path = crate::winpath::resolved(&path).context(crate::i18n::ui(
             "Tarayıcı aktarım dosyası bulunamadı",
             "The browser transfer file was not found",
         ))?;
@@ -3271,9 +3486,12 @@ impl Actor {
             .iter()
             .filter(|policy| {
                 policy.enabled
-                    && !self.synchronization_running.contains(&policy.id)
+                    && !self.synchronization_running.contains_key(&policy.id)
                     && policy.last_checked_at.is_none_or(|checked| {
-                        now.saturating_sub(checked) >= i64::from(policy.interval_minutes) * 60
+                        // A check in the future was recorded while the clock was ahead.
+                        checked > now
+                            || now.saturating_sub(checked)
+                                >= i64::from(policy.interval_minutes) * 60
                     })
             })
             .cloned()
@@ -3286,7 +3504,7 @@ impl Actor {
     }
 
     fn start_synchronization(&mut self, policy: SyncPolicy) -> Result<()> {
-        if self.synchronization_running.contains(&policy.id) {
+        if self.synchronization_running.contains_key(&policy.id) {
             bail!(
                 "{}",
                 crate::i18n::ui(
@@ -3297,16 +3515,32 @@ impl Actor {
         }
         crate::validation::validate_url(&policy.url, true)?;
         let id = policy.id.clone();
-        let worker_id = id.clone();
         let sender = self.sender.clone();
         let network = self.network.clone();
-        thread::Builder::new()
+        let control = TransferControl::default();
+        let thread_control = control.clone();
+        let handle = thread::Builder::new()
             .name(format!("ssdownload-sync-{}", &id[..id.len().min(8)]))
             .spawn(move || {
-                let result = perform_synchronization(&policy, &network)
-                    .map_err(|error| format!("{error:#}"));
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    perform_synchronization(&policy, &network, &thread_control)
+                }))
+                .unwrap_or_else(|panic| {
+                    crate::logging::record(crate::logging::Event::panic(
+                        "sync.panic",
+                        panic.as_ref(),
+                    ));
+                    Err(anyhow!(
+                        "{}",
+                        crate::i18n::ui(
+                            "İndirme işçisi beklenmedik şekilde durdu",
+                            "The download worker stopped unexpectedly"
+                        )
+                    ))
+                })
+                .map_err(|error| format!("{error:#}"));
                 let _ = sender.send(Message::Worker(WorkerEvent::SynchronizationFinished {
-                    id: worker_id,
+                    policy,
                     result,
                 }));
             })
@@ -3314,7 +3548,8 @@ impl Actor {
                 "Senkronizasyon işçisi başlatılamadı",
                 "The synchronization worker could not be started",
             ))?;
-        self.synchronization_running.insert(id);
+        self.synchronization_running
+            .insert(id, RunningSynchronization { control, handle });
         Ok(())
     }
 
@@ -3353,86 +3588,90 @@ impl Actor {
             self.completion_armed.remove(queue_id);
             return;
         }
-        match &queue.completion {
+        match queue.completion.clone() {
             CompletionAction::None => {
                 self.completion_armed.remove(queue_id);
             }
             CompletionAction::Notify => {
-                self.completion_events.push(CompletionEvent {
-                    queue_id: queue_id.into(),
-                    occurred_at: Utc::now().timestamp(),
-                    message: crate::i18n::ui_format!(
-                        "{0} kuyruğu tamamlandı.",
-                        "The {0} queue has finished.",
-                        queue.display_name()
-                    ),
-                });
+                let message = crate::i18n::ui_format!(
+                    "{0} kuyruğu tamamlandı.",
+                    "The {0} queue has finished.",
+                    queue.display_name()
+                );
+                self.push_completion_event(queue_id, message);
                 self.completion_armed.remove(queue_id);
-                self.trim_completion_events();
             }
             action @ (CompletionAction::ShutdownComputer { .. }
             | CompletionAction::RunProgram { .. }) => {
-                // Destructive/external actions wait until every job in the list has completed:
-                // a queued, active, paused, waiting-source, failed or cancelled job blocks the
-                // trigger, and so does a countdown that is already running; the other armed
+                // Destructive/external actions wait until every job in the list has completed. A
+                // countdown that is already running blocks the trigger as well; the other armed
                 // queues are evaluated again when it expires.
-                if self.completion_countdown.is_some()
-                    || !self.active.is_empty()
-                    || !self.browser_transfers.is_empty()
-                    || self
-                        .jobs
-                        .values()
-                        .any(|job| job.state != JobState::Completed)
-                {
-                    return;
+                if self.completion_countdown.is_none() && self.every_job_completed() {
+                    self.completion_countdown = Some(Countdown::new(queue_id, action));
+                    self.countdown_checked = Instant::now();
                 }
-                let seconds = match action {
-                    CompletionAction::ShutdownComputer { countdown_seconds }
-                    | CompletionAction::RunProgram {
-                        countdown_seconds, ..
-                    } => *countdown_seconds,
-                    _ => unreachable!(),
-                };
-                self.completion_countdown = Some(CompletionCountdown {
-                    queue_id: queue_id.into(),
-                    deadline: Utc::now().timestamp() + i64::from(seconds),
-                    action: action.clone(),
-                });
             }
         }
     }
 
-    fn process_completion_countdown(&mut self) {
-        let Some(countdown) = self.completion_countdown.clone() else {
-            return;
-        };
-        if !self.active.is_empty()
-            || !self.browser_transfers.is_empty()
-            || self
+    /// A queued, active, paused, waiting-source, failed or cancelled job keeps the list from
+    /// being done.
+    fn every_job_completed(&self) -> bool {
+        self.active.is_empty()
+            && self.browser_transfers.is_empty()
+            && self
                 .jobs
                 .values()
-                .any(|job| job.state != JobState::Completed)
+                .all(|job| job.state == JobState::Completed)
+    }
+
+    /// Starts the countdown of "Shut down when done" once the downloads it waited for have all
+    /// completed. The action of a queue goes first.
+    fn consider_shutdown_when_done(&mut self) {
+        if !self.shutdown_when_done.enabled {
+            return;
+        }
+        if !self.every_job_completed() {
+            self.shutdown_when_done.work_seen = true;
+        } else if self.shutdown_when_done.work_seen
+            && self.completion_countdown.is_none()
+            && !self.jobs.is_empty()
         {
-            self.completion_countdown = None;
+            self.completion_countdown = Some(Countdown::when_done());
+            self.publish();
+        }
+    }
+
+    fn process_completion_countdown(&mut self) {
+        let passed = std::mem::replace(&mut self.countdown_checked, Instant::now()).elapsed();
+        let Some(mut countdown) = self.completion_countdown.take() else {
+            return;
+        };
+        if !self.every_job_completed() {
             self.publish();
             return;
         }
-        if Utc::now().timestamp() < countdown.deadline {
+        let shown = countdown.remaining_seconds();
+        if !countdown.tick(passed) {
+            let changed = countdown.remaining_seconds() != shown;
+            self.completion_countdown = Some(countdown);
+            if changed {
+                self.publish();
+            }
             return;
         }
-        self.completion_countdown = None;
         self.completion_armed.remove(&countdown.queue_id);
         let outcome = match countdown.action {
-            CompletionAction::ShutdownComputer { .. } => std::process::Command::new("shutdown.exe")
-                .args(["/s", "/t", "0", "/d", "p:0:0"])
-                .spawn()
-                .map(|_| {
+            CompletionAction::ShutdownComputer { .. } => {
+                self.shutdown_when_done = ShutdownWhenDone::default();
+                shut_down_computer().map(|()| {
                     crate::i18n::ui(
                         "Bilgisayarı kapatma isteği Windows'a gönderildi.",
                         "The shutdown request was sent to Windows.",
                     )
                     .to_owned()
-                }),
+                })
+            }
             CompletionAction::RunProgram {
                 program, arguments, ..
             } => std::process::Command::new(program)
@@ -3447,26 +3686,29 @@ impl Actor {
                 }),
             _ => return,
         };
-        self.completion_events.push(CompletionEvent {
-            queue_id: countdown.queue_id,
-            occurred_at: Utc::now().timestamp(),
-            message: outcome.unwrap_or_else(|error| {
-                crate::i18n::ui_format!(
-                    "Bitiş eylemi başlatılamadı: {error}",
-                    "The completion action could not be started: {error}",
-                    error = error
-                )
-            }),
+        let message = outcome.unwrap_or_else(|error| {
+            crate::i18n::ui_format!(
+                "Bitiş eylemi başlatılamadı: {error}",
+                "The completion action could not be started: {error}",
+                error = error
+            )
         });
-        self.trim_completion_events();
+        self.push_completion_event(&countdown.queue_id, message);
         self.maybe_begin_completions();
         self.publish();
     }
 
-    fn trim_completion_events(&mut self) {
+    /// Adds an event to the last 32, which the snapshot carries.
+    fn push_completion_event(&mut self, queue_id: &str, message: String) {
+        self.last_event_id += 1;
+        self.completion_events.push(CompletionEvent {
+            id: self.last_event_id,
+            queue_id: queue_id.into(),
+            occurred_at: Utc::now().timestamp(),
+            message,
+        });
         if self.completion_events.len() > 32 {
-            self.completion_events
-                .drain(..self.completion_events.len().saturating_sub(32));
+            self.completion_events.remove(0);
         }
     }
 
@@ -3507,6 +3749,9 @@ impl Actor {
                 job.downloaded = value.downloaded;
                 job.total = value.total;
                 job.speed = value.speed;
+                if value.speed > 0 {
+                    self.hold_monitor.try_again(&job.request.url);
+                }
                 job.eta = value.eta;
                 job.ranges = value.ranges.clone();
                 job.resumable = value.resumable;
@@ -3515,9 +3760,10 @@ impl Actor {
                 job.state = state;
                 job.updated_at = Utc::now().timestamp();
                 // A downloader that starts again reports from the bytes it kept, fewer than this job
-                // may have counted; the count goes on from the most it has reached. A live
-                // recording cannot continue its file: a run that starts again records new content
-                // from zero, so the count follows its reports and every run counts in full.
+                // may have counted; the count goes on from the most it has reached. Every run of a
+                // live recording records new content into a file of its own, so the count follows
+                // its reports: they go on from what the runs before it recorded, or begin at zero
+                // in a playlist.
                 let counted = if job.live {
                     value.downloaded
                 } else {
@@ -3528,7 +3774,11 @@ impl Actor {
                 // Progress (and the quota bytes it consumed) is persisted at most once a
                 // second per job: a crash can forget at most that last second, while every
                 // progress event no longer costs a DPAPI seal and a synchronous commit.
-                if active.last_persist.elapsed() >= Duration::from_secs(1) {
+                // While the queue cannot be saved, `recover_persistence` alone tries again: a locked
+                // database holds up every attempt for seconds.
+                if self.persistence_error.is_none()
+                    && active.last_persist.elapsed() >= Duration::from_secs(1)
+                {
                     if let Err(error) = self.store.save_job_and_settings(job, &self.settings) {
                         self.persistence_error = Some(queue_save_stopped(&error));
                     }
@@ -3575,6 +3825,11 @@ impl Actor {
                         let uncapped = self.allocation_with_cap(&job.request, None);
                         uncapped.direct.max(uncapped.media_fragments).max(1)
                     });
+                if result.is_err() {
+                    if let Some(job) = self.jobs.get_mut(&id) {
+                        job.live = active.control.is_live();
+                    }
+                }
                 let progressed = attempt_progressed(&mut self.retained_high, &id, &active.control);
                 let kept_nothing = matches!(active.control.retained(), Some((_, 0)));
                 if result.is_ok() || matches!(active.desired, DesiredStop::Remove { .. }) {
@@ -3583,7 +3838,7 @@ impl Actor {
                 let _ = active.handle.join();
                 match active.desired {
                     DesiredStop::Remove { delete_file, .. } => {
-                        if let Err(error) = self.finish_remove(&id, delete_file) {
+                        if let Err(error) = self.finish_removals(vec![id], delete_file) {
                             self.warning = Some(error.to_string());
                         }
                     }
@@ -3605,8 +3860,8 @@ impl Actor {
                     DesiredStop::Resume => {
                         if let Some(job) = self.jobs.get_mut(&id) {
                             let local = Local::now();
-                            let state =
-                                job_scheduling_state_at(&self.settings, &job.request, &local);
+                            job.force_start |= active.forced;
+                            let state = waiting_state_at(&self.settings, job, &local);
                             job.state = state;
                             job.speed = 0;
                             job.eta = None;
@@ -3621,13 +3876,23 @@ impl Actor {
                         if let Err(failure) = &mut result {
                             failure.progressed = progressed;
                             failure.kept_nothing = kept_nothing;
+                            failure.offline = failure.unanswered
+                                && self.jobs.get(&id).is_some_and(|job| {
+                                    self.hold_monitor.out_of_reach(&job.request.url)
+                                });
                         }
-                        self.update_retry_connection_cap(
-                            &id,
-                            retry_connection_cap,
-                            configured_connections,
-                            &result,
-                        );
+                        if let Some(job) = self.jobs.get_mut(&id) {
+                            job.force_start = active.forced;
+                        }
+                        // An attempt without a connection says nothing about the server.
+                        if !matches!(&result, Err(failure) if failure.offline) {
+                            self.update_retry_connection_cap(
+                                &id,
+                                retry_connection_cap,
+                                configured_connections,
+                                &result,
+                            );
+                        }
                         self.finish_job(&id, result)
                     }
                 }
@@ -3654,18 +3919,43 @@ impl Actor {
                     .values()
                     .any(|other| other.id == active.id);
                 if let Some(delete_file) = deferred_remove.filter(|_| !another_refresh) {
-                    if let Err(error) = self.finish_remove(&active.id, delete_file) {
+                    if let Err(error) = self.finish_removals(vec![active.id], delete_file) {
                         self.warning = Some(error.to_string());
                     }
                 }
             }
-            WorkerEvent::SynchronizationFinished { id, result } => {
-                self.synchronization_running.remove(&id);
+            WorkerEvent::FolderChanged { id, result, reply } => {
+                // The caller waits, as for a command, and then reads the snapshot.
+                self.last_publish = Instant::now() - Duration::from_secs(1);
+                let outcome = self.finish_folder_change(&id, result);
+                respond(reply, outcome);
+            }
+            WorkerEvent::ProgramFailed { message } => {
+                self.warning = Some(message);
+                self.publish();
+            }
+            WorkerEvent::SynchronizationFinished {
+                policy: started,
+                result,
+            } => {
+                if let Some(running) = self.synchronization_running.remove(&started.id) {
+                    let _ = running.handle.join();
+                }
+                if let Ok(SyncOutcome {
+                    file: Some(file), ..
+                }) = &result
+                {
+                    run_for(&self.settings, vec![file.clone()], None, &self.sender);
+                }
+                // A run that the exit of the app cut short says nothing about its source.
+                if self.stopping && result.is_err() {
+                    return;
+                }
                 if let Some(policy) = self
                     .settings
                     .synchronization_policies
                     .iter_mut()
-                    .find(|policy| policy.id == id)
+                    .find(|policy| same_sync_source(policy, &started))
                 {
                     policy.last_checked_at = Some(Utc::now().timestamp());
                     match result {
@@ -3680,14 +3970,14 @@ impl Actor {
                             if outcome.changed {
                                 policy.version = policy.version.saturating_add(1);
                             }
-                            policy.last_error = None;
+                            policy.last_error = outcome.warning;
                         }
                         Err(error) => policy.last_error = Some(error),
                     }
                     self.settings.settings_revision =
                         self.settings.settings_revision.wrapping_add(1).max(1);
                     if let Err(error) = self.store.save_settings(&self.settings) {
-                        self.persistence_error = Some(error.to_string());
+                        self.persistence_error = Some(queue_save_stopped(&error));
                     }
                 }
                 self.publish();
@@ -3696,6 +3986,7 @@ impl Actor {
     }
 
     fn forget_retry_state(&mut self, id: &str) {
+        self.finishing.remove(id);
         self.retry_connection_caps.remove(id);
         self.retained_high.remove(id);
     }
@@ -3762,33 +4053,7 @@ impl Actor {
                     uncounted_result_bytes(job.state, accounted, result.bytes),
                 );
                 self.quota_accounted.insert(id.into(), result.bytes);
-                job.path = result.path;
-                job.name = job
-                    .path
-                    .file_name()
-                    .and_then(|value| value.to_str())
-                    .unwrap_or(&job.name)
-                    .to_owned();
-                job.downloaded = result.bytes;
-                job.total = Some(result.bytes);
-                job.ranges = Some(Arc::from([(0, result.bytes)]));
-                job.speed = 0;
-                job.eta = Some(0);
-                job.state = JobState::Completed;
-                job.phase = crate::i18n::ui("Tamamlandı", "Completed").into();
-                job.request.forget_session();
-                let mark_error = install::mark_download(&job.path, &job.request.url).err();
-                let mark_warning = mark_error.as_ref().map(|error| {
-                    crate::i18n::ui_format!(
-                        "Windows indirme işareti uygulanamadı: {error:#}",
-                        "Could not apply the Windows download mark: {error:#}",
-                        error = error
-                    )
-                });
-                job.error = [result.warning, mark_warning]
-                    .into_iter()
-                    .flatten()
-                    .reduce(|first, second| format!("{first}; {second}"));
+                complete_job(&self.paths, &mut job, result, JobState::Completed.label());
                 self.retry_at.remove(id);
                 let elapsed = now.saturating_sub(job.created_at).max(0) as u64 * 1000;
                 crate::logging::record_job(
@@ -3800,20 +4065,29 @@ impl Actor {
                         .detail(format!(
                             "file={} bytes={} attempts={}",
                             crate::logging::file_name(&job.path),
-                            result.bytes,
+                            job.downloaded,
                             job.attempts.saturating_add(1)
                         )),
                 );
-                if let Some(error) = &mark_error {
-                    crate::logging::record_job(
-                        id,
-                        crate::logging::Event::warn("job.mark_failed")
-                            .host(source_host_of(&job))
-                            .detail(format!(
-                                "could not apply the Windows download mark: {error:#}"
-                            )),
-                    );
+            }
+            // The job waits in the queue until the connection is back, and the attempt takes none
+            // of its retries.
+            Err(failure) if failure.offline => {
+                if failure.progressed {
+                    job.attempts = 0;
                 }
+                job.speed = 0;
+                job.eta = None;
+                job.error = None;
+                job.state = JobState::Queued;
+                job.phase = job.state.label().into();
+                self.retry_at.remove(id);
+                crate::logging::record_job(
+                    id,
+                    failure_event(&job, &failure.logged)
+                        .outcome(crate::logging::Outcome::Retry)
+                        .detail(format!("{} (waits for the connection)", failure.logged)),
+                );
             }
             Err(failure) => {
                 let retryable = failure.retryable;
@@ -3893,10 +4167,14 @@ impl Actor {
                 // the beginning: a new download, which its queue's quota counts again.
                 if job.state == JobState::Failed && failure.kept_nothing {
                     job.downloaded = 0;
+                    job.ranges = None;
+                    job.resumable = None;
                     self.quota_accounted.insert(id.into(), 0);
                 }
             }
         }
+        // An automatic retry goes on under the terms its job was started with.
+        job.force_start &= job.state == JobState::Queued;
         if job.state == JobState::Failed {
             self.forget_retry_state(id);
             self.completion_armed.remove(&queue_id);
@@ -3913,28 +4191,32 @@ impl Actor {
             Ok(()) => {
                 self.jobs.insert(id.into(), job.clone());
                 if job.state == JobState::Completed {
+                    run_for_finished_files(&self.paths, &self.settings, &job, &self.sender);
                     if let Err(error) = crate::recovery::acknowledge(&self.paths, &job) {
-                        job.error = Some(crate::i18n::ui_format!(
-                            "Geçici dosyalar temizlenemedi: {error}",
-                            "Temporary files could not be cleaned up: {error}",
-                            error = error
-                        ));
-                        self.warning = job.error.clone();
+                        let leftovers = leftovers_text(&error);
+                        job.error = Some(match job.error.take() {
+                            Some(note) => format!("{note}; {leftovers}"),
+                            None => leftovers.clone(),
+                        });
+                        self.warning = Some(leftovers);
                         self.jobs.insert(id.into(), job.clone());
                         if let Err(error) = self.store.save_job(&job) {
-                            self.persistence_error = Some(error.to_string());
+                            self.persistence_error = Some(queue_save_stopped(&error));
                         }
                     }
                     self.maybe_begin_completions();
                 }
             }
             Err(error) => {
-                job.state = JobState::Paused;
-                job.phase = crate::i18n::ui(
-                    "Tamamlama kaydı bekliyor",
-                    "Waiting for the completion record",
-                )
-                .into();
+                // `recover_persistence` completes the job again from the journal of its file.
+                if job.state == JobState::Completed {
+                    job.state = JobState::Paused;
+                    job.phase = crate::i18n::ui(
+                        "Tamamlama kaydı bekliyor",
+                        "Waiting for the completion record",
+                    )
+                    .into();
+                }
                 self.jobs.insert(id.into(), job);
                 self.persistence_error = Some(crate::i18n::ui_format!(
                     "Kuyruk kaydedilemedi: {error}. Son dosya kurtarma kaydı korundu.",
@@ -3945,17 +4227,6 @@ impl Actor {
         }
     }
 
-    fn persist_job(&mut self, id: &str) {
-        if let Some(job) = self.jobs.get(id) {
-            if let Err(error) = self.store.save_job(job) {
-                self.persistence_error = Some(crate::i18n::ui_format!(
-                    "Kuyruk kaydedilemedi: {error}",
-                    "The queue could not be saved: {error}",
-                    error = error
-                ));
-            }
-        }
-    }
     fn pause_exited_browser_senders(&mut self) {
         // Native-host death is not evidence that Chrome stopped a Fetch body.
         // Keep every granted wildcard permit until the authenticated background
@@ -4003,6 +4274,7 @@ impl Actor {
             self.publish();
         }
         self.process_completion_countdown();
+        self.consider_shutdown_when_done();
         let local = Local::now();
         let now = local.timestamp();
         self.source_refresh
@@ -4010,49 +4282,8 @@ impl Actor {
         let quota_rolled = self.refresh_quota_periods(&local);
         self.schedule_synchronizations(false);
         if self.persistence_error.is_some() {
-            for active in self.active.values_mut() {
-                active.control.pause();
-                if matches!(active.desired, DesiredStop::None) {
-                    active.desired = DesiredStop::Pause;
-                }
-            }
-            if self.last_recovery.elapsed() > Duration::from_secs(3) {
-                self.last_recovery = Instant::now();
-                let mut reconciled = self.jobs.clone();
-                for job in reconciled
-                    .values_mut()
-                    .filter(|job| job.remove_requested.is_none())
-                {
-                    if let Ok(Some(done)) = crate::recovery::recovered(&self.paths, &job.id) {
-                        job.path = done.path;
-                        job.downloaded = done.bytes;
-                        job.total = Some(done.bytes);
-                        job.ranges = Some(Arc::from([(0, done.bytes)]));
-                        job.state = JobState::Completed;
-                        job.phase =
-                            crate::i18n::ui("Tamamlandı (kurtarıldı)", "Completed (recovered)")
-                                .into();
-                        job.request.forget_session();
-                    }
-                }
-                if self
-                    .store
-                    .save_jobs(&reconciled.values().cloned().collect::<Vec<_>>())
-                    .is_ok()
-                {
-                    self.jobs = reconciled;
-                    self.persistence_error = None;
-                    for job in self
-                        .jobs
-                        .values()
-                        .filter(|job| job.state == JobState::Completed)
-                    {
-                        if let Err(error) = crate::recovery::acknowledge(&self.paths, job) {
-                            self.warning = Some(error.to_string());
-                        }
-                    }
-                }
-            }
+            self.stop_until_saved();
+            self.recover_persistence();
             self.publish();
             return;
         }
@@ -4073,7 +4304,7 @@ impl Actor {
                 .store
                 .save_jobs_and_settings(&state_changes, &self.settings)
             {
-                self.persistence_error = Some(error.to_string());
+                self.persistence_error = Some(queue_save_stopped(&error));
             }
             self.publish();
         }
@@ -4084,20 +4315,25 @@ impl Actor {
         if self.persistence_error.is_some() {
             return;
         }
-        // "Hemen başlat" jobs start now, outside every concurrency limit.
+        // "Hemen başlat" jobs start now, outside every window, quota and concurrency limit.
         let forced = self
             .jobs
             .values()
             .filter(|job| {
                 job.force_start
                     && job.state == JobState::Queued
+                    && self.may_try_now(job)
                     && !self.active.contains_key(&job.id)
+                    && !self.moving.contains_key(&job.id)
                     && !self.browser_transfers.contains_key(&job.id)
             })
             .map(|job| job.id.clone())
             .collect::<Vec<_>>();
         for id in forced {
-            if self.hold_for_disk_space(&id) {
+            if self.persistence_error.is_some() {
+                return;
+            }
+            if self.hold_for_disk_space(&id) || self.hold_for_running_downloads(&id) {
                 continue;
             }
             if let Err(error) = self.start_job(&id) {
@@ -4133,16 +4369,12 @@ impl Actor {
                             && !job.browser_transfer_authorized
                             && job.remove_requested.is_none()
                             && !self.active.contains_key(&job.id)
+                            && !self.moving.contains_key(&job.id)
                             && !self.browser_transfers.contains_key(&job.id)
                             && job_queue_id(job) == queue.id
                     })
                     .filter(|job| job.request.start_at.map(|at| at <= now).unwrap_or(true))
-                    .filter(|job| {
-                        self.retry_at
-                            .get(&job.id)
-                            .map(|at| Instant::now() >= *at)
-                            .unwrap_or(true)
-                    })
+                    .filter(|job| self.may_try_now(job))
                     .filter(|job| {
                         let host = job_host(&job.request.url);
                         host_counts.get(&host).copied().unwrap_or(0)
@@ -4159,13 +4391,78 @@ impl Actor {
             let Some(id) = selected else {
                 break;
             };
-            if self.hold_for_disk_space(&id) {
+            if self.hold_for_disk_space(&id) || self.hold_for_running_downloads(&id) {
                 continue;
             }
             if let Err(error) = self.start_job(&id) {
                 self.fail_start(&id, error);
             }
         }
+    }
+
+    /// Sends the running jobs back to the queue while it cannot be saved. A live recording, which
+    /// would miss what the stream shows until then, keeps running: the journal keeps its file.
+    fn stop_until_saved(&mut self) {
+        for (id, active) in &mut self.active {
+            if !matches!(active.desired, DesiredStop::None) || active.control.is_live() {
+                continue;
+            }
+            active.control.pause();
+            active.desired = DesiredStop::Resume;
+            if let Some(job) = self.jobs.get_mut(id) {
+                job.state = JobState::Queued;
+                job.speed = 0;
+                job.eta = None;
+            }
+        }
+    }
+
+    /// Tries to save the queue again, at most every three seconds. Once that succeeds, the jobs in
+    /// it run again, and those whose completion could not be saved are completed.
+    fn recover_persistence(&mut self) {
+        if self.last_recovery.elapsed() <= Duration::from_secs(3) {
+            return;
+        }
+        self.last_recovery = Instant::now();
+        let mut jobs = self.jobs.clone();
+        let mut completed = Vec::new();
+        for job in jobs.values_mut().filter(|job| {
+            job.state != JobState::Completed
+                && job.remove_requested.is_none()
+                && !self.active.contains_key(&job.id)
+                && !self.moving.contains_key(&job.id)
+        }) {
+            if let Ok(Some(done)) = crate::recovery::recovered(&self.paths, &job.id) {
+                complete_job(&self.paths, job, done, recovered_phase());
+                completed.push(job.id.clone());
+            }
+        }
+        if self
+            .store
+            .save_jobs_and_settings(&jobs.values().cloned().collect::<Vec<_>>(), &self.settings)
+            .is_err()
+        {
+            return;
+        }
+        self.jobs = jobs;
+        self.persistence_error = None;
+        for id in completed {
+            self.retry_at.remove(&id);
+            let job = &self.jobs[&id];
+            run_for_finished_files(&self.paths, &self.settings, job, &self.sender);
+            if let Err(error) = crate::recovery::acknowledge(&self.paths, job) {
+                self.warning = Some(error.to_string());
+            }
+        }
+        self.maybe_begin_completions();
+    }
+
+    /// Whether the time of a job's automatic retry has come and its server is not out of reach.
+    fn may_try_now(&self, job: &Job) -> bool {
+        self.retry_at
+            .get(&job.id)
+            .is_none_or(|at| Instant::now() >= *at)
+            && !self.hold_monitor.waits(&job.request.url)
     }
 
     fn fail_start(&mut self, id: &str, error: anyhow::Error) {
@@ -4183,17 +4480,12 @@ impl Actor {
         self.publish();
     }
 
-    /// Pauses a job that would start on a destination without room for it: the known
-    /// remaining size, or at least `MIN_FREE_SPACE` when the size is unknown.
+    /// Pauses a job that would start on a destination without room for it.
     fn hold_for_disk_space(&mut self, id: &str) -> bool {
         let Some(job) = self.jobs.get(id) else {
             return false;
         };
-        let remaining = job
-            .total
-            .map(|total| total.saturating_sub(job.downloaded))
-            .unwrap_or(0)
-            .max(MIN_FREE_SPACE);
+        let remaining = needed_to_start(job);
         let Some(free) = free_space(&job.path) else {
             return false;
         };
@@ -4217,7 +4509,50 @@ impl Actor {
         true
     }
 
+    /// Pauses a job that would start on space the running downloads still need.
+    fn hold_for_running_downloads(&mut self, id: &str) -> bool {
+        let Some(job) = self.jobs.get(id) else {
+            return false;
+        };
+        let running = self
+            .active
+            .iter()
+            .filter(|(_, active)| matches!(active.desired, DesiredStop::None))
+            .map(|(id, _)| id)
+            .chain(self.browser_transfers.keys())
+            .filter_map(|id| self.jobs.get(id));
+        let reserved = reserved_by_running_jobs(running, &job.path);
+        if reserved == 0 {
+            return false;
+        }
+        let needed = needed_to_start(job);
+        let Some(free) = free_space(&job.path) else {
+            return false;
+        };
+        if needed == 0 || free >= needed.saturating_add(reserved) {
+            return false;
+        }
+        let mib = |bytes: u64| bytes.div_ceil(1024 * 1024);
+        let message = crate::i18n::ui_format!("Hedef diskte yeterli yer yok: {0} MiB gerekli, {1} MiB boş; süren indirmeler bunun {2} MiB kadarını kullanacak. Yer açın veya onların bitmesini bekleyip sürdürün.", "Not enough space on the destination disk: {0} MiB needed, {1} MiB free, and running downloads will use {2} MiB of it. Free some space or let them finish, then resume.", mib(needed), free / (1024 * 1024), mib(reserved));
+        if let Some(job) = self.jobs.get_mut(id) {
+            job.state = JobState::Paused;
+            job.force_start = false;
+            job.error = Some(message.clone());
+            job.phase = crate::i18n::ui("Disk alanı yetersiz", "Not enough disk space").into();
+            job.updated_at = Utc::now().timestamp();
+            if let Err(error) = self.store.save_job(job) {
+                self.persistence_error = Some(queue_save_stopped(&error));
+            }
+        }
+        self.warning = Some(message);
+        self.publish();
+        true
+    }
+
     fn start_job(&mut self, id: &str) -> Result<()> {
+        if let Some(leftovers) = self.settle_move(id)? {
+            self.warning = Some(leftovers);
+        }
         let allocation = {
             let request = &self
                 .jobs
@@ -4242,9 +4577,16 @@ impl Actor {
         let generation = self.next_generation;
         self.next_generation = self.next_generation.wrapping_add(1).max(1);
         let control = TransferControl::default();
+        if job.live {
+            control.mark_live();
+        }
+        if self.finishing.contains(id) {
+            control.finish_recording_for_user();
+        }
         #[cfg(test)]
         if tests::pretends_live(id) {
             control.mark_live();
+            tests::note_start(id, control.finish_requested_by_user());
         }
         job.state = JobState::Connecting;
         job.phase = crate::i18n::ui("Bağlanıyor", "Connecting").into();
@@ -4262,10 +4604,18 @@ impl Actor {
         job.speed = 0;
         job.eta = None;
         job.updated_at = Utc::now().timestamp();
-        self.store.save_job(job)?;
+        if let Err(error) = self.store.save_job(job) {
+            // The job waits like those that `stop_until_saved` stops.
+            job.state = JobState::Queued;
+            job.phase = job.state.label().into();
+            job.force_start = forced;
+            self.persistence_error = Some(queue_save_stopped(&error));
+            self.publish();
+            return Ok(());
+        }
         let job_copy = job.clone();
-        let output = job.path.clone();
         let paths = self.paths.clone();
+        let snapshot = self.snapshot.clone();
         let network = self.network.clone();
         let thread_control = control.clone();
         let sender = self.sender.clone();
@@ -4282,17 +4632,25 @@ impl Actor {
                     }));
                 };
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let settings = || {
+                        let snapshot = snapshot.read().unwrap_or_else(|e| e.into_inner());
+                        snapshot.settings.clone()
+                    };
                     run_job(
                         &paths,
                         &job_copy,
-                        &output,
+                        &settings,
                         &thread_control,
                         &network,
                         allocation,
                         &mut progress,
                     )
                 }))
-                .unwrap_or_else(|_| {
+                .unwrap_or_else(|panic| {
+                    crate::logging::record_job(
+                        &job_copy.id,
+                        crate::logging::Event::panic("job.panic", panic.as_ref()),
+                    );
                     Err(anyhow!(
                         "{}",
                         crate::i18n::ui(
@@ -4333,12 +4691,18 @@ impl Actor {
         Ok(())
     }
 
+    /// Sends the running jobs that no limit, window, quota or hold allows back to the queue. A
+    /// stopped live recording misses what the stream shows until it goes on, so only the user ends
+    /// one: it is no candidate, and counts against the limits as a transfer of the browser does.
     fn enforce_running_limits(&mut self, local: &DateTime<Local>) {
         let now = local.timestamp();
-        let mut candidates = self
-            .active
-            .iter()
-            .filter(|(_, active)| matches!(active.desired, DesiredStop::None) && !active.forced)
+        let limited = || {
+            self.active
+                .iter()
+                .filter(|(_, active)| matches!(active.desired, DesiredStop::None) && !active.forced)
+        };
+        let mut candidates = limited()
+            .filter(|(_, active)| !active.control.is_live())
             .filter_map(|(id, _)| {
                 self.jobs.get(id).map(|job| {
                     (
@@ -4350,10 +4714,14 @@ impl Actor {
             })
             .collect::<Vec<_>>();
         candidates.sort_by_key(|(order, id, _)| (*order, id.clone()));
-        let mut kept = self.browser_transfers.len();
+        let mut kept = 0;
         let mut hosts = HashMap::<String, usize>::new();
         let mut queues = HashMap::<String, usize>::new();
-        for id in self.browser_transfers.keys() {
+        let recordings = limited()
+            .filter(|(_, active)| active.control.is_live())
+            .map(|(id, _)| id);
+        for id in self.browser_transfers.keys().chain(recordings) {
+            kept += 1;
             if let Some(job) = self.jobs.get(id) {
                 *hosts.entry(job_host(&job.request.url)).or_insert(0) += 1;
                 *queues.entry(job_queue_id(job).to_owned()).or_insert(0) += 1;
@@ -4375,12 +4743,7 @@ impl Actor {
                 .find(|queue| queue.id == queue_id)
                 .map(|queue| queue.concurrency.max(1) as usize)
                 .unwrap_or(1);
-            // A stopped live recording cannot continue, so a hold lets a running one finish.
-            let live = self
-                .active
-                .get(&id)
-                .is_some_and(|active| active.control.is_live());
-            let allowed = (!self.hold.is_active() || live)
+            let allowed = !self.hold.is_active()
                 && daily_schedule_open_at(&self.settings, local)
                 && queue_accepts_work(&self.settings, queue_id, local)
                 && kept < self.settings.max_active.max(1) as usize
@@ -4419,7 +4782,7 @@ impl Actor {
         }
         if !changed.is_empty() {
             if let Err(error) = self.store.save_jobs(&changed) {
-                self.persistence_error = Some(error.to_string());
+                self.persistence_error = Some(queue_save_stopped(&error));
             }
             self.publish();
         }
@@ -4521,62 +4884,51 @@ impl Actor {
         settings.speed_limit_kib
     }
 
-    /// Jobs with their own limit run at it (capped by the global limit when one is set);
-    /// the remaining running jobs share the global limit equally.
+    /// Gives every transferring job its part of the global limit. A job that only merges or
+    /// verifies takes none; a playlist goes on to its next entry, so it always does.
     fn rebalance_speed_limits(&mut self) {
         let global = self.effective_speed_limit_kib().saturating_mul(1024);
-        let own_limit = |id: &str| {
-            self.jobs
-                .get(id)
-                .and_then(|job| job.request.speed_limit_kib)
-                .filter(|kib| *kib > 0)
-                .map(|kib| kib.saturating_mul(1024))
-        };
-        let shared = self
-            .active
-            .iter()
-            .filter(|(id, job)| matches!(job.desired, DesiredStop::None) && own_limit(id).is_none())
-            .count() as u64;
-        let per_job = if global == 0 || shared == 0 {
-            0
-        } else {
-            (global / shared).max(1)
-        };
+        let mut transferring = Vec::new();
         for (id, active) in &self.active {
-            let limit = if !matches!(active.desired, DesiredStop::None) {
-                0
-            } else if let Some(own) = own_limit(id) {
-                if global == 0 {
-                    own
-                } else {
-                    own.min(global)
-                }
-            } else {
-                per_job
+            if !matches!(active.desired, DesiredStop::None) {
+                active.control.set_speed_limit(0);
+                continue;
+            }
+            let Some(job) = self.jobs.get(id) else {
+                continue;
             };
-            active.control.set_speed_limit(limit);
+            if job.state != JobState::Processing || job.request.playlist {
+                let own = job.request.speed_limit_kib.filter(|kib| *kib > 0);
+                transferring.push((&active.control, own.map(|kib| kib.saturating_mul(1024))));
+            }
+        }
+        let own = transferring.iter().map(|(_, own)| *own).collect::<Vec<_>>();
+        for ((control, _), limit) in transferring.iter().zip(split_speed_limit(global, &own)) {
+            control.set_speed_limit(limit);
         }
         self.update_keep_awake();
     }
 
-    /// Asks Windows to stay awake (the display may still sleep) while a download runs.
-    /// The request belongs to the actor thread and is withdrawn when the last job stops.
+    /// Asks Windows to stay awake while downloads are under way, and no longer when none is.
     fn update_keep_awake(&mut self) {
-        use windows_sys::Win32::System::Power::{
-            SetThreadExecutionState, ES_CONTINUOUS, ES_SYSTEM_REQUIRED,
-        };
-        let wanted = self.settings.keep_awake && !self.active.is_empty() && !self.stopping;
+        let running = !self.browser_transfers.is_empty()
+            || self.active.keys().any(|id| {
+                self.jobs.get(id).is_none_or(|job| {
+                    // A conversion needs no connection.
+                    job.state == JobState::Processing
+                        || self.hold_monitor.keeps_awake_for(&job.request.url)
+                })
+            });
+        let wanted = self.settings.keep_awake
+            && !self.stopping
+            && (running
+                || self.hold_monitor.keeps_awake()
+                || retry_is_ahead(&self.retry_at, Instant::now()));
         if wanted == self.keeping_awake {
             return;
         }
         self.keeping_awake = wanted;
-        unsafe {
-            SetThreadExecutionState(if wanted {
-                ES_CONTINUOUS | ES_SYSTEM_REQUIRED
-            } else {
-                ES_CONTINUOUS
-            });
-        }
+        self.hold_monitor.keep_awake(wanted);
     }
 
     fn available_path(&self, desired: &Path) -> PathBuf {
@@ -4598,7 +4950,7 @@ impl Actor {
         let occupied = |path: &Path| {
             queued.contains(&path.to_string_lossy().to_lowercase())
                 || transfer::has_artifacts(path)
-                || crate::recovery::claim_path(path).exists()
+                || crate::recovery::is_claimed(path)
         };
         if !occupied(desired) {
             return desired.to_path_buf();
@@ -4617,6 +4969,22 @@ impl Actor {
         parent.join(format!("{name}-{}", Uuid::new_v4()))
     }
 
+    /// What keeps a queued job from starting besides its turn: the queue cannot be saved, a guard
+    /// holds it or its server is out of reach.
+    fn waiting_notice(&self, job: &Job) -> Option<&str> {
+        if let Some(error) = &self.persistence_error {
+            return Some(error);
+        }
+        if self.hold.is_active() && !job.force_start {
+            return self.hold.notice();
+        }
+        let offline = Hold {
+            offline: self.hold_monitor.waits(&job.request.url),
+            ..Hold::default()
+        };
+        offline.notice()
+    }
+
     fn publish(&mut self) {
         if self.last_publish.elapsed() < Duration::from_millis(200) {
             self.dirty = true;
@@ -4628,19 +4996,28 @@ impl Actor {
         let mut value = make_snapshot(
             &self.jobs,
             &self.settings,
-            self.completion_countdown.clone(),
+            self.completion_countdown.as_ref().map(Countdown::published),
             &self.completion_events,
         );
         value.revision = self.revision;
+        value.shutdown_when_done = self.shutdown_when_done.enabled;
         value.hold = self.hold;
-        if let Some(notice) = self.hold.notice() {
-            // A running job is never Queued. A job the hold has stopped is Queued from that moment, while its
-            // worker is still ending and the job is still in `active`, and it already waits.
-            let waiting = Arc::make_mut(&mut value.jobs)
-                .iter_mut()
-                .filter(|job| job.state == JobState::Queued && !job.force_start);
-            for job in waiting {
+        // A running job is never Queued. A job that was stopped to wait is Queued from that moment,
+        // while its worker is still ending and the job is still in `active`.
+        let waiting = Arc::make_mut(&mut value.jobs)
+            .iter_mut()
+            .filter(|job| job.state == JobState::Queued);
+        for job in waiting {
+            if let Some(notice) = self.waiting_notice(job) {
                 job.phase = notice.into();
+            }
+        }
+        if !self.moving.is_empty() {
+            for job in Arc::make_mut(&mut value.jobs) {
+                if self.moving.contains_key(&job.id) {
+                    job.phase =
+                        crate::i18n::ui("Klasörü değiştiriliyor", "Changing its folder").into();
+                }
             }
         }
         let mut warnings = Vec::new();
@@ -4666,10 +5043,25 @@ impl Actor {
         for active in self.source_refresh_workers.values() {
             active.control.cancel();
         }
+        for running in self.synchronization_running.values() {
+            running.control.cancel();
+        }
+        for control in self.moving.values() {
+            control.cancel();
+        }
         let now = Utc::now().timestamp();
         let mut changed = Vec::new();
         for (id, active) in &mut self.active {
-            active.control.cancel();
+            if keepable_recording(active)
+                && self
+                    .jobs
+                    .get(id)
+                    .is_some_and(|job| ends_with_the_app(&job.request, job.state))
+            {
+                active.control.finish_recording();
+            } else {
+                active.control.cancel();
+            }
             if matches!(
                 active.desired,
                 DesiredStop::Pause | DesiredStop::Remove { .. }
@@ -4692,7 +5084,7 @@ impl Actor {
         }
         if !changed.is_empty() {
             if let Err(error) = self.store.save_jobs(&changed) {
-                self.persistence_error = Some(error.to_string());
+                self.persistence_error = Some(queue_save_stopped(&error));
             }
             self.publish();
         }
@@ -4725,15 +5117,66 @@ impl Actor {
     }
 }
 
+/// The checks of a request before a job is made of it. The address gets the form the job keeps, and
+/// a request without a queue goes to the default one.
+fn check_request(settings: &Settings, request: &mut AddRequest) -> Result<Url> {
+    crate::validation::validate_url(&request.url, false)?;
+    let url = transfer::validate_source_url(&request.url)?;
+    request.url = url.to_string();
+    request.publish_as = None;
+    validate_request_headers(request)?;
+    crate::validation::validate_headers(&request.headers)?;
+    if request
+        .connections
+        .is_some_and(|v| v == 0 || v > crate::validation::MAX_CONNECTIONS)
+    {
+        bail!(
+            "{}",
+            crate::i18n::ui(
+                "Bağlantı sayısı 1–16 olmalıdır",
+                "Connection count must be between 1 and 16"
+            )
+        )
+    }
+    media::validate_options(request)?;
+    if request.queue_id.is_none() {
+        request.queue_id = Some(DEFAULT_QUEUE_ID.into());
+    }
+    crate::validation::validate_new_job(settings, request)?;
+    if request
+        .request_id
+        .as_ref()
+        .is_some_and(|key| key.is_empty() || key.len() > 128)
+    {
+        bail!(
+            "{}",
+            crate::i18n::ui("Geçersiz istek kimliği", "Invalid request id")
+        );
+    }
+    if let Some(checksum) = request.checksum.as_deref() {
+        checksum_hex(checksum)?;
+    }
+    if request
+        .directory
+        .as_deref()
+        .is_some_and(|directory| !is_safe_folder(directory))
+    {
+        bail!("{}", unsafe_folder_text());
+    }
+    Ok(url)
+}
+
+/// Downloads the file of `job` and publishes it. `settings` are read when the file is finished.
 fn run_job(
     paths: &AppPaths,
     job: &Job,
-    output: &Path,
+    settings: &dyn Fn() -> Settings,
     control: &TransferControl,
     network: &NetworkGovernor,
     allocation: ConnectionAllocation,
     progress: &mut dyn FnMut(TransferProgress),
 ) -> Result<TransferResult> {
+    let output = job.path.as_path();
     // The output lock names the folder by its canonical path, so a destination the user
     // deleted or renamed since the job was queued must be recreated first.
     if let Some(parent) = output.parent() {
@@ -4751,8 +5194,10 @@ fn run_job(
     }
     let scratch = if job.work_dir.is_some() {
         let scratch = crate::recovery::prepare_work(job)?;
-        if let Some(done) = crate::recovery::adopt_finished(paths, job)? {
-            return Ok(done);
+        if let Some(done) = crate::recovery::finished_result(job)? {
+            let settings = settings();
+            find_missing_kind(job, &done.path, &settings, control, network)?;
+            return publish_result(paths, job, done, &settings, control);
         }
         scratch
     } else {
@@ -4767,6 +5212,9 @@ fn run_job(
     let (use_media, prepared) = match request.kind {
         DownloadKind::Video | DownloadKind::Audio => (true, None),
         DownloadKind::File => (transfer::request_requires_media_pipeline(&request), None),
+        // Only the media tools record, and the address need not answer any more.
+        DownloadKind::Auto if control.finish_requested() => (true, None),
+        DownloadKind::Auto if transfer::holds_whole_file(&request, output) => (false, None),
         DownloadKind::Auto => transfer::prepare_auto(&request, control, network)?,
     };
     if request.kind == DownloadKind::Auto
@@ -4780,6 +5228,9 @@ fn run_job(
                 "The automatic source resolved to a download type that is not allowed by your usage purpose settings"
             )
         );
+    }
+    if request.kind == DownloadKind::Auto {
+        record_found_kind(job, use_media)?;
     }
     let retained = |output: &Path| {
         if use_media {
@@ -4811,10 +5262,22 @@ fn run_job(
     }
     let result = result?;
     if job.work_dir.is_some() {
-        crate::recovery::publish(paths, job, result)
+        publish_result(paths, job, result, &settings(), control)
     } else {
         Ok(result)
     }
+}
+
+/// Whether closing the app may end what a job of `request` in `state` records. Until its first
+/// report a run may still be analysing its source, and a playlist would be complete without the
+/// items still to come.
+fn ends_with_the_app(request: &AddRequest, state: JobState) -> bool {
+    !request.playlist || state != JobState::Connecting
+}
+
+/// Whether `active` records a live stream that can be ended now and kept.
+fn keepable_recording(active: &ActiveJob) -> bool {
+    active.control.is_live() && matches!(active.desired, DesiredStop::None)
 }
 
 fn job_queue_id(job: &Job) -> &str {
@@ -4834,34 +5297,6 @@ fn queue_completed_successfully(jobs: &BTreeMap<String, Job>, queue_id: &str) ->
         }
     }
     found
-}
-
-fn matching_folder(rules: &[FolderRule], url: &Url, kind: DownloadKind) -> Option<PathBuf> {
-    let host = url.host_str()?.trim_end_matches('.').to_ascii_lowercase();
-    rules
-        .iter()
-        .filter(|rule| rule.enabled)
-        .filter_map(|rule| {
-            let rule_host = rule.host.trim().trim_end_matches('.').to_ascii_lowercase();
-            let exact = host == rule_host;
-            let subdomain = rule.include_subdomains
-                && host
-                    .strip_suffix(&rule_host)
-                    .is_some_and(|prefix| prefix.ends_with('.'));
-            let kind_matches =
-                rule.kinds.is_empty() || (kind != DownloadKind::Auto && rule.kinds.contains(&kind));
-            (kind_matches && (exact || subdomain)).then_some((
-                rule.priority,
-                exact,
-                rule_host.len(),
-                &rule.id,
-                &rule.destination,
-            ))
-        })
-        .max_by(|left, right| {
-            (left.0, left.1, left.2, left.3).cmp(&(right.0, right.1, right.2, right.3))
-        })
-        .map(|(_, _, _, _, destination)| destination.clone())
 }
 
 fn uses_media_refresh(request: &AddRequest) -> bool {
@@ -4930,6 +5365,7 @@ fn make_snapshot(
         settings: settings.clone(),
         completion_countdown,
         completion_events: completion_events.to_vec(),
+        shutdown_when_done: false,
         hold: Hold::default(),
     }
 }
@@ -5066,7 +5502,7 @@ fn validate_request_headers(request: &AddRequest) -> Result<()> {
     Ok(())
 }
 
-fn validate_checksum_text(value: &str) -> Result<()> {
+fn checksum_hex(value: &str) -> Result<&str> {
     let value = value
         .trim()
         .strip_prefix("sha256:")
@@ -5080,6 +5516,25 @@ fn validate_checksum_text(value: &str) -> Result<()> {
                 "The SHA-256 checksum must be 64 hexadecimal characters"
             )
         );
+    }
+    Ok(value)
+}
+
+/// Moves `source` to `destination` on the same volume. Without `replace` the move fails while
+/// `destination` exists, where `fs::rename` would replace it.
+fn move_file(source: &Path, destination: &Path, replace: bool) -> std::io::Result<()> {
+    use windows_sys::Win32::Storage::FileSystem::{
+        MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
+    };
+    let flags = if replace {
+        MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH
+    } else {
+        MOVEFILE_WRITE_THROUGH
+    };
+    let source = crate::winpath::wide_long(source);
+    let destination = crate::winpath::wide_long(destination);
+    if unsafe { MoveFileExW(source.as_ptr(), destination.as_ptr(), flags) } == 0 {
+        return Err(std::io::Error::last_os_error());
     }
     Ok(())
 }
@@ -5125,6 +5580,25 @@ fn is_name_control(character: char) -> bool {
             .any(|&(first, last)| (first..=last).contains(&character))
 }
 
+/// The longest file name the app gives a download, in the UTF-16 units Windows counts. Windows
+/// allows 255, and the app adds to a name: a number (` (9999)`), a container's extension and the
+/// endings of its work files (`.ssdownload.part.015`).
+const MAX_NAME_UNITS: usize = 180;
+
+fn utf16_len(value: &str) -> usize {
+    value.encode_utf16().count()
+}
+
+/// The start of `value` that takes at most `units` UTF-16 units, cut between two characters.
+fn cut_to_units(value: &str, units: usize) -> &str {
+    let mut used = 0;
+    let end = value.char_indices().find(|(_, character)| {
+        used += character.len_utf16();
+        used > units
+    });
+    end.map_or(value, |(end, _)| &value[..end])
+}
+
 /// The file name of a title. A `/` or `\` in a title is text, so it becomes `_` like the other
 /// characters a name cannot hold, where `safe_filename` takes the part after the last one for a
 /// name that may carry a path.
@@ -5153,8 +5627,7 @@ pub(crate) fn safe_filename(suggested: &str, id: &str) -> String {
         })
         .collect::<String>();
     value = value.trim_matches([' ', '.']).to_owned();
-    const MAX_NAME_CHARS: usize = 180;
-    if value.chars().count() > MAX_NAME_CHARS {
+    if utf16_len(&value) > MAX_NAME_UNITS {
         // Shorten the stem, never the extension: a clipped `.mp4` would leave a file
         // Windows cannot open by type. An implausibly long "extension" is ordinary text.
         let (stem, extension) = match value.rsplit_once('.') {
@@ -5167,16 +5640,11 @@ pub(crate) fn safe_filename(suggested: &str, id: &str) -> String {
             }
             _ => (value.clone(), None),
         };
-        let keep = MAX_NAME_CHARS - extension.as_ref().map_or(0, |ext| ext.chars().count() + 1);
-        let stem = stem
-            .chars()
-            .take(keep)
-            .collect::<String>()
-            .trim_end_matches([' ', '.'])
-            .to_owned();
+        let left = MAX_NAME_UNITS - extension.as_ref().map_or(0, |ext| utf16_len(ext) + 1);
+        let stem = cut_to_units(&stem, left).trim_end_matches([' ', '.']);
         value = match extension {
             Some(extension) => format!("{stem}.{extension}"),
-            None => stem,
+            None => stem.to_owned(),
         };
     }
     let base = value
@@ -5238,6 +5706,11 @@ fn source_refresh_required() -> anyhow::Error {
     )
 }
 
+/// The phase of a job whose finished file was found through its journal.
+fn recovered_phase() -> &'static str {
+    crate::i18n::ui("Tamamlandı (kurtarıldı)", "Completed (recovered)")
+}
+
 /// The persistence failure that stops downloads, in the interface language.
 fn queue_save_stopped(error: &impl std::fmt::Display) -> String {
     crate::i18n::ui_format!(
@@ -5293,6 +5766,10 @@ fn safe_error(request: &AddRequest, message: &str) -> String {
 /// Least free space a job with an unknown size needs to start.
 const MIN_FREE_SPACE: u64 = 256 * 1024 * 1024;
 
+/// How long the exit waits for running live recordings to end with a file. Windows ends an app
+/// that takes about five seconds to close when the session ends.
+const LIVE_FINISH_BUDGET: Duration = Duration::from_secs(4);
+
 /// Free bytes on the volume holding `path` (its folder), when Windows can tell.
 fn free_space(path: &Path) -> Option<u64> {
     let folder = path.parent()?;
@@ -5307,6 +5784,94 @@ fn free_space(path: &Path) -> Option<u64> {
         )
     };
     (ok != 0).then_some(available)
+}
+
+/// The disk space that the unfinished file of a job occupies.
+fn occupied_space(job: &Job) -> u64 {
+    match (&job.work_dir, job.path.file_name()) {
+        (Some(work), Some(name)) => transfer::allocated_part(&work.join(name)),
+        _ => transfer::allocated_part(&job.path),
+    }
+}
+
+/// The disk space a job still needs, as far as its size is known. What its unfinished file
+/// occupies is not needed again: a volume without sparse files gives it all of its size at once.
+fn needed_space(job: &Job, occupied: u64) -> u64 {
+    job.total.map_or(0, |total| {
+        total.saturating_sub(job.downloaded.max(occupied))
+    })
+}
+
+/// The disk space that has to be free for a job to start: what it still needs, but at least
+/// `MIN_FREE_SPACE`, and nothing once its unfinished file has all of its size.
+fn needed_to_start(job: &Job) -> u64 {
+    let occupied = occupied_space(job);
+    match needed_space(job, occupied) {
+        0 if occupied > 0 && job.total.is_some() => 0,
+        needed => needed.max(MIN_FREE_SPACE),
+    }
+}
+
+/// The disk space that the `running` jobs still need on the volume that holds `path`.
+fn reserved_by_running_jobs<'a>(running: impl Iterator<Item = &'a Job>, path: &Path) -> u64 {
+    let Some(volume) = volume_of(path) else {
+        return 0;
+    };
+    running
+        .map(|job| (job, needed_space(job, occupied_space(job))))
+        .filter(|(job, needed)| *needed > 0 && volume_of(&job.path).as_ref() == Some(&volume))
+        .map(|(_, needed)| needed)
+        .fold(0, u64::saturating_add)
+}
+
+/// The mount point of the volume holding `path` (its folder, which need not exist yet), when
+/// Windows can tell.
+fn volume_of(path: &Path) -> Option<String> {
+    let folder = crate::winpath::wide_long(path.parent()?);
+    let mut mount = vec![0u16; folder.len() + 1];
+    let ok = unsafe {
+        windows_sys::Win32::Storage::FileSystem::GetVolumePathNameW(
+            folder.as_ptr(),
+            mount.as_mut_ptr(),
+            mount.len() as u32,
+        )
+    };
+    let length = mount.iter().position(|unit| *unit == 0)?;
+    // The answer has the prefix of the question, which `wide_long` gives no drive root.
+    (ok != 0).then(|| {
+        crate::winpath::without_prefix(&String::from_utf16_lossy(&mount[..length])).to_lowercase()
+    })
+}
+
+/// Divides the global limit among jobs with these own limits, all in bytes per second (0 = no
+/// limit). Each job gets an equal share; one whose own limit is lower keeps that, and the others
+/// divide what it leaves. Jobs with the same share get the very same number.
+fn split_speed_limit(global: u64, own: &[Option<u64>]) -> Vec<u64> {
+    let mut limits = own.iter().map(|own| own.unwrap_or(0)).collect::<Vec<_>>();
+    if global == 0 {
+        return limits;
+    }
+    let mut order = (0..own.len()).collect::<Vec<_>>();
+    order.sort_by_key(|index| own[*index].unwrap_or(u64::MAX));
+    let mut left = global;
+    for (position, index) in order.iter().enumerate() {
+        let share = (left / (order.len() - position) as u64).max(1);
+        match own[*index].filter(|own| *own < share) {
+            Some(own) => left -= own,
+            None => {
+                for index in &order[position..] {
+                    limits[*index] = share;
+                }
+                break;
+            }
+        }
+    }
+    limits
+}
+
+/// Whether a job waits for an automatic retry that is still to come.
+fn retry_is_ahead(retry_at: &HashMap<String, Instant>, now: Instant) -> bool {
+    retry_at.values().any(|at| *at > now)
 }
 
 #[cfg(test)]
@@ -5330,6 +5895,11 @@ struct TransferFailure {
     kept_nothing: bool,
     /// The server answered 429 or 503.
     throttled: bool,
+    /// The connection failed before a server answered.
+    unanswered: bool,
+    /// The attempt was unanswered because the computer has no connection to the server; the
+    /// engine judges it when the attempt ends.
+    offline: bool,
 }
 
 /// The warning after the sender of a browser transfer exited while it held `permits` (at least
@@ -5354,17 +5924,25 @@ fn transfer_failure(request: &AddRequest, error: anyhow::Error) -> TransferFailu
     };
     let detail = format!("{error:#}");
     let shown = tls.map_or_else(|| detail.clone(), transfer::TlsFailure::shown);
+    let status =
+        transfer::http_status(&error).or_else(|| http_status_in_text(&detail.to_lowercase()));
+    let retryable = retryable_error(&error);
     TransferFailure {
-        retryable: retryable_error(&error),
+        retryable,
         retry_after: transfer::retry_after(&error),
         source_refresh: source_refresh_needed(request, &error),
         message: safe_error(request, &shown),
         logged: safe_error(request, &detail),
         progressed: false,
         kept_nothing: false,
-        throttled: transfer::http_status(&error)
-            .or_else(|| http_status_in_text(&detail.to_lowercase()))
-            .is_some_and(|status| matches!(status, 429 | 503)),
+        throttled: status.is_some_and(|status| matches!(status, 429 | 503)),
+        unanswered: retryable
+            && status.is_none()
+            && !error
+                .chain()
+                .filter_map(|cause| cause.downcast_ref::<std::io::Error>())
+                .any(is_lock_violation),
+        offline: false,
     }
 }
 
@@ -5374,7 +5952,18 @@ fn attempt_failure(
     error: anyhow::Error,
     control: &TransferControl,
 ) -> TransferFailure {
-    let failure = transfer_failure(request, error);
+    let mut failure = transfer_failure(request, error);
+    // A job that recorded a live stream and still holds something.
+    if control.is_live() && matches!(control.retained(), Some((_, kept)) if kept > 0) {
+        failure.message = format!(
+            "{} {}",
+            failure.message,
+            crate::i18n::ui(
+                "Kaydedilenler duruyor: “Canlı kaydı bitir ve kaydet” onları kaynağa sormadan kaydeder.",
+                "What was recorded is kept: “Finish live recording and keep it” saves it without asking the source.",
+            )
+        );
+    }
     TransferFailure {
         throttled: failure.throttled || control.throttled(),
         ..failure
@@ -5452,15 +6041,19 @@ fn curl_codes_in_text(message: &str) -> impl Iterator<Item = i32> + '_ {
         })
 }
 
+/// ERROR_SHARING_VIOLATION / ERROR_LOCK_VIOLATION: a virus scanner or indexer holds the file for a
+/// moment, the same retry later succeeds.
+fn is_lock_violation(error: &std::io::Error) -> bool {
+    matches!(error.raw_os_error(), Some(32 | 33))
+}
+
 pub(crate) fn retryable_error(error: &anyhow::Error) -> bool {
     if transfer::http_status(error).is_some_and(retryable_status) {
         return true;
     }
     for cause in error.chain() {
         if let Some(error) = cause.downcast_ref::<std::io::Error>() {
-            // ERROR_SHARING_VIOLATION / ERROR_LOCK_VIOLATION: a virus scanner or indexer
-            // holds the file for a moment, the same retry later succeeds.
-            if matches!(error.raw_os_error(), Some(32 | 33)) {
+            if is_lock_violation(error) {
                 return true;
             }
             if matches!(
@@ -5504,6 +6097,12 @@ pub(crate) fn retryable_error(error: &anyhow::Error) -> bool {
             // in name resolution` is matched above.
             "getaddrinfo failed",
             "name or service not known",
+            // No route to the server (WSAENETUNREACH, WSAEHOSTUNREACH), as the tool's Python words
+            // it on Windows, in the language of Windows after the number, and on Linux.
+            "winerror 10051",
+            "winerror 10065",
+            "network is unreachable",
+            "no route to host",
             "nodename nor servname provided",
             // Python's wording of an empty reply, as curl's is `curl: (52)`.
             "remote end closed connection without response",

@@ -52,6 +52,7 @@ test("the store locales carry the same keys, placeholders and a description for 
   for (const [language, messages] of locales) {
     assert.ok(messages.extName.message.length <= 75, `the ${language} store name stays within 75 characters`);
     assert.ok(messages.extDescription.message.length <= 132, `the ${language} store summary stays within 132 characters`);
+    if (language !== "en") for (const key of Object.keys(en)) assert.notEqual(messages[key].message, en[key].message, `${language}/${key} is translated`);
   }
 });
 
@@ -83,6 +84,42 @@ test("every language has the same keys and placeholders as English, none empty",
   // words that are the same in both languages may be identical.
   const identical = Object.keys(MESSAGES.en).filter(key => MESSAGES.en[key] === MESSAGES.tr[key]);
   assert.deepEqual(identical.sort(), ["kindVideo", "playerTitleFallback", "popupKindVideo", "videoTitleFallback"]);
+});
+
+test("a menu of the app that a text names is called what the app calls it", () => {
+  const { MESSAGES } = catalog();
+  // The label as the menu shows it, without its access letter and the dots of an entry that opens a window.
+  const shown = label => label.replace(/\s*\(&.\)/, "").replace("&", "").replace(/\.\.\.$/, "");
+  const root = path.join(extensionDir, "..", "..");
+  // The app writes Turkish and English side by side in its source and every other language in its catalogs.
+  const window = fs.readFileSync(path.join(root, "src", "gui", "native", "mod.rs"), "utf8");
+  const inApp = (language, label) => language === "en" ? label
+    : language === "tr" ? window.split(`"${label}"`)[0].match(/"([^"]*)",\s*$/)[1]
+    : JSON.parse(fs.readFileSync(path.join(root, "i18n", `${language}.json`), "utf8"))[label];
+  const named = { "&Tools": ["setupInstalled", "nativeAppMissing"], "&Browser setup...": ["setupInstalled", "nativeAppMissing", "nativeForbidden"] };
+  const wrong = [];
+  for (const language of Object.keys(MESSAGES)) for (const [label, keys] of Object.entries(named)) for (const key of keys) {
+    const name = shown(inApp(language, label));
+    if (!MESSAGES[language][key].includes(name)) wrong.push(`${language}/${key} does not name "${name}"`);
+  }
+  assert.deepEqual(wrong, []);
+});
+
+test("an entry of the extension's menu that the app names is called what the extension calls it", () => {
+  const { MESSAGES } = catalog();
+  const catalogs = path.join(extensionDir, "..", "..", "i18n");
+  const entries = ["menuSessionGrant", "menuDownloadLink"];
+  const wrong = [];
+  for (const file of fs.readdirSync(catalogs)) {
+    const language = path.basename(file, ".json");
+    const texts = Object.entries(JSON.parse(fs.readFileSync(path.join(catalogs, file), "utf8")));
+    for (const key of entries) {
+      const naming = texts.filter(([english]) => english.includes(MESSAGES.en[key]));
+      assert.ok(naming.length, `the app has a text that names ${key}`);
+      for (const [, text] of naming) if (!text.includes(MESSAGES[language][key])) wrong.push(`${language}: "${text}" does not name "${MESSAGES[language][key]}"`);
+    }
+  }
+  assert.deepEqual(wrong, []);
 });
 
 // The em dash (U+2014) is left out of every text the user reads, and so are the names of the programs
@@ -241,4 +278,9 @@ test("before the app reports a language the browser's own decides, by its primar
   assert.deepEqual(languageFor("ar-EG"), ["ar", "rtl"]);
   assert.deepEqual(languageFor("pt-BR"), ["pt", "ltr"]);
   assert.deepEqual(languageFor("de-AT"), ["de", "ltr"]);
+  assert.deepEqual(languageFor("zh-CN"), ["zh", "ltr"]);
+  assert.deepEqual(languageFor("zh-TW"), ["en", "ltr"], "Traditional Chinese gets English, never the Simplified text");
+  assert.deepEqual(languageFor("id-ID"), ["id", "ltr"]);
+  assert.deepEqual(languageFor("ro-RO"), ["ro", "ltr"]);
+  assert.deepEqual(languageFor("pl-PL"), ["pl", "ltr"]);
 });

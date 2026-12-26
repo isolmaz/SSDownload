@@ -97,13 +97,13 @@ pub(super) fn media_info_from_json(root: &Value) -> Result<MediaInfo> {
         .iter()
         .map(|track| track.language.clone())
         .collect();
-    let duration = root.get("duration").and_then(Value::as_f64).or_else(|| {
+    let duration = stated_duration(root).or_else(|| {
         if entries.is_empty() {
             return None;
         }
         let durations: Vec<_> = entries
             .iter()
-            .filter_map(|v| v.get("duration").and_then(Value::as_f64))
+            .filter_map(|entry| stated_duration(entry))
             .collect();
         (durations.len() == entries.len()).then(|| durations.iter().sum())
     });
@@ -119,6 +119,7 @@ pub(super) fn media_info_from_json(root: &Value) -> Result<MediaInfo> {
         duration_tolerance: fragment_duration_tolerance(root),
         declared_video_durations: Vec::new(),
         declared_audio_durations: Vec::new(),
+        declared_rounding: 0.0,
         thumbnail: string_field(root, "thumbnail")
             .or_else(|| entries.first().and_then(|e| string_field(e, "thumbnail"))),
         formats,
@@ -317,6 +318,14 @@ pub(super) fn is_drm_only(value: &Value) -> bool {
     !media_formats.is_empty() && media_formats.iter().all(|format| explicit_drm(format))
 }
 
+/// The length the source states. A stream that the site still processes can offer less than that.
+fn stated_duration(value: &Value) -> Option<f64> {
+    let duration = value.get("duration").and_then(Value::as_f64);
+    duration.filter(|_| value["live_status"] != "post_live")
+}
+
+/// Whether the source is on the air or about to be. A stream that has ended and that the site still
+/// processes (`post_live`) has an end and is downloaded like any other video.
 pub(super) fn live_value(value: &Value) -> bool {
     value
         .get("is_live")
@@ -324,7 +333,7 @@ pub(super) fn live_value(value: &Value) -> bool {
         .unwrap_or(false)
         || matches!(
             value.get("live_status").and_then(Value::as_str),
-            Some("is_live" | "is_upcoming" | "post_live")
+            Some("is_live" | "is_upcoming")
         )
 }
 pub(super) fn optional_codec(value: &Value, key: &str) -> Option<String> {

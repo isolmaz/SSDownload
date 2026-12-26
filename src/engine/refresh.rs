@@ -17,9 +17,10 @@ pub(super) fn same_page_identity(left: &str, right: &str) -> bool {
         .is_some_and(|(left, right)| left == right)
 }
 
-pub(super) fn cookie_context(
-    request: &AddRequest,
-) -> Option<BTreeSet<(Option<String>, Option<String>)>> {
+/// The store and the partition of a cookie, and whether that partition has a cross-site ancestor.
+type CookieScope = (Option<String>, Option<String>, bool);
+
+pub(super) fn cookie_context(request: &AddRequest) -> Option<BTreeSet<CookieScope>> {
     if request
         .session_cookies
         .iter()
@@ -31,7 +32,13 @@ pub(super) fn cookie_context(
         request
             .session_cookies
             .iter()
-            .map(|cookie| (cookie.store_id.clone(), cookie.partition_key.clone()))
+            .map(|cookie| {
+                (
+                    cookie.store_id.clone(),
+                    cookie.partition_key.clone(),
+                    cookie.partition_cross_site,
+                )
+            })
             .collect(),
     )
 }
@@ -96,11 +103,16 @@ pub(super) fn refresh_identity_matches(previous: &AddRequest, next: &AddRequest)
         && previous.playlist == next.playlist
 }
 
+/// Gives a refreshed request everything of the job's request but its address and session. A name
+/// that differs from the job's own is the one the user wants the finished file to have.
 pub(super) fn preserve_refresh_contract(previous: &AddRequest, next: &mut AddRequest) {
     next.kind = previous.kind;
+    next.publish_as = match next.filename.take() {
+        Some(name) => (previous.filename.as_ref() != Some(&name)).then_some(name),
+        None => previous.publish_as.clone(),
+    };
     next.filename = previous.filename.clone();
     next.directory = previous.directory.clone();
-    next.queue_id = previous.queue_id.clone();
     next.format_id = previous.format_id.clone();
     next.video_format_id = previous.video_format_id.clone();
     next.container = previous.container.clone();
@@ -116,11 +128,12 @@ pub(super) fn preserve_refresh_contract(previous: &AddRequest, next: &mut AddReq
     next.subtitle_languages = previous.subtitle_languages.clone();
     next.subtitle_tracks = previous.subtitle_tracks.clone();
     next.playlist = previous.playlist;
+    next.playlist_items = previous.playlist_items.clone();
     next.connections = previous.connections;
     next.checksum = previous.checksum.clone();
-    next.start_at = previous.start_at;
     next.full_verification = previous.full_verification;
     next.live_from_start = previous.live_from_start;
+    next.embed_tags = previous.embed_tags;
     next.page_url = previous.page_url.clone();
     next.top_page_url = previous.top_page_url.clone();
     if let (Some(old), Some(new)) = (&previous.source_identity, &mut next.source_identity) {
@@ -152,23 +165,25 @@ pub(super) struct RefreshArchive {
 
 pub(super) fn restore_refresh_archive(archive: &RefreshArchive) -> Result<()> {
     for (original, saved) in archive.moves.iter().rev() {
-        if original.exists() {
-            bail!(
-                "{}: {}",
-                crate::i18n::ui(
-                    "Arşivlenen çalışma verisi geri alınırken hedef yeniden oluştu",
-                    "The target reappeared while restoring the archived work data"
-                ),
-                original.display()
-            );
+        if let Err(error) = move_file(saved, original, false) {
+            if original.exists() {
+                bail!(
+                    "{}: {}",
+                    crate::i18n::ui(
+                        "Arşivlenen çalışma verisi geri alınırken hedef yeniden oluştu",
+                        "The target reappeared while restoring the archived work data"
+                    ),
+                    original.display()
+                );
+            }
+            return Err(error).with_context(|| {
+                crate::i18n::ui_format!(
+                    "Arşivlenen çalışma verisi geri alınamadı: {0}",
+                    "The archived work data could not be restored: {0}",
+                    saved.display()
+                )
+            });
         }
-        fs::rename(saved, original).with_context(|| {
-            crate::i18n::ui_format!(
-                "Arşivlenen çalışma verisi geri alınamadı: {0}",
-                "The archived work data could not be restored: {0}",
-                saved.display()
-            )
-        })?;
     }
     Ok(())
 }

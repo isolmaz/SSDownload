@@ -1,19 +1,34 @@
-//! The extractor plugin the application hands yt-dlp (`yt_dlp_plugin/instagram_story_fallback.py`,
-//! compiled into the executable) and the folder one yt-dlp run loads it from.
+//! The plugins the application hands yt-dlp (`yt_dlp_plugin/`, compiled into the executable) and the
+//! folder one yt-dlp run loads them from.
 
 use super::*;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::io::{Seek, SeekFrom};
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
 
-const PLUGIN_SOURCE: &[u8] = include_bytes!("yt_dlp_plugin/instagram_story_fallback.py");
-/// yt-dlp looks below each plugin folder for `<package>/yt_dlp_plugins/extractor/<module>.py`.
-const PLUGIN_PATH: [&str; 4] = [
-    "ssdownload",
-    "yt_dlp_plugins",
-    "extractor",
-    "instagram_story_fallback.py",
+/// The modules and where yt-dlp looks for them below each plugin folder:
+/// `<package>/yt_dlp_plugins/<kind>/<module>.py`.
+const PLUGINS: [([&str; 4], &[u8]); 2] = [
+    (
+        [
+            "ssdownload",
+            "yt_dlp_plugins",
+            "extractor",
+            "instagram_story_fallback.py",
+        ],
+        include_bytes!("yt_dlp_plugin/instagram_story_fallback.py"),
+    ),
+    (
+        [
+            "ssdownload",
+            "yt_dlp_plugins",
+            "postprocessor",
+            "media_formats.py",
+        ],
+        include_bytes!("yt_dlp_plugin/media_formats.py"),
+    ),
 ];
 pub(super) const PLUGIN_LEASE_PREFIX: &str = "ssdownload-plugins-";
 const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
@@ -23,15 +38,15 @@ const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
 /// start-up sweep removes what a hard kill left.
 ///
 /// yt-dlp imports every module, package and archive it finds below a plugin folder, so the
-/// folder holds the application's file and nothing else: the folder is new, the file is created
-/// in it (never opened when it exists), it stays open without write or delete sharing while the
-/// lease lives, and [`PluginLease::folder`] checks the whole tree and the file's bytes each time
-/// the folder is handed to a run. A lease that cannot be made, or a folder that fails the check,
-/// is logged and that run goes without the plugin (still with `--no-plugin-dirs`), so no download
-/// depends on it.
+/// folder holds the application's files and nothing else: the folder is new, the files are created
+/// in it (never opened when they exist), they stay open without write or delete sharing while the
+/// lease lives, and [`PluginLease::folder`] checks the whole tree and the files' bytes each time
+/// the folder is handed to a run. An analysis whose lease cannot be made, or whose folder fails
+/// the check, logs that and goes without plugins (still with `--no-plugin-dirs`). A download does
+/// not start then, because one of them holds the media tools to media formats.
 pub(super) struct PluginLease {
-    // Fields drop in order: the file closes before its folder is removed.
-    file: File,
+    // Fields drop in order: the files close before their folder is removed.
+    files: Vec<File>,
     root: LeaseFolder,
 }
 
@@ -52,31 +67,32 @@ impl PluginLease {
         let path = parent.join(format!("{PLUGIN_LEASE_PREFIX}{}", uuid::Uuid::new_v4()));
         fs::create_dir(&path)?;
         let root = LeaseFolder(path);
-        let (module, folders) = PLUGIN_PATH.split_last().expect("the path names a module");
-        let mut path = root.0.clone();
-        for folder in folders {
-            path.push(folder);
-            fs::create_dir(&path)?;
+        let mut files = Vec::with_capacity(PLUGINS.len());
+        for (path, source) in PLUGINS {
+            let path = root.0.join(path.iter().collect::<PathBuf>());
+            fs::create_dir_all(path.parent().expect("the path names a folder"))?;
+            let mut file = OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create_new(true)
+                .share_mode(FILE_SHARE_READ)
+                .open(path)?;
+            file.write_all(source)?;
+            files.push(file);
         }
-        let mut file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create_new(true)
-            .share_mode(FILE_SHARE_READ)
-            .open(path.join(module))?;
-        file.write_all(PLUGIN_SOURCE)?;
-        Ok(Self { file, root })
+        Ok(Self { files, root })
     }
 
-    /// The folder for `--plugin-dirs`, after checking that it holds exactly the plugin.
+    /// The folder for `--plugin-dirs`, after checking that it holds exactly the plugins.
     pub(super) fn folder(&self) -> Result<&Path> {
-        check_tree(&self.root.0, &PLUGIN_PATH)?;
-        let mut file = &self.file;
-        let mut written = Vec::with_capacity(PLUGIN_SOURCE.len());
-        file.seek(SeekFrom::Start(0))?;
-        file.read_to_end(&mut written)?;
-        if written != PLUGIN_SOURCE {
-            bail!("the plugin file differs from the built-in copy");
+        check_tree(&self.root.0, &PLUGINS.each_ref().map(|(path, _)| &path[..]))?;
+        for (mut file, (_, source)) in self.files.iter().zip(PLUGINS) {
+            let mut written = Vec::with_capacity(source.len());
+            file.seek(SeekFrom::Start(0))?;
+            file.read_to_end(&mut written)?;
+            if written != source {
+                bail!("a plugin file differs from the built-in copy");
+            }
         }
         Ok(&self.root.0)
     }
@@ -102,6 +118,14 @@ pub(super) fn recheck_plugin_dirs(args: &mut Vec<String>, lease: Option<&PluginL
     }
 }
 
+/// Stops a download with yt-dlp whose plugin folder is missing or fails the check.
+pub(super) fn require_plugins(lease: Option<&PluginLease>) -> Result<()> {
+    plugin_folder(lease).map(drop).context(crate::i18n::ui(
+        "Medya bileşenleri klasörü kullanılamıyor; indirme başlatılmadı",
+        "The media components folder cannot be used, so the download was not started",
+    ))
+}
+
 fn logged<T>(result: Result<T>) -> Option<T> {
     result
         .map_err(|error| {
@@ -113,28 +137,36 @@ fn logged<T>(result: Result<T>) -> Option<T> {
         .ok()
 }
 
-/// `folder` holds one entry, `expected[0]`, a real folder or (last) a real file, and so on down.
-fn check_tree(folder: &Path, expected: &[&str]) -> Result<()> {
-    let Some((name, below)) = expected.split_first() else {
-        return Ok(());
-    };
+/// `folder` holds the files at the `expected` paths and the folders these name, all of them real
+/// ones, and nothing else.
+fn check_tree(folder: &Path, expected: &[&[&str]]) -> Result<()> {
+    let mut below = BTreeMap::<OsString, Vec<&[&str]>>::new();
+    for (name, path) in expected.iter().filter_map(|path| path.split_first()) {
+        below.entry(name.into()).or_default().push(path);
+    }
     let entries = fs::read_dir(folder)?
         .map(|entry| entry.map(|entry| entry.file_name()))
-        .collect::<std::io::Result<Vec<_>>>()?;
-    if entries != [OsString::from(name)] {
-        bail!("{} holds more than the plugin", folder.display());
+        .collect::<std::io::Result<BTreeSet<_>>>()?;
+    if !entries.iter().eq(below.keys()) {
+        bail!("{} holds more than the plugins", folder.display());
     }
-    let path = folder.join(name);
-    let metadata = fs::symlink_metadata(&path)?;
-    let expected_kind = if below.is_empty() {
-        metadata.is_file()
-    } else {
-        metadata.is_dir()
-    };
-    if !expected_kind || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-        bail!("{} is not the plugin's own entry", path.display());
+    for (name, expected) in below {
+        let path = folder.join(name);
+        let metadata = fs::symlink_metadata(&path)?;
+        let is_module = expected.iter().all(|path| path.is_empty());
+        let expected_kind = if is_module {
+            metadata.is_file()
+        } else {
+            metadata.is_dir()
+        };
+        if !expected_kind || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            bail!("{} is not the plugins' own entry", path.display());
+        }
+        if !is_module {
+            check_tree(&path, &expected)?;
+        }
     }
-    check_tree(&path, below)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -148,10 +180,8 @@ mod tests {
         root
     }
 
-    fn module_path(lease: &PluginLease) -> PathBuf {
-        PLUGIN_PATH
-            .iter()
-            .fold(lease.root.0.clone(), |path, part| path.join(part))
+    fn module_paths(lease: &PluginLease) -> [PathBuf; 2] {
+        PLUGINS.map(|(path, _)| lease.root.0.join(path.iter().collect::<PathBuf>()))
     }
 
     fn arguments(plugins: Option<&Path>) -> Vec<String> {
@@ -169,7 +199,7 @@ mod tests {
     }
 
     #[test]
-    fn the_folder_holds_exactly_the_embedded_plugin() {
+    fn the_folder_holds_exactly_the_embedded_plugins() {
         let parent = scratch();
         let lease = PluginLease::create_in(&parent).unwrap();
         let folder = lease.folder().unwrap().to_path_buf();
@@ -180,9 +210,13 @@ mod tests {
             .unwrap()
             .to_string_lossy()
             .starts_with(PLUGIN_LEASE_PREFIX));
-        let source = include_str!("yt_dlp_plugin/instagram_story_fallback.py");
-        assert!(source.contains("plugin_name='ssdownload'"));
-        assert_eq!(fs::read(module_path(&lease)).unwrap(), source.as_bytes());
+        let sources = [
+            include_str!("yt_dlp_plugin/instagram_story_fallback.py"),
+            include_str!("yt_dlp_plugin/media_formats.py"),
+        ];
+        assert!(sources[0].contains("plugin_name='ssdownload'"));
+        let written = module_paths(&lease).map(|path| fs::read_to_string(path).unwrap());
+        assert_eq!(written, sources);
 
         drop(lease);
         assert!(!folder.exists());
@@ -203,14 +237,15 @@ mod tests {
     }
 
     #[test]
-    fn the_plugin_cannot_be_changed_or_deleted_while_the_lease_lives() {
+    fn the_plugins_cannot_be_changed_or_deleted_while_the_lease_lives() {
         let parent = scratch();
         let lease = PluginLease::create_in(&parent).unwrap();
-        let module = module_path(&lease);
 
-        assert!(OpenOptions::new().write(true).open(&module).is_err());
-        assert!(fs::remove_file(&module).is_err());
-        assert_eq!(fs::read(&module).unwrap(), PLUGIN_SOURCE);
+        for (module, (_, source)) in module_paths(&lease).iter().zip(PLUGINS) {
+            assert!(OpenOptions::new().write(true).open(module).is_err());
+            assert!(fs::remove_file(module).is_err());
+            assert_eq!(fs::read(module).unwrap(), source);
+        }
         assert!(lease.folder().is_ok());
         drop(lease);
         fs::remove_dir_all(parent).unwrap();
@@ -220,13 +255,14 @@ mod tests {
     fn an_extra_file_anywhere_in_the_folder_is_refused() {
         let parent = scratch();
         let lease = PluginLease::create_in(&parent).unwrap();
-        let module = module_path(&lease);
-        let extractor = module.parent().unwrap().to_path_buf();
+        let modules = module_paths(&lease);
+        let [extractor, postprocessor] = modules.each_ref().map(|path| path.parent().unwrap());
         let extras = [
             lease.root.0.join("other.zip"),
             lease.root.0.join("ssdownload").join("extra.txt"),
             extractor.join("planted.py"),
             extractor.join("__pycache__"),
+            postprocessor.join("planted.py"),
         ];
         for extra in &extras {
             if extra.extension().is_some() {
@@ -254,14 +290,15 @@ mod tests {
     #[test]
     fn a_changed_plugin_is_refused() {
         let parent = scratch();
-        let lease = PluginLease::create_in(&parent).unwrap();
-        let mut file = &lease.file;
-        file.seek(SeekFrom::Start(0)).unwrap();
-        file.write_all(b"X").unwrap();
+        for module in 0..PLUGINS.len() {
+            let lease = PluginLease::create_in(&parent).unwrap();
+            let mut file = &lease.files[module];
+            file.seek(SeekFrom::Start(0)).unwrap();
+            file.write_all(b"X").unwrap();
 
-        assert!(lease.folder().is_err());
-        assert!(without_plugins(&arguments(plugin_folder(Some(&lease)))));
-        drop(lease);
+            assert!(lease.folder().is_err());
+            assert!(without_plugins(&arguments(plugin_folder(Some(&lease)))));
+        }
         fs::remove_dir_all(parent).unwrap();
     }
 

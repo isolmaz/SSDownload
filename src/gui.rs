@@ -61,6 +61,16 @@ pub(crate) fn foreground_monitor() -> Option<[i32; 4]> {
     None
 }
 
+/// Whether the main window of this process is hidden, as it is while the app is in the tray.
+#[cfg(windows)]
+pub(crate) fn main_window_hidden() -> bool {
+    native::main_window_hidden()
+}
+#[cfg(not(windows))]
+pub(crate) fn main_window_hidden() -> bool {
+    false
+}
+
 #[cfg(not(windows))]
 pub fn run(_app: crate::app::App, _start_hidden: bool) -> anyhow::Result<()> {
     anyhow::bail!(

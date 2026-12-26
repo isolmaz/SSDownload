@@ -26,6 +26,10 @@ const FREE_REFUSALS: u32 = 2;
 /// segments, the waits between its tries span at least 390 s, as between 30 tries after other
 /// failures. Those of a segment that is never refused span 420 s.
 const SEGMENT_ATTEMPTS: u32 = 30 + FREE_REFUSALS;
+/// How often a segment is asked for while the server refuses access to it (401, 403 or 410). Its
+/// address has expired or needs another session, which waiting does not change, so the download
+/// soon ends with that status and the job asks for a renewed source.
+const ACCESS_ATTEMPTS: u32 = 3;
 const MAX_BACKOFF: Duration = Duration::from_secs(15);
 /// Longest server-requested pause honoured for one segment.
 const MAX_SEGMENT_RETRY_AFTER: Duration = Duration::from_secs(60);
@@ -116,7 +120,10 @@ pub(super) fn native_streams(
                 format_id: codec("format_id")?.to_owned(),
                 language: codec("language").map(str::to_owned),
                 headers: stream_headers(format, request)?,
-                segments: plain_segments(&manifest.body)?,
+                segments: with_segment_query(
+                    plain_segments(&manifest.body)?,
+                    codec("extra_param_to_segment_url"),
+                ),
                 length: finished_hls_fragments(&manifest.body).map(|lengths| lengths.iter().sum()),
             })
         })
@@ -158,27 +165,62 @@ fn stream_headers(format: &Value, request: &AddRequest) -> Option<Vec<(String, S
 }
 
 /// Whether every cookie yt-dlp holds for the format is one of the browser session's, which the
-/// app sends itself. A cookie the extractor received from the site would be missing from the
-/// segment requests, so such a source stays with yt-dlp.
+/// app sends itself. A cookie the extractor received from the site, or a new value for one of the
+/// session's, would be missing from the segment requests, so such a source stays with yt-dlp.
 fn extractor_cookies_are_known(format: &Value, request: &AddRequest) -> bool {
     let Some(cookies) = format.get("cookies").and_then(Value::as_str) else {
         return true;
     };
-    cookies
-        .split(';')
-        .filter_map(|part| part.split_once('='))
-        .map(|(name, _)| name.trim())
-        .filter(|name| {
-            !["domain", "path", "expires", "version"]
-                .iter()
-                .any(|attribute| name.eq_ignore_ascii_case(attribute))
+    // Each cookie is followed by its own attributes.
+    let mut held = Vec::<(&str, String, &str, &str)>::new();
+    for (name, value) in cookies.split(';').filter_map(|part| part.split_once('=')) {
+        let (name, value) = (name.trim(), value.trim());
+        match (name.to_ascii_lowercase().as_str(), held.last_mut()) {
+            ("domain", Some((_, _, domain, _))) => *domain = value,
+            ("path", Some((_, _, _, path))) => *path = value,
+            ("domain" | "path" | "expires" | "version", _) => {}
+            _ => held.push((name, unquoted_cookie(value), "", "/")),
+        }
+    }
+    held.iter().all(|(name, value, domain, path)| {
+        let scope = format!("https://{}{path}", domain.trim_start_matches('.'));
+        Url::parse(&scope).is_ok_and(|scope| {
+            request.session_cookies.iter().any(|cookie| {
+                cookie.name == *name
+                    && cookie.value == *value
+                    && scoped_cookie_applies(cookie, &scope)
+            })
         })
-        .all(|name| {
-            request
-                .session_cookies
-                .iter()
-                .any(|cookie| cookie.name == name)
-        })
+    })
+}
+
+/// The cookie value that yt-dlp wrote as `text`: one with a character that a header cannot hold as
+/// it is stands in quotes, and such a character as `\054` or behind a `\`.
+fn unquoted_cookie(text: &str) -> String {
+    let quoted = text
+        .strip_prefix('"')
+        .and_then(|text| text.strip_suffix('"'));
+    let Some(quoted) = quoted else {
+        return text.to_owned();
+    };
+    let mut value = String::with_capacity(quoted.len());
+    let mut rest = quoted.chars();
+    while let Some(character) = rest.next() {
+        if character != '\\' {
+            value.push(character);
+            continue;
+        }
+        let digits = rest.as_str().get(..3);
+        let code = digits.and_then(|digits| u8::from_str_radix(digits, 8).ok());
+        match code {
+            Some(code) => {
+                value.push(char::from(code));
+                rest = rest.as_str()[3..].chars();
+            }
+            None => value.extend(rest.next()),
+        }
+    }
+    value
 }
 
 /// Segment addresses of a finished media playlist, its initialization section first. `None`
@@ -219,6 +261,37 @@ fn plain_segments(body: &str) -> Option<Vec<Url>> {
     }
     (finished && durations > 0 && segments.len() == durations + usize::from(initialization))
         .then_some(segments)
+}
+
+/// `segments` with the query yt-dlp joins to every segment address of the format, the
+/// extractor's `extra_param_to_segment_url`: its parameters replace those of the same name, and
+/// the others stay as the playlist gives them.
+fn with_segment_query(mut segments: Vec<Url>, extra: Option<&str>) -> Vec<Url> {
+    let Some(extra) = extra.filter(|extra| !extra.is_empty()) else {
+        return segments;
+    };
+    let name = |part: &str| {
+        url::form_urlencoded::parse(part.as_bytes())
+            .next()
+            .map(|(name, _)| name.into_owned())
+    };
+    let added = extra
+        .split('&')
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>();
+    let replaced = added.iter().map(|&part| name(part)).collect::<Vec<_>>();
+    for segment in &mut segments {
+        let query = segment
+            .query()
+            .unwrap_or_default()
+            .split('&')
+            .filter(|&part| !part.is_empty() && !replaced.contains(&name(part)))
+            .chain(added.iter().copied())
+            .collect::<Vec<_>>()
+            .join("&");
+        segment.set_query(Some(&query));
+    }
+    segments
 }
 
 fn web_url(value: &str) -> Option<Url> {
@@ -293,7 +366,7 @@ fn fetch_segments(
         control,
         network,
         received: &received,
-        workers: workers as u64,
+        transfers: AtomicU64::new(0),
     };
     thread::scope(|scope| {
         for _ in 0..workers {
@@ -335,13 +408,13 @@ fn merge(
     let output = workspace.join(format!("media.{container}"));
     let staged = workspace.join(format!("media.native.temp.{container}"));
     let _ = fs::remove_file(&staged);
-    // At least ten minutes, and enough for a slow disk to copy a large film at 20 MB/s.
-    let bytes = joins.iter().map(Join::stored_bytes).sum::<u64>();
+    let bytes = joins.iter().map(Join::stored_bytes).sum();
+    require_space(&staged, bytes).map_err(disk_error)?;
     if let Some(reason) = merge_streams(
         request,
         &files,
         &staged,
-        Duration::from_secs((bytes / (20 << 20)).max(10 * 60)),
+        copy_timeout(bytes),
         tools,
         control,
     )? {
@@ -362,10 +435,10 @@ fn merge(
 /// What yt-dlp's audio extraction makes of audio in one codec: the output's file type, FFmpeg's
 /// codec options, and whether they encode the audio again or copy it.
 #[derive(Debug, PartialEq)]
-struct AudioOutput {
-    extension: &'static str,
+pub(super) struct AudioOutput {
+    pub(super) extension: &'static str,
     label: &'static str,
-    codec: &'static [&'static str],
+    pub(super) codec: &'static [&'static str],
     encodes: bool,
 }
 
@@ -373,7 +446,7 @@ struct AudioOutput {
 /// as `conversion`, `None` for the best audio: the codec's own file type where one takes it
 /// unchanged, MP3 otherwise. The quality is the one the app asks yt-dlp for: VBR 0 for MP3,
 /// yt-dlp's default (5 of 10) for the rest.
-fn audio_output(conversion: Option<&str>, codec: &str) -> AudioOutput {
+pub(super) fn audio_output(conversion: Option<&str>, codec: &str) -> AudioOutput {
     let output = |extension, label, codec, encodes| AudioOutput {
         extension,
         label,
@@ -417,7 +490,7 @@ fn audio_output(conversion: Option<&str>, codec: &str) -> AudioOutput {
 }
 
 /// The codec of the first audio stream of `path`, as ffprobe names it.
-fn audio_codec(
+pub(super) fn audio_codec(
     path: &Path,
     tools: &tools::VerifiedTools,
     control: &TransferControl,
@@ -471,6 +544,9 @@ fn extract_audio(
     );
     let staged = workspace.join(format!("media.native.temp.{}", output.extension));
     let _ = fs::remove_file(&staged);
+    // The stream can hold a video, which is left out: sound takes up to 320 kbit a second.
+    let needed = received.min((length * 40_000.0) as u64);
+    require_space(&staged, needed).map_err(disk_error)?;
     let mut args = [
         "-v",
         "error",
@@ -494,8 +570,7 @@ fn extract_audio(
         Duration::ZERO,
     ));
     let started = Instant::now();
-    // At least ten minutes, and as long as the audio plays: an encoder runs many times faster.
-    let timeout = Duration::from_secs_f64(length.max(10.0 * 60.0));
+    let timeout = conversion_timeout(length);
     let result = run_ffmpeg_reporting(&tools.ffmpeg, &args, timeout, control, &mut |written| {
         progress(conversion_progress(
             &output,
@@ -525,6 +600,15 @@ fn extract_audio(
     let converted = workspace.join(format!("media.{}", output.extension));
     fs::rename(&staged, &converted)?;
     Ok(converted)
+}
+
+/// How long the conversion of `length` seconds of audio may take: at least ten minutes, and as long
+/// as the audio plays, as an encoder runs many times faster. A playlist can declare a length that no
+/// `Duration` holds.
+fn conversion_timeout(length: f64) -> Duration {
+    Duration::try_from_secs_f64(length)
+        .unwrap_or(Duration::MAX)
+        .max(Duration::from_secs(10 * 60))
 }
 
 /// The error of a conversion that FFmpeg did not finish, which names a timeout as the
@@ -599,7 +683,13 @@ struct JoinState {
     next: usize,
     length: u64,
     ready: Vec<bool>,
+    /// Whether a worker appends segments right now, which it does without the lock.
+    appending: bool,
 }
+
+/// How many bytes are appended before they are flushed. The segments of a batch stay on disk
+/// until then, so this is also the space a join takes on top.
+const APPEND_BATCH: u64 = 64 << 20;
 
 impl Join {
     fn resume(workspace: &Path, stream: &NativeStream) -> Result<Self> {
@@ -637,6 +727,7 @@ impl Join {
                 next,
                 length,
                 ready,
+                appending: false,
             }),
         };
         join.append_ready()?;
@@ -696,24 +787,43 @@ impl Join {
         self.append_ready()
     }
 
-    /// Appends every finished segment that follows the joined ones, in playlist order.
+    /// Appends every finished segment that follows the joined ones, in playlist order. One worker
+    /// at a time does, also for the segments that finish meanwhile. The segments of a batch are
+    /// flushed together, then the index counts them, and only then their files go.
     fn append_ready(&self) -> Result<()> {
         let mut state = self.lock();
-        while state.next < state.ready.len() && state.ready[state.next] {
-            let segment = segment_path(&self.joined, state.next);
+        if state.appending {
+            return Ok(());
+        }
+        loop {
+            let (first, start) = (state.next, state.length);
+            let finished = state.ready[first..].iter().take_while(|ready| **ready);
+            let end = first + finished.count();
+            state.appending = first < end;
+            if !state.appending {
+                return Ok(());
+            }
+            drop(state);
             let mut target = OpenOptions::new().write(true).open(&self.joined)?;
-            target.seek(SeekFrom::Start(state.length))?;
-            let copied = std::io::copy(&mut File::open(&segment)?, &mut target)?;
+            target.seek(SeekFrom::Start(start))?;
+            let (mut next, mut length) = (first, start);
+            while next < end && length - start < APPEND_BATCH {
+                let mut segment = File::open(segment_path(&self.joined, next))?;
+                length += std::io::copy(&mut segment, &mut target)?;
+                next += 1;
+            }
             target.sync_data()?;
-            state.next += 1;
-            state.length += copied;
             crate::recovery::atomic_write(
                 &index_path(&self.joined),
-                format!("{} {}", state.next, state.length).as_bytes(),
+                format!("{next} {length}").as_bytes(),
             )?;
-            fs::remove_file(&segment)?;
+            state = self.lock();
+            (state.next, state.length) = (next, length);
+            // One that another program holds right now goes with the next `resume` or the folder.
+            for index in first..next {
+                let _ = fs::remove_file(segment_path(&self.joined, index));
+            }
         }
-        Ok(())
     }
 }
 
@@ -751,6 +861,8 @@ struct Task {
     /// segments leave it as it is, so that a segment its host keeps refusing backs off however the
     /// others fare.
     refused: u32,
+    /// How often the server refused access to the segment.
+    denied: u32,
     not_before: Instant,
     /// When the task was last handed to a worker.
     sent: Instant,
@@ -758,11 +870,10 @@ struct Task {
 
 /// A refusal keeps this share of a host's paced rate.
 const PACE_CUT: f64 = 0.9;
-/// Requests per second a paced rate gains with each admitted request, so that it grows by this
-/// share every second at any rate, and by this share more for every `PACE_SPEEDUP` since the
-/// host's last refusal.
-const PACE_GROWTH: f64 = 0.02;
-const PACE_SPEEDUP: Duration = Duration::from_secs(5);
+/// Share of its current rate a paced host gains per second while requests are admitted cleanly,
+/// accelerating linearly once `PACE_SPEEDUP` has passed since the host's last refusal.
+const PACE_GROWTH: f64 = 0.01;
+const PACE_SPEEDUP: Duration = Duration::from_secs(10);
 
 /// How the requests to one host are spaced, for every stream together. A host that never answers
 /// 429 or 503 gets them as fast as the per-host bound allows. From its first such answer on they
@@ -772,11 +883,13 @@ const PACE_SPEEDUP: Duration = Duration::from_secs(5);
 /// the requests then under way that it admits after that answer, and every later refusal of a
 /// request sent after the last reaction cuts the rate to `PACE_CUT` of itself; the requests
 /// already under way at a reaction answer for the rate it replaced, so a burst of refusals cuts
-/// once. An admitted request raises the rate while the pace holds requests back. When the host
-/// admits none of the requests sent after the last reaction and refuses two of them, the wait
-/// before the next request also doubles each time, up to `MAX_BACKOFF`, and until the host admits
-/// one again (the lockout) a `Retry-After` holds every request to it. The host is that of the
-/// segment's own address: a refusal from a redirect target paces the host that redirected.
+/// once. Admitted requests raise the rate in proportion to elapsed time while the pace holds
+/// requests back, avoiding overshoot across large bursts. When the host admits none of the
+/// requests sent after the last reaction and refuses two of them, the wait before the next request
+/// also doubles each time, up to `MAX_BACKOFF`, and until the host admits one again (the lockout)
+/// a `Retry-After` holds every request to it and caps the rate to the window capacity observed
+/// across that hold. The host is that of the segment's own address: a refusal from a redirect
+/// target paces the host that redirected.
 struct Pace {
     /// Requests per second, from the host's first 429 or 503 on; never below one per
     /// `MAX_BACKOFF`.
@@ -793,6 +906,12 @@ struct Pace {
     reacted: Option<Instant>,
     admitted_since: usize,
     refused_since: usize,
+    /// When the paced rate was last updated on an admitted request, bounding growth by elapsed time.
+    last_growth: Option<Instant>,
+    /// Start of the current admission window and how many requests were admitted in it, reset once
+    /// the host admits again after a lockout.
+    window_start: Option<Instant>,
+    window_admitted: usize,
     /// Reactions in a row that found nothing admitted since the one before.
     lockout: u32,
     /// Until when the lockout's waits and `Retry-After`s hold every request to the host: a wait
@@ -812,6 +931,9 @@ impl Pace {
             reacted: None,
             admitted_since: 0,
             refused_since: 0,
+            last_growth: None,
+            window_start: None,
+            window_admitted: 0,
             lockout: 0,
             held: now,
         }
@@ -819,6 +941,7 @@ impl Pace {
 
     fn start(&mut self, now: Instant) {
         self.first.get_or_insert(now);
+        self.window_start.get_or_insert(now);
         if let Some(rate) = self.rate {
             let interval = Duration::from_secs_f64(1.0 / rate);
             let slot = self
@@ -836,7 +959,26 @@ impl Pace {
     fn admit(&mut self, sent: Instant, now: Instant) {
         let fresh = self.answers_for_rate(sent);
         self.admitted_since += usize::from(fresh);
+        let was_locked_out = self.lockout > 0;
         self.lockout = 0;
+        if was_locked_out {
+            if let (Some(rate), Some(start)) = (&mut self.rate, self.window_start) {
+                if self.window_admitted > 0 {
+                    let span = now
+                        .saturating_duration_since(start)
+                        .as_secs_f64()
+                        .max(0.001);
+                    let cap = (PACE_CUT * self.window_admitted as f64 / span)
+                        .max(1.0 / MAX_BACKOFF.as_secs_f64());
+                    *rate = rate.min(cap);
+                }
+            }
+            self.window_start = Some(sent);
+            self.window_admitted = 1;
+        } else {
+            self.window_start.get_or_insert(sent);
+            self.window_admitted += 1;
+        }
         let (Some(rate), Some(reacted)) = (&mut self.rate, self.reacted) else {
             self.admitted += 1;
             return;
@@ -846,9 +988,16 @@ impl Pace {
             *rate = rate.max(PACE_CUT * self.admitted as f64 / elapsed);
         }
         if self.next_start > now {
-            let quiet = now.saturating_duration_since(reacted).as_secs_f64();
-            *rate += PACE_GROWTH * (1.0 + quiet / PACE_SPEEDUP.as_secs_f64());
+            let prev = self.last_growth.unwrap_or(reacted);
+            let dt = now.saturating_duration_since(prev).as_secs_f64();
+            if dt > 0.0 {
+                let quiet = now.saturating_duration_since(reacted).as_secs_f64();
+                let speedup = PACE_SPEEDUP.as_secs_f64();
+                let boost = 1.0 + (quiet - speedup).max(0.0) / speedup;
+                *rate += (*rate).max(1.0) * PACE_GROWTH * dt * boost;
+            }
         }
+        self.last_growth = Some(now);
     }
 
     fn refuse(&mut self, sent: Instant, retry_after: Option<Duration>, now: Instant) {
@@ -877,7 +1026,19 @@ impl Pace {
             }
         }
         if let Some(delay) = retry_after.filter(|_| self.lockout > 0) {
-            self.hold(now + delay.min(MAX_SEGMENT_RETRY_AFTER));
+            let until = now + delay.min(MAX_SEGMENT_RETRY_AFTER);
+            self.hold(until);
+            if let (Some(rate), Some(start)) = (&mut self.rate, self.window_start) {
+                if self.window_admitted > 0 {
+                    let span = until
+                        .saturating_duration_since(start)
+                        .as_secs_f64()
+                        .max(0.001);
+                    let cap = (PACE_CUT * self.window_admitted as f64 / span)
+                        .max(1.0 / MAX_BACKOFF.as_secs_f64());
+                    *rate = rate.min(cap);
+                }
+            }
         }
     }
 
@@ -890,7 +1051,12 @@ impl Pace {
     fn react(&mut self, rate: f64, now: Instant) -> f64 {
         let rate = rate.max(1.0 / MAX_BACKOFF.as_secs_f64());
         self.rate = Some(rate);
-        (self.reacted, self.admitted_since, self.refused_since) = (Some(now), 0, 0);
+        (
+            self.reacted,
+            self.admitted_since,
+            self.refused_since,
+            self.last_growth,
+        ) = (Some(now), 0, 0, Some(now));
         self.estimate = None;
         rate
     }
@@ -969,6 +1135,7 @@ impl Shared {
                         index,
                         attempt: 0,
                         refused: 0,
+                        denied: 0,
                         not_before: now,
                         sent: now,
                     })
@@ -1252,11 +1419,28 @@ enum Settled {
     Failed,
 }
 
-fn file_retry(error: &std::io::Error) -> Fetched {
-    Fetched::Retry {
+/// What a failure to write a segment means: a full disk ends the download at once, and anything
+/// else, such as a file a virus scanner holds for a moment, is tried again.
+fn file_failure(error: std::io::Error) -> Result<Fetched> {
+    if error.kind() == std::io::ErrorKind::StorageFull {
+        return Err(disk_error(error.into()));
+    }
+    Ok(Fetched::Retry {
         status: None,
         retry_after: None,
-        reason: format!("local file: {error}"),
+        cause: anyhow!(error).context("local file"),
+    })
+}
+
+/// `error` with the message and code of a full disk where that is what it is.
+fn disk_error(error: anyhow::Error) -> anyhow::Error {
+    let full = error
+        .downcast_ref::<std::io::Error>()
+        .is_some_and(|error| error.kind() == std::io::ErrorKind::StorageFull);
+    if full {
+        crate::error_codes::with_code(error, crate::error_codes::TRF_006)
+    } else {
+        error
     }
 }
 
@@ -1273,7 +1457,8 @@ struct WorkerContext<'a> {
     network: &'a NetworkGovernor,
     /// Each stream's bytes on disk and those of the 200 answers in flight.
     received: &'a [AtomicU64],
-    workers: u64,
+    /// How many requests are under way; they share the speed limit.
+    transfers: AtomicU64,
 }
 
 enum Fetched {
@@ -1282,7 +1467,9 @@ enum Fetched {
     Retry {
         status: Option<u32>,
         retry_after: Option<Duration>,
-        reason: String,
+        /// Typed where the engine judges the failure by its type: an HTTP status, or an error of
+        /// curl or of the disk.
+        cause: anyhow::Error,
     },
 }
 
@@ -1335,24 +1522,30 @@ impl WorkerContext<'_> {
                 Ok(Fetched::Done) => {
                     self.shared.settle(host, Settled::Done { sent: task.sent });
                     if let Err(error) = join.mark_ready(task.index) {
-                        self.shared.fail(error);
+                        self.shared.fail(disk_error(error));
                     }
                 }
                 Ok(Fetched::Retry {
                     status,
                     retry_after,
-                    reason,
-                }) if task.attempt + 1 < SEGMENT_ATTEMPTS => {
+                    cause,
+                }) => {
+                    task.attempt += 1;
+                    task.denied += u32::from(matches!(status, Some(401 | 403 | 410)));
+                    if task.attempt >= SEGMENT_ATTEMPTS || task.denied >= ACCESS_ATTEMPTS {
+                        self.shared.settle(host, Settled::Failed);
+                        self.shared.fail(segment_failure(stream, &task, cause));
+                        continue;
+                    }
                     let throttled = matches!(status, Some(429 | 503));
                     if throttled {
                         self.control.mark_throttled();
                     }
-                    task.attempt += 1;
                     crate::logging::record(
                         crate::logging::Event::warn("media.segment_retry")
                             .host(self.shared.host_names[host].clone())
                             .detail(format!(
-                                "{} segment {} attempt {}: {reason}",
+                                "{} segment {} attempt {}: {cause:#}",
                                 stream.role, task.index, task.attempt
                             )),
                     );
@@ -1365,19 +1558,11 @@ impl WorkerContext<'_> {
                         },
                     );
                 }
-                Ok(Fetched::Retry { status, reason, .. }) => {
-                    self.shared.settle(host, Settled::Failed);
-                    self.shared
-                        .fail(segment_failure(stream, task.index, status, &reason));
-                }
                 Ok(Fetched::Redirect(_)) => {
+                    task.attempt += 1;
                     self.shared.settle(host, Settled::Failed);
-                    self.shared.fail(segment_failure(
-                        stream,
-                        task.index,
-                        None,
-                        "too many redirects",
-                    ));
+                    let cause = anyhow!("too many redirects");
+                    self.shared.fail(segment_failure(stream, &task, cause));
                 }
                 Err(error) => {
                     self.shared.settle(host, Settled::Failed);
@@ -1434,7 +1619,7 @@ impl WorkerContext<'_> {
         let partial = partial_path(segment);
         let mut file = match File::create(&partial) {
             Ok(file) => file,
-            Err(error) => return Ok(file_retry(&error)),
+            Err(error) => return file_failure(error),
         };
         // Each request sets its options again on a kept handle; a reset would also remove the
         // handle's socket accounting.
@@ -1491,7 +1676,7 @@ impl WorkerContext<'_> {
                 }
                 crate::transfer::throttle(
                     self.control,
-                    self.workers,
+                    self.transfers.load(Ordering::Relaxed),
                     &mut started,
                     &mut cost,
                     data.len() as u64,
@@ -1499,7 +1684,10 @@ impl WorkerContext<'_> {
                 Ok(data.len())
             })?;
             transfer.progress_function(|_, _, _, _| !self.control.stop_requested())?;
-            transfer.perform()
+            self.transfers.fetch_add(1, Ordering::Relaxed);
+            let performed = transfer.perform();
+            self.transfers.fetch_sub(1, Ordering::Relaxed);
+            performed
         };
         drop(file);
         let header = |name: &str| {
@@ -1528,20 +1716,23 @@ impl WorkerContext<'_> {
         received.fetch_sub(counted, Ordering::Relaxed);
         let _ = fs::remove_file(&partial);
         if let Some(error) = write_error.or(renamed) {
-            return Ok(file_retry(&error));
+            return file_failure(error);
         }
         if self.control.stop_requested() {
             return Ok(Fetched::Retry {
                 status: None,
                 retry_after: None,
-                reason: "stopped".into(),
+                cause: anyhow!("stopped"),
             });
         }
         if let Err(error) = performed {
             return Ok(Fetched::Retry {
                 status: None,
                 retry_after: None,
-                reason: easy.network_error().unwrap_or_else(|| error.to_string()),
+                cause: match easy.network_error() {
+                    Some(failure) => anyhow!(easy.reported_error(error)).context(failure),
+                    None => anyhow!(easy.reported_error(error)),
+                },
             });
         }
         if matches!(status, 301 | 302 | 303 | 307 | 308) {
@@ -1553,39 +1744,30 @@ impl WorkerContext<'_> {
             retry_after: header("retry-after")
                 .as_deref()
                 .and_then(crate::transfer::parse_retry_after),
-            reason: if status == 200 {
-                format!("incomplete body ({written} bytes)")
+            cause: if status == 200 {
+                anyhow!("incomplete body ({written} bytes)")
             } else {
-                format!("HTTP {status}")
+                anyhow!(crate::transfer::HttpStatusError { status })
             },
         })
     }
 }
 
-fn segment_failure(
-    stream: &NativeStream,
-    index: usize,
-    status: Option<u32>,
-    reason: &str,
-) -> anyhow::Error {
+/// The error of a segment that is not tried again. `cause` stays in the chain: the engine retries
+/// the job or renews its source by the typed failure, not by the sentence.
+fn segment_failure(stream: &NativeStream, task: &Task, cause: anyhow::Error) -> anyhow::Error {
     let stream_name = if stream.role == "video" {
         crate::i18n::ui("Görüntü", "video")
     } else {
         crate::i18n::ui("Ses", "audio")
     };
-    let message = crate::i18n::ui_format!(
-        "{1} akışının {0}. parçası {attempts} denemede indirilemedi: {reason}",
-        "Segment {0} of the {1} stream failed after {attempts} attempts: {reason}",
-        index + 1,
+    cause.context(crate::i18n::ui_format!(
+        "{1} akışının {0}. parçası indirilemedi (deneme sayısı: {2})",
+        "Segment {0} of the {1} stream failed (attempts: {2})",
+        task.index + 1,
         stream_name,
-        attempts = SEGMENT_ATTEMPTS,
-        reason = reason
-    );
-    match status.filter(|status| (400..600).contains(status)) {
-        // The engine renews an expired source by the typed status, not by the sentence.
-        Some(status) => anyhow!(crate::transfer::HttpStatusError { status }).context(message),
-        None => anyhow!(message),
-    }
+        task.attempt
+    ))
 }
 
 /// A throttling host answers in bursts seconds apart; a shorter window reads zero between.
@@ -1903,15 +2085,81 @@ mod tests {
         site_cookie.inspection["formats"][1]["cookies"] =
             json!("sid=1; Domain=.cdn.example; Path=/; Secure; Expires=1900000000");
         assert!(declined(&site_cookie, &video));
-        let session = AddRequest {
+        let session = |value: &str, domain: &str| AddRequest {
             session_cookies: vec![ScopedCookie {
                 name: "sid".into(),
+                value: value.into(),
+                domain: domain.into(),
+                path: "/".into(),
                 ..ScopedCookie::default()
             }],
             ..video.clone()
         };
-        assert!(!declined(&site_cookie, &session));
+        assert!(!declined(&site_cookie, &session("1", "cdn.example")));
+        // The site gave the extractor a new value, or the session has that one for another site.
+        assert!(declined(&site_cookie, &session("2", "cdn.example")));
+        assert!(declined(&site_cookie, &session("1", "other.example")));
+        site_cookie.inspection["formats"][1]["cookies"] =
+            json!(r#"sid="a\054\"b\\ 1"; Domain=cdn.example; Path=/"#);
+        assert!(!declined(
+            &site_cookie,
+            &session("a,\"b\\ 1", "cdn.example")
+        ));
+        assert!(declined(&site_cookie, &session("a", "cdn.example")));
         assert!(!declined(&separate(), &video));
+    }
+
+    #[test]
+    fn joined_streams_that_have_no_room_for_their_copy_stay_and_no_tool_starts() {
+        let folder = crate::test_http::TempDir::new("native-space");
+        let (ffprobe, ffmpeg) = (folder.0.join("ffprobe.cmd"), folder.0.join("ffmpeg.cmd"));
+        let codec = "@echo {\"streams\":[{\"codec_name\":\"aac\"}]}\r\n";
+        fs::write(&ffprobe, codec).unwrap();
+        let start = "@echo started> \"%~dp0started\"\r\n@exit /b 1\r\n";
+        fs::write(&ffmpeg, start).unwrap();
+        let started = folder.0.join("started");
+        let tools = tools::VerifiedTools::staged("yt-dlp".into(), "deno".into(), ffmpeg, ffprobe);
+        let control = TransferControl::default();
+        let request = AddRequest {
+            kind: DownloadKind::Video,
+            ..AddRequest::default()
+        };
+        let mut streams = native_streams(&separate(), &request).unwrap();
+        let joins = ["video", "audio"].map(|role| Join {
+            joined: folder.0.join(format!("media.native-{role}.part")),
+            state: Mutex::new(JoinState {
+                next: 0,
+                length: 1 << 60,
+                ready: Vec::new(),
+                appending: false,
+            }),
+        });
+        let refused = |copied: Result<PathBuf>| {
+            let error = copied.unwrap_err();
+            let code = crate::error_codes::code_of(&error);
+            assert_eq!(code, Some(crate::error_codes::TRF_006), "{error:#}");
+            assert!(disk_is_full(&error), "{error:#}");
+            assert!(!started.exists());
+        };
+
+        refused(merge(
+            &streams, &joins, &folder.0, &request, &tools, &control,
+        ));
+
+        let audio = AddRequest {
+            kind: DownloadKind::Audio,
+            ..AddRequest::default()
+        };
+        let mut convert = |seconds: f64| {
+            streams[1].length = Some(seconds);
+            let (stream, join) = (&streams[1], &joins[1]);
+            let progress = &mut |_| {};
+            extract_audio(stream, join, &folder.0, &audio, &tools, &control, progress)
+        };
+        refused(convert(1e15));
+        // Ten seconds of sound take little room, however large the video beside them is.
+        assert!(!disk_is_full(&convert(10.0).unwrap_err()));
+        assert!(started.exists());
     }
 
     fn single(format: Value) -> PinnedMediaSource {
@@ -2026,6 +2274,49 @@ mod tests {
     }
 
     #[test]
+    fn every_segment_request_carries_the_query_the_extractor_gives_for_segments() {
+        let audio = AddRequest {
+            kind: DownloadKind::Audio,
+            audio_format: Some("mp3".into()),
+            ..AddRequest::default()
+        };
+        let mut source = single(json!({"format_id": "aud", "url": "pinned-0", "ext": "mp4",
+            "vcodec": "none", "acodec": null,
+            "extra_param_to_segment_url": "hdnts=exp%3D1~hmac%3Dab&x=2"}));
+        source.manifests[0].body = PLAIN
+            .replace(
+                "#EXT-X-MEDIA-SEQUENCE:0\n",
+                "#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-MAP:URI=\"https://cdn.example/a/init.mp4\"\n",
+            )
+            .replace("a/1.ts", "a/1.ts?token=1&x=1");
+        let streams = native_streams(&source, &audio).unwrap();
+        let requested = streams[0]
+            .segments
+            .iter()
+            .map(|url| {
+                let mut query = url
+                    .query_pairs()
+                    .map(|(name, value)| format!("{name}={value}"))
+                    .collect::<Vec<_>>();
+                query.sort();
+                (url.path(), query)
+            })
+            .collect::<Vec<_>>();
+        let extra = ["hdnts=exp=1~hmac=ab".to_owned(), "x=2".to_owned()];
+        assert_eq!(
+            requested,
+            [
+                ("/a/init.mp4", extra.to_vec()),
+                ("/a/0.ts", extra.to_vec()),
+                (
+                    "/a/1.ts",
+                    vec![extra[0].clone(), "token=1".to_owned(), extra[1].clone()]
+                ),
+            ]
+        );
+    }
+
+    #[test]
     fn the_audio_is_converted_as_yt_dlp_converts_it() {
         let options = |conversion: Option<&str>, codec: &str| {
             let output = audio_output(conversion, codec);
@@ -2121,6 +2412,17 @@ mod tests {
         );
         assert_eq!(copy.phase, "Ses M4A dosyasına kopyalanıyor: %50");
         assert_eq!(copy.phase_name, "copying audio");
+    }
+
+    #[test]
+    fn a_playlist_that_declares_an_absurd_length_still_gets_its_audio_converted() {
+        let declared = |seconds: &str| {
+            let body = format!("#EXTM3U\n#EXTINF:{seconds},\nsegment.ts\n#EXT-X-ENDLIST\n");
+            conversion_timeout(finished_hls_fragments(&body).unwrap().iter().sum())
+        };
+        assert_eq!(declared("4.0"), Duration::from_secs(600));
+        assert_eq!(declared("7200"), Duration::from_secs(7200));
+        assert!(declared("1e300") > Duration::from_secs(7200));
     }
 
     #[test]
@@ -2220,7 +2522,8 @@ mod tests {
         // refusal from the first burst still leaves the rate, and a refusal of a request sent
         // after the cut cuts again.
         pace.admit(at(1020), at(1060));
-        let grown = PACE_CUT * 21.0 + PACE_GROWTH * (1.0 + 0.06 / PACE_SPEEDUP.as_secs_f64());
+        let base = PACE_CUT * 21.0;
+        let grown = base + base * PACE_GROWTH * 0.045;
         assert_rate(pace.rate, grown);
         pace.refuse(at(990), None, at(1065));
         assert_rate(pace.rate, grown);
@@ -2885,6 +3188,31 @@ mod tests {
         assert!(served.refused * 2 <= served.admitted, "{served:?}");
     }
 
+    #[test]
+    fn a_host_with_a_fixed_window_rate_limit_converges_without_oscillating_into_lockouts() {
+        for retry_after in [true, false] {
+            let limit = crate::test_http::RequestLimit {
+                kind: crate::test_http::Limit::FixedWindow {
+                    requests: 100,
+                    window: Duration::from_secs(10),
+                },
+                status: 429,
+                retry_after,
+            };
+            let served = simulate_limited(&limit, 500);
+            // 100 requests per 10s = 10 req/s sustained; 500 segments take at least 40s.
+            let capacity = 100.0 + 10.0 * served.span;
+            assert!(
+                served.admitted as f64 >= 0.7 * capacity,
+                "retry_after={retry_after} {served:?}"
+            );
+            assert!(
+                served.refused <= 35,
+                "retry_after={retry_after} too many refusals: {served:?}"
+            );
+        }
+    }
+
     // On a real server the share of its capacity a download uses also depends on how fast this
     // machine gets its requests out, which a busy test runner slows down whatever the pace.
     // These check the refusals only.
@@ -2988,7 +3316,7 @@ mod tests {
             control: &control,
             network: &network,
             received: &received,
-            workers: 1,
+            transfers: AtomicU64::new(0),
         };
         let counted = || {
             received
@@ -3278,7 +3606,7 @@ mod tests {
             control: &control,
             network: &network,
             received: &received,
-            workers: 1,
+            transfers: AtomicU64::new(0),
         };
         let start = Instant::now();
         let after = |millis| start + Duration::from_millis(millis);
@@ -3342,7 +3670,7 @@ mod tests {
             control: &control,
             network: &network,
             received: &received,
-            workers: 1,
+            transfers: AtomicU64::new(0),
         };
         let start = Instant::now();
         {
@@ -3420,7 +3748,7 @@ mod tests {
             control: &control,
             network: &network,
             received: &received,
-            workers: 8,
+            transfers: AtomicU64::new(0),
         };
         let (downloading, limiting) = (
             crate::i18n::ui("Medya indiriliyor", "Downloading media"),
@@ -3518,7 +3846,7 @@ mod tests {
             control: &control,
             network: &network,
             received: &received,
-            workers: 1,
+            transfers: AtomicU64::new(0),
         };
         let start = Instant::now();
         let after = |millis| start + Duration::from_millis(millis);
@@ -3627,7 +3955,7 @@ mod tests {
             control: &control,
             network: &network,
             received: &received,
-            workers: 1,
+            transfers: AtomicU64::new(0),
         };
         let join = |stream: usize, index, bytes| {
             fs::write(segment_path(&joins[stream].joined, index), vec![0; bytes]).unwrap();
@@ -3694,7 +4022,7 @@ mod tests {
             control: &control,
             network: &network,
             received: &received,
-            workers: 1,
+            transfers: AtomicU64::new(0),
         };
         let (video, audio) = (shared.hosts[0][0], shared.hosts[1][0]);
         let join = |stream: usize, index, bytes| {
@@ -4149,11 +4477,24 @@ mod tests {
         cookies: &[ScopedCookie],
         workspace: &Path,
     ) -> (Vec<Join>, Option<anyhow::Error>) {
+        work_alone_after(0, streams, cookies, workspace)
+    }
+
+    /// `work_alone` where every segment has already failed `attempts` times.
+    fn work_alone_after(
+        attempts: u32,
+        streams: &[NativeStream],
+        cookies: &[ScopedCookie],
+        workspace: &Path,
+    ) -> (Vec<Join>, Option<anyhow::Error>) {
         let joins = streams
             .iter()
             .map(|stream| Join::resume(workspace, stream).unwrap())
             .collect::<Vec<_>>();
         let shared = Shared::new(streams, &joins, 1);
+        for task in shared.lock().queues.iter_mut().flatten() {
+            task.attempt = attempts;
+        }
         let (control, network) = (TransferControl::default(), NetworkGovernor::new(8));
         let received = streams
             .iter()
@@ -4167,7 +4508,7 @@ mod tests {
             control: &control,
             network: &network,
             received: &received,
-            workers: 1,
+            transfers: AtomicU64::new(0),
         };
         let (sender, receiver) = std::sync::mpsc::channel();
         thread::scope(|scope| {
@@ -4213,6 +4554,168 @@ mod tests {
             "{error:#}"
         );
         assert_eq!(source.log().len(), 1);
+    }
+
+    #[test]
+    fn a_full_disk_ends_the_download_at_once_and_another_write_failure_is_tried_again() {
+        let full = file_failure(std::io::ErrorKind::StorageFull.into())
+            .err()
+            .expect("a full disk is not tried again");
+        assert_eq!(
+            crate::error_codes::code_of(&full),
+            Some(crate::error_codes::TRF_006),
+            "{full:#}"
+        );
+        // ERROR_SHARING_VIOLATION: another program holds the file.
+        let held = file_failure(std::io::Error::from_raw_os_error(32));
+        assert!(matches!(held, Ok(Fetched::Retry { status: None, .. })));
+    }
+
+    /// Another program, a virus scanner for one, reads a segment that has just been joined.
+    #[test]
+    fn a_joined_segment_that_another_program_holds_does_not_stop_the_download() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+        let folder = crate::test_http::TempDir::new("native-held");
+        let join = Join::resume(&folder.0, &one_host_stream(2)).unwrap();
+        let segment = |index| segment_path(&join.joined, index);
+        for index in 0..2 {
+            fs::write(segment(index), [index as u8; 1000]).unwrap();
+        }
+        let mut reader = OpenOptions::new();
+        let reader = reader.read(true).share_mode(FILE_SHARE_READ);
+        let held = reader.open(segment(0)).unwrap();
+
+        join.mark_ready(0).unwrap();
+        join.mark_ready(1).unwrap();
+
+        assert_eq!(join.estimate(), (Some(2000), true));
+        assert!(segment(0).exists() && !segment(1).exists());
+        drop(held);
+        Join::resume(&folder.0, &one_host_stream(2)).unwrap();
+        assert!(!segment(0).exists());
+    }
+
+    #[test]
+    fn segments_that_finish_while_others_are_appended_are_joined_in_playlist_order() {
+        let folder = crate::test_http::TempDir::new("native-append");
+        let join = Join::resume(&folder.0, &one_host_stream(40)).unwrap();
+        let bytes = |index: usize| vec![index as u8; 1000 + index];
+        thread::scope(|scope| {
+            for worker in 0..4 {
+                let (join, bytes) = (&join, &bytes);
+                scope.spawn(move || {
+                    for index in (worker..40).step_by(4) {
+                        fs::write(segment_path(&join.joined, index), bytes(index)).unwrap();
+                        join.mark_ready(index).unwrap();
+                    }
+                });
+            }
+        });
+
+        let whole = (0..40).flat_map(bytes).collect::<Vec<_>>();
+        assert_eq!(fs::read(&join.joined).unwrap(), whole);
+        assert_eq!(
+            fs::read_to_string(index_path(&join.joined)).unwrap(),
+            format!("40 {}", whole.len())
+        );
+        assert!((0..40).all(|index| !segment_path(&join.joined, index).exists()));
+        assert_eq!(join.estimate(), (Some(whole.len() as u64), true));
+    }
+
+    #[test]
+    fn a_segment_whose_transfer_breaks_off_leaves_an_error_the_job_is_retried_for() {
+        use crate::test_http::{Config, CutBody, Server, TempDir};
+        let server = Server::start(Config {
+            size: 2000,
+            cut_body: Some(CutBody {
+                after_bytes: 500,
+                responses: usize::MAX,
+            }),
+            ..Config::default()
+        });
+        let workspace = TempDir::new("native-broken-off");
+
+        let (_, failure) = work_alone_after(
+            SEGMENT_ATTEMPTS - 1,
+            &[stream_on(&server, "a", 1)],
+            &[],
+            &workspace.0,
+        );
+
+        let error = failure.expect("the last try of the segment failed");
+        assert!(crate::engine::retryable_error(&error), "{error:#}");
+        assert_eq!(
+            crate::transfer::network_code(&error),
+            Some(crate::error_codes::NET_008),
+            "{error:#}"
+        );
+    }
+
+    #[test]
+    fn a_segment_the_server_refuses_access_to_soon_asks_for_a_renewed_source() {
+        use crate::test_http::{Config, Document, Server, TempDir};
+        let refused = |status: u16| {
+            let server = Server::start(Config {
+                documents: vec![Document {
+                    path: "/a/0.ts".into(),
+                    status,
+                    headers: Vec::new(),
+                    body: Vec::new(),
+                    unframed: false,
+                }],
+                ..Config::default()
+            });
+            let workspace = TempDir::new("native-refused-access");
+            let (_, failure) = work_alone(&[stream_on(&server, "a", 1)], &[], &workspace.0);
+            let status = failure.and_then(|error| crate::transfer::http_status(&error));
+            (status, server.log().len())
+        };
+        thread::scope(|scope| {
+            for status in [401, 403, 410] {
+                scope.spawn(move || {
+                    assert_eq!(refused(status), (Some(u32::from(status)), 3), "{status}");
+                });
+            }
+        });
+    }
+
+    #[test]
+    fn the_speed_limit_is_shared_by_the_requests_under_way_and_not_by_every_worker() {
+        use crate::test_http::{Config, Server, TempDir};
+        let server = Server::start(Config {
+            size: 2000,
+            ..Config::default()
+        });
+        let workspace = TempDir::new("native-limit-share");
+        // The streams share a host that takes two connections, so two of the four workers wait.
+        let streams = [
+            NativeStream {
+                role: "video",
+                ..stream_on(&server, "v", 6)
+            },
+            stream_on(&server, "a", 6),
+        ];
+        let request = AddRequest {
+            connections: Some(2),
+            ..AddRequest::default()
+        };
+        let control = TransferControl::default();
+        control.set_speed_limit(100 << 20);
+
+        fetch_segments(
+            &streams,
+            &workspace.0,
+            &request,
+            &control,
+            &NetworkGovernor::new(2),
+            &mut |_| {},
+        )
+        .unwrap();
+
+        let shares = control.paced_by.lock().unwrap().clone();
+        assert!(!shares.is_empty());
+        assert!(shares.iter().all(|share| *share <= 2), "{shares:?}");
     }
 
     fn moved(path: &str, location: String) -> crate::test_http::Document {

@@ -13,6 +13,10 @@ const MEDIA_NAME_EXTENSIONS: &[&str] = &[
 /// profile's private cookie-jar folder so the start-up sweep removes what a hard kill left.
 pub(super) const INFO_LEASE_PREFIX: &str = "ssdownload-source-info-";
 pub(super) const PINNED_LEASE_PREFIX: &str = "ssdownload-pinned-source-";
+/// The folder of a workspace that holds the files of a job with several until it is published.
+pub(super) const READY_DIR: &str = "ready";
+/// The fingerprint of the request that a source refresh gives the job.
+const REQUEST_PENDING_FILE: &str = ".request.pending";
 
 pub(super) fn without_media_extension(output: &Path) -> PathBuf {
     let known = output
@@ -65,6 +69,17 @@ impl OutputPlan {
         }
         if workspace.exists() {
             verify_workspace(&workspace, &owner)?;
+            if playlist {
+                // An earlier version recorded the source of a playlist, and no run goes by it.
+                for record in [
+                    MEDIA_SOURCE_FILE,
+                    MEDIA_PINNED_FILE,
+                    MEDIA_SOURCE_PENDING_FILE,
+                    MEDIA_PINNED_PENDING_FILE,
+                ] {
+                    let _ = fs::remove_file(workspace.join(record));
+                }
+            }
             reconcile_media_workspace(&workspace, &fingerprint, evidence)?;
         } else {
             fs::create_dir_all(workspace.parent().context(crate::i18n::ui(
@@ -88,11 +103,10 @@ impl OutputPlan {
                 fingerprint.as_bytes(),
             )?;
         }
-        // canonicalize supplies the Windows extended-length prefix. The nested
+        // The resolved path has the Windows extended-length prefix. The nested
         // private job directory can exceed MAX_PATH even for ordinary titles;
         // external Python/FFmpeg processes need that prefix to create files.
-        let literal = workspace
-            .canonicalize()?
+        let literal = crate::winpath::resolved(&workspace)?
             .to_string_lossy()
             .replace('%', "%%");
         let pattern = if playlist {
@@ -109,8 +123,8 @@ impl OutputPlan {
 
     pub(super) fn checked_output(&self, path: &Path) -> Result<PathBuf> {
         verify_workspace(&self.workspace, &self.owner)?;
-        let root = self.workspace.canonicalize()?;
-        let resolved = path.canonicalize()?;
+        let root = crate::winpath::resolved(&self.workspace)?;
+        let resolved = crate::winpath::resolved(path)?;
         if !resolved.starts_with(&root) || !resolved.is_file() {
             bail!(crate::i18n::ui(
                 "Medya aracı beklenen klasör dışında bir çıktı döndürdü",
@@ -123,43 +137,43 @@ impl OutputPlan {
     pub(super) fn publish(
         &self,
         output: &Path,
-        playlist: bool,
+        folder: bool,
         completed: &HashSet<PathBuf>,
+        names: &BTreeMap<PathBuf, String>,
         last: Option<&Path>,
     ) -> Result<PathBuf> {
         verify_workspace(&self.workspace, &self.owner)?;
-        let final_path = if playlist {
-            if completed.is_empty() {
+        let final_path = if folder {
+            if completed.is_empty() && !self.has_ready_files() {
                 bail!(crate::i18n::ui(
                     "Tamamlanan playlist dosyası bulunamadı",
                     "The completed playlist file was not found"
                 ));
             }
-            let ready = self.workspace.join("ready");
+            let ready = self.workspace.join(READY_DIR);
             fs::create_dir_all(&ready)?;
-            for path in completed {
-                let path = self.checked_output(path)?;
-                let name = path.file_name().context(crate::i18n::ui(
-                    "Dosya adı eksik",
-                    "The file name is missing",
-                ))?;
-                let target = ready.join(crate::engine::safe_filename(
-                    &name.to_string_lossy(),
-                    "item",
-                ));
-                if !target.exists() {
-                    fs::rename(&path, &target)?;
+            let mut moved = Vec::new();
+            let published = self
+                .fill_ready(&ready, completed, names, &mut moved)
+                .and_then(|()| crate::output::publish(&ready, &without_media_extension(output)));
+            if published.is_err() {
+                // The next attempt starts from the files as they were.
+                for (path, target) in &moved {
+                    let _ = fs::rename(target, path);
                 }
+                let _ = fs::remove_dir(&ready);
             }
-            crate::output::publish(&ready, &without_media_extension(output))?
+            published?
         } else {
-            let path = self.checked_output(last.context(crate::i18n::ui(
+            let last = last.context(crate::i18n::ui(
                 "Tamamlanan medya dosyası bulunamadı",
                 "The completed media file was not found",
-            ))?)?;
+            ))?;
+            let path = self.checked_output(last)?;
+            let named = names.get(last).map_or(path.as_path(), Path::new);
             let target = with_media_extension(
                 output,
-                path.extension().context(crate::i18n::ui(
+                named.extension().context(crate::i18n::ui(
                     "Medya dosya türü eksik",
                     "The media file type is missing",
                 ))?,
@@ -170,6 +184,45 @@ impl OutputPlan {
         // A cleanup failure must not turn an already published video into a duplicate retry.
         let _ = remove_workspace(&self.workspace, &self.owner);
         Ok(final_path)
+    }
+
+    /// Moves the `completed` files into the folder that is published, and records in `moved` where
+    /// each of them came from.
+    fn fill_ready(
+        &self,
+        ready: &Path,
+        completed: &HashSet<PathBuf>,
+        names: &BTreeMap<PathBuf, String>,
+        moved: &mut Vec<(PathBuf, PathBuf)>,
+    ) -> Result<()> {
+        for path in completed {
+            let given = names.get(path);
+            let path = self.checked_output(path)?;
+            let name = path.file_name().context(crate::i18n::ui(
+                "Dosya adı eksik",
+                "The file name is missing",
+            ))?;
+            let name = given
+                .cloned()
+                .unwrap_or_else(|| name.to_string_lossy().into());
+            let mut target = ready.join(crate::engine::safe_filename(&name, "item"));
+            if given.is_some() && target.exists() {
+                // What a publication that was cut off has left here can be a shorter recording or
+                // another part of it.
+                let mut free = (1..).map(|index| crate::output::numbered(&target, index));
+                target = free.find(|free| !free.exists()).unwrap_or(target);
+            }
+            if !target.exists() {
+                fs::rename(&path, &target)?;
+                moved.push((path, target));
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether a publication that was cut off, or `keep_unexplained_parts`, has left finished files.
+    pub(super) fn has_ready_files(&self) -> bool {
+        file_names(&self.workspace.join(READY_DIR)).is_ok_and(|names| !names.is_empty())
     }
 
     pub(super) fn install_pinned_source(&self, source: &PinnedMediaSource) -> Result<()> {
@@ -202,13 +255,35 @@ impl SourceInfoLease {
                 "The verified media source bundle is corrupt",
             ))?;
         reject_file_urls(&source.inspection)?;
+        let mut manifests = source.manifests.iter();
+        if manifests.any(|manifest| hides_addresses(&manifest.body)) {
+            return Err(file_address());
+        }
         let root = crate::paths::cookie_jar_dir()?
             .join(format!("{PINNED_LEASE_PREFIX}{}", uuid::Uuid::new_v4()));
         fs::create_dir(&root)?;
         let result = (|| -> Result<PathBuf> {
+            // The tool drops the entries of a list, so the one item of a page that comes as a list
+            // is given to it by itself. It falls back to the page when it cannot use this document,
+            // and would then download whatever the page names by now, a local file included, into
+            // the files of the recorded source.
+            let entries = source.inspection.get_mut("entries");
+            if let Some(entries) = entries.and_then(Value::as_array_mut) {
+                entries.retain(|entry| !entry.is_null());
+                if entries.len() != 1 {
+                    bail!(crate::i18n::ui(
+                        "Doğrulanmış medya kaynak paketi bozuk",
+                        "The verified media source bundle is corrupt"
+                    ));
+                }
+                source.inspection = entries.remove(0);
+            }
+            if let Some(document) = source.inspection.as_object_mut() {
+                document.remove("webpage_url");
+            }
             for (index, manifest) in source.manifests.iter().enumerate() {
                 let path = root.join(format!("manifest-{index}.m3u8"));
-                fs::write(&path, manifest.body.as_bytes())?;
+                fs::write(&path, with_explicit_positions(&manifest.body))?;
                 let url = Url::from_file_path(&path).map_err(|_| {
                     anyhow!(crate::i18n::ui(
                         "Doğrulanmış manifest dosya adresine dönüştürülemedi",
@@ -267,15 +342,9 @@ pub(super) fn reject_file_urls(document: &Value) -> Result<()> {
                 if matches!(
                     key.as_str(),
                     "url" | "manifest_url" | "fragment_base_url" | "path"
-                ) && field
-                    .as_str()
-                    .and_then(|value| Url::parse(value).ok())
-                    .is_some_and(|url| url.scheme() == "file")
+                ) && field.as_str().is_some_and(names_a_file)
                 {
-                    bail!(crate::i18n::ui(
-                        "Medya kaynağı yerel dosya veya ağ paylaşımı adresi içeriyor; güvenlik için indirilmedi",
-                        "The media source lists a local file or network share address; it was not downloaded for safety"
-                    ));
+                    return Err(file_address());
                 }
                 reject_file_urls(field)?;
             }
@@ -288,6 +357,33 @@ pub(super) fn reject_file_urls(document: &Value) -> Result<()> {
         _ => {}
     }
     Ok(())
+}
+
+/// Whether a media tool finds a file or a network share at `address`, or something that can be one:
+/// some protocols of FFmpeg open another address, as `concat:file://host/share/x` does.
+fn names_a_file(address: &str) -> bool {
+    const FILES: [&str; 8] = [
+        "file", "async", "cache", "concat", "concatf", "crypto", "hls", "subfile",
+    ];
+    match Url::parse(address) {
+        // A scheme of one letter is a drive.
+        Ok(url) => {
+            let mut schemes = url.scheme().split('+');
+            schemes.any(|scheme| scheme.len() == 1 || FILES.contains(&scheme))
+        }
+        Err(_) => {
+            let address = address.trim_start();
+            let options = address.get(..8).unwrap_or_default();
+            address.starts_with(r"\\") || options.eq_ignore_ascii_case("subfile,")
+        }
+    }
+}
+
+fn file_address() -> anyhow::Error {
+    anyhow!(crate::i18n::ui(
+        "Medya kaynağı yerel dosya veya ağ paylaşımı adresi içeriyor; güvenlik için indirilmedi",
+        "The media source lists a local file or network share address; it was not downloaded for safety"
+    ))
 }
 
 pub(super) fn replace_marker(value: &mut Value, marker: &str, replacement: &str) {
@@ -345,11 +441,12 @@ pub(super) fn reconcile_media_workspace(
 ) -> Result<()> {
     let source_path = workspace.join(MEDIA_SOURCE_FILE);
     match evidence {
-        // An attempt that failed before it knew its source leaves the files `OutputPlan::new`
-        // writes first and nothing of a stream: there is no record to compare with, and this
-        // one is the first.
-        Some(evidence) if !source_path.exists() && holds_only_the_first_files(workspace) => {
+        // An attempt that failed before it knew its source, or could not record it, leaves
+        // nothing to compare with, and this record is the first. The streams that attempt
+        // finished are of the same source; which segments its unfinished files hold is not known.
+        Some(evidence) if !source_path.exists() => {
             ensure_same_request(workspace, fingerprint)?;
+            discard_unfinished_files(workspace)?;
             write_media_source_state(
                 workspace,
                 &MediaSourceState {
@@ -416,21 +513,40 @@ fn ensure_same_request(workspace: &Path, fingerprint: &str) -> Result<()> {
         anyhow!("{}", unreadable_record(&error))
     })?;
     if recorded != fingerprint {
-        bail!(crate::i18n::ui("Bu hedefin geçici dosyaları başka bir indirmeye ait. Yeni bir dosya adı seçin.", "The temporary files for this target belong to another download. Choose a new file name."));
+        let renewed = workspace.join(REQUEST_PENDING_FILE);
+        if fs::read_to_string(&renewed).ok().as_deref() != Some(fingerprint) {
+            bail!(crate::i18n::ui("Bu hedefin geçici dosyaları başka bir indirmeye ait. Yeni bir dosya adı seçin.", "The temporary files for this target belong to another download. Choose a new file name."));
+        }
+        crate::recovery::atomic_write(&workspace.join(".request"), fingerprint.as_bytes())?;
+        fs::remove_file(renewed)?;
     }
     Ok(())
 }
 
-/// Whether the folder holds no more than `OutputPlan::new` writes first. Everything a stream
-/// leaves (segments, parts, joined files) has another name.
-fn holds_only_the_first_files(workspace: &Path) -> bool {
-    fs::read_dir(workspace).is_ok_and(|mut entries| {
-        entries.all(|entry| {
-            entry.is_ok_and(|entry| {
-                matches!(entry.file_name().to_str(), Some(".owner" | ".request"))
-            })
-        })
-    })
+/// Deletes every file in the folder that a tool or the app's own downloader has not finished.
+fn discard_unfinished_files(workspace: &Path) -> Result<()> {
+    for entry in fs::read_dir(workspace)? {
+        let path = entry?.path();
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        if !name.starts_with('.') && !finished_file(&name) && path.is_file() {
+            fs::remove_file(&path)?;
+        }
+    }
+    Ok(())
+}
+
+/// Deletes everything a finished download left once the check rejected it. The tool and the app's
+/// own downloader take what is there for done, so a retry would end the same way.
+pub(super) fn discard_rejected(plan: &OutputPlan) -> Result<()> {
+    verify_workspace(&plan.workspace, &plan.owner)?;
+    for entry in fs::read_dir(&plan.workspace)? {
+        let path = entry?.path();
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        if !name.starts_with('.') && path.is_file() {
+            fs::remove_file(&path)?;
+        }
+    }
+    Ok(())
 }
 
 /// The error of a record that cannot be read, without the reason in the system's own wording
@@ -475,10 +591,11 @@ pub(super) fn verify_workspace(path: &Path, owner: &str) -> Result<()> {
 /// Deletes the unfinished files this attempt produced inside the workspace, keeping everything
 /// that was finished before it started and every stream the attempt itself finished. A lost
 /// fragment invalidates only the stream it belongs to, so complete streams are not downloaded
-/// again.
+/// again, and what is there of the playlist entries `in_one_piece` stays.
 pub(super) fn discard_attempt_outputs(
     plan: &OutputPlan,
     keep: &HashSet<PathBuf>,
+    in_one_piece: &BTreeSet<String>,
 ) -> Result<(usize, u64)> {
     use std::os::windows::fs::MetadataExt;
     verify_workspace(&plan.workspace, &plan.owner)?;
@@ -495,7 +612,7 @@ pub(super) fn discard_attempt_outputs(
     // compare equal to the plain workspace path, so kept files are matched by resolved identity.
     let keep = keep
         .iter()
-        .filter_map(|path| path.canonicalize().ok())
+        .filter_map(|path| crate::winpath::resolved(path).ok())
         .collect::<HashSet<_>>();
     let mut removed = 0usize;
     let mut bytes = 0u64;
@@ -521,9 +638,8 @@ pub(super) fn discard_attempt_outputs(
         if name.starts_with('.')
             || !name.starts_with(&stem)
             || finished_file(name)
-            || path
-                .canonicalize()
-                .is_ok_and(|resolved| keep.contains(&resolved))
+            || name.ends_with(".part") && in_one_piece.contains(entry_of(name))
+            || crate::winpath::resolved(&path).is_ok_and(|resolved| keep.contains(&resolved))
         {
             continue;
         }
@@ -605,9 +721,22 @@ pub(crate) struct PreparedSourceRefresh {
     action: PreparedSourceRefreshAction,
 }
 
+impl PreparedSourceRefresh {
+    /// Whether the job goes on beside what it has, even where the user wants to start over.
+    pub(crate) fn keeps_the_work(&self) -> bool {
+        matches!(self.action, PreparedSourceRefreshAction::Keep { .. })
+    }
+}
+
 #[derive(Debug)]
 pub(super) enum PreparedSourceRefreshAction {
     Noop,
+    /// The work folder holds what may not be there to be downloaded again.
+    Keep {
+        workspace: PathBuf,
+        owner: String,
+        request: String,
+    },
     Reuse {
         workspace: PathBuf,
         owner: String,
@@ -616,6 +745,35 @@ pub(super) enum PreparedSourceRefreshAction {
     },
 }
 
+/// The work folder of `output` and its owner, if it holds a live recording or finished items of a
+/// playlist. `was_live` says that the job recorded a live stream when it last ran, whose files
+/// version 1.12.1 left without a record.
+fn irreplaceable_work(
+    request: &AddRequest,
+    output: &Path,
+    was_live: bool,
+) -> Result<Option<(PathBuf, String)>> {
+    if !output.parent().is_some_and(Path::exists) {
+        return Ok(None);
+    }
+    let owner = crate::output::identity(output)?;
+    let workspace = workspace_path(output, &owner);
+    if !workspace.exists() {
+        return Ok(None);
+    }
+    verify_workspace(&workspace, &owner)?;
+    let unrecorded = was_live && !workspace.join(MEDIA_SOURCE_FILE).exists();
+    let finished = request.playlist
+        && (!finished_entries(&workspace, &BTreeSet::new())?.is_empty()
+            || !file_names(&workspace.join(READY_DIR))
+                .unwrap_or_default()
+                .is_empty());
+    let kept =
+        unrecorded || finished || LiveRun::earlier(output, request.playlist, false)?.is_some();
+    Ok(kept.then_some((workspace, owner)))
+}
+
+/// `control` is live for a job that recorded a live stream when it last ran.
 pub(crate) fn prepare_source_refresh(
     paths: &AppPaths,
     previous: &AddRequest,
@@ -636,6 +794,16 @@ pub(crate) fn prepare_source_refresh(
             "Kaynak yenilemesi seçilen görüntü/ses/altyazı kimliğini değiştiremez",
             "A source refresh cannot change the selected video/audio/subtitle identity"
         ));
+    }
+    // An archive is deleted with the job's work once the new download is complete.
+    if let Some((workspace, owner)) = irreplaceable_work(previous, output, control.is_live())? {
+        return Ok(PreparedSourceRefresh {
+            action: PreparedSourceRefreshAction::Keep {
+                workspace,
+                owner,
+                request: request_fingerprint(next)?,
+            },
+        });
     }
     // The engine's job-level archive owns explicit restart and its rollback.
     // Media preparation stays pure and does not move retained work.
@@ -689,7 +857,7 @@ pub(crate) fn prepare_source_refresh(
     };
     let toolchain = tools::verified_toolchain(paths, control)?;
     let (inspection, info) =
-        inspect_document_with_tools(&inspect_request, &toolchain, control, network)?;
+        inspect_document_with_tools(&inspect_request, None, &toolchain, control, network)?;
     if control.stop_requested() {
         bail!(crate::i18n::ui(
             "Kaynak hazırlığı durduruldu",
@@ -706,7 +874,7 @@ pub(crate) fn prepare_source_refresh(
     let pinned = capture.pinned.context(
         crate::i18n::ui("Yenilenen kaynak indiriciye sabitlenebilen HLS/DASH parça bilgisi sunmuyor; eserler korundu. Açık yeniden başlatma gerekir", "The refreshed source does not offer HLS/DASH segment information that can be pinned for the downloader; work files were kept. An explicit restart is required"),
     )?;
-    if current.evidence != next_evidence {
+    if !current.evidence.same_segments(&next_evidence) {
         bail!(crate::i18n::ui("Yenilenen HLS/DASH kaynağı seçilen akışların parça kimlik veya zaman çizelgesini değiştirdi; eserler korundu. Açık yeniden başlatma gerekir", "The refreshed HLS/DASH source changed the segment identity or timeline of the selected streams; work files were kept. An explicit restart is required"));
     }
     if control.stop_requested() {
@@ -737,14 +905,27 @@ pub(crate) fn prepare_source_refresh(
 }
 
 pub(crate) fn stage_source_refresh(prepared: &PreparedSourceRefresh) -> Result<bool> {
-    let PreparedSourceRefreshAction::Reuse {
-        workspace,
-        owner,
-        pending_state,
-        pending_pinned,
-    } = &prepared.action
-    else {
-        return Ok(false);
+    let (workspace, owner, pending_state, pending_pinned) = match &prepared.action {
+        PreparedSourceRefreshAction::Noop => return Ok(false),
+        PreparedSourceRefreshAction::Keep {
+            workspace,
+            owner,
+            request,
+        } => {
+            verify_workspace(workspace, owner)?;
+            // The next run takes it over once the job is saved with the new address.
+            crate::recovery::atomic_write(
+                &workspace.join(REQUEST_PENDING_FILE),
+                request.as_bytes(),
+            )?;
+            return Ok(true);
+        }
+        PreparedSourceRefreshAction::Reuse {
+            workspace,
+            owner,
+            pending_state,
+            pending_pinned,
+        } => (workspace, owner, pending_state, pending_pinned),
     };
     verify_workspace(workspace, owner)?;
     crate::recovery::atomic_write(&workspace.join(MEDIA_PINNED_PENDING_FILE), pending_pinned)?;
@@ -791,7 +972,11 @@ pub(crate) fn cancel_source_refresh(output: &Path) -> Result<()> {
     let workspace = workspace_path(output, &owner);
     if workspace.exists() {
         verify_workspace(&workspace, &owner)?;
-        for name in [MEDIA_SOURCE_PENDING_FILE, MEDIA_PINNED_PENDING_FILE] {
+        for name in [
+            MEDIA_SOURCE_PENDING_FILE,
+            MEDIA_PINNED_PENDING_FILE,
+            REQUEST_PENDING_FILE,
+        ] {
             let pending = workspace.join(name);
             if pending.exists() {
                 fs::remove_file(pending)?;

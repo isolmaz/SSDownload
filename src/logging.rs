@@ -15,7 +15,7 @@ use anyhow::Result;
 use serde::Serialize;
 use std::{
     borrow::Cow,
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs::{self, File, OpenOptions},
     io::Write,
     path::{Path, PathBuf},
@@ -33,6 +33,11 @@ const FILE_LIMIT: u64 = 5 * 1024 * 1024;
 const FILE_FAMILIES: usize = 5;
 const DETAIL_LIMIT: usize = 4096;
 const JOB_FILE_KEEP: usize = 200;
+/// New job timelines between two prunings of their folder.
+const JOB_PRUNE_STEP: usize = 20;
+/// Job timelines kept open at a time. When one more is needed, all are closed, and each opens
+/// again with the next event of its job.
+const OPEN_JOB_FILES: usize = 32;
 /// Job timelines keep one archived part. A single family cannot rotate: the counter would reset
 /// while the file keeps growing, so this value is enforced below and used by the caller.
 const JOB_FAMILIES: usize = 2;
@@ -214,6 +219,18 @@ impl Event {
         Self::new(event, level)
     }
 
+    /// A panic that a worker caught, with the text it carried.
+    pub(crate) fn panic(event: &'static str, panic: &(dyn std::any::Any + Send)) -> Self {
+        let text = panic
+            .downcast_ref::<&str>()
+            .copied()
+            .or_else(|| panic.downcast_ref::<String>().map(String::as_str))
+            .unwrap_or("unknown panic");
+        Self::new(event, EventLevel::Error)
+            .outcome(Outcome::Failed)
+            .detail(text)
+    }
+
     pub fn debug(event: &'static str) -> Self {
         Self::new(event, EventLevel::Debug)
     }
@@ -280,6 +297,15 @@ impl Event {
         }
         self
     }
+
+    /// The event without the site it is about: no host, and none in its detail.
+    pub(crate) fn without_site(mut self) -> Self {
+        let own_host = self.host.take();
+        self.detail = self
+            .detail
+            .map(|detail| hide_hosts(&detail, own_host.as_deref()));
+        self
+    }
 }
 
 /// Session banner values; every session writes exactly one `app.session` line.
@@ -295,6 +321,21 @@ pub struct Config {
     pub level: Level,
     /// Records site host names. Switched off by the privacy setting.
     pub hosts: bool,
+}
+
+impl Config {
+    /// For settings that cannot be read: they may hold a choice to log nothing or no site names.
+    pub(crate) const SILENT: Self = Self {
+        level: Level::Off,
+        hosts: false,
+    };
+
+    pub(crate) fn of(settings: &crate::model::Settings) -> Self {
+        Self {
+            level: Level::parse(&settings.logging_level).unwrap_or(Level::Detailed),
+            hosts: settings.logging_hosts,
+        }
+    }
 }
 
 struct Writer {
@@ -453,17 +494,8 @@ impl HostLog {
         let config = match self.config {
             Some(config) => config,
             None => {
-                // Settings that cannot be read may hold a choice to log nothing or no site names,
-                // so the host writes nothing then.
                 let config = crate::store::Store::stored_settings(&self.database)
-                    .map(|settings| Config {
-                        level: Level::parse(&settings.logging_level).unwrap_or(Level::Detailed),
-                        hosts: settings.logging_hosts,
-                    })
-                    .unwrap_or(Config {
-                        level: Level::Off,
-                        hosts: false,
-                    });
+                    .map_or(Config::SILENT, |settings| Config::of(&settings));
                 self.config = Some(config);
                 let banner = Event::info("app.session").detail(format!(
                     "channel={} version={} level={}",
@@ -504,15 +536,7 @@ fn filtered(level: Level, hosts: bool, event: Event) -> Option<Event> {
     if !level.allows(event.level) {
         return None;
     }
-    if hosts {
-        return Some(event);
-    }
-    let mut event = event;
-    let own_host = event.host.take();
-    event.detail = event
-        .detail
-        .map(|detail| hide_hosts(&detail, own_host.as_deref()));
-    Some(event)
+    Some(if hosts { event } else { event.without_site() })
 }
 
 const HIDDEN_HOST: &str = "host-hidden.invalid";
@@ -611,19 +635,25 @@ fn follows_host_label(before: &str) -> bool {
 }
 
 fn hide_word_host(word: &str) -> String {
-    for index in std::iter::once(0).chain(embedded_url_start(word)) {
-        let (head, tail) = word.split_at(index);
-        let Ok(mut url) = url::Url::parse(tail.trim_matches(WORD_TRIM)) else {
-            continue;
-        };
-        if matches!(url.scheme(), "http" | "https" | "ftp" | "ftps")
-            && url.host().is_some()
-            && url.set_host(Some(HIDDEN_HOST)).is_ok()
-        {
-            return format!("{head}{url}");
+    let mut hidden = String::with_capacity(word.len());
+    let mut rest = word;
+    while let Some(at) = rest.find("://") {
+        let (scheme, address) = rest.split_at(at + 3);
+        hidden.push_str(scheme);
+        // The colons in brackets belong to an IPv6 address.
+        let brackets = address.strip_prefix('[').and_then(|inner| inner.find(']'));
+        let host_end = brackets.map(|end| end + 2).unwrap_or_else(|| {
+            address
+                .find(|character| r#"/?#:"'\,;)]}<>"#.contains(character))
+                .unwrap_or(address.len())
+        });
+        if host_end > 0 {
+            hidden.push_str(HIDDEN_HOST);
         }
+        rest = &address[host_end..];
     }
-    word.to_owned()
+    hidden.push_str(rest);
+    hidden
 }
 
 const fn level_code(level: Level) -> u8 {
@@ -686,6 +716,16 @@ fn timeline_files(dir: &Path, job_id: &str) -> [PathBuf; 2] {
         dir.join(format!("job-{name}.jsonl")),
         dir.join(format!("job-{name}.1.jsonl")),
     ]
+}
+
+/// The job, as its files name it, that a file of `timeline_files` belongs to.
+fn timeline_job(file: &Path) -> Option<&str> {
+    let stem = file
+        .file_name()?
+        .to_str()?
+        .strip_prefix("job-")?
+        .strip_suffix(".jsonl")?;
+    Some(stem.strip_suffix(".1").unwrap_or(stem))
 }
 
 /// Reads one job timeline from `dir`. Rotated content is read after the live file, so the newest
@@ -822,12 +862,30 @@ pub fn sanitize(text: &str) -> String {
         .collect();
     collapsed
         .split_whitespace()
-        .map(redact_word)
+        .map(|word| without_logins(redact_word(&plain_slashes(word))))
         .collect::<Vec<_>>()
         .join(" ")
         .chars()
         .take(DETAIL_LIMIT)
         .collect()
+}
+
+/// `word` with the slashes that JSON escaped (`https:\/\/`) as an address has them.
+fn plain_slashes(word: &str) -> Cow<'_, str> {
+    if !word.contains(r"\/") {
+        return word.into();
+    }
+    let mut plain = String::with_capacity(word.len());
+    for part in word.split_inclusive('/') {
+        match part.strip_suffix('/') {
+            Some(text) => {
+                plain.push_str(text.trim_end_matches('\\'));
+                plain.push('/');
+            }
+            None => plain.push_str(part),
+        }
+    }
+    plain.into()
 }
 
 const WORD_TRIM: [char; 6] = ['\'', '"', '(', ')', ',', ';'];
@@ -863,15 +921,67 @@ fn embedded_url_start(word: &str) -> Option<usize> {
         .min()
 }
 
+/// What follows the `://` of the first address of `word`, up to its closing quote, when it stands
+/// in a quoted text as in JSON. The closing quote is the next one with as many backslashes as the
+/// opening one. When nothing that can follow a text comes after it, this is no proper quoted text,
+/// and nothing tells where the address ends.
+fn quoted_address(word: &str) -> Option<std::ops::Range<usize>> {
+    let start = word.find("://")? + 3;
+    let (before, address) = word.split_at(start);
+    let ends_text = |after: &str| after.is_empty() || after.starts_with([',', ':', '}', ']', ')']);
+    let backslashes = |text: &str| text.len() - text.trim_end_matches('\\').len();
+    let opening = before.rfind(['"', '\''])?;
+    if ends_text(&before[opening + 1..]) {
+        return None;
+    }
+    let depth = backslashes(&before[..opening]);
+    let closing = address
+        .match_indices(&before[opening..=opening])
+        .map(|(at, _)| at)
+        .find(|&at| backslashes(&address[..at]) == depth)?;
+    ends_text(&address[closing + 1..]).then_some(start..start + closing - depth)
+}
+
+/// Adds `address`, what follows the `://` of one, without user information, query and fragment.
+fn push_bare_address(text: &mut String, address: &str) {
+    let host_end = address.find(['/', '?', '#']).unwrap_or(address.len());
+    let login_end = address[..host_end].rfind('@').map_or(0, |login| login + 1);
+    let address = &address[login_end..];
+    let path_end = address.find(['?', '#']).unwrap_or(address.len());
+    text.push_str(&address[..path_end]);
+    if address[path_end..].starts_with('?') {
+        text.push_str("?REDACTED");
+    }
+}
+
+/// `word` without the secrets of its addresses. One in quotes ends at the closing quote; what
+/// follows any other one can belong to its query and goes with it.
 fn redact_word(word: &str) -> String {
+    let mut redacted = String::new();
+    let mut rest = word;
+    while let Some(address) = quoted_address(rest) {
+        redacted.push_str(&rest[..address.start]);
+        push_bare_address(&mut redacted, &rest[address.clone()]);
+        rest = &rest[address.end..];
+    }
+    redacted + &redact_unquoted(rest)
+}
+
+fn redact_unquoted(word: &str) -> String {
     if let Some(redacted) = redact_url(word.trim_matches(WORD_TRIM)) {
         return redacted;
     }
     if let Some(index) = embedded_url_start(word) {
         let (head, tail) = word.split_at(index);
-        if let Some(redacted) = redact_url(tail.trim_matches(WORD_TRIM)) {
+        let redacted = redact_url(tail.trim_matches(WORD_TRIM));
+        if let Some(redacted) = redacted.filter(|_| !head.contains("://")) {
             return format!("{head}{redacted}");
         }
+    }
+    if let Some((scheme, address)) = word.split_once("://") {
+        let mut redacted = format!("{scheme}://");
+        push_bare_address(&mut redacted, address);
+        return redacted;
     }
     // A long opaque token is treated as a credential and never written.
     if word.len() > 64
@@ -882,6 +992,27 @@ fn redact_word(word: &str) -> String {
         return "REDACTED".into();
     }
     word.to_owned()
+}
+
+/// `word` without the user information of an address that is a part of the path of another one,
+/// which `redact_word` leaves.
+fn without_logins(word: String) -> String {
+    if !word.contains("://") {
+        return word;
+    }
+    let mut kept = String::with_capacity(word.len());
+    let mut rest = word.as_str();
+    while let Some(at) = rest.find("://") {
+        let (scheme, address) = rest.split_at(at + 3);
+        kept.push_str(scheme);
+        let host_end = address
+            .find(['/', '?', '#', '"', '\''])
+            .unwrap_or(address.len());
+        let login_end = address[..host_end].rfind('@').map_or(0, |login| login + 1);
+        rest = &address[login_end..];
+    }
+    kept.push_str(rest);
+    kept
 }
 
 /// Host name of an address, for events that record which site was involved.
@@ -937,6 +1068,8 @@ struct Sink {
     events: Option<Rotating>,
     human: Option<Rotating>,
     jobs: HashMap<String, Rotating>,
+    /// The jobs this session wrote a timeline of. Pruning leaves their files alone.
+    session_jobs: HashSet<String>,
     reported_drops: u64,
     reported_write_failures: u64,
     /// Earliest time a stream that failed to open is tried again.
@@ -952,6 +1085,7 @@ impl Sink {
             events: None,
             human: None,
             jobs: HashMap::new(),
+            session_jobs: HashSet::new(),
             reported_drops: 0,
             reported_write_failures: 0,
             retry_at: Instant::now(),
@@ -1083,6 +1217,9 @@ impl Sink {
         let name = safe_name(job, 64);
         let dir = self.logs.join("jobs");
         if !self.jobs.contains_key(&name) {
+            if self.jobs.len() >= OPEN_JOB_FILES {
+                self.jobs.clear();
+            }
             // Two families, so a long-running job's timeline really rotates instead of
             // resetting a counter on a file that keeps growing.
             let file = Rotating::open(
@@ -1095,7 +1232,11 @@ impl Sink {
             if let Some(file) = file {
                 self.jobs.insert(name.clone(), file);
             }
-            prune_job_files(&dir);
+            if self.session_jobs.insert(name.clone())
+                && self.session_jobs.len() % JOB_PRUNE_STEP == 1
+            {
+                prune_job_files(&dir, &self.session_jobs);
+            }
         }
         if let Some(file) = self.jobs.get_mut(&name) {
             file.write_line(&json_line(
@@ -1191,16 +1332,8 @@ impl Rotating {
     ) -> Option<Self> {
         fs::create_dir_all(dir).ok()?;
         let path = dir.join(format!("{stem}.{extension}"));
-        let mut written = fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
-        if written > limit {
-            let archived = dir.join(format!("{stem}.1.{extension}"));
-            fs::remove_file(&archived).ok();
-            if fs::rename(&path, &archived).is_ok() {
-                written = 0;
-            } else {
-                // The file cannot be moved (open elsewhere); keep appending to it.
-            }
-        }
+        // A file that is already past the limit is rotated by the first line written to it.
+        let written = fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
         let file = OpenOptions::new()
             .create(true)
             .append(true)
@@ -1293,7 +1426,8 @@ fn prune_day_files(dir: &Path, today: chrono::NaiveDate, keep_days: i64) {
     }
 }
 
-fn prune_job_files(dir: &Path) {
+/// Removes the oldest job timelines beyond `JOB_FILE_KEEP`, but none of the jobs in `kept`.
+fn prune_job_files(dir: &Path, kept: &HashSet<String>) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
@@ -1308,8 +1442,9 @@ fn prune_job_files(dir: &Path) {
     if files.len() <= JOB_FILE_KEEP {
         return;
     }
-    files.sort_by_key(|(modified, _)| *modified);
     let remove = files.len() - JOB_FILE_KEEP;
+    files.retain(|(_, path)| timeline_job(path).is_none_or(|job| !kept.contains(job)));
+    files.sort_by_key(|(modified, _)| *modified);
     for (_, path) in files.iter().take(remove) {
         fs::remove_file(path).ok();
     }
@@ -1438,6 +1573,118 @@ mod tests {
     }
 
     #[test]
+    fn an_address_that_ends_in_other_text_loses_its_login() {
+        for (text, shown) in [
+            (
+                r#"{"url":"https://user:pass@site","x":1}"#,
+                r#"{"url":"https://site","x":1}"#,
+            ),
+            (
+                r#"[{"url":"https://user:pass@site"}]"#,
+                r#"[{"url":"https://site"}]"#,
+            ),
+            (
+                r#"{"url":"https://user:p@ss@site:80"}"#,
+                r#"{"url":"https://site:80"}"#,
+            ),
+            (
+                "https://a.example/x,https://user:pass@site/y",
+                "https://a.example/x,https://site/y",
+            ),
+            (
+                "socks5://user:pass@proxy.example:1080",
+                "socks5://proxy.example:1080",
+            ),
+            ("https://site.example/@user", "https://site.example/@user"),
+            (
+                r#"{"url":"https://a.example","x":1,"to":"https://site.example?x=a@b"}"#,
+                r#"{"url":"https://a.example","x":1,"to":"https://site.example?REDACTED"}"#,
+            ),
+            (
+                r#"{"url":"https://a.example","x":1,"to":"https://user:pass@site.example#a@b"}"#,
+                r#"{"url":"https://a.example","x":1,"to":"https://site.example"}"#,
+            ),
+            // JSON can escape the slashes.
+            (
+                r#"{"url":"https:\/\/user:pass@site","x":1}"#,
+                r#"{"url":"https://site","x":1}"#,
+            ),
+            (
+                r"url=https:\/\/user:pass@site.example\/a?token=SECRET",
+                "url=https://site.example/a?REDACTED",
+            ),
+            (r"C:\Users\a\", r"C:\Users\a\"),
+        ] {
+            assert_eq!(sanitize(text), shown);
+        }
+        // And once more in a JSON text inside another one.
+        let nested = sanitize(r#"{\"url\":\"https:\\/\\/user:pass@site\",\"x\":1}"#);
+        assert!(nested.contains("https://site"), "{nested}");
+    }
+
+    #[test]
+    fn every_address_of_a_word_loses_its_login_query_and_fragment() {
+        for (text, shown) in [
+            (
+                r#"{"a":"https://a.example","n":1,"b":"https://b.example/y?token=S1","c":"https://c.example/z?token=S2"}"#,
+                r#"{"a":"https://a.example","n":1,"b":"https://b.example/y?REDACTED","c":"https://c.example/z?REDACTED"}"#,
+            ),
+            (
+                r#"{"a":"https://a.example/x?token=S1","b":"https://u:pw@b.example/y?token=S2#S3"}"#,
+                r#"{"a":"https://a.example/x?REDACTED","b":"https://b.example/y?REDACTED"}"#,
+            ),
+            (
+                r#"["https://a.example?token=S1","https://b.example/y#S2","https://c.example/z?token=S3"]"#,
+                r#"["https://a.example?REDACTED","https://b.example/y","https://c.example/z?REDACTED"]"#,
+            ),
+            (
+                r#"{"a":"https:\/\/a.example\/x?token=S1","b":"https:\/\/u:pw@b.example\/y?token=S2"}"#,
+                r#"{"a":"https://a.example/x?REDACTED","b":"https://b.example/y?REDACTED"}"#,
+            ),
+            (
+                r#"{"a":"https:\/\/a.example\/x?token=S1","n":1,"b":{"c":"blob:https:\/\/b.example\/y?token=S2","d":["https:\/\/c.example\/z?token=S3"]}}"#,
+                r#"{"a":"https://a.example/x?REDACTED","n":1,"b":{"c":"blob:https://b.example/y?REDACTED","d":["https://c.example/z?REDACTED"]}}"#,
+            ),
+            // A JSON text inside another one, and a quote that belongs to a query.
+            (
+                r#"{\"a\":\"https://a.example/x?token=S1\",\"b\":\"https://b.example/y?token=S2\"}"#,
+                r#"{\"a\":\"https://a.example/x?REDACTED\",\"b\":\"https://b.example/y?REDACTED\"}"#,
+            ),
+            (
+                r#"{"a":"https://a.example/x?q=\"b\",token=S1","b":"https://b.example/?t=S2"}"#,
+                r#"{"a":"https://a.example/x?REDACTED","b":"https://b.example/?REDACTED"}"#,
+            ),
+            // Without proper quotes nothing tells where a query ends.
+            (
+                r#"{"url":"https://a.example/x?q="b",token=SECRET"}"#,
+                r#"{"url":"https://a.example/x?REDACTED"#,
+            ),
+            (
+                "wss://u:pw@a.example/x?token=S1,https://b.example/y?token=S2",
+                "wss://a.example/x?REDACTED",
+            ),
+            (
+                r#"{"a":1,"b":2}https://a.example/x?q="c",token=S1"#,
+                r#"{"a":1,"b":2}https://a.example/x?REDACTED"#,
+            ),
+        ] {
+            assert_eq!(sanitize(text), shown);
+        }
+    }
+
+    #[test]
+    fn the_host_of_every_address_of_a_word_is_hidden() {
+        let hidden = |text: &str| hide_hosts(&sanitize(text), None);
+        assert_eq!(
+            hidden(
+                r#"{"a":"https://a.example:8443/x?t=1","b":"https://[2001:db8::1]:80/y","c":"http://b.example"}"#
+            ),
+            r#"{"a":"https://host-hidden.invalid:8443/x?REDACTED","b":"https://host-hidden.invalid:80/y","c":"http://host-hidden.invalid"}"#
+        );
+        assert_eq!(hidden("file:///C:/a.mp4"), "file:///C:/a.mp4");
+    }
+
+    #[test]
     fn newlines_are_collapsed_and_long_credential_tokens_are_dropped() {
         let token = "A".repeat(80);
         let sanitized = sanitize(&format!("satır1\nsatır2 yetki {token} reddedildi"));
@@ -1460,6 +1707,33 @@ mod tests {
         assert!(line.contains("\"owner\":\"site\""), "{line}");
         assert!(line.contains("\"outcome\":\"failed\""), "{line}");
         assert!(line.contains("\"event\":\"inspect.blocked\""), "{line}");
+    }
+
+    #[test]
+    fn a_caught_panic_is_recorded_with_its_text() {
+        let lane = std::process::id();
+        for (panic, text) in [
+            (
+                std::panic::catch_unwind(|| panic!("a fixed text")),
+                "a fixed text".to_owned(),
+            ),
+            (
+                std::panic::catch_unwind(|| panic!("lane {lane} is gone")),
+                format!("lane {lane} is gone"),
+            ),
+            (
+                std::panic::catch_unwind(|| std::panic::panic_any(7)),
+                "unknown panic".to_owned(),
+            ),
+        ] {
+            let event = Event::panic("job.panic", panic.unwrap_err().as_ref());
+            assert_eq!(event.detail, Some(text));
+            assert_eq!(event.outcome, Some(Outcome::Failed));
+            assert!(
+                Level::Error.allows(event.level),
+                "the least detailed log keeps it"
+            );
+        }
     }
 
     #[test]
@@ -1683,11 +1957,71 @@ mod tests {
             let mut rotating =
                 Rotating::open(&jobs, &format!("job-{index}"), "jsonl", FILE_LIMIT, 1).unwrap();
             rotating.write_line("{\"event\":\"job.stage\"}");
-            prune_job_files(&jobs);
+            prune_job_files(&jobs, &HashSet::new());
         }
         let kept = fs::read_dir(&jobs).unwrap().count();
         assert!(kept <= JOB_FILE_KEEP, "kept {kept}");
         assert!(kept > 10, "kept {kept}");
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Downloads start in the order they were added, so the first job of a long list writes its
+    /// timeline after the last one's has begun.
+    #[test]
+    fn adding_many_jobs_keeps_the_timeline_of_each() {
+        let dir = temp_dir("many-jobs");
+        let jobs = dir.join("jobs");
+        fs::create_dir_all(&jobs).unwrap();
+        let earlier = std::time::SystemTime::now() - std::time::Duration::from_secs(3_600);
+        for index in 0..50 {
+            let file = File::create(jobs.join(format!("job-earlier-{index}.jsonl"))).unwrap();
+            file.set_modified(earlier).unwrap();
+        }
+        let mut sink = Sink::new(dir.clone());
+        let added = JOB_FILE_KEEP + 100;
+        for index in 0..added {
+            sink.job_line(&format!("many-{index}"), &Event::info("job.add"));
+        }
+        sink.job_line("many-0", &Event::info("job.stage"));
+        assert!(sink.jobs.len() <= OPEN_JOB_FILES);
+
+        for index in 0..added {
+            let lines = read_job_timeline(&jobs, &format!("many-{index}"), 10);
+            assert_eq!(lines.len(), if index == 0 { 2 } else { 1 }, "job {index}");
+        }
+        let left = fs::read_dir(&jobs)
+            .unwrap()
+            .flatten()
+            .filter(|entry| entry.file_name().to_string_lossy().contains("earlier"))
+            .count();
+        assert_eq!(left, 0, "the timelines of an earlier session make room");
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_full_file_found_at_the_start_moves_every_archive_one_place() {
+        let dir = temp_dir("open-full");
+        let part = |index: usize| {
+            dir.join(match index {
+                0 => "events-20260101.jsonl".to_owned(),
+                index => format!("events-20260101.{index}.jsonl"),
+            })
+        };
+        for index in 0..3 {
+            fs::write(part(index), format!("part {index} {}\n", "x".repeat(64))).unwrap();
+        }
+        let mut rotating = Rotating::open(&dir, "events-20260101", "jsonl", 64, 5).unwrap();
+        rotating.write_line("new");
+
+        assert_eq!(fs::read_to_string(part(0)).unwrap(), "new\n");
+        for index in 0..3 {
+            let moved = fs::read_to_string(part(index + 1)).unwrap_or_default();
+            assert!(
+                moved.starts_with(&format!("part {index} ")),
+                "archive {} holds {moved:?}",
+                index + 1
+            );
+        }
         fs::remove_dir_all(&dir).ok();
     }
 

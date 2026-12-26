@@ -1,5 +1,5 @@
 // Toolbar popup: detection switch, the per-site overlay switch, the current tab's
-// selectable media and a way to open the desktop. Every action goes through the
+// selectable media, its links and a way to open the desktop. Every action goes through the
 // service worker ("ssdownload-popup" channel); the popup holds no state of its own.
 // Its texts come from i18n.js in the desktop app's language (stored by the worker, followed live).
 "use strict";
@@ -16,7 +16,10 @@ let appMissing = false;
 // The last state the worker reported: the labels that depend on it are redrawn on a language change.
 let lastState = null;
 
+// How many requests were sent, to tell the last one.
+let asked = 0;
 function ask(command, extra) {
+  asked += 1;
   return new Promise((resolve) => {
     let settled = false;
     const done = (reply) => {
@@ -57,20 +60,28 @@ function drawLabels() {
   document.getElementById("site-label").textContent = lastState?.host ? t("popupHideOnHost", lastState.host) : t("popupHideOnThisSite");
 }
 
+// The desktop's availability problem (not installed, not running, refused) is stated where the
+// user looks; the "Open the app" button below is the explicit action that starts it. Without one,
+// the line says why the page's list may be short.
+function stateMessage(state) {
+  return state?.capabilityError || state?.notice || "";
+}
+
 function show(state) {
+  const list = document.getElementById("media");
+  const focused = lastState?.media?.[[...list.children].findIndex((item) => item.children[0] === document.activeElement)]?.id;
+  const scrolled = list.scrollTop;
   lastState = state;
   document.getElementById("detection").checked = state.detectionEnabled === true;
-  // The desktop's availability problem (not installed, not running, refused) is stated where the
-  // user looks; the "Open the app" button below is the explicit action that starts it.
-  document.getElementById("status").textContent = state.capabilityError || "";
+  document.getElementById("status").textContent = stateMessage(state);
   appMissing = state.appMissing === true;
   document.getElementById("setup").hidden = !appMissing;
   document.getElementById("main").hidden = appMissing;
   const hide = document.getElementById("hide-site");
   hide.checked = state.siteHidden === true;
   hide.disabled = !state.host;
+  document.getElementById("page-links").hidden = state.pageLinks !== true;
   drawLabels();
-  const list = document.getElementById("media");
   list.textContent = "";
   for (const item of state.media || []) {
     const li = document.createElement("li");
@@ -82,13 +93,15 @@ function show(state) {
     button.append(label, kind);
     button.addEventListener("click", async () => {
       document.getElementById("status").textContent = t("popupOpeningPicker");
-      const reply = await ask("open-media", { index: item.index });
+      const reply = await ask("open-media", { id: item.id });
       if (reply.error) document.getElementById("status").textContent = reply.error;
       else window.close();
     });
     li.append(button);
     list.append(li);
+    if (item.id === focused) button.focus();
   }
+  list.scrollTop = scrolled;
   document.getElementById("empty").hidden = (state.media || []).length > 0;
 }
 
@@ -103,6 +116,21 @@ async function apply(reply) {
 }
 
 async function refresh() { await apply(await ask("state")); }
+
+// Media the page loads and an app that starts while the popup is open show up by themselves. An
+// unchanged state draws nothing, a message that is not the state's own stays, and an answer that a
+// later request has overtaken is dropped: that request's answer is the newer one.
+async function follow() {
+  const reply = ask("state"), mine = asked;
+  const state = await reply;
+  if (mine === asked && usable(state) && JSON.stringify(state) !== JSON.stringify(lastState)) {
+    const line = document.getElementById("status");
+    const message = stateMessage(state) === stateMessage(lastState) ? line.textContent : stateMessage(state);
+    show(state);
+    line.textContent = message;
+  }
+  setTimeout(follow, 1500);
+}
 
 // A different language is a different page: the static texts, the state-bound labels and the
 // worker's own texts (status line, source labels) are all drawn again.
@@ -122,6 +150,11 @@ document.getElementById("setup-download").addEventListener("click", () => {
   popupApi.tabs.create({ url: DOWNLOAD_PAGE });
   window.close();
 });
+document.getElementById("page-links").addEventListener("click", async () => {
+  const reply = await ask("page-links");
+  if (reply.error) document.getElementById("status").textContent = reply.error;
+  else window.close();
+});
 document.getElementById("open-app").addEventListener("click", async () => {
   const reply = await ask("open-app");
   if (reply.error) document.getElementById("status").textContent = reply.error;
@@ -132,4 +165,4 @@ document.getElementById("close").addEventListener("click", () => window.close())
 SSDownloadI18n.load().then(() => {
   SSDownloadI18n.watch(languageChanged);
   return languageChanged();
-});
+}).then(() => setTimeout(follow, 1500));

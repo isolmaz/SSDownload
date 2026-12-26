@@ -12,6 +12,10 @@ use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWN
 
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const RUN_VALUE: &str = "SSDownload";
+/// Where Windows keeps which of the entries of `RUN_KEY` the user switched off, in Task Manager
+/// or in Settings.
+const APPROVED_KEY: &str =
+    r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
 const SETUP_FILE: &str = "browser-setup.html";
 
 pub fn register_current(paths: &AppPaths) -> Result<()> {
@@ -50,8 +54,38 @@ pub fn register_current(paths: &AppPaths) -> Result<()> {
     Ok(())
 }
 
-pub fn unregister_current(paths: &AppPaths) -> Result<()> {
-    bridge::unregister(&std::env::current_exe()?, paths).context(ui(
+/// The profile `--register-host`, `--enable-autostart` and `--disable-autostart` act on when they
+/// name none, as Setup and its uninstaller call them: the one this executable is registered for,
+/// so an upgrade keeps it. `None` is the default profile.
+pub fn setup_profile() -> Option<PathBuf> {
+    kept_profile(
+        recorded_profile(),
+        std::env::var_os("SSDOWNLOAD_HOME").is_some(),
+    )
+}
+
+/// The profile `--quit-registered` acts on: the one this executable is registered for, also when
+/// `SSDOWNLOAD_HOME` names another. `None` is the default profile.
+pub fn registered_profile() -> Option<PathBuf> {
+    kept_profile(recorded_profile(), false)
+}
+
+fn recorded_profile() -> Option<PathBuf> {
+    bridge::registered_profile(&std::env::current_exe().ok()?)
+        .ok()
+        .flatten()
+}
+
+/// A profile whose folder is gone gives way to the default one, and `SSDOWNLOAD_HOME` names the
+/// default profile itself.
+fn kept_profile(registered: Option<PathBuf>, home_is_set: bool) -> Option<PathBuf> {
+    registered.filter(|folder| !home_is_set && folder.is_dir())
+}
+
+/// Ends the browser registration of this executable, whatever profile it was made for. With a
+/// `profile`, only a registration for that one.
+pub fn unregister_current(profile: Option<&Path>) -> Result<()> {
+    bridge::unregister(&std::env::current_exe()?, profile).context(ui(
         "Tarayıcı native messaging kaydı kaldırılamadı",
         "The browser Native Messaging registration could not be removed",
     ))?;
@@ -73,33 +107,65 @@ fn startup_name(paths: &AppPaths) -> String {
     ));
     format!("SSDownload-{}", &digest[..16])
 }
+fn quote(path: &Path) -> String {
+    let value = path.to_string_lossy();
+    let trailing = value.chars().rev().take_while(|c| *c == '\\').count();
+    format!("\"{}{}\"", value, "\\".repeat(trailing))
+}
+/// The arguments that open the application with this profile, in the tray when `background`.
+pub(crate) fn launch_arguments(paths: &AppPaths, background: bool) -> String {
+    let background = if background { "--background " } else { "" };
+    format!("{background}--data-dir {}", quote(&paths.base_dir))
+}
 fn startup_command(paths: &AppPaths) -> Result<String> {
-    fn quote(path: &Path) -> String {
-        let value = path.to_string_lossy();
-        let trailing = value.chars().rev().take_while(|c| *c == '\\').count();
-        format!("\"{}{}\"", value, "\\".repeat(trailing))
-    }
     Ok(format!(
-        "{} --background --data-dir {}",
+        "{} {}",
         quote(&std::env::current_exe()?),
-        quote(&paths.base_dir)
+        launch_arguments(paths, true)
     ))
 }
 pub fn autostart_enabled(paths: &AppPaths) -> Result<bool> {
+    autostart_enabled_at(RUN_KEY, APPROVED_KEY, paths)
+}
+fn autostart_enabled_at(run_key: &str, approved_key: &str, paths: &AppPaths) -> Result<bool> {
     let hkcu = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER);
-    let Ok(key) = hkcu.open_subkey(RUN_KEY) else {
+    let Ok(key) = hkcu.open_subkey(run_key) else {
         return Ok(false);
     };
-    let command: String = key.get_value(startup_name(paths)).unwrap_or_default();
-    Ok(command.eq_ignore_ascii_case(&startup_command(paths)?))
+    let name = startup_name(paths);
+    let command: String = key.get_value(&name).unwrap_or_default();
+    // The first byte of the record is odd while the entry is switched off; an entry that was
+    // never switched has no record.
+    let switched_off = hkcu
+        .open_subkey(approved_key)
+        .and_then(|key| key.get_raw_value(&name))
+        .is_ok_and(|record| record.bytes.first().is_some_and(|state| state & 1 == 1));
+    Ok(!switched_off && command.eq_ignore_ascii_case(&startup_command(paths)?))
 }
 pub fn set_autostart(paths: &AppPaths, enabled: bool) -> Result<()> {
+    set_autostart_at(RUN_KEY, APPROVED_KEY, paths, enabled)
+}
+fn set_autostart_at(
+    run_key: &str,
+    approved_key: &str,
+    paths: &AppPaths,
+    enabled: bool,
+) -> Result<()> {
     let hkcu = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER);
-    let (key, _) = hkcu.create_subkey(RUN_KEY)?;
+    let (key, _) = hkcu.create_subkey(run_key)?;
     let name = startup_name(paths);
     let expected = startup_command(paths)?;
     if enabled {
         key.set_value(&name, &expected)?;
+        // Windows skips an entry that was switched off, so the newer choice removes the record.
+        let removed = hkcu
+            .open_subkey_with_flags(approved_key, winreg::enums::KEY_SET_VALUE)
+            .and_then(|key| key.delete_value(&name));
+        if let Err(error) = removed {
+            if error.kind() != std::io::ErrorKind::NotFound {
+                return Err(error.into());
+            }
+        }
     } else {
         let current: String = key.get_value(&name).unwrap_or_default();
         if current.eq_ignore_ascii_case(&expected) {
@@ -519,6 +585,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_plain_registration_keeps_the_registered_profile_while_its_folder_exists() {
+        let folder =
+            std::env::temp_dir().join(format!("ssdownload-install-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&folder).unwrap();
+        assert_eq!(
+            kept_profile(Some(folder.clone()), false),
+            Some(folder.clone())
+        );
+        assert_eq!(kept_profile(Some(folder.clone()), true), None);
+        assert_eq!(kept_profile(None, false), None);
+        std::fs::remove_dir(&folder).unwrap();
+        assert_eq!(kept_profile(Some(folder), false), None);
+    }
+
+    #[test]
+    fn a_restart_names_the_profile_in_quotes_that_survive_a_closing_backslash() {
+        let paths = |folder: &str| AppPaths {
+            base_dir: folder.into(),
+            database: PathBuf::new(),
+            tools_dir: PathBuf::new(),
+            download_dir: PathBuf::new(),
+        };
+        assert_eq!(
+            launch_arguments(&paths(r"D:\My profile"), false),
+            r#"--data-dir "D:\My profile""#
+        );
+        assert_eq!(
+            launch_arguments(&paths(r"D:\"), true),
+            r#"--background --data-dir "D:\\""#
+        );
+    }
+
+    #[test]
     fn setup_page_uses_the_selected_profile_directory_and_chrome_source() {
         let root =
             std::env::temp_dir().join(format!("ssdownload-install-test-{}", uuid::Uuid::new_v4()));
@@ -578,5 +677,47 @@ mod tests {
     #[test]
     fn html_escaping_covers_markup_delimiters() {
         assert_eq!(html_escape("<&>\"'"), "&lt;&amp;&gt;&quot;&#39;");
+    }
+
+    /// Task Manager leaves the start entry in place and records beside it that it is off.
+    #[test]
+    fn a_start_entry_switched_off_in_windows_is_off_until_the_app_switches_it_on() {
+        let hkcu = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER);
+        let scratch = format!(
+            r"Software\SSDownloadAutostartTest-{}",
+            uuid::Uuid::new_v4().simple()
+        );
+        let (run, approved) = (format!(r"{scratch}\Run"), format!(r"{scratch}\Approved"));
+        let root =
+            std::env::temp_dir().join(format!("ssdownload-install-test-{}", uuid::Uuid::new_v4()));
+        let paths = AppPaths::new(root.clone()).unwrap();
+        let enabled = || autostart_enabled_at(&run, &approved, &paths).unwrap();
+        let set = |on: bool| set_autostart_at(&run, &approved, &paths, on).unwrap();
+        let record = |state: u8| {
+            let mut bytes = vec![0; 12];
+            bytes[0] = state;
+            let value = winreg::RegValue {
+                bytes,
+                vtype: winreg::enums::REG_BINARY,
+            };
+            let (key, _) = hkcu.create_subkey(&approved).unwrap();
+            key.set_raw_value(startup_name(&paths), &value).unwrap();
+        };
+
+        assert!(!enabled());
+        set(true);
+        assert!(enabled(), "an entry without a record is on");
+        record(3);
+        assert!(!enabled(), "switched off in Windows");
+        record(2);
+        assert!(enabled(), "switched on again in Windows");
+        record(3);
+        set(true);
+        assert!(enabled(), "switched on in the app");
+        set(false);
+        assert!(!enabled());
+
+        hkcu.delete_subkey_all(&scratch).unwrap();
+        std::fs::remove_dir_all(root).ok();
     }
 }

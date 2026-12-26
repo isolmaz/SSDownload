@@ -28,6 +28,10 @@ pub enum Language {
     Portuguese,
     French,
     German,
+    Indonesian,
+    Romanian,
+    Chinese,
+    Polish,
 }
 
 /// One entry of the language list.
@@ -43,7 +47,7 @@ pub struct LanguageInfo {
 
 /// Every interface language, in the order the settings list shows them. Turkish comes first:
 /// it is what an unknown stored value falls back to.
-pub const LANGUAGES: [LanguageInfo; 7] = [
+pub const LANGUAGES: [LanguageInfo; 11] = [
     LanguageInfo {
         language: Language::Turkish,
         code: "tr",
@@ -85,6 +89,32 @@ pub const LANGUAGES: [LanguageInfo; 7] = [
         code: "de",
         name: "Deutsch",
         primary: 0x07,
+    },
+    LanguageInfo {
+        language: Language::Indonesian,
+        code: "id",
+        name: "Bahasa Indonesia",
+        primary: 0x21,
+    },
+    LanguageInfo {
+        language: Language::Romanian,
+        code: "ro",
+        name: "Română",
+        primary: 0x18,
+    },
+    // Windows' 0x04 primary identifier covers every Chinese script; `language_of_langid` keeps
+    // Traditional, which the app does not offer, apart.
+    LanguageInfo {
+        language: Language::Chinese,
+        code: "zh",
+        name: "简体中文",
+        primary: 0x04,
+    },
+    LanguageInfo {
+        language: Language::Polish,
+        code: "pl",
+        name: "Polski",
+        primary: 0x15,
     },
 ];
 
@@ -204,6 +234,15 @@ pub fn right_to_left() -> bool {
     language() == Language::Arabic
 }
 
+/// `value` with one decimal place, after the decimal sign of the active language.
+pub fn decimal(value: f64) -> String {
+    let text = format!("{value:.1}");
+    match language() {
+        Language::English | Language::Arabic | Language::Chinese => text,
+        _ => text.replace('.', ","),
+    }
+}
+
 /// The active wording of a Turkish/English pair. The other languages look the English text up
 /// in their catalog and keep it where the catalog has no translation.
 pub fn ui(tr: &'static str, en: &'static str) -> &'static str {
@@ -265,6 +304,18 @@ macro_rules! ui_format {
             $crate::i18n::Language::German => {
                 format!($crate::__ui_template_de!($en), $($arguments)*)
             }
+            $crate::i18n::Language::Indonesian => {
+                format!($crate::__ui_template_id!($en), $($arguments)*)
+            }
+            $crate::i18n::Language::Romanian => {
+                format!($crate::__ui_template_ro!($en), $($arguments)*)
+            }
+            $crate::i18n::Language::Chinese => {
+                format!($crate::__ui_template_zh!($en), $($arguments)*)
+            }
+            $crate::i18n::Language::Polish => {
+                format!($crate::__ui_template_pl!($en), $($arguments)*)
+            }
         }
     };
 }
@@ -284,14 +335,24 @@ macro_rules! ui_templates {
             $crate::__ui_template_pt!($en),
             $crate::__ui_template_fr!($en),
             $crate::__ui_template_de!($en),
+            $crate::__ui_template_id!($en),
+            $crate::__ui_template_ro!($en),
+            $crate::__ui_template_zh!($en),
+            $crate::__ui_template_pl!($en),
         ]
     };
 }
 pub use crate::ui_templates;
 
 /// The `ui_language` value for a Windows language ID: the language whose primary identifier
-/// it carries in its low ten bits, English for one the app does not offer.
+/// it carries in its low ten bits, English for one the app does not offer. Traditional Chinese
+/// shares its primary identifier with Simplified and gets English instead of the wrong script,
+/// as in the browser extension.
 fn language_of_langid(langid: u16) -> &'static str {
+    // Taiwan, Hong Kong, Macao and the script without a region.
+    if matches!(langid, 0x0404 | 0x0c04 | 0x1404 | 0x7c04) {
+        return "en";
+    }
     LANGUAGES
         .iter()
         .find(|info| info.primary == langid & 0x3ff)
@@ -343,12 +404,32 @@ mod tests {
         );
         assert_eq!(language_of_langid(0x080a), "es");
         assert_eq!(language_of_langid(0x0c0c), "fr");
+        assert_eq!(language_of_langid(0x0421), "id");
+        assert_eq!(language_of_langid(0x0418), "ro");
+        assert_eq!(language_of_langid(0x0415), "pl");
+        assert_eq!(language_of_langid(0x0804), "zh");
+        assert_eq!(language_of_langid(0x1004), "zh", "Singapore is Simplified");
+        for traditional in [0x0404, 0x0c04, 0x1404, 0x7c04] {
+            assert_eq!(language_of_langid(traditional), "en", "{traditional:#06x}");
+        }
         assert_eq!(
             language_of_langid(0x082c),
             "en",
             "Azerbaijani is not Turkish"
         );
         assert_eq!(language_of_langid(0x0411), "en", "Japanese is not offered");
+    }
+
+    #[test]
+    fn a_number_has_one_place_after_the_decimal_sign_of_the_language() {
+        for info in &LANGUAGES {
+            let expected = match info.code {
+                "en" | "ar" | "zh" => ["1.5", "1023.9", "2.0"],
+                _ => ["1,5", "1023,9", "2,0"],
+            };
+            let shown = with_language(info.code, || [1.5, 1023.94, 2.0].map(decimal));
+            assert_eq!(shown, expected, "{}", info.code);
+        }
     }
 
     #[test]

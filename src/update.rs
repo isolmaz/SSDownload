@@ -24,6 +24,10 @@ use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
+use windows_sys::Win32::{
+    Foundation::{FILETIME, HANDLE},
+    System::{SystemInformation::GetSystemTimeAsFileTime, Threading::GetCurrentProcess},
+};
 
 /// Release feed base for the published product: the assets of the newest
 /// GitHub release of the project repository. Installed copies keep reading the base they
@@ -40,10 +44,14 @@ const SETUP_LIMIT: u64 = 1024 * 1024 * 1024;
 const MIN_SETUP_BYTES: u64 = 128 * 1024;
 /// Version feed document name, relative to the feed base.
 const FEED_FILE: &str = "version.json";
-/// Ed25519 public key (raw 32 bytes, base64) for `version.json.sig`. The
-/// matching private key never enters the repository; `scripts/prepare-release.ps1`
-/// signs the feed document with it.
-const FEED_PUBLIC_KEY: &str = "WmDz4IJ2QgikLIsKy6TXelUYYpne70FkIBOrNKnIYJQ=";
+/// Ed25519 public keys (raw 32 bytes, base64) for `version.json.sig`; a signature of either one
+/// counts. `scripts/prepare-release.ps1` signs the feed document with the first one's private key,
+/// the only one that versions up to 1.12.1 know. The second one is the backup for its loss. No
+/// private key enters the repository.
+const FEED_PUBLIC_KEYS: [&str; 2] = [
+    "WmDz4IJ2QgikLIsKy6TXelUYYpne70FkIBOrNKnIYJQ=",
+    "5vId6wGwEfJS8P8Yy3BwCbzWCYbq63S+IigElno57rQ=",
+];
 /// Signature document ceiling (base64 of a 64-byte signature).
 const SIGNATURE_LIMIT: usize = 4096;
 
@@ -187,7 +195,7 @@ fn fetch_document(
     limit: usize,
     staging: bool,
 ) -> Result<Vec<u8>> {
-    let mut easy = network.wildcard_easy(&Default::default())?;
+    let mut easy = network.wildcard_easy(url, &Default::default())?;
     restrict_transport(&mut easy, staging)?;
     easy.url(url)?;
     easy.useragent(USER_AGENT)?;
@@ -350,36 +358,39 @@ fn verify_feed_signature(document: &[u8], signature: &[u8]) -> Result<()> {
         "İmza belgesi base64 değil",
         "The signature document is not base64",
     ))?;
-    let key = STANDARD.decode(FEED_PUBLIC_KEY).context(crate::i18n::ui(
-        "Gömülü açık anahtar geçersiz",
-        "The embedded public key is invalid",
-    ))?;
-    let key: [u8; 32] = key.try_into().map_err(|_| {
-        anyhow!(
-            "{}",
-            crate::i18n::ui(
-                "Gömülü açık anahtar 32 bayt değil",
-                "The embedded public key is not 32 bytes"
-            )
-        )
-    })?;
-    let verifying = ed25519_dalek::VerifyingKey::from_bytes(&key).context(crate::i18n::ui(
-        "Gömülü açık anahtar bir Ed25519 anahtarı değil",
-        "The embedded public key is not an Ed25519 key",
-    ))?;
     let signature = ed25519_dalek::Signature::from_slice(&raw).context(crate::i18n::ui(
         "İmza 64 baytlık bir Ed25519 imzası değil",
         "The signature is not a 64-byte Ed25519 signature",
     ))?;
-    verifying.verify_strict(document, &signature).map_err(|_| {
-        crate::error_codes::coded(
-            crate::error_codes::UPD_002,
-            crate::i18n::ui(
-                "Güncelleme akışının imzası doğrulanamadı; güncelleme reddedildi",
-                "The update feed signature could not be verified; the update was rejected",
-            ),
-        )
-    })
+    for key in FEED_PUBLIC_KEYS {
+        let key = STANDARD.decode(key).context(crate::i18n::ui(
+            "Gömülü açık anahtar geçersiz",
+            "The embedded public key is invalid",
+        ))?;
+        let key: [u8; 32] = key.try_into().map_err(|_| {
+            anyhow!(
+                "{}",
+                crate::i18n::ui(
+                    "Gömülü açık anahtar 32 bayt değil",
+                    "The embedded public key is not 32 bytes"
+                )
+            )
+        })?;
+        let verifying = ed25519_dalek::VerifyingKey::from_bytes(&key).context(crate::i18n::ui(
+            "Gömülü açık anahtar bir Ed25519 anahtarı değil",
+            "The embedded public key is not an Ed25519 key",
+        ))?;
+        if verifying.verify_strict(document, &signature).is_ok() {
+            return Ok(());
+        }
+    }
+    Err(crate::error_codes::coded(
+        crate::error_codes::UPD_002,
+        crate::i18n::ui(
+            "Güncelleme akışının imzası doğrulanamadı; güncelleme reddedildi",
+            "The update feed signature could not be verified; the update was rejected",
+        ),
+    ))
 }
 
 fn fetch_feed(network: &NetworkGovernor) -> Result<UpdateManifest> {
@@ -596,7 +607,7 @@ fn download_setup(
             destination.display()
         )
     })?;
-    let mut easy = network.wildcard_easy(&Default::default())?;
+    let mut easy = network.wildcard_easy(&manifest.url, &Default::default())?;
     restrict_transport(&mut easy, staging)?;
     easy.url(&manifest.url)?;
     easy.useragent(USER_AGENT)?;
@@ -610,7 +621,7 @@ fn download_setup(
     }
     easy.fail_on_error(false)?;
     easy.connect_timeout(Duration::from_secs(30))?;
-    easy.timeout(Duration::from_secs(60 * 60))?;
+    crate::tools::give_up_when_stalled(&mut easy)?;
     easy.ssl_verify_peer(true)?;
     easy.ssl_verify_host(true)?;
     easy.progress(true)?;
@@ -736,14 +747,88 @@ fn digest_mismatch_message(expected: &str, actual: &str, quarantine: Option<&Pat
 /// complete; the next start reports it.
 const INSTALL_FAILURE_MARKER: &str = "update-failure.json";
 
-/// The PowerShell the detached helper runs. It waits for this exact PID, verifies and runs the
-/// staged Setup with `/S`, and in every outcome reopens the existing application: a failed or
-/// timed-out installation leaves a marker file instead of an application that closed and never
-/// came back.
+/// The copy of the program the helper makes next to the staged Setup before it runs it. The next
+/// update replaces it.
+const PREVIOUS_PROGRAM: &str = "ssdownload-previous.exe";
+
+/// How long the helper watches the program it opened. It stays below the 30 seconds after which a
+/// start gives up on a running instance that does not answer: that error is not the program's.
+const START_WATCH: Duration = Duration::from_secs(15);
+
+/// The variable of the environment that names the marker to the program the helper watches. No
+/// other start has it.
+const WATCHED_START: &str = "SSDOWNLOAD_UPDATE_MARKER";
+
+/// The start of a program the install helper watches. It has to end with an error code when it
+/// fails: while it waits in a window, the helper takes it for one that runs.
+pub struct WatchedStart {
+    marker: PathBuf,
+}
+
+impl WatchedStart {
+    /// The age of the process up to which a failure is left to the helper. Its watch begins once
+    /// the process is there, so this ends well before `START_WATCH`.
+    const LIMIT: Duration = Duration::from_secs(10);
+
+    /// `None` for every other start. The variable goes, so no program this one starts inherits it.
+    pub fn take() -> Option<Self> {
+        let marker = std::env::var_os(WATCHED_START)?;
+        std::env::remove_var(WATCHED_START);
+        Some(Self {
+            marker: marker.into(),
+        })
+    }
+
+    /// Writes `reason` into the marker, for the previous version to report. False when the helper
+    /// may no longer watch a process of `age` (see `process_age`): the error has to be shown then.
+    pub fn leave(&self, reason: &str, age: Option<Duration>) -> bool {
+        if age.is_none_or(|age| age >= Self::LIMIT) {
+            return false;
+        }
+        // A marker that is there tells why Setup failed, which came first. When there can be none,
+        // the helper reports the error code.
+        if let Ok(mut marker) = fs::File::create_new(&self.marker) {
+            let failure = serde_json::json!({
+                "version": env!("CARGO_PKG_VERSION"),
+                "reason": reason,
+            });
+            let _ = marker.write_all(failure.to_string().as_bytes());
+        }
+        true
+    }
+}
+
+/// The time since this process was created, also that before `main`. `None` when Windows does not
+/// tell it or the clock was set back meanwhile.
+pub fn process_age() -> Option<Duration> {
+    age_of(unsafe { GetCurrentProcess() })
+}
+
+fn age_of(process: HANDLE) -> Option<Duration> {
+    let created = crate::bridge::process_started_at(process).ok()?;
+    let mut now = FILETIME {
+        dwLowDateTime: 0,
+        dwHighDateTime: 0,
+    };
+    unsafe { GetSystemTimeAsFileTime(&mut now) };
+    let now = u64::from(now.dwLowDateTime) | (u64::from(now.dwHighDateTime) << 32);
+    // Both count in steps of 100 ns.
+    Some(Duration::from_micros(now.checked_sub(created)? / 10))
+}
+
+/// The PowerShell the detached helper runs. It waits for this exact PID, keeps a copy of the
+/// program, verifies and runs the staged Setup with `/S`, and in every outcome opens the
+/// application again with `arguments`: a failed or timed-out installation leaves a marker file
+/// instead of an application that closed and never came back. A new program that cannot be started
+/// (an antivirus can remove it) or ends with an error within `START_WATCH` leaves the marker too,
+/// and the copy takes its place. That second start is not watched, so a program that fails again,
+/// also the new one when there is no copy, shows its error itself. A program that hands over to a
+/// running instance ends early as well, with 0.
 fn install_helper_script(
     pid: u32,
     setup: &Path,
     target: &Path,
+    arguments: &str,
     expected_sha256: &str,
     marker: &Path,
     version: &str,
@@ -769,9 +854,15 @@ fn install_helper_script(
     format!(
         "$ErrorActionPreference='Stop'; \
          $failure=$null; \
+         $kept=$false; \
+         $report={{ \
+           try {{ [IO.File]::WriteAllText({marker},(ConvertTo-Json -Compress @{{version={version}; reason=$failure}}),(New-Object Text.UTF8Encoding $false)) }} catch {{ }} \
+         }}; \
+         $open={{ Start-Process -FilePath {target} -ArgumentList {arguments} -PassThru }}; \
          try {{ \
            $running=Get-Process -Id {pid} -ErrorAction SilentlyContinue; \
            if ($running) {{ $running | Wait-Process -Timeout 300 -ErrorAction Stop }}; \
+           try {{ [IO.File]::Copy({target},{previous},$true); $kept=$true }} catch {{ }}; \
            $file=[IO.File]::Open({setup},[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read); \
            try {{ \
              $hasher=[Security.Cryptography.SHA256]::Create(); \
@@ -782,12 +873,30 @@ fn install_helper_script(
              if ($installer.ExitCode -ne 0) {{ throw \"Setup exited with code $($installer.ExitCode)\" }} \
            }} finally {{ if ($file) {{ $file.Dispose() }} }} \
          }} catch {{ $failure=$_.Exception.Message }}; \
-         if ($failure) {{ \
-           try {{ [IO.File]::WriteAllText({marker},(ConvertTo-Json -Compress @{{version={version}; reason=$failure}}),(New-Object Text.UTF8Encoding $false)) }} catch {{ }} \
-         }}; \
-         Start-Process -FilePath {target}",
+         if ($failure) {{ & $report }}; \
+         try {{ \
+           $env:{watched_start}={marker}; \
+           $started=& $open; \
+           if ($started.WaitForExit({watched}) -and $started.ExitCode -ne 0) {{ \
+             throw \"The program ended with code $($started.ExitCode) right after its start\" \
+           }} \
+         }} catch {{ \
+           if (-not $failure -and -not (Test-Path -LiteralPath {marker})) {{ $failure=$_.Exception.Message; & $report }}; \
+           if ($kept) {{ \
+             for ($attempt=1; $attempt -le 20; $attempt++) {{ \
+               try {{ [IO.File]::Copy({previous},{target},$true); break }} \
+               catch {{ Start-Sleep -Milliseconds 500 }} \
+             }} \
+           }}; \
+           $env:{watched_start}=$null; \
+           $null=& $open \
+         }}",
+        watched = START_WATCH.as_millis(),
+        watched_start = WATCHED_START,
         setup = quoted(&setup.display().to_string()),
         target = quoted(&target.display().to_string()),
+        previous = quoted(&setup.with_file_name(PREVIOUS_PROGRAM).display().to_string()),
+        arguments = quoted(arguments),
         sha = quoted(expected_sha256),
         marker = quoted(&marker.display().to_string()),
         version = quoted(version),
@@ -821,7 +930,8 @@ fn helper_command(script: &str) -> std::process::Command {
 
 /// Launches the detached install+restart helper and exits through the
 /// graceful quit path. The helper waits for this process to exit, runs the
-/// staged Setup with `/S`, then reopens the application. The installer cannot
+/// staged Setup with `/S`, then reopens the application with the same profile, in
+/// the tray when its window is hidden now. The installer cannot
 /// replace a running `ssdownload.exe`, and its own `--quit` call plus a fixed
 /// sleep is not a reliable barrier, so the helper waits for this exact PID.
 fn launch_install_helper(
@@ -835,6 +945,7 @@ fn launch_install_helper(
         std::process::id(),
         setup,
         &app_dir.join("ssdownload.exe"),
+        &crate::install::launch_arguments(paths, crate::gui::main_window_hidden()),
         &manifest.sha256,
         &paths.base_dir.join(INSTALL_FAILURE_MARKER),
         &manifest.version,
@@ -889,11 +1000,11 @@ fn take_install_failure(paths: &AppPaths) -> Option<String> {
     } else {
         failure.reason
     };
-    Some(crate::i18n::ui_format!("SSDownload{version} güncellemesi kurulamadı; mevcut sürüm yeniden başlatıldı.\n\nNeden: {reason}\n\nGüncellemeyi Yardım menüsünden yeniden deneyebilirsiniz.", "The SSDownload{version} update could not be installed; the current version was restarted.\n\nReason: {reason}\n\nYou can retry the update from the Help menu.", reason = reason, version = version))
+    Some(crate::i18n::ui_format!("SSDownload{version} güncellemesi kurulamadı; mevcut sürüm kullanımda kalıyor.\n\nNeden: {reason}\n\nGüncellemeyi Yardım menüsünden yeniden deneyebilirsiniz.", "The SSDownload{version} update could not be installed; the current version stays in use.\n\nReason: {reason}\n\nYou can retry the update from the Help menu.", reason = reason, version = version))
 }
 
 /// Reports a failed silent installation from the previous run, if the helper left a marker.
-fn report_install_failure(paths: &AppPaths) {
+pub(crate) fn report_install_failure(paths: &AppPaths) {
     let Some(message) = take_install_failure(paths) else {
         return;
     };
@@ -1219,13 +1330,11 @@ pub(crate) fn run_update(ctx: &UpdateContext, manifest: &UpdateManifest) -> Upda
                     dry_run: false,
                 };
             }
+            // The helper still reads the Setup; the next start moves it into the quarantine
+            // folder through `reconcile_update_staging`.
             UpdateOutcome {
                 success: true,
-                message: crate::i18n::ui_format!("SSDownload {0} kuruluyor. Uygulama kısa süre içinde yeniden başlayacak. Kurulum dosyası, uygulama yeniden açıldığında karantina klasörüne taşınacak.", "SSDownload {0} is installing. The application will restart shortly. The installer file will move to the quarantine folder when the application reopens.", manifest.version),
-                // The helper still reads this file; the next start moves it into
-                // the quarantine folder through `reconcile_update_staging`.
-                quarantine: None,
-                dry_run: false,
+                ..UpdateOutcome::default()
             }
         }
         Err(error) => {
@@ -1280,8 +1389,6 @@ impl Drop for CheckInFlight {
     }
 }
 
-/// Startup entry point: runs the daily-gated check on a background thread and
-/// shows the native MB_YESNO dialog when a newer version is available.
 /// The newest release a check has seen that is newer than this build, until it is
 /// installed. The desktop shows it as a badge in the title and the Yardım menu.
 static AVAILABLE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
@@ -1296,7 +1403,7 @@ fn note_available(version: &str) {
 
 /// True when the release host answered: a verified feed, or one whose signature failed (a
 /// definitive verdict that retrying at once cannot change). Network and HTTP failures leave the
-/// daily gate open so the next start tries again.
+/// daily gate open so the next automatic check tries again.
 fn feed_answered(feed: &Result<UpdateManifest, anyhow::Error>) -> bool {
     match feed {
         Ok(_) => true,
@@ -1304,7 +1411,7 @@ fn feed_answered(feed: &Result<UpdateManifest, anyhow::Error>) -> bool {
     }
 }
 
-/// Records the time of the last answered update check, which gates the next startup check.
+/// Records the time of the last answered update check, which gates the next automatic one.
 fn stamp_update_check(app: &crate::app::App) {
     let mut stamped = app.snapshot().settings;
     stamped.last_update_check = chrono::Local::now().timestamp();
@@ -1321,8 +1428,27 @@ fn checked_recently(last_check: i64, now: i64) -> bool {
     last_check > 0 && (0..24 * 3600).contains(&(now - last_check))
 }
 
-pub fn startup_check(app: crate::app::App) {
-    report_install_failure(app.paths());
+/// Ends an update attempt. The helper that installs the update waits for this process to exit, so
+/// after a started installation the application quits at once and no dialog may come first. Any
+/// other outcome goes to `report`.
+fn finish_update(
+    app: &crate::app::App,
+    outcome: &UpdateOutcome,
+    report: impl FnOnce(&UpdateOutcome),
+) {
+    if outcome.success && !outcome.dry_run {
+        // The GUI loop observes the request on its refresh timer and exits through the normal
+        // graceful path. Until then the status line keeps telling that the app will reopen.
+        let _ = app.dispatch(crate::model::Action::Quit);
+        return;
+    }
+    publish_progress(None);
+    report(outcome);
+}
+
+/// The check the application makes by itself: on a background thread, once a day, with a native
+/// dialog when a newer version is available.
+pub(crate) fn automatic_check(app: crate::app::App) {
     let settings = app.snapshot().settings;
     if !settings.update_check_enabled {
         return;
@@ -1330,7 +1456,7 @@ pub fn startup_check(app: crate::app::App) {
     if checked_recently(settings.last_update_check, chrono::Local::now().timestamp()) {
         return;
     }
-    // A manual check already in flight covers this launch; it reports its own outcome.
+    // A check already in flight covers this one; it reports its own outcome.
     let Some(guard) = CheckInFlight::acquire() else {
         return;
     };
@@ -1360,15 +1486,7 @@ pub fn startup_check(app: crate::app::App) {
                                 .is_some_and(|v| v == "1"),
                         };
                         let outcome = run_update(&ctx, &manifest);
-                        publish_progress(None);
-                        crate::gui::report_update_outcome(&outcome);
-                        if outcome.success && !outcome.dry_run {
-                            // The GUI loop observes quit_requested on its refresh
-                            // timer and exits through the normal graceful path; the
-                            // detached helper restarts the freshly installed build.
-                            std::thread::sleep(Duration::from_millis(300));
-                            let _ = app.dispatch(crate::model::Action::Quit);
-                        }
+                        finish_update(&app, &outcome, crate::gui::report_update_outcome);
                     }
                     UpdateDecision::Skip => {
                         let mut next = app.snapshot().settings;
@@ -1435,15 +1553,11 @@ pub fn check_now(app: crate::app::App) {
                                             .is_some_and(|v| v == "1"),
                                     };
                                     let outcome = run_update(&ctx, &manifest);
-                                    publish_progress(None);
-                                    crate::gui::report_update_outcome(&outcome);
-                                    if outcome.success && !outcome.dry_run {
-                                        std::thread::sleep(Duration::from_millis(300));
-                                        // The GUI loop observes quit_requested on its
-                                        // refresh timer and destroys the window, which
-                                        // ends the process through the normal path.
-                                        let _ = app.dispatch(crate::model::Action::Quit);
-                                    }
+                                    finish_update(
+                                        &app,
+                                        &outcome,
+                                        crate::gui::report_update_outcome,
+                                    );
                                 }
                                 UpdateDecision::Skip => {
                                     let mut next = app.snapshot().settings;
@@ -1554,18 +1668,22 @@ mod tests {
     }
 
     #[test]
-    fn feed_signatures_are_verified_against_the_embedded_key() {
-        // Vector produced by `openssl pkeyutl -sign -rawin` with the release key.
+    fn feed_signatures_are_verified_against_the_embedded_keys() {
+        // Signatures made by `openssl pkeyutl -sign -rawin` with the release key and its backup.
         let document = br#"{"version":"1.4.2","url":"https://example.test/SSDownload-1.4.2-Setup.exe","sha256":"0000000000000000000000000000000000000000000000000000000000000000","notes":"test"}"#;
         let signature = b"MIXsSUMw5TW2yDA7gQhkc4d00pH0qE64Uuadq+T6FxgwalZkiYCvEWrKMY4cb78+AjkBM/hXt3gO0zHfUeZxAg==";
-        verify_feed_signature(document, signature).expect("valid signature");
+        let of_the_backup = b"CeXqVZ5SoZiskGDFbEs6Co0GR0z/ytwe6jUYnjM7Ar9PYqHvfrUlvghES59sdTiGlWT8dXSGnPEUnYjp3FfEDg==";
+        verify_feed_signature(document, signature).expect("the release key's signature");
+        verify_feed_signature(document, of_the_backup).expect("the backup key's signature");
 
         let mut tampered = document.to_vec();
         tampered[15] = b'9';
-        assert!(
-            verify_feed_signature(&tampered, signature).is_err(),
-            "a modified document must not verify"
-        );
+        for signature in [signature, of_the_backup] {
+            assert!(
+                verify_feed_signature(&tampered, signature).is_err(),
+                "a modified document must not verify"
+            );
+        }
         assert!(
             verify_feed_signature(document, b"not base64").is_err(),
             "a malformed signature document must not verify"
@@ -1664,8 +1782,19 @@ mod tests {
         root
     }
 
-    /// Runs the helper script to completion and waits for the application stand-in it
-    /// relaunches (a `.cmd` that writes `reopened.txt`).
+    const REOPEN_ARGUMENTS: &str = r#"--background --data-dir "D:\My profile""#;
+
+    /// A batch line that adds `text` and the variable of a watched start to `file`.
+    fn note_start(text: &str, file: &Path) -> String {
+        format!(
+            "echo {text}[%{WATCHED_START}%]>> \"{}\"\r\n",
+            file.display()
+        )
+    }
+
+    /// Runs the helper script to completion and waits for the application stand-in it opens
+    /// (`ssdownload.cmd`, which writes its arguments to `reopened.txt` and its start to
+    /// `previous.txt`). True once the stand-in got the arguments the application needs.
     fn run_helper_and_wait_for_reopen(
         root: &Path,
         setup: &Path,
@@ -1676,22 +1805,261 @@ mod tests {
         let reopened = root.join("reopened.txt");
         fs::write(
             &target,
-            format!("@echo off\r\necho reopened> \"{}\"\r\n", reopened.display()),
+            format!(
+                "@echo off\r\n{}echo %*> \"{}\"\r\n",
+                note_start("", &root.join("previous.txt")),
+                reopened.display()
+            ),
         )
         .unwrap();
-        let script = install_helper_script(2_000_000_000, setup, &target, sha256, marker, "9.9.9");
+        let script = install_helper_script(
+            2_000_000_000,
+            setup,
+            &target,
+            REOPEN_ARGUMENTS,
+            sha256,
+            marker,
+            "9.9.9",
+        );
         let status = helper_command(&script).status().expect("powershell starts");
         assert!(status.success(), "the helper itself must finish cleanly");
         // The helper has started the stand-in and gone; when the stand-in runs is up to the
         // machine, and only a hang reaches the end of the wait.
         let deadline = std::time::Instant::now() + Duration::from_secs(180);
         while std::time::Instant::now() < deadline {
-            if reopened.is_file() {
+            let written = fs::read_to_string(&reopened).unwrap_or_default();
+            if written.ends_with('\n') {
+                assert_eq!(written.trim_end(), REOPEN_ARGUMENTS);
                 return true;
             }
             std::thread::sleep(Duration::from_millis(50));
         }
         false
+    }
+
+    #[test]
+    fn a_new_program_that_cannot_be_started_gives_way_to_the_previous_one() {
+        let root = temp_root("helper-previous");
+        let marker = root.join(INSTALL_FAILURE_MARKER);
+        // A Setup that succeeds while an antivirus takes the program it installed away.
+        let setup = root.join("Setup.cmd");
+        fs::write(
+            &setup,
+            format!(
+                "@echo off\r\ndel \"{}\"\r\nexit 0\r\n",
+                root.join("ssdownload.cmd").display()
+            ),
+        )
+        .unwrap();
+        let sha256 = hex::encode(Sha256::digest(fs::read(&setup).unwrap()));
+        assert!(run_helper_and_wait_for_reopen(
+            &root, &setup, &sha256, &marker
+        ));
+        assert!(marker.is_file(), "the reopened application reports it");
+        fs::remove_dir_all(root).ok();
+    }
+
+    /// Runs the helper with a Setup that installs a program which notes its start in `new.txt`
+    /// and its arguments in `reopened.txt`, and ends with `code` at once, after the batch lines
+    /// `before_the_end`.
+    fn update_to_a_program_that_ends_with(root: &Path, code: u8, before_the_end: &str) {
+        let new = root.join("new.cmd");
+        fs::write(
+            &new,
+            format!(
+                "@echo off\r\n{}{}{before_the_end}exit {code}\r\n",
+                note_start("started ", &root.join("new.txt")),
+                if code == 0 {
+                    format!("echo %*> \"{}\"\r\n", root.join("reopened.txt").display())
+                } else {
+                    String::new()
+                }
+            ),
+        )
+        .unwrap();
+        let setup = root.join("Setup.cmd");
+        fs::write(
+            &setup,
+            format!(
+                "@echo off\r\ncopy /y \"{}\" \"{}\" >nul\r\nexit 0\r\n",
+                new.display(),
+                root.join("ssdownload.cmd").display()
+            ),
+        )
+        .unwrap();
+        let sha256 = hex::encode(Sha256::digest(fs::read(&setup).unwrap()));
+        let marker = root.join(INSTALL_FAILURE_MARKER);
+        assert!(run_helper_and_wait_for_reopen(
+            root, &setup, &sha256, &marker
+        ));
+        let started = fs::read_to_string(root.join("new.txt")).unwrap();
+        let watched = format!("started [{}]", marker.display());
+        assert_eq!(started.trim_end(), watched, "it starts once, watched");
+    }
+
+    #[test]
+    fn a_new_program_that_ends_with_an_error_at_once_gives_way_to_the_previous_one() {
+        let root = temp_root("helper-crash");
+        update_to_a_program_that_ends_with(&root, 3, "");
+        let written: serde_json::Value =
+            serde_json::from_slice(&fs::read(root.join(INSTALL_FAILURE_MARKER)).unwrap()).unwrap();
+        let reason = written["reason"].as_str().unwrap_or_default();
+        assert!(reason.contains("ended with code 3"), "{written}");
+        assert_ne!(
+            fs::read(root.join("ssdownload.cmd")).unwrap(),
+            fs::read(root.join("new.cmd")).unwrap(),
+            "the previous program is back"
+        );
+        let previous = fs::read_to_string(root.join("previous.txt")).unwrap();
+        assert_eq!(previous.trim_end(), "[]", "it can show an error itself");
+        fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn the_previous_version_gets_the_error_the_new_one_left() {
+        let root = temp_root("helper-reason");
+        let failure = r#"{"version":"9.9.9","reason":"no profile"}"#;
+        let leaves = format!("echo {failure}> \"%{WATCHED_START}%\"\r\n");
+        update_to_a_program_that_ends_with(&root, 1, &leaves);
+        let written = fs::read_to_string(root.join(INSTALL_FAILURE_MARKER)).unwrap();
+        assert_eq!(written.trim_end(), failure);
+        fs::remove_dir_all(root).ok();
+    }
+
+    /// Without a copy of the previous program the new one starts again and shows its error.
+    #[test]
+    fn a_failed_start_without_a_previous_program_is_repeated_unwatched() {
+        let root = temp_root("helper-no-copy");
+        fs::create_dir(root.join(PREVIOUS_PROGRAM)).unwrap();
+        let (started, reopened) = (root.join("new.txt"), root.join("reopened.txt"));
+        let new = root.join("new.cmd");
+        fs::write(
+            &new,
+            format!(
+                "@echo off\r\n{}if defined {WATCHED_START} exit 1\r\necho %*> \"{}\"\r\n",
+                note_start("", &started),
+                reopened.display()
+            ),
+        )
+        .unwrap();
+        let setup = root.join("Setup.cmd");
+        fs::write(
+            &setup,
+            format!(
+                "@echo off\r\ncopy /y \"{}\" \"{}\" >nul\r\nexit 0\r\n",
+                new.display(),
+                root.join("ssdownload.cmd").display()
+            ),
+        )
+        .unwrap();
+        let sha256 = hex::encode(Sha256::digest(fs::read(&setup).unwrap()));
+        let marker = root.join(INSTALL_FAILURE_MARKER);
+        assert!(run_helper_and_wait_for_reopen(
+            &root, &setup, &sha256, &marker
+        ));
+        assert_eq!(
+            fs::read_to_string(&started).unwrap(),
+            format!("[{}]\r\n[]\r\n", marker.display())
+        );
+        fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn a_watched_start_leaves_its_error_in_the_marker_while_the_helper_watches() {
+        let root = temp_root("watched-start");
+        let paths = AppPaths::new(root.clone()).unwrap();
+        let marker = root.join(INSTALL_FAILURE_MARKER);
+        std::env::set_var(WATCHED_START, &marker);
+        let start = WatchedStart::take().expect("the helper's start");
+        assert!(
+            std::env::var_os(WATCHED_START).is_none(),
+            "nobody inherits it"
+        );
+        assert!(WatchedStart::take().is_none(), "any other start");
+
+        let young = Some(Duration::from_secs(9));
+        assert!(start.leave("the profile is locked", young));
+        assert!(start.leave("a later one", young), "the first reason stays");
+        let message = crate::i18n::with_language("en", || take_install_failure(&paths)).unwrap();
+        assert!(message.contains("the profile is locked"), "{message}");
+        assert!(message.contains(env!("CARGO_PKG_VERSION")), "{message}");
+
+        // Something held the process before it could count for itself, or its age is unknown.
+        for age in [Some(Duration::from_secs(11)), None] {
+            assert!(!start.leave("too late", age), "the helper may be gone");
+            assert!(!marker.exists());
+        }
+        fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn the_age_of_a_process_counts_from_its_creation() {
+        use std::os::windows::io::AsRawHandle;
+        let before = std::time::Instant::now();
+        let mut child = std::process::Command::new("cmd.exe")
+            .args(["/c", "exit"])
+            .spawn()
+            .unwrap();
+        child.wait().unwrap();
+        let after = std::time::Instant::now();
+        std::thread::sleep(Duration::from_millis(500));
+        let least = after.elapsed();
+        let age = age_of(child.as_raw_handle()).unwrap();
+        let most = before.elapsed();
+        // The clock of Windows moves in steps of some 16 ms.
+        let step = Duration::from_millis(50);
+        assert!(age + step >= least, "{age:?} {least:?}");
+        assert!(age <= most + step, "{age:?} {most:?}");
+        assert!(process_age().is_some_and(|own| own + step >= age));
+    }
+
+    #[test]
+    fn a_new_program_that_hands_over_to_a_running_one_stays() {
+        let root = temp_root("helper-handover");
+        update_to_a_program_that_ends_with(&root, 0, "");
+        assert!(!root.join(INSTALL_FAILURE_MARKER).exists());
+        assert_eq!(
+            fs::read(root.join("ssdownload.cmd")).unwrap(),
+            fs::read(root.join("new.cmd")).unwrap()
+        );
+        fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn a_started_installation_quits_the_app_and_anything_else_is_reported() {
+        let root = temp_root("finish");
+        let app = crate::app::App::open(AppPaths::new(root.clone()).unwrap()).unwrap();
+        let mut reported = Vec::new();
+        for outcome in [
+            UpdateOutcome {
+                message: "failed".into(),
+                ..UpdateOutcome::default()
+            },
+            UpdateOutcome {
+                success: true,
+                dry_run: true,
+                message: "portable".into(),
+                ..UpdateOutcome::default()
+            },
+        ] {
+            finish_update(&app, &outcome, |outcome| {
+                reported.push(outcome.message.clone())
+            });
+        }
+        assert_eq!(reported, ["failed", "portable"]);
+        assert!(!app.quit_requested());
+
+        let started = UpdateOutcome {
+            success: true,
+            ..UpdateOutcome::default()
+        };
+        finish_update(&app, &started, |_| {
+            panic!("the helper waits for this process: no dialog may hold it")
+        });
+        assert!(app.quit_requested());
+        app.shutdown();
+        drop(app);
+        fs::remove_dir_all(root).ok();
     }
 
     #[test]
@@ -1725,6 +2093,7 @@ mod tests {
             1,
             &setup,
             &root.join("ssdownload.exe"),
+            REOPEN_ARGUMENTS,
             &"0".repeat(64),
             &root.join(INSTALL_FAILURE_MARKER),
             "9.9.9",
@@ -1812,6 +2181,22 @@ mod tests {
             "the marker is kept in quarantine, never deleted"
         );
         assert!(take_install_failure(&paths).is_none(), "reported only once");
+        fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn a_failed_install_is_reported_without_claiming_that_the_app_was_restarted() {
+        let root = temp_root("marker-text");
+        let paths = AppPaths::new(root.clone()).unwrap();
+        // What the helper writes when the application did not end in time: it was never closed.
+        fs::write(
+            root.join(INSTALL_FAILURE_MARKER),
+            r#"{"version":"9.9.9","reason":"the process is not stopped in the specified time-out"}"#,
+        )
+        .unwrap();
+        let message = crate::i18n::with_language("en", || take_install_failure(&paths)).unwrap();
+        assert!(message.contains("time-out"), "{message}");
+        assert!(!message.contains("restarted"), "{message}");
         fs::remove_dir_all(root).ok();
     }
 
@@ -1939,6 +2324,43 @@ mod tests {
             "{error:#}"
         );
         server.join().unwrap();
+        fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn a_setup_download_that_stops_moving_is_given_up() {
+        use std::io::{Read as _, Write as _};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/Setup.exe", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buffer = [0u8; 2048];
+            let _ = stream.read(&mut buffer);
+            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1000000\r\n\r\nMZ");
+            // Silent until the client gives up; the limit only ends a test that failed.
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(20)));
+            let _ = stream.read(&mut buffer);
+        });
+        let root = temp_root("stalled");
+        let error = download_setup(
+            &UpdateManifest {
+                version: "9.9.9".into(),
+                url,
+                sha256: "0".repeat(64),
+            },
+            &root.join("Setup.exe"),
+            &NetworkGovernor::new(4),
+            &mut |_, _| {},
+            true,
+        )
+        .expect_err("the download never ends");
+        server.join().unwrap();
+        assert!(
+            error
+                .downcast_ref::<curl::Error>()
+                .is_some_and(curl::Error::is_operation_timedout),
+            "{error:#}"
+        );
         fs::remove_dir_all(root).ok();
     }
 

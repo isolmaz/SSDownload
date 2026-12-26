@@ -130,14 +130,30 @@ pub(super) fn format_selector(request: &AddRequest, info: &MediaInfo) -> Result<
         }
     };
     Ok(match request.max_height {
-        // A format that reports no height is the last resort under a limit.
-        Some(maximum) => format!(
-            "{}/{}",
-            expression(&format!("[height<={maximum}]")),
-            expression(&format!("[height<=?{maximum}]"))
-        ),
+        Some(maximum) => height_limit_filters(maximum)
+            .map(|limit| expression(&limit))
+            .join("/"),
         None => expression(""),
     })
+}
+
+/// The filters of a height limit in the order they are tried. The limit names a quality by the
+/// shorter side of its picture, which is the width of a video that is taller than wide. A format
+/// that reports no height is the last resort.
+pub(super) fn height_limit_filters(maximum: u32) -> [String; 3] {
+    [
+        format!("[aspect_ratio<1][width<={maximum}]"),
+        format!("[height<={maximum}]"),
+        format!("[height<=?{maximum}]"),
+    ]
+}
+
+/// The side of the picture that a height limit holds for, as in [`height_limit_filters`].
+pub(super) fn limited_side(format: &MediaFormat) -> Option<u32> {
+    let width = format.width.filter(|width| *width > 0);
+    format
+        .height
+        .map(|height| width.map_or(height, |width| width.min(height)))
 }
 
 /// The formats a download of `request` takes from `info`, resolved as the download selects
@@ -162,7 +178,7 @@ pub(super) fn requested_video_size(format: &MediaFormat, request: &AddRequest) -
         .is_none_or(|height| format.height == Some(height))
         && request
             .max_height
-            .is_none_or(|maximum| format.height.is_none_or(|height| height <= maximum))
+            .is_none_or(|maximum| limited_side(format).is_none_or(|side| side <= maximum))
 }
 
 pub(super) fn mp4_video_candidate(format: &MediaFormat, request: &AddRequest) -> bool {
@@ -183,7 +199,7 @@ enum Mp4Fit {
 }
 
 /// Extensions of containers that share MP4's codecs.
-const MP4_FAMILY_EXTENSIONS: &[&str] = &["mp4", "m4v", "m4a", "mov"];
+pub(super) const MP4_FAMILY_EXTENSIONS: &[&str] = &["mp4", "m4v", "m4a", "mov"];
 
 /// Extensions of containers whose streams (Theora, Vorbis, Opus, VP8, VP9, Windows Media, FLAC)
 /// MP4 cannot take without re-encoding.
@@ -344,11 +360,9 @@ pub(super) fn playlist_mp4_selector(request: &AddRequest, with_audio: bool) -> S
         }
     };
     match request.max_height {
-        Some(maximum) => format!(
-            "{}/{}",
-            stage(&format!("{exact}[height<={maximum}]")),
-            stage(&format!("{exact}[height<=?{maximum}]"))
-        ),
+        Some(maximum) => height_limit_filters(maximum)
+            .map(|limit| stage(&format!("{exact}{limit}")))
+            .join("/"),
         None => stage(&exact),
     }
 }

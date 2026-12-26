@@ -4,47 +4,96 @@ const extensionApi = globalThis.browser || chrome;
 // Every user-visible text goes through i18n.js (the first content script). The language is the
 // desktop app's, stored by the service worker and followed live from storage below.
 const { t } = SSDownloadI18n;
-// Reloading the unpacked extension invalidates the content script of every page that
-// stayed open; `sendMessage` then throws synchronously ("Extension context
-// invalidated") from whichever callback runs next. Failures are handled per call site,
-// so an invalidated context only has to stop reporting.
+// An update or a removal of the extension leaves this script behind in every page that stays
+// open: the API loses its ID and `sendMessage` throws. Failures of a message that was sent are
+// handled per call site.
+const extensionId = extensionApi.runtime?.id;
+function extensionGone() {
+  try { return extensionApi.runtime?.id !== extensionId; } catch (_) { return true; }
+}
 function sendToExtension(message) {
   try {
     return extensionApi.runtime.sendMessage(message);
   } catch (_) {
+    retire();
     return undefined;
   }
 }
+// The one end of a script without its extension: it scans and watches nothing any more and gives
+// the page its own functions back. A drawn tile stays, because pressing it is how the user
+// learns that the page needs a reload; then the tiles and the last listeners go too.
+let retired = false;
+function retire() {
+  if (retired) return;
+  retired = true;
+  detectionOn = false;
+  observerControl();
+  clearInterval(scanInterval);
+  clearTimeout(scanTimer);
+  for (const observer of pageObservers) observer.disconnect();
+}
+function sayReload() {
+  retire();
+  overlayEnabled = false;
+  updateOverlays();
+  sizeChanges?.disconnect();
+  for (const [target, type, listener] of pageListeners) target.removeEventListener(type, listener, true);
+  showPageStatus(t("pageReloadNeeded"), true);
+}
+// `document.open()` removes every listener of the document and the window while this script and
+// its observers go on. All of them are therefore registered through this list, and again when the
+// document has another root; adding one twice changes nothing.
+const pageListeners = [];
+function listen(target, type, listener) {
+  pageListeners.push([target, type, listener]);
+  target.addEventListener(type, listener, true);
+}
+let pageRoot = document.documentElement;
+function followDocument() {
+  if (document.documentElement === pageRoot) return;
+  pageRoot = document.documentElement;
+  for (const [target, type, listener] of pageListeners) target.addEventListener(type, listener, true);
+  observerControl();
+}
 // The in-page observer listens through `window`; the helper is defined here so the
 // background message handler can reach it too, and it stays a no-op wherever the page
-// exposes no `postMessage`, never an exception. The page-visible token correlates
-// worker sessions; it is not an authentication boundary.
-let observerToken = null;
+// exposes no `postMessage`, never an exception. The token ties the controls to this
+// document's observer. The page can read it, so it authenticates nothing, and every document
+// makes its own: one value on several sites would let them recognise the same browser.
+const observerToken = `observer-${Math.random()}`;
 function observerControl() {
   try {
+    document.documentElement?.setAttribute?.("data-ssdownload-observer-token", observerToken);
     if (typeof window === "undefined" || typeof window.postMessage !== "function") return;
-    window.postMessage({ channel: "ssdownload-observer-control", enabled: overlayEnabled, token: observerToken || "" }, "*");
+    window.postMessage({ channel: "ssdownload-observer-control", enabled: observing(), token: observerToken }, "*");
   } catch (_) {}
 }
-function applyObserverToken(value) {
-  if (typeof value !== "string" || !value || value.length > 128) return;
-  observerToken = value;
-  try { document.documentElement?.setAttribute?.("data-ssdownload-observer-token", value); } catch (_) {}
-}
 let scanTimer = 0;
+let scanInterval = 0;
+const pageObservers = [];
 let lastScan = "";
 const playerIds = new WeakMap();
 let playerSequence = 0;
 const documentId = `${Date.now()}-${Math.random()}`;
-// The in-page observer announces its capabilities once per document; the content
-// script keeps that report so the background can ask for it again after a frame
-// record it held was evicted.
+// The in-page observer announces its capabilities once per document; the content script
+// keeps that report for `reportAgain`.
 let observationCapabilities = null;
 const overlays = new Map();
 let overlayEnabled = false;
 // The stored switch. While it is off the periodic and mutation-driven scans stop: the worker
 // would discard their reports, and walking the document every 1.5 s would be pure cost.
 let detectionOn = true;
+// The site the user sees and hides is the tab's. The worker names it, because a frame of
+// another host knows only its own.
+let siteHost = location.hostname;
+// The hosts whose pages show no button; null until the stored list has been read.
+let hiddenHosts = null;
+// Whether a private tab hid this site. Only the worker knows; until it has answered, a private tab shows no button.
+const inPrivateTab = extensionApi.extension?.inIncognitoContext === true;
+let hiddenInPrivate = inPrivateTab;
+// The stored switches are read and detection is on. A site without the button is observed as well.
+function observing() { return detectionOn && hiddenHosts !== null; }
+function applySwitches() { overlayEnabled = observing() && !hiddenInPrivate && !hiddenHosts.includes(siteHost); }
 let usageModes = null;
 // Page-level entries are the desktop's to grant, never this document's to assume: without
 // the negotiated capability the page tile is not drawn and no page handoff is submitted,
@@ -62,14 +111,15 @@ let mediaRoots = [document];
 const USER_GESTURE_EVENTS = ["pointerdown", "keydown", "touchstart"];
 let lastUserGestureAt = 0;
 function noteUserGesture() { lastUserGestureAt = Date.now(); }
-for (const event of USER_GESTURE_EVENTS) document.addEventListener(event, noteUserGesture, true);
+for (const event of USER_GESTURE_EVENTS) listen(document, event, noteUserGesture);
 const observedMediaRoots = new WeakSet();
 function refreshMediaRoots() {
   const roots = [document];
   // querySelectorAll does not cross open shadow roots. Closed roots remain inaccessible.
   for (let index=0; index<roots.length; index++) {
     const root=roots[index];
-    for (const host of root.querySelectorAll("*")) if(host.shadowRoot) roots.push(host.shadowRoot);
+    // A form answers with its own control of that name, or a list of them.
+    for (const host of root.querySelectorAll("*")) if(host.shadowRoot?.nodeType===11) roots.push(host.shadowRoot);
     if(root!==document && !observedMediaRoots.has(root)) {
       observedMediaRoots.add(root);
       root.addEventListener("play",()=>report("play"),true);
@@ -89,8 +139,8 @@ function queryMediaRoots(selector) {
 // still offer the document (and every embed address) as a candidate; a page with none
 // of them reports nothing extra.
 const PLAYER_SIGNAL_PATTERN = /(?:^|[/.&?=_-])(?:player|jwplayer|hls|dplayer|plyr|videojs|preroll|embed|movie|video)(?:[/.&?=_-]|$)/i;
-const PLAYER_CONTAINER_SELECTORS = ['[id*="player" i]','[class*="player" i]','[id*="video" i]','[class*="video" i]','[id*="movie" i]','[class*="movie" i]'];
-function collectPlayerSignals() {
+const PLAYER_CONTAINER_SELECTOR = '[id*="player" i],[class*="player" i],[id*="video" i],[class*="video" i],[id*="movie" i],[class*="movie" i]';
+function collectPlayerSignals(containers = queryMediaRoots(PLAYER_CONTAINER_SELECTOR)) {
   const embeds = [], seen = new Set();
   for (const node of queryMediaRoots("iframe")) {
     if (embeds.length >= 4) break;
@@ -102,12 +152,8 @@ function collectPlayerSignals() {
     seen.add(url);
     embeds.push({url, title: String(node.title || node.getAttribute?.("title") || "").trim().slice(0, 120)});
   }
-  let containers = false;
-  for (const selector of PLAYER_CONTAINER_SELECTORS) {
-    try { if (queryMediaRoots(selector).length) { containers = true; break; } } catch (_) { /* Selector form unsupported here. */ }
-  }
   const playerScripts = queryMediaRoots("script[src]").some(node => PLAYER_SIGNAL_PATTERN.test(absoluteUrl(String(node.src || node.getAttribute?.("src") || ""))));
-  return {embeds, containers, playerScripts};
+  return {embeds, containers:containers.length>0, playerScripts};
 }
 function pageUrl() { return /^https?:/.test(location.href) ? location.href : /^https?:/.test(document.baseURI) ? document.baseURI : document.referrer; }
 function pageTitle() {
@@ -153,24 +199,19 @@ function pageHtml() {
     // about:blank, a browser page and a document that answered 4xx/5xx have no page to
     // report, and neither has a frame that cannot be read: nothing is sent for them.
     if (!/^https?:/.test(location.href) || documentBlocked()) return "";
-    const root = document.documentElement;
-    if (!root || typeof root.cloneNode !== "function") return "";
-    const clone = root.cloneNode(true);
-    if (!clone) return "";
-    if (typeof clone.querySelectorAll === "function") {
-      for (const node of clone.querySelectorAll("script, style, noscript, template, [data-ssdownload-tile], [data-ssdownload-status]")) node.remove?.();
-    }
-    return truncatePageHtml(typeof clone.outerHTML === "string" ? clone.outerHTML : "");
+    // A copy that belongs to the page is alive: its videos play, its images load again and its custom
+    // elements are constructed. In a document without a window it is markup and nothing else.
+    const copy = document.implementation.createHTMLDocument("").importNode(document.documentElement, true);
+    for (const node of copy.querySelectorAll("script, style, noscript, template, [data-ssdownload-tile], [data-ssdownload-status]")) node.remove();
+    return truncatePageHtml(copy.outerHTML);
   } catch (_) { return ""; }
 }
 // The content script relays its own events to the background; sendToExtension keeps an
-// invalidated context silent and every field is bounded before it leaves the page.
-function pageHost() { try { return new URL(pageUrl()).hostname; } catch (_) { return null; } }
+// invalidated context silent, every field is bounded before it leaves the page and none names it.
 function sendLogEvent(event, fields) {
   try {
     const entry = { event, level: fields.level || "info", outcome: fields.outcome || "ok" };
     if (fields.code) entry.code = fields.code;
-    if (fields.host) entry.host = String(fields.host).slice(0, 190);
     if (fields.detail) entry.detail = String(fields.detail).replace(/[\u0000-\u001f\u007f]+/g, " ").slice(0, 200);
     const pending = sendToExtension({ channel: "ssdownload-content", event: "log", events: [entry] });
     if (pending && typeof pending.catch === "function") pending.catch(() => {});
@@ -186,11 +227,13 @@ function observeLimitFacts(list) {
   facts.push("noCandidate");
   return facts.join(" ");
 }
+// Every source of a media element is a player with an id of its own; `element` stays with the element.
 function playerIdentity(media) {
   const current = media.currentSrc || media.src || "";
   let identity = playerIds.get(media);
   if (!identity || (identity.current && current && identity.current !== current)) {
-    identity = {id:String(++playerSequence), current, since:Date.now()}; playerIds.set(media, identity);
+    const id = String(++playerSequence);
+    identity = {id, element:identity?.element || id, current, since:Date.now()}; playerIds.set(media, identity);
   }
   if (current) identity.current = current;
   return identity;
@@ -211,12 +254,19 @@ function notSubtitleFile(url) {
 function mediaSource(media) {
   return media.currentSrc || media.src || "";
 }
-function observeSubtitle(url) {
+// The page can post an address itself, so one counts only when the browser requested it for this
+// document. The timeline has the address a request started from, also one a service worker
+// answered; the worker's network record has the one a redirect ended at. Neither has the address a
+// service worker took the answer from: the browser names no tab for its requests, and its cache makes none.
+async function observeSubtitle(url) {
   if (notSubtitleFile(url)) return;
   const videos = [...queryMediaRoots("video")];
   const playing = videos.find(video => video.paused === false) || (videos.length === 1 ? videos[0] : null);
+  const loaded = { page: pageKey(), source: playing ? mediaSource(playing) : "" };
+  if (!performance.getEntriesByName(url, "resource").length
+    && (await sendToExtension({ channel: "ssdownload-content", event: "subtitle", documentId, url }))?.observed !== true) return;
   observedSubtitles.delete(url);
-  observedSubtitles.set(url, { page: pageKey(), source: playing ? mediaSource(playing) : "" });
+  observedSubtitles.set(url, loaded);
   while (observedSubtitles.size > 32) observedSubtitles.delete(observedSubtitles.keys().next().value);
 }
 // Language names and codes a subtitle file name carries ("film.tr.vtt", "Turkish.srt"),
@@ -299,8 +349,23 @@ function hasSkipAdControl(media) {
   return false;
 }
 
-function players() {
-  return [...queryMediaRoots("video, audio")].map(media => {
+// The smallest player a tile is drawn on: an audio control is a thin bar, a video shows a picture.
+const TILE_MIN_WIDTH = 100;
+const TILE_MIN_AUDIO_HEIGHT = 24;
+const TILE_MIN_VIDEO_HEIGHT = 60;
+// With video off in the desktop, every player's tile hands over its sound.
+function audioOnlyMode() {
+  return !!usageModes && !usageModes.video;
+}
+function tileFits(media, rect) {
+  const audio = media.tagName === "AUDIO" || audioOnlyMode();
+  return rect.width >= TILE_MIN_WIDTH && rect.height >= (audio ? TILE_MIN_AUDIO_HEIGHT : TILE_MIN_VIDEO_HEIGHT);
+}
+
+// What the last scan found. Repaints and scroll frames read it: only a scan searches the document.
+let scanned = { media: [], players: [], signals: null, containers: [] };
+function players(found = queryMediaRoots("video, audio")) {
+  return found.map(media => {
     const current = media.currentSrc || media.src || "";
     const identity=playerIdentity(media);
     const rect = media.getBoundingClientRect?.();
@@ -319,39 +384,65 @@ function players() {
     // Media under `visibility: hidden` (a seek-bar preview the player keeps loaded) is laid out
     // but not shown, which checkVisibility() without options does not see.
     const concealed=media.checkVisibility?.()!==false && media.checkVisibility?.({visibilityProperty:true})===false;
-    return {id:identity.id, urls:[current, ...[...media.querySelectorAll("source[src]")].map(s=>s.src)].map(absoluteUrl).filter(Boolean),
+    return {id:identity.id, element:identity.element, urls:[current, ...[...media.querySelectorAll("source[src]")].map(s=>s.src)].map(absoluteUrl).filter(Boolean),
       title:elementTitle || pageTitle(), explicitTitle:!!elementTitle, titleSource:elementTitle?"element":"page",
       poster:media.poster || "", active:media.paused === false, played:media.currentTime>0 || media.readyState>=2,
-      visible:!rect || (rect.width>=100 && rect.height>=60 && media.checkVisibility?.()!==false), concealed,
+      visible:!rect || (tileFits(media, rect) && media.checkVisibility?.()!==false), concealed,
       since:identity.since, duration:Number.isFinite(media.duration)?media.duration:null,
       loop:media.loop===true, muted:media.muted===true || media.volume===0,
       userActivated:Date.now()-lastUserGestureAt<15000, adSignals,tracks:playerTracks(media,identity.id)};
   });
 }
 
+// Everything the script draws stands in a host element of its own, behind a closed shadow root:
+// no style, script or selector of the page reaches it. The host itself carries only important
+// declarations, which no rule of the page overrides, and paints nothing: hidden, it hides its
+// backdrop as well, which a page may colour, while what it holds is visible.
+const HOST_CSS = "all:initial!important;position:fixed!important;inset:0 auto auto 0!important;z-index:2147483647!important;display:block!important;visibility:hidden!important";
+function createSurface(marker) {
+  const host = document.createElement("div");
+  // A report of the page's own markup leaves the marked elements out.
+  host.dataset[marker] = "";
+  host.style.cssText = HOST_CSS;
+  host.setAttribute("popover", "manual");
+  return { host, root: host.attachShadow({ mode: "closed" }), shown: false };
+}
+// The browser's top layer lies above everything a page can stack, and what is shown last lies on
+// top. A manual popover takes no focus and closes no popover or dialog of the page. A browser
+// without popovers leaves the host at the highest `z-index`.
+function showOnTop(surface) {
+  try {
+    if (surface.shown) surface.host.hidePopover();
+    surface.host.showPopover();
+  } catch (_) {}
+  surface.shown = true;
+}
+
 // Feedback is its own surface: a refusal must be visible even while discovery has
 // withdrawn the page's media entries, so a message is never carried by the affordance
 // (whose visibility is the switch's own business). The surface is non-interactive and
 // lives only for its bounded window.
-let statusNode = null;
+let statusSurface = null;
 let statusTimer = 0;
 function showPageStatus(message, error) {
   const text = String(message || "").slice(0, 240);
   if (!text) return;
-  if (!statusNode) {
-    statusNode = document.createElement("div");
-    statusNode.dataset.ssdownloadStatus = "";
-    statusNode.style.cssText = "position:fixed;left:12px;top:12px;z-index:2147483647;background:#17633d;color:white;border:1px solid white;border-radius:6px;padding:7px 10px;font:13px sans-serif;pointer-events:none";
-    document.documentElement.appendChild(statusNode);
-  }
-  statusNode.textContent = text;
-  statusNode.title = text;
-  statusNode.style.background = error ? "#b42318" : "#17633d";
+  statusSurface?.host.remove();
+  statusSurface = createSurface("ssdownloadStatus");
+  const note = document.createElement("div");
+  note.setAttribute("role", error ? "alert" : "status");
+  note.style.cssText = `position:fixed;left:12px;top:12px;box-sizing:border-box;max-width:calc(100vw - 24px);overflow-wrap:anywhere;visibility:visible;background:${error ? "#b42318" : "#17633d"};color:white;border:1px solid white;border-radius:6px;padding:7px 10px;font:13px sans-serif;pointer-events:none`;
+  note.style.direction = SSDownloadI18n.direction();
+  statusSurface.root.appendChild(note);
+  // A screen reader reads nothing outside an open modal dialog.
+  ([...document.querySelectorAll("dialog:modal")].at(-1) || document.documentElement).appendChild(statusSurface.host);
+  showOnTop(statusSurface);
+  note.textContent = text;
   clearTimeout(statusTimer);
   statusTimer = setTimeout(() => {
     statusTimer = 0;
-    statusNode?.remove();
-    statusNode = null;
+    statusSurface?.host.remove();
+    statusSurface = null;
   }, 8000);
 }
 
@@ -363,7 +454,8 @@ async function handOver(buildRequest) {
   report("play");
   try {
     const reply = await sendToExtension(buildRequest());
-    if (reply && reply.error) showPageStatus(String(reply.error), true);
+    if (retired) sayReload();
+    else if (reply && reply.error) showPageStatus(String(reply.error), true);
   } catch (error) { try { showPageStatus(t("extensionConnectionFailed"), true); } catch (_) {} }
 }
 
@@ -376,16 +468,19 @@ async function handOver(buildRequest) {
 // of our tiles stops there, and the tile's own submission runs from that same point, once
 // per user gesture.
 //
-// A tile is recognised by object identity alone (`ownTiles`), so nothing the page writes
-// (text, class, attribute) can make one of its own controls pass for the affordance, and
-// nothing about the page is filtered: an event aimed anywhere else is dispatched exactly as
-// the page wrote it, and the browser's own default actions (focus, the pointer's active
-// state, the click a keyboard activation generates) are never cancelled.
+// A tile is recognised by the identity of its host and of its controls alone (`surfaceOf`,
+// `ownTiles`), so nothing the page writes (text, class, attribute) can make one of its own
+// controls pass for the affordance, and nothing about the page is filtered: an event aimed
+// anywhere else is dispatched exactly as the page wrote it. Of the browser's own default
+// actions one is cancelled: a press on a tile does not take the keyboard focus, so the next
+// key still belongs to the player.
+const surfaceOf = new WeakMap();
 const ownTiles = new WeakMap();
 // The phases a pop-under is opened from, the activation itself, and the keys a tile acts on:
 // a page handler that cancels those keys would suppress the click the browser generates.
-const OWN_TILE_TYPES = ["pointerdown", "mousedown", "pointerup", "mouseup", "auxclick", "contextmenu", "click", "touchstart", "touchend", "keydown", "keyup"];
+const OWN_TILE_TYPES = ["pointerdown", "mousedown", "pointerup", "mouseup", "auxclick", "contextmenu", "click", "dblclick", "touchstart", "touchend", "keydown", "keypress", "keyup"];
 const OWN_TILE_KEYS = new Set(["Enter", " "]);
+const MENU_KEYS = new Set(["ArrowDown", "ArrowUp", "Home", "End", "Escape"]);
 
 // Where the user dragged the tiles to, as fractions of the room the anchor's on-screen part
 // leaves around a tile, so a tile on a box taller or wider than the window stays in view; null
@@ -393,27 +488,13 @@ const OWN_TILE_KEYS = new Set(["Enter", " "]);
 // tile moved off a site's own controls stays clear of them on the next page.
 let tilePlacement = null;
 // A press on a tile becomes a drag once it moves 5 px; its release then moves the tile
-// instead of activating it.
+// instead of activating it. A release on another control than the one pressed does nothing.
 let tileDrag = null;
-let draggedTile = null;
+let tileDropped = false;
+let pressedControl = null;
 function validPlacement(value) {
   const x = Number(value?.x), y = Number(value?.y);
   return Number.isFinite(x) && Number.isFinite(y) ? { x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)) } : null;
-}
-function onScreen(rect) {
-  const left = Math.max(0, rect.left), top = Math.max(0, rect.top);
-  return { left, top, width: Math.max(0, Math.min(innerWidth, rect.left + rect.width) - left),
-    height: Math.max(0, Math.min(innerHeight, rect.top + rect.height) - top) };
-}
-function tileSpot(button, rect) {
-  if (!tilePlacement) return { left: rect.left + 8, top: rect.top + 8 };
-  const room = onScreen(rect);
-  return { left: room.left + tilePlacement.x * Math.max(0, room.width - (button.offsetWidth || 0)),
-    top: room.top + tilePlacement.y * Math.max(0, room.height - (button.offsetHeight || 0)) };
-}
-function tileAnchor(tile) {
-  for (const [node, button] of overlays) if (button === tile) return node.getBoundingClientRect();
-  return tile === pageOverlay ? playerContainerBox() : null;
 }
 // Only the pointer that pressed the tile, as the browser delivers it, moves or drops it.
 function dragPointer(event) {
@@ -424,10 +505,10 @@ function dragTile(event) {
   const dx = event.clientX - tileDrag.x, dy = event.clientY - tileDrag.y;
   if (!tileDrag.moved && Math.hypot(dx, dy) < 5) return;
   tileDrag.moved = true;
-  const tile = tileDrag.tile;
-  tile.style.right = "auto";
-  tile.style.left = `${Math.min(Math.max(0, tileDrag.left + dx), Math.max(0, innerWidth - (tile.offsetWidth || 0)))}px`;
-  tile.style.top = `${Math.min(Math.max(0, tileDrag.top + dy), Math.max(0, innerHeight - (tile.offsetHeight || 0)))}px`;
+  const { box } = tileDrag.tile;
+  box.style.right = "auto";
+  box.style.left = `${Math.min(Math.max(0, tileDrag.left + dx), Math.max(0, innerWidth - (box.offsetWidth || 0)))}px`;
+  box.style.top = `${Math.min(Math.max(0, tileDrag.top + dy), Math.max(0, innerHeight - (box.offsetHeight || 0)))}px`;
   event.stopImmediatePropagation();
 }
 function dropTile(event) {
@@ -441,82 +522,97 @@ function dropTile(event) {
     updateOverlays();
     return;
   }
-  draggedTile = drag.tile;
-  const rect = tileAnchor(drag.tile);
-  if (!rect) return;
-  const room = onScreen(rect);
-  const box = drag.tile.getBoundingClientRect();
+  tileDropped = true;
+  const { anchor, box } = drag.tile;
+  if (!anchor) return;
+  const room = shownPart(anchor, anchor.getBoundingClientRect());
+  const spot = box.getBoundingClientRect();
   const share = (offset, space) => space > 0 ? offset / space : 0;
-  tilePlacement = validPlacement({ x: share(box.left - room.left, room.width - box.width), y: share(box.top - room.top, room.height - box.height) });
+  tilePlacement = validPlacement({ x: share(spot.left - room.left, room.width - spot.width), y: share(spot.top - room.top, room.height - spot.height) });
   // An updated or removed extension throws here instead of rejecting.
   try { Promise.resolve(extensionApi.storage?.local?.set({ tilePlacement })).catch(() => {}); } catch (_) {}
   updateOverlays();
 }
 
-// The tile this event belongs to, or null for the page's own events. Identity walks the
-// target's ancestry, so a click that lands on the tile's glyph or label reaches the tile.
-function ownTileTarget(event) {
-  for (let node = event.target; node; node = node.parentNode) if (ownTiles.has(node)) return node;
+// The surface this event is aimed at, or null for the page's own events.
+function ownSurface(event) {
+  for (const node of event.composedPath()) if (surfaceOf.has(node)) return surfaceOf.get(node);
   return null;
+}
+// The closed root shows a listener outside it only the host. The control an event is for is the
+// focused one for a key and for the click the browser makes of it (its `detail` is 0), and the
+// one under the pointer for the rest.
+function ownControl(event, { root }) {
+  let node = event.type.startsWith("key") || !event.detail && event.type === "click" ? root.activeElement : root.elementFromPoint(event.clientX, event.clientY);
+  while (node && !ownTiles.has(node)) node = node.parentNode;
+  return node || null;
+}
+// After an update of the extension no control can do what it says; it says so instead.
+function activate(control) {
+  if (extensionGone()) sayReload();
+  else ownTiles.get(control).activate();
 }
 
 // Every phase a tile is activated through is resolved here, before the page can see it. The
 // phases this swallows are painted here too (a listener on the tile itself would never run
 // for them) while the phases the page may keep (enter, leave, cancel) stay on the tile.
 function ownTileEvent(event) {
-  const tile = ownTileTarget(event);
-  if (!tile) return;
+  const surface = ownSurface(event);
+  if (!surface) return;
   if (USER_GESTURE_EVENTS.includes(event.type)) noteUserGesture();
   if (event.type === "click") {
     // One submission per user gesture: the click the browser generated for a real press or a
-    // keyboard activation, on a tile that still offers its action.
-    if (draggedTile === tile) draggedTile = null;
-    else if (event.isTrusted === true && event.button === 0 && overlayEnabled && !tile.hidden && !tile.disabled) ownTiles.get(tile).activate?.();
-  } else if (event.type === "keydown" || event.type === "keyup") {
-    // Only the keys a tile acts on are the tile's; every other key stays the page's event.
-    if (!OWN_TILE_KEYS.has(event.key)) return;
-    paintTile(tile, event.type === "keydown" ? "pressed" : "idle");
-    // A button turns the key into a click; the menu trigger inside a tile is no button.
-    if (event.type === "keydown" && tile.tagName !== "BUTTON" && event.isTrusted === true && overlayEnabled) {
-      event.preventDefault();
-      ownTiles.get(tile).activate?.();
-    }
+    // keyboard activation, on a control that still offers its action.
+    const control = ownControl(event, surface), pressed = pressedControl;
+    pressedControl = null;
+    // Assistive technology presses a control without the pointer and the focus: the control hears it itself.
+    if (!control && !event.detail) return;
+    if (tileDropped) tileDropped = false;
+    else if (control && (!event.detail || !pressed || pressed === control) && event.isTrusted === true && event.button === 0 && overlayEnabled && !control.disabled) activate(control);
+  } else if (event.type.startsWith("key")) {
+    // Only the keys a tile or its menu acts on are the tile's; every other key stays the page's event.
+    const control = ownControl(event, surface), inMenu = !!tileMenu?.items.includes(control);
+    if (event.type === "keydown" && inMenu && event.isTrusted === true) menuKey(event, control);
+    if (!OWN_TILE_KEYS.has(event.key) && !(inMenu && MENU_KEYS.has(event.key))) return;
+    if (control && OWN_TILE_KEYS.has(event.key) && event.type !== "keypress") paintTile(control, event.type === "keydown" ? "pressed" : "idle");
   } else if (event.type === "pointerdown") {
-    paintTile(tile, "pressed");
-    draggedTile = null;
-    if (event.isTrusted === true && event.button === 0) {
-      const box = tile.getBoundingClientRect();
+    tileDropped = false;
+    pressedControl = ownControl(event, surface);
+    if (pressedControl) paintTile(pressedControl, "pressed");
+    const { tile } = ownTiles.get(pressedControl) || {};
+    if (tile && event.isTrusted === true && event.button === 0) {
+      const box = tile.box.getBoundingClientRect();
       tileDrag = { tile, pointerId: event.pointerId, x: event.clientX, y: event.clientY, left: box.left, top: box.top, moved: false };
-      try { tile.setPointerCapture?.(event.pointerId); } catch (_) {}
+      try { pressedControl.setPointerCapture?.(event.pointerId); } catch (_) {}
     }
   }
-  else if (event.type === "pointerup") paintTile(tile, "hover");
+  else if (event.type === "pointerup") { if (pressedControl) paintTile(pressedControl, "hover"); }
+  else if (event.type === "mousedown") event.preventDefault();
   event.stopImmediatePropagation();
 }
 
 // A document without a window is a bare test double, never a page the extension ships to.
 if (typeof window !== "undefined") {
-  window.addEventListener("pointermove", dragTile, true);
-  for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type, dropTile, true);
-  for (const type of OWN_TILE_TYPES) window.addEventListener(type, ownTileEvent, true);
+  listen(window, "pointermove", dragTile);
+  for (const type of ["pointerup", "pointercancel"]) listen(window, type, dropTile);
+  for (const type of OWN_TILE_TYPES) listen(window, type, ownTileEvent);
 }
 
 // The affordance is the application icon: a blue gradient tile with the white arrow over
-// the turquoise tray. A page styles `button` and `svg` however it likes, so every property
-// the look depends on is an inline declaration and `:hover`, `:active` and `:focus-visible`
-// come from listeners.
+// the turquoise tray. Its look is inline declarations, which no content security policy of the
+// page forbids, so `:hover`, `:active` and `:focus-visible` come from listeners. White on every
+// face, and every focus ring, keeps the contrast WCAG AA asks for.
 const TILE_FACES = {
   idle: { background: "linear-gradient(135deg,#2369E8,#123E9B)", boxShadow: "inset 0 1px 0 rgba(255,255,255,.28),0 2px 6px rgba(9,36,93,.35)", cursor: "pointer", opacity: "1" },
-  hover: { background: "linear-gradient(135deg,#2E76F0,#1648B0)", boxShadow: "inset 0 1px 0 rgba(255,255,255,.32),0 3px 10px rgba(9,36,93,.45)", cursor: "pointer", opacity: "1" },
-  pressed: { background: "linear-gradient(135deg,#1B57CC,#0F347F)", boxShadow: "inset 0 2px 5px rgba(4,18,48,.45)", cursor: "pointer", opacity: "1" },
-  disabled: { background: "linear-gradient(135deg,#8AA6DE,#6B84BE)", boxShadow: "none", cursor: "default", opacity: ".72" }
+  hover: { background: "linear-gradient(135deg,#296DE5,#1648B0)", boxShadow: "inset 0 1px 0 rgba(255,255,255,.32),0 3px 10px rgba(9,36,93,.45)", cursor: "pointer", opacity: "1" },
+  pressed: { background: "linear-gradient(135deg,#1B57CC,#0F347F)", boxShadow: "inset 0 2px 5px rgba(4,18,48,.45)", cursor: "pointer", opacity: "1" }
 };
-const TILE_CSS = "appearance:none;-webkit-appearance:none;position:fixed;z-index:2147483647;display:inline-flex;align-items:center;gap:7px;box-sizing:border-box;margin:0;padding-block:7px;padding-inline:10px 12px;border:1px solid rgba(255,255,255,.55);border-radius:10px;background:linear-gradient(135deg,#2369E8,#123E9B);color:#fff;-webkit-text-fill-color:#fff;font:600 13px/1.2 system-ui,sans-serif;text-align:start;text-decoration:none;text-transform:none;text-indent:0;text-shadow:none;letter-spacing:normal;white-space:nowrap;unicode-bidi:isolate;width:auto;height:auto;min-width:0;min-height:0;max-width:none;max-height:none;overflow:visible;float:none;transform:none;visibility:visible;vertical-align:middle;user-select:none;-webkit-user-select:none;touch-action:none;cursor:pointer;pointer-events:auto;box-shadow:inset 0 1px 0 rgba(255,255,255,.28),0 2px 6px rgba(9,36,93,.35);transition:background .12s ease,box-shadow .12s ease;outline:none;outline-offset:0";
+const TILE_CSS = "position:fixed;display:inline-flex;align-items:stretch;box-sizing:border-box;border:1px solid rgba(255,255,255,.55);border-radius:10px;color:#fff;font:600 13px/1.2 system-ui,sans-serif;white-space:nowrap;visibility:visible;user-select:none;-webkit-user-select:none;touch-action:none";
+const BUTTON_CSS = "appearance:none;display:inline-flex;align-items:center;gap:7px;box-sizing:border-box;margin:0;padding-block:7px;padding-inline:10px 9px;border:0;border-radius:9px;background:transparent;color:inherit;font:inherit;text-align:start;outline:none;outline-offset:-4px;touch-action:none";
 const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
-const tileLabels = new WeakMap();
 let tileSequence = 0;
 
-// The tile's menu trigger and the menu's entries carry their own faces.
+// The tile's menu button and the menu's entries carry their own faces.
 const TRIGGER_FACES = {
   idle: { background: "transparent", boxShadow: "none", cursor: "pointer", opacity: "1" },
   hover: { background: "rgba(255,255,255,.18)", boxShadow: "none", cursor: "pointer", opacity: "1" },
@@ -527,24 +623,34 @@ const MENU_ITEM_FACES = {
   hover: { background: "#EEF3FF", boxShadow: "none", cursor: "pointer", opacity: "1" },
   pressed: { background: "#DCE6FF", boxShadow: "none", cursor: "pointer", opacity: "1" }
 };
-const TRIGGER_CSS = "display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;align-self:stretch;box-sizing:border-box;margin-block:-7px;margin-inline:2px -12px;padding:0 9px;border:0;border-inline-start:1px solid rgba(255,255,255,.35);border-radius:0;border-start-end-radius:9px;border-end-end-radius:9px;background:transparent;color:#fff;cursor:pointer;pointer-events:auto;outline:none";
-const MENU_CSS = "position:fixed;z-index:2147483647;display:flex;flex-direction:column;box-sizing:border-box;min-width:190px;margin:0;padding:4px;border:1px solid rgba(15,23,42,.12);border-radius:10px;background:#fff;color:#1F2937;-webkit-text-fill-color:#1F2937;font:500 13px/1.2 system-ui,sans-serif;text-align:start;text-transform:none;letter-spacing:normal;white-space:nowrap;box-shadow:0 10px 28px rgba(15,23,42,.22);transform:none;visibility:visible;pointer-events:auto";
-const MENU_ITEM_CSS = "appearance:none;-webkit-appearance:none;display:block;box-sizing:border-box;width:100%;margin:0;padding:8px 12px;border:0;border-radius:7px;background:transparent;color:#1F2937;-webkit-text-fill-color:#1F2937;font:inherit;text-align:start;text-transform:none;text-decoration:none;letter-spacing:normal;white-space:nowrap;cursor:pointer;outline:none;box-shadow:none";
+const TRIGGER_CSS = "appearance:none;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;margin:0;padding:0 9px;border:0;border-inline-start:1px solid rgba(255,255,255,.35);border-radius:0;border-start-end-radius:9px;border-end-end-radius:9px;background:transparent;color:inherit;outline:none;outline-offset:-4px;touch-action:none";
+const MENU_CSS = "position:fixed;display:flex;flex-direction:column;box-sizing:border-box;min-width:190px;padding:4px;border:1px solid rgba(15,23,42,.12);border-radius:10px;background:#fff;color:#1F2937;font:500 13px/1.2 system-ui,sans-serif;white-space:nowrap;visibility:visible;box-shadow:0 10px 28px rgba(15,23,42,.22)";
+const MENU_ITEM_CSS = "appearance:none;display:block;box-sizing:border-box;width:100%;margin:0;padding:8px 12px;border:0;border-radius:7px;background:transparent;color:inherit;font:inherit;text-align:start;outline:none;outline-offset:-2px";
 
-function paintTile(button, state) {
-  const faces = ownTiles.get(button)?.faces || TILE_FACES;
-  const face = faces[state] || faces.idle;
-  button.style.background = face.background;
-  button.style.boxShadow = face.boxShadow;
-  button.style.cursor = face.cursor;
-  button.style.opacity = face.opacity;
+function paintTile(control, state) {
+  const { faces, painted } = ownTiles.get(control);
+  Object.assign(painted.style, faces[state]);
 }
 
-// The tile's own inline `display` outranks the `hidden` attribute, so withdrawal is restated inline.
-function hideTile(button, hidden) {
-  button.hidden = hidden;
-  button.style.display = hidden ? "none" : "inline-flex";
-  if (hidden && tileMenu?.tile === button) closeTileMenu();
+// One button of ours: the shield runs `activate` for the user's gesture. `painted` is the element
+// that carries its faces, itself unless the tile's box shows them; `tile` is the one it drags.
+function createControl(css, ring, { activate, faces, painted, tile }) {
+  const control = document.createElement("button");
+  control.type = "button";
+  control.style.cssText = css;
+  ownTiles.set(control, { activate, faces, painted: painted || control, tile });
+  // Enter, leave and cancel are the phases the page may keep, so they stay on the tile; the
+  // press, the release and the activation keys are the shield's own, and it paints them.
+  const surface = painted || control;
+  surface.addEventListener("pointerenter", () => paintTile(control, "hover"));
+  for (const type of ["pointerleave", "pointercancel"]) surface.addEventListener(type, () => paintTile(control, "idle"));
+  // An inline style cannot express `:focus-visible`, so the keyboard ring comes from the focus event.
+  control.addEventListener("focus", () => { if (control.matches(":focus-visible")) control.style.outline = `2px solid ${ring}`; });
+  control.addEventListener("blur", () => { paintTile(control, "idle"); control.style.outline = "none"; });
+  // Reached only by the click the shield could not place.
+  control.addEventListener("click", event => { if (event.isTrusted === true && overlayEnabled) activate(control); });
+  paintTile(control, "idle");
+  return control;
 }
 
 // The tile's own menu hides it: on this video or this page until the document goes, or on
@@ -554,13 +660,23 @@ let hiddenPage = "";
 function pageKey() { return String(location.href).split("#")[0]; }
 function pageHidden() { return hiddenPage !== "" && hiddenPage === pageKey(); }
 async function hideOnThisSite() {
-  hiddenPage = pageKey();
-  const host = location.hostname;
-  if (!host || !extensionApi.storage?.local) return;
+  if (inPrivateTab) {
+    hiddenInPrivate = true;
+    applySwitches();
+    try {
+      const reply = await sendToExtension({ channel: "ssdownload-content", event: "hide-site" });
+      if (reply?.ok !== true) throw new Error(reply?.error);
+    } catch (_) { showPageStatus(t("pageUiUpdateFailed"), true); }
+    return;
+  }
+  // The stored list alone decides, here a moment before it is written, so the popup's switch undoes the choice.
+  hiddenHosts = [...(hiddenHosts || []), siteHost];
+  applySwitches();
+  if (!siteHost) return;
   try {
     const saved = await extensionApi.storage.local.get({ hiddenHosts: [] });
     const hosts = new Set(Array.isArray(saved.hiddenHosts) ? saved.hiddenHosts : []);
-    hosts.add(host);
+    hosts.add(siteHost);
     await extensionApi.storage.local.set({ hiddenHosts: [...hosts].slice(-500) });
   } catch (_) { showPageStatus(t("pageUiUpdateFailed"), true); }
 }
@@ -572,87 +688,96 @@ function hideChoices(media) {
   return choices;
 }
 
+// The element with the keyboard focus, inside open shadow roots and our own as well.
+function focusedElement() {
+  let node = document.activeElement;
+  for (;;) {
+    const inner = node && (surfaceOf.get(node)?.root || node.shadowRoot)?.activeElement;
+    if (!inner) return node;
+    node = inner;
+  }
+}
+
 let tileMenu = null;
+// The keyboard focus goes back to where it was when the menu opened, unless it has left the menu since.
 function closeTileMenu() {
   if (!tileMenu) return;
-  tileMenu.node.remove();
-  tileMenu.trigger.setAttribute("aria-expanded", "false");
+  const { tile, node, items, focusBefore } = tileMenu;
+  const focused = items.includes(tile.surface.root.activeElement);
   tileMenu = null;
+  node.remove();
+  tile.options.setAttribute("aria-expanded", "false");
+  if (focused) focusBefore?.focus?.({ preventScroll: true });
 }
 // Under the tile, or above it when the viewport has no room below; never past the right edge.
 function placeTileMenu() {
-  const box = tileMenu.tile.getBoundingClientRect();
+  const box = tileMenu.tile.box.getBoundingClientRect();
   const menu = tileMenu.node;
   const width = menu.offsetWidth || 0, height = menu.offsetHeight || 0;
   const below = box.bottom + 4, above = box.top - 4 - height;
   menu.style.top = `${below + height > innerHeight && above >= 0 ? above : below}px`;
   menu.style.left = `${Math.max(0, Math.min(box.left, innerWidth - width - 8))}px`;
 }
-function toggleTileMenu(tile, trigger, choices) {
+function toggleTileMenu(tile, choices) {
   const open = tileMenu?.tile === tile;
   closeTileMenu();
   if (open) return;
-  const menu = document.createElement("div");
-  menu.dataset.ssdownloadTile = "";
-  menu.setAttribute("role", "menu");
-  menu.style.cssText = MENU_CSS;
-  menu.style.direction = SSDownloadI18n.direction();
-  let first = null;
-  for (const choice of choices) {
-    const item = document.createElement("button");
-    item.type = "button";
+  const focusBefore = focusedElement();
+  const node = document.createElement("div");
+  node.setAttribute("role", "menu");
+  node.setAttribute("aria-label", t("tileOptions"));
+  node.style.cssText = MENU_CSS;
+  node.style.direction = SSDownloadI18n.direction();
+  const items = choices.map(choice => {
+    const item = createControl(MENU_ITEM_CSS, "#1B57CC", { activate: () => { closeTileMenu(); choice.run(); updateOverlays(); }, faces: MENU_ITEM_FACES });
     item.setAttribute("role", "menuitem");
+    item.setAttribute("tabindex", "-1");
     item.textContent = choice.label;
     if (choice.hint) item.title = choice.hint;
-    item.style.cssText = MENU_ITEM_CSS;
-    ownTiles.set(item, { activate: () => { closeTileMenu(); choice.run(); updateOverlays(); }, faces: MENU_ITEM_FACES });
-    item.addEventListener("pointerenter", () => paintTile(item, "hover"));
-    item.addEventListener("pointerleave", () => paintTile(item, "idle"));
     item.addEventListener("focus", () => paintTile(item, "hover"));
-    item.addEventListener("blur", () => paintTile(item, "idle"));
-    menu.appendChild(item);
-    first = first || item;
-  }
-  document.documentElement.appendChild(menu);
-  trigger.setAttribute("aria-expanded", "true");
-  tileMenu = { tile, trigger, node: menu };
+    node.appendChild(item);
+    return item;
+  });
+  tile.surface.root.appendChild(node);
+  tile.options.setAttribute("aria-expanded", "true");
+  tileMenu = { tile, node, items, focusBefore };
   placeTileMenu();
-  first?.focus?.({ preventScroll: true });
+  items[0].focus({ preventScroll: true });
+}
+// The keys of a menu: the arrows go round, Escape closes it alone (a dialog or a full-screen page
+// around it stays) and Tab closes it and moves on.
+function menuKey(event, item) {
+  const { items } = tileMenu, at = items.indexOf(item);
+  const next = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: items.length - 1 }[event.key];
+  if (next !== undefined) items.at(next % items.length).focus({ preventScroll: true });
+  else if (event.key === "Escape" || event.key === "Tab") closeTileMenu();
+  if (MENU_KEYS.has(event.key)) event.preventDefault();
 }
 if (typeof window !== "undefined") {
-  // A press anywhere else on the page, or Escape, closes the menu; the page keeps that event.
-  window.addEventListener("pointerdown", event => { if (tileMenu && !ownTileTarget(event)) closeTileMenu(); }, true);
-  window.addEventListener("keydown", event => { if (tileMenu && event.key === "Escape") closeTileMenu(); }, true);
+  // A press anywhere else on the page, or Escape there, closes the menu; the page keeps that event.
+  listen(window, "pointerdown", event => { if (tileMenu && !ownSurface(event)) closeTileMenu(); });
+  listen(window, "keydown", event => { if (tileMenu && event.key === "Escape") closeTileMenu(); });
 }
 
-// The chevron at the tile's right end opens the hide choices; the rest of the tile still downloads.
+// The chevron at the tile's right end opens the hide choices; the rest of the tile downloads.
 function createMenuTrigger(tile, choices) {
-  const trigger = document.createElement("span");
-  trigger.setAttribute("role", "button");
-  trigger.setAttribute("tabindex", "0");
+  const trigger = createControl(TRIGGER_CSS, "#fff", { activate: () => toggleTileMenu(tile, choices()), faces: TRIGGER_FACES, tile });
   trigger.setAttribute("aria-haspopup", "menu");
   trigger.setAttribute("aria-expanded", "false");
-  trigger.setAttribute("aria-label", t("tileOptions"));
-  trigger.title = t("tileOptions");
-  trigger.style.cssText = TRIGGER_CSS;
   const chevron = document.createElementNS(SVG_NAMESPACE, "svg");
   chevron.setAttribute("viewBox", "0 0 24 24");
   chevron.setAttribute("aria-hidden", "true");
   chevron.setAttribute("focusable", "false");
-  chevron.style.cssText = "width:14px;height:14px;display:block;flex:0 0 auto;margin:0;padding:0;overflow:visible;pointer-events:none";
+  chevron.style.cssText = "width:14px;height:14px;display:block;overflow:visible";
   const path = document.createElementNS(SVG_NAMESPACE, "path");
   path.setAttribute("d", "M6 9.5l6 6 6-6");
   path.style.cssText = "fill:none;stroke:#fff;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round";
   chevron.appendChild(path);
   trigger.appendChild(chevron);
-  ownTiles.set(trigger, { activate: () => toggleTileMenu(tile, trigger, choices()), faces: TRIGGER_FACES });
-  trigger.addEventListener("pointerenter", () => paintTile(trigger, "hover"));
-  trigger.addEventListener("pointerleave", () => paintTile(trigger, "idle"));
   return trigger;
 }
 
-// Arrow and tray paint from inline styles so a page rule such as `svg path { fill: currentColor }`
-// cannot repaint them; the tray gradient id is unique per tile because it lives in the page's document.
+// The tray gradient's id is unique per tile: tiles of one surface share its shadow root.
 function downloadGlyph() {
   const element = name => document.createElementNS(SVG_NAMESPACE, name);
   const gradientId = `ssdownload-tray-${++tileSequence}`;
@@ -660,7 +785,7 @@ function downloadGlyph() {
   glyph.setAttribute("viewBox", "0 0 24 24");
   glyph.setAttribute("aria-hidden", "true");
   glyph.setAttribute("focusable", "false");
-  glyph.style.cssText = "width:20px;height:20px;display:block;flex:0 0 auto;position:static;margin:0;padding:0;overflow:visible;pointer-events:none";
+  glyph.style.cssText = "width:20px;height:20px;display:block;flex:0 0 auto;overflow:visible";
   const defs = element("defs");
   const gradient = element("linearGradient");
   gradient.setAttribute("id", gradientId);
@@ -691,44 +816,33 @@ function downloadGlyph() {
   return glyph;
 }
 
-// Both kinds of tile are the same affordance: the application icon, one label child a
-// later pass rewrites without losing the glyph, the page's own hover, pressed, keyboard
-// and focus states, and the submission the shield calls for the user's gesture.
-// Only the label child is rewritten: `textContent` on the tile would drop the glyph. The tile
-// follows the language's writing direction, which a language change can flip.
-function labelTile(tile, text) {
-  tileLabels.get(tile).textContent = text;
-  tile.style.direction = SSDownloadI18n.direction();
+// Both kinds of tile are the same affordance: a box that carries the look and moves, with the
+// download button (the application icon and one label) and the button of its menu side by side.
+// `anchor` is the element it stands on, `surface` the host that draws it, `size` its measured size
+// and `layer` the open dialog, popover or full-screen element around the anchor.
+function createTile(submit, choices) {
+  const box = document.createElement("div");
+  box.style.cssText = TILE_CSS;
+  const tile = { box, anchor: null, surface: null, layer: null, size: null, covered: false };
+  tile.button = createControl(BUTTON_CSS, "#fff", { activate: submit, faces: TILE_FACES, painted: box, tile });
+  tile.label = document.createElement("span");
+  tile.button.appendChild(downloadGlyph());
+  tile.button.appendChild(tile.label);
+  tile.options = createMenuTrigger(tile, choices);
+  box.appendChild(tile.button);
+  box.appendChild(tile.options);
+  return tile;
 }
-
-function createTile(activate, choices) {
-  const button = document.createElement("button");
-  button.type = "button";
-  // The affordance is the extension's, not the page's: the marker lets a report of the
-  // page's own markup leave our controls out of the copy it is taken from.
-  button.dataset.ssdownloadTile = "";
-  button.style.cssText = TILE_CSS;
-  // Two children, so a later pass rewrites the label without losing the glyph.
-  const labelNode = document.createElement("span");
-  labelNode.style.cssText = "display:block;flex:0 0 auto;margin:0;padding:0;color:#fff;-webkit-text-fill-color:#fff;font:inherit;line-height:1.2;white-space:nowrap;text-align:start;text-transform:none;letter-spacing:normal;pointer-events:none";
-  button.appendChild(downloadGlyph());
-  button.appendChild(labelNode);
-  if (choices) button.appendChild(createMenuTrigger(button, choices));
-  tileLabels.set(button, labelNode);
-  ownTiles.set(button, { activate });
-  // Enter, leave and cancel are the phases the page may keep, so they stay on the tile; the
-  // press, the release and the activation keys are the shield's own, and it paints them.
-  button.addEventListener("pointerenter", () => paintTile(button, "hover"));
-  button.addEventListener("pointerleave", () => paintTile(button, "idle"));
-  button.addEventListener("pointercancel", () => paintTile(button, "idle"));
-  button.addEventListener("blur", () => { paintTile(button, button.disabled ? "disabled" : "idle"); button.style.outline = ""; button.style.outlineOffset = ""; });
-  // An inline style cannot express `:focus-visible`, so the keyboard ring comes from the focus event.
-  button.addEventListener("focus", () => {
-    if (!button.matches(":focus-visible")) return;
-    button.style.outline = "3px solid #7FACFF";
-    button.style.outlineOffset = "2px";
-  });
-  return button;
+// The texts are written only when they change. The tile follows the language's writing direction,
+// which a language change can flip.
+function labelTile(tile, text) {
+  if (tile.button.title !== usageModeTitle()) tile.button.title = usageModeTitle();
+  if (tile.label.textContent === text) return;
+  tile.label.textContent = text;
+  tile.options.title = t("tileOptions");
+  tile.options.setAttribute("aria-label", t("tileOptions"));
+  tile.box.style.direction = SSDownloadI18n.direction();
+  tile.size = null;
 }
 
 // A document that renders its player without a media element of its own (a JS player
@@ -736,26 +850,80 @@ function createTile(activate, choices) {
 // page-level tile: the same affordance and the same click path as a media-anchored
 // tile, carrying the product's own wording for a page candidate and never its address.
 // It hands the document itself over, exactly like the context menu's page entry.
-const PAGE_TILE_MARGIN = 8;
+const TILE_MARGIN = 8;
 let pageOverlay = null;
+let pageFrames = [];
+function drawnTiles() { return pageOverlay ? [...overlays.values(), pageOverlay] : [...overlays.values()]; }
 
-// The detected player container's own box, so the tile stands on the player instead of
-// the viewport corner. The selector set is the one behind the `containers` signal, and
-// the largest visible match is the film player rather than a sidebar list sharing its
-// name. Only numbers leave this function: the scan message could not carry an element.
-function playerContainerBox() {
-  let best = null;
-  for (const selector of PLAYER_CONTAINER_SELECTORS) {
-    let nodes = [];
-    try { nodes = queryMediaRoots(selector); } catch (_) { continue; }
-    for (const node of nodes) {
-      const rect = node.getBoundingClientRect?.();
-      if (!rect || rect.width < 1 || rect.height < 1 || node.checkVisibility?.() === false) continue;
-      const area = rect.width * rect.height;
-      if (!best || area > best.area) best = { rect, area };
+// The parent a node is rendered in: the slot it fills, or the host of its shadow root.
+function flatParent(node) { return node.assignedSlot || node.parentElement || node.getRootNode?.()?.host || null; }
+// The nearest element around a node, the node included, that matches.
+function closestRendered(node, selector) {
+  for (let at = node; at; at = flatParent(at)) if (at.matches?.(selector)) return at;
+  return null;
+}
+const TOP_LAYER = typeof HTMLElement === "function" && HTMLElement.prototype.showPopover ? "dialog:modal, :fullscreen, :popover-open" : "dialog:modal, :fullscreen";
+
+// The ancestors that cut a player off (a carousel, a scrolling panel), with the directions they cut
+// in, as the last repaint found them.
+let clips = new WeakMap();
+function clipsOf(node) {
+  if (clips.has(node)) return clips.get(node);
+  const found = [];
+  let position = null;
+  for (let at = flatParent(node); at && at !== document.body && at !== document.documentElement; at = flatParent(at)) {
+    position ??= getComputedStyle(node).position;
+    const style = getComputedStyle(at);
+    // A box placed absolutely or fixed leaves every ancestor up to the one that holds it.
+    const holds = style.transform !== "none" || style.filter !== "none" || /strict|content|paint|layout/.test(style.contain) || (position === "absolute" && style.position !== "static");
+    if (holds || (position !== "absolute" && position !== "fixed")) {
+      const across = style.overflowX !== "visible", down = style.overflowY !== "visible";
+      if (across || down) found.push([at, across, down]);
+      position = style.position;
+    }
+    if (at.matches(TOP_LAYER)) break;
+  }
+  clips.set(node, found);
+  return found;
+}
+// The part of a node's box that is on screen.
+function shownPart(node, rect) {
+  let left = Math.max(0, rect.left), top = Math.max(0, rect.top);
+  let right = Math.min(innerWidth, rect.left + rect.width), bottom = Math.min(innerHeight, rect.top + rect.height);
+  if (right > left && bottom > top) {
+    for (const [clip, across, down] of clipsOf(node)) {
+      const box = clip.getBoundingClientRect();
+      if (across) { left = Math.max(left, box.left); right = Math.min(right, box.right); }
+      if (down) { top = Math.max(top, box.top); bottom = Math.min(bottom, box.bottom); }
     }
   }
-  return best?.rect || null;
+  return { left, top, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
+}
+// Where a tile stands on a node: on the part on screen, where it was dragged to or 8 px inside the
+// top-left corner. A node that is cut off to less than the tile has no spot, because the tile
+// would stand on something else.
+function tileSpot({ size }, node) {
+  const rect = node.getBoundingClientRect(), room = shownPart(node, rect);
+  if (!room.width || !room.height) return null;
+  const cut = rect.width - room.width > 1 || rect.height - room.height > 1;
+  if (cut && (room.width < size.width || room.height < size.height)) return null;
+  const across = Math.max(0, room.width - size.width), down = Math.max(0, room.height - size.height);
+  return { left: room.left + (tilePlacement ? tilePlacement.x * across : Math.min(TILE_MARGIN, across)),
+    top: room.top + (tilePlacement ? tilePlacement.y * down : Math.min(TILE_MARGIN, down)) };
+}
+
+// The detected player container, so the tile stands on the player instead of the viewport
+// corner: of the elements behind the `containers` signal, the largest visible one is the film
+// player rather than a sidebar list sharing its name.
+function largestContainer() {
+  let best = null, area = 0;
+  for (const node of scanned.containers) {
+    const rect = node.getBoundingClientRect?.();
+    if (!rect || rect.width < 1 || rect.height < 1 || rect.width * rect.height <= area || node.checkVisibility?.() === false) continue;
+    best = node;
+    area = rect.width * rect.height;
+  }
+  return best;
 }
 
 // A document that answered 4xx/5xx has no content to resolve, so it is no page
@@ -776,7 +944,7 @@ function documentBlocked() {
 // guessed, and a frame this document cannot show is no surface at all.
 const EMBED_FRAME_SELECTOR = "iframe, frame, embed, object";
 function frameOccupies(box) {
-  for (const node of queryMediaRoots(EMBED_FRAME_SELECTOR)) {
+  for (const node of pageFrames) {
     const rect = node.getBoundingClientRect?.();
     if (!rect || rect.width < 1 || rect.height < 1 || node.checkVisibility?.() === false) continue;
     if (rect.left < box.right && rect.right > box.left && rect.top < box.bottom && rect.bottom > box.top) return true;
@@ -790,23 +958,34 @@ function frameOccupies(box) {
 // player, so a document that hosts a frame under the spot keeps its offer on the corner of
 // the screen instead: the two tiles never fight over one click, and the page candidate itself
 // is unchanged.
-function placePageTile(button) {
-  if (tileDrag?.moved && tileDrag.tile === button) return;
-  const width = button.offsetWidth || 0, height = button.offsetHeight || 0;
-  const rect = playerContainerBox();
-  if (rect && rect.bottom > PAGE_TILE_MARGIN && rect.top < innerHeight) {
-    const spot = tileSpot(button, rect);
-    const left = Math.max(0, spot.left), top = Math.max(0, spot.top);
-    if (!frameOccupies({ left, top, right: left + width, bottom: top + height })) {
-      button.style.right = "auto";
-      button.style.left = `${left}px`;
-      button.style.top = `${top}px`;
-      return;
-    }
+function pageTileSpot(tile) {
+  const spot = tile.anchor && tileSpot(tile, tile.anchor);
+  if (spot && !frameOccupies({ ...spot, right: spot.left + tile.size.width, bottom: spot.top + tile.size.height })) return spot;
+  return { top: TILE_MARGIN, right: TILE_MARGIN };
+}
+function mediaTileSpot(tile) {
+  return tileFits(tile.anchor, tile.anchor.getBoundingClientRect()) ? tileSpot(tile, tile.anchor) : null;
+}
+
+function placeTile(tile, spot) {
+  const { box } = tile;
+  box.hidden = !spot;
+  box.style.display = spot ? "inline-flex" : "none";
+  if (!spot) {
+    if (tileMenu?.tile === tile) closeTileMenu();
+    return;
   }
-  button.style.left = "auto";
-  button.style.top = `${PAGE_TILE_MARGIN}px`;
-  button.style.right = `${PAGE_TILE_MARGIN}px`;
+  box.style.left = spot.left === undefined ? "auto" : `${spot.left}px`;
+  box.style.top = `${spot.top}px`;
+  box.style.right = spot.right === undefined ? "auto" : `${spot.right}px`;
+}
+// Moves the tiles to where their players are now. This is all a scroll frame does: which players
+// have a tile, and what stands around them, is the last repaint's answer.
+function moveTiles() {
+  const moves = drawnTiles().filter(tile => !tile.covered && !(tileDrag?.moved && tileDrag.tile === tile))
+    .map(tile => [tile, tile === pageOverlay ? pageTileSpot(tile) : mediaTileSpot(tile)]);
+  for (const [tile, spot] of moves) placeTile(tile, spot);
+  if (tileMenu) placeTileMenu();
 }
 
 // The page tile is the tab's own offer, and the tab is the top-level document: a frame is
@@ -824,28 +1003,83 @@ function topLevelDocument() {
 // loaded, playing or preview element is a producer and keeps its own tile. A blocked
 // document has no content to resolve at all, and a preview-only document is no candidate
 // either; nothing about the page's candidate is decided silently here.
-function updatePageOverlay(descriptions) {
-  if (!topLevelDocument()) {
-    if (pageOverlay) hideTile(pageOverlay, true);
-    return;
+function offersPage() {
+  if (siteEntries !== true || usageModes?.video !== true || !topLevelDocument() || documentBlocked()) return false;
+  if (scanned.players.some(player => (player.urls.length || player.active || player.played) && !(player.visible === false && !player.active && !player.played))) return false;
+  const signals = scanned.signals;
+  return !!signals && (signals.embeds.length > 0 || signals.containers === true || signals.playerScripts === true);
+}
+// An element with no address of its own, never started, is no source producer: its tile
+// could only fail, and a document with recognised player markup keeps the page-level tile
+// for that case instead.
+function offersMedia(node, player) {
+  return (node.tagName !== "AUDIO" || usageModes.audio) && (player.urls.length > 0 || player.active || player.played)
+    && !player.concealed && player.adSignals.length < 2 && !hiddenMedia.has(node) && node.checkVisibility?.() !== false;
+}
+
+// Puts a tile into the host that belongs to its player: the page's own, or one inside the modal
+// dialog, full-screen element or popover the player is in. Everything outside an open modal dialog
+// or a full-screen element is inert, and a press outside a popover closes the popover.
+const surfaces = new Map();
+const tileSizes = new Map();
+function hostTile(tile) {
+  // A video that fills the screen by itself holds no other element: it is watched without a tile.
+  const around = tile === pageOverlay ? tile.anchor || document.documentElement : flatParent(tile.anchor);
+  tile.layer = closestRendered(around, TOP_LAYER);
+  const parent = tile.layer ? tile.layer.shadowRoot || tile.layer : document.documentElement;
+  let surface = surfaces.get(parent);
+  if (!surface) {
+    surface = createSurface("ssdownloadTile");
+    surfaces.set(parent, surface);
+    surfaceOf.set(surface.host, surface);
   }
-  const producers = descriptions.filter(player => (player.urls.length || player.active || player.played) && !(player.visible === false && !player.active && !player.played));
-  const signals = producers.length ? null : collectPlayerSignals();
-  const signalled = !!signals && (signals.embeds.length > 0 || signals.containers === true || signals.playerScripts === true);
-  if (!signalled || siteEntries !== true || usageModes?.video !== true || documentBlocked() || pageHidden()) {
-    if (pageOverlay) hideTile(pageOverlay, true);
-    return;
+  if (tile.surface !== surface) surface.root.appendChild(tile.box);
+  tile.surface = surface;
+  if (!surface.host.isConnected) {
+    parent.appendChild(surface.host);
+    surface.shown = false;
   }
-  if (!pageOverlay) {
-    // The document's own name travels with the gesture: the page candidate is named from
-    // this report, so a message without it would leave the candidate to the tab name.
-    pageOverlay = createTile(() => handOver(() => ({channel:"ssdownload-content",event:"download-page",mediaKind:"video",documentId,pageUrl:pageUrl(),pageTitle:pageTitle(),siteNames:siteNames(),players:players(),sources:collectSources(),playerSignals:collectPlayerSignals()})), () => hideChoices(null));
-    document.documentElement.appendChild(pageOverlay);
+  if (tile.size) return;
+  // The label alone decides the size, so it is measured once per label.
+  const text = tile.label.textContent;
+  tile.box.style.display = "inline-flex";
+  tile.size = tileSizes.get(text) || { width: tile.box.offsetWidth || 0, height: tile.box.offsetHeight || 0 };
+  if (tile.size.width) tileSizes.set(text, tile.size);
+}
+
+function elementAt(x, y) {
+  let node = document.elementFromPoint?.(x, y) || null;
+  for (;;) {
+    const inner = node?.shadowRoot?.elementFromPoint(x, y);
+    if (!inner || inner === node) return node;
+    node = inner;
   }
-  labelTile(pageOverlay, t("tilePage"));
-  pageOverlay.title = usageModeTitle();
-  hideTile(pageOverlay, false);
-  placePageTile(pageOverlay);
+}
+// A dialog, a popover or a full-screen player shown after the tile lies above it. When the tile's
+// player is in it, the tile goes back on top; otherwise the player is covered as well, and the tile
+// is withdrawn until a later repaint finds it free.
+function uncoverTile(tile) {
+  const { surface, layer } = tile;
+  const { left, top, width, height } = tile.box.getBoundingClientRect();
+  const hit = () => elementAt(left + width / 2, top + height / 2);
+  const reached = node => !node || node === surface.host;
+  const node = hit();
+  if (surface.shown && reached(node)) return;
+  if (reached(node) || closestRendered(node, TOP_LAYER) === layer) {
+    showOnTop(surface);
+    if (reached(hit())) return;
+  }
+  tile.covered = true;
+  placeTile(tile, null);
+}
+
+// What the page and the players change in size moves what lies below them, without a scroll.
+const sizeChanges = typeof ResizeObserver === "function" ? new ResizeObserver(() => { try { moveTiles(); } catch (_) {} }) : null;
+const sizedNodes = new WeakSet();
+function followSize(node) {
+  if (!sizeChanges || !node || sizedNodes.has(node)) return;
+  sizedNodes.add(node);
+  sizeChanges.observe(node);
 }
 
 let overlayFailures = 0;
@@ -858,43 +1092,55 @@ function updateOverlays() {
     if (++overlayFailures === 1) { try { showPageStatus(t("pageUiUpdateFailed"), true); } catch (_) {} }
   }
 }
+// Decides from the last scan which players have a tile, then where each one is drawn.
 function paintOverlays() {
   if (!document.createElement) return;
-  if (!overlayEnabled || !usageModes || (!usageModes.video && !usageModes.audio)) {
-    for (const button of overlays.values()) hideTile(button, true);
-    if (pageOverlay) hideTile(pageOverlay, true);
-    return;
+  const on = overlayEnabled && !!usageModes && (usageModes.video || usageModes.audio) && !pageHidden();
+  const offered = new Set(on ? scanned.media.filter((node, index) => offersMedia(node, scanned.players[index])) : []);
+  for (const [node, tile] of overlays) {
+    if (offered.has(node)) continue;
+    placeTile(tile, null);
+    tile.box.remove();
+    overlays.delete(node);
   }
-  const media = [...queryMediaRoots("video, audio")].filter(node=>node.tagName==="AUDIO"?usageModes.audio:(usageModes.video||usageModes.audio));
-  const descriptions=players();
-  for (const [node, button] of overlays) if (!media.includes(node)) { hideTile(button, true); button.remove(); overlays.delete(node); }
-  for (const node of media) {
-    const mediaKind=node.tagName==="AUDIO"||!usageModes.video?"audio":"video";
-    let button = overlays.get(node);
-    if (!button) {
-      button = createTile(() => handOver(() => ({channel:"ssdownload-content",event:"download-video",mediaKind:node.tagName==="AUDIO"||!usageModes?.video?"audio":"video",playerId:playerIds.get(node)?.id,documentId,pageUrl:pageUrl(),siteNames:siteNames(),players:players(),sources:collectSources()})), () => hideChoices(node));
-      document.documentElement.appendChild(button); overlays.set(node, button);
+  for (const node of offered) {
+    let tile = overlays.get(node);
+    if (!tile) {
+      tile = createTile(() => handOver(() => ({channel:"ssdownload-content",event:"download-video",mediaKind:node.tagName==="AUDIO"||!usageModes?.video?"audio":"video",playerId:playerIds.get(node)?.id,documentId,pageUrl:pageUrl(),siteNames:siteNames(),players:players(),sources:collectSources()})), () => hideChoices(node));
+      tile.anchor = node;
+      overlays.set(node, tile);
+      followSize(node);
     }
-    labelTile(button, mediaKind==="audio"?t("tileAudio"):t("tileVideo"));
-    button.title=usageModeTitle();
-    const rect = node.getBoundingClientRect();
-    const description=descriptions.find(p=>p.id===playerIds.get(node)?.id);
-    const minimumHeight=mediaKind==="audio"?24:60;
-    // An element with no address of its own, never started, is no source producer: its tile
-    // could only fail, and a document with recognised player markup keeps the page-level tile
-    // for that case instead.
-    const withdrawn = (description && !description.urls.length && !description.active && !description.played) || rect.width < 100 || rect.height < minimumHeight || rect.bottom < 0 || rect.top > innerHeight
-      || rect.right < 0 || rect.left > innerWidth
-      || node.checkVisibility?.()===false || description?.concealed || description?.adSignals.length>=2 || hiddenMedia.has(node) || pageHidden();
-    hideTile(button, withdrawn);
-    if (button.disabled) paintTile(button, "disabled");
-    if (tileDrag?.moved && tileDrag.tile === button) continue;
-    const spot = tileSpot(button, rect);
-    button.style.left = `${Math.max(0, spot.left)}px`;
-    button.style.top = `${Math.max(0, spot.top)}px`;
+    labelTile(tile, node.tagName === "AUDIO" || audioOnlyMode() ? t("tileAudio") : t("tileVideo"));
   }
-  updatePageOverlay(descriptions);
-  if (tileMenu) placeTileMenu();
+  if (on && offersPage()) {
+    // The document's own name travels with the gesture: the page candidate is named from
+    // this report, so a message without it would leave the candidate to the tab name.
+    pageOverlay ||= createTile(() => handOver(() => ({channel:"ssdownload-content",event:"download-page",mediaKind:"video",documentId,pageUrl:pageUrl(),pageTitle:pageTitle(),siteNames:siteNames(),players:players(),sources:collectSources(),playerSignals:collectPlayerSignals()})), () => hideChoices(null));
+    pageOverlay.anchor = largestContainer();
+    pageFrames = queryMediaRoots(EMBED_FRAME_SELECTOR);
+    labelTile(pageOverlay, t("tilePage"));
+  } else if (pageOverlay) {
+    placeTile(pageOverlay, null);
+    pageOverlay.box.remove();
+    pageOverlay = null;
+  }
+  clips = new WeakMap();
+  const tiles = drawnTiles();
+  for (const tile of tiles) {
+    hostTile(tile);
+    tile.covered = false;
+  }
+  for (const [parent, surface] of surfaces) {
+    if (tiles.some(tile => tile.surface === surface)) continue;
+    surface.host.remove();
+    surfaces.delete(parent);
+  }
+  if (!tiles.length) return;
+  followSize(document.documentElement);
+  followSize(document.body);
+  moveTiles();
+  for (const tile of tiles) if (!tile.box.hidden && tileDrag?.tile !== tile) uncoverTile(tile);
 }
 
 function absoluteUrl(value) {
@@ -904,6 +1150,28 @@ function absoluteUrl(value) {
     const parsed = new URL(value, document.baseURI);
     return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.href : "";
   } catch (_) { return ""; }
+}
+
+// The http, https and ftp links of this document and its open shadow roots, each address once and
+// without its fragment, with the text the page gives it. Links to a place on this page and
+// addresses the desktop refuses (too long, or http with a user name) are left out.
+function pageLinks(limit) {
+  refreshMediaRoots();
+  const links = new Map(), own = location.href.split("#", 1)[0];
+  for (const link of queryMediaRoots("a[href], area[href]")) {
+    let url;
+    try { url = new URL(link.getAttribute("href"), link.baseURI); } catch (_) { continue; }
+    if (!["http:", "https:", "ftp:"].includes(url.protocol)) continue;
+    url.hash = "";
+    if (url.href === own || url.href.length > 16384 || (url.protocol !== "ftp:" && (url.username || url.password))) continue;
+    if (!links.has(url.href) && links.size === limit) return { links: [...links.values()], truncated: true };
+    const label = [link.textContent, link.getAttribute("aria-label"), link.getAttribute("title"), link.getAttribute("alt"), link.querySelector("img[alt]")?.getAttribute("alt")]
+      .map(text => String(text || "").replace(/\s+/g, " ").trim()).find(Boolean) || "";
+    const known = links.get(url.href);
+    if (!known) links.set(url.href, { url: url.href, label: label.slice(0, 200) });
+    else if (!known.label) known.label = label.slice(0, 200);
+  }
+  return { links: [...links.values()], truncated: false };
 }
 
 function collectSources() {
@@ -944,27 +1212,41 @@ function collectSources() {
 }
 
 function report(event) {
-  try {
-    refreshMediaRoots();
-    const sources = collectSources();
-    const currentPlayers = players();
-    const playerSignals = collectPlayerSignals();
-    const signature = JSON.stringify([sources, currentPlayers, location.href, playerSignals]);
-    if (event === "scan" && signature === lastScan) return;
-    lastScan = signature;
-    if (!observeLimitSent && currentPlayers.length && currentPlayers.every(player => player.visible === false && !player.active && !player.played)) {
-      observeLimitSent = true;
-      sendLogEvent("ext.observe.limit", { level: "warn", outcome: "failed", code: "SSD-EXT-010",
-        host: pageHost(), detail: observeLimitFacts(currentPlayers) });
-    }
-    const result = sendToExtension({
-      channel: "ssdownload-content",
-      event,
-      sources, players:currentPlayers, documentId, pageUrl:pageUrl(), pageTitle:pageTitle(), siteNames:siteNames(), playerSignals
-    });
-    if (result && typeof result.catch === "function") result.catch(() => {});
-  } catch (_) {}
+  if (retired) return;
+  try { reportDocument(event); } catch (_) {}
+  // The layout moves players without changing them, so the tiles are placed after every scan.
   updateOverlays();
+}
+function reportDocument(event) {
+  followDocument();
+  refreshMediaRoots();
+  const sources = collectSources();
+  const media = queryMediaRoots("video, audio"), containers = queryMediaRoots(PLAYER_CONTAINER_SELECTOR);
+  const currentPlayers = players(media);
+  const playerSignals = collectPlayerSignals(containers);
+  scanned = { media, players: currentPlayers, signals: playerSignals, containers };
+  const signature = JSON.stringify([sources, currentPlayers, location.href, playerSignals]);
+  if (event === "scan" && signature === lastScan) return;
+  lastScan = signature;
+  if (!observeLimitSent && currentPlayers.length && currentPlayers.every(player => player.visible === false && !player.active && !player.played)) {
+    observeLimitSent = true;
+    sendLogEvent("ext.observe.limit", { level: "warn", outcome: "failed", code: "SSD-EXT-010", detail: observeLimitFacts(currentPlayers) });
+  }
+  const result = sendToExtension({
+    channel: "ssdownload-content",
+    event,
+    sources, players:currentPlayers, documentId, pageUrl:pageUrl(), pageTitle:pageTitle(), siteNames:siteNames(), playerSignals
+  });
+  if (result && typeof result.catch === "function") result.catch(() => {});
+}
+
+// An unchanged document reports nothing by itself, so it reports once more when the worker may
+// hold no record of it: its record made room for others, or it was not the tab's document meanwhile.
+function reportAgain() {
+  if (!detectionOn) return;
+  if (observationCapabilities) sendToExtension({channel:"ssdownload-content",event:"observation-capabilities",documentId,pageUrl:pageUrl(),capabilities:observationCapabilities})?.catch(()=>{});
+  lastScan = "";
+  report("scan");
 }
 
 function scheduleScan() {
@@ -972,19 +1254,27 @@ function scheduleScan() {
   scanTimer = setTimeout(() => { if (detectionOn) report("scan"); }, 350);
 }
 
-document.addEventListener("play", () => report("play"), true);
-document.addEventListener("loadstart", scheduleScan, true);
-document.addEventListener("loadedmetadata", scheduleScan, true);
-document.addEventListener("encrypted", () => report("drm"), true);
+listen(document, "play", () => report("play"));
+listen(document, "loadstart", scheduleScan);
+listen(document, "loadedmetadata", scheduleScan);
+listen(document, "encrypted", () => report("drm"));
+// A page the browser rendered ahead reported from a tab that did not show it yet.
+listen(document, "prerenderingchange", reportAgain);
+// A full-screen player takes its tile along.
+listen(document, "fullscreenchange", updateOverlays);
 
-new MutationObserver((mutations) => {
+const pageChanges = new MutationObserver((mutations) => {
+  followDocument();
   if (mutations.some((mutation) => (mutation.type === "childList" && [...mutation.addedNodes, ...mutation.removedNodes].some(node => node.nodeType === 1 && (node.matches("video,audio,source,track,a[download],link[rel]") || node.querySelector("video,audio,source,track,a[download],link[rel]")))) || mutation.type === "attributes")) scheduleScan();
-}).observe(document.documentElement || document, {
+});
+// `open` is a dialog's: one that opens or closes covers players or shows them.
+pageChanges.observe(document, {
   childList: true,
   subtree: true,
   attributes: true,
-  attributeFilter: ["src", "href", "download"]
+  attributeFilter: ["src", "href", "download", "open"]
 });
+pageObservers.push(pageChanges);
 
 try {
   const observer = new PerformanceObserver((list) => {
@@ -998,6 +1288,7 @@ try {
     if (sources.length) sendToExtension({ channel: "ssdownload-content", event: "resource", sources })?.catch(() => {});
   });
   observer.observe({ type: "resource", buffered: true });
+  pageObservers.push(observer);
 } catch (_) {}
 
 extensionApi.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -1009,24 +1300,11 @@ extensionApi.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if(sendResponse) sendResponse(html?{html}:{});
     return;
   }
-  // The desktop rejected this document as a whole page (a feed, a search page, an
-  // empty playlist). Stop offering the in-page button here so the same address is
-  // not retried by every click; a navigation resets this because the script runs
-  // per document.
-  if(message && message.channel==="ssdownload-background" && message.command==="no-single-media") {
-    overlayEnabled=false;
-    closeTileMenu();
-    for (const button of overlays.values()) button.remove();
-    overlays.clear();
-    // The document-level tile is the same offer for the rejected page address.
-    if (pageOverlay) hideTile(pageOverlay, true);
-    observerControl();
+  if(message && message.channel==="ssdownload-background" && message.command==="page-links") {
+    if(sendResponse) sendResponse(pageLinks(message.limit));
+    return;
   }
-  if(message && message.channel==="ssdownload-background" && message.command==="observation-capabilities-refresh") {
-    // The worker lost the frame record that held them; the page world announces its
-    // capabilities once per document, so this re-send is the only recovery path.
-    if (observationCapabilities) sendToExtension({channel:"ssdownload-content",event:"observation-capabilities",documentId,pageUrl:pageUrl(),capabilities:observationCapabilities})?.catch(()=>{});
-  }
+  if(message && message.channel==="ssdownload-background" && message.command==="report") reportAgain();
   if(message && message.channel==="ssdownload-background" && message.command==="status") {
     showPageStatus(message.message, message.error===true);
   }
@@ -1034,33 +1312,34 @@ extensionApi.runtime.onMessage.addListener((message, sender, sendResponse) => {
     usageModes=message.status==="ready"&&message.usageModes?{video:message.usageModes.video===true,file:message.usageModes.file===true,audio:message.usageModes.audio===true}:null;
     siteEntries=message.status==="ready"&&message.siteEntries===true;
     usageModeError=String(message.error||"").slice(0,240);
-    // A restarted worker broadcasts a fresh token; re-delivering it here keeps the
-    // legitimate enable/disable flow working across worker sessions.
-    applyObserverToken(message.observerToken);
-    observerControl();
+    applySite(message);
     updateOverlays();
   }
 });
+function applySite(message) {
+  if (typeof message?.tabHost === "string" && message.tabHost) siteHost = message.tabHost;
+  hiddenInPrivate = message?.hiddenInPrivate === true;
+  applySwitches();
+}
 async function refreshUsageModes() {
   try {
     const result=await sendToExtension({channel:"ssdownload-content",event:"usage-modes"});
     usageModes=result?.status==="ready"&&result.usageModes?{video:result.usageModes.video===true,file:result.usageModes.file===true,audio:result.usageModes.audio===true}:null;
     siteEntries=result?.status==="ready"&&result.siteEntries===true;
     usageModeError=String(result?.error||"").slice(0,240);
-    applyObserverToken(result?.observerToken);
-    observerControl();
-  } catch(error) { usageModes=null;siteEntries=false;usageModeError=String(error?.message||error).slice(0,240); }
+    applySite(result);
+  } catch(error) { usageModes=null;siteEntries=false;usageModeError=String(error?.message||error).slice(0,240);applySite(null); }
   updateOverlays();
 }
 
-sendLogEvent("ext.content.session", { level: "info", outcome: "ok", host: pageHost() });
+// Firefox runs this script again in the open pages after an update; the tiles of the earlier run answer nothing.
+for (const node of document.querySelectorAll("[data-ssdownload-tile], [data-ssdownload-status]")) node.remove();
 report("scan");
 refreshUsageModes();
 if (extensionApi.storage?.local) {
   // A site the user hid in the popup keeps discovery but shows no overlay button.
-  const siteHidden=hosts=>Array.isArray(hosts)&&hosts.includes(location.hostname);
-  let hostHidden=false;
-  Promise.resolve(extensionApi.storage.local.get({detectionEnabled:true,hiddenHosts:[],tilePlacement:null,[SSDownloadI18n.STORAGE_KEY]:null})).then(saved=>{SSDownloadI18n.setLanguage(saved[SSDownloadI18n.STORAGE_KEY]);tilePlacement=validPlacement(saved.tilePlacement);detectionOn=saved.detectionEnabled!==false;hostHidden=siteHidden(saved.hiddenHosts);overlayEnabled=detectionOn&&!hostHidden;if(overlayEnabled){lastScan="";report("scan");}observerControl();updateOverlays();}).catch(()=>{});
+  const storedHosts=hosts=>Array.isArray(hosts)?hosts:[];
+  Promise.resolve(extensionApi.storage.local.get({detectionEnabled:true,hiddenHosts:[],tilePlacement:null,[SSDownloadI18n.STORAGE_KEY]:null})).then(saved=>{SSDownloadI18n.setLanguage(saved[SSDownloadI18n.STORAGE_KEY]);tilePlacement=validPlacement(saved.tilePlacement);detectionOn=saved.detectionEnabled!==false;hiddenHosts=storedHosts(saved.hiddenHosts);applySwitches();if(detectionOn){lastScan="";report("scan");}observerControl();updateOverlays();}).catch(()=>{});
   extensionApi.storage.onChanged?.addListener((changes,area)=>{
     if(area!=="local") return;
     // The desktop's language, stored by the worker: tiles are repainted in it at once.
@@ -1068,26 +1347,24 @@ if (extensionApi.storage?.local) {
     if(changes.tilePlacement) { tilePlacement=validPlacement(changes.tilePlacement.newValue); updateOverlays(); }
     if(!changes.detectionEnabled && !changes.hiddenHosts) return;
     if(changes.detectionEnabled) detectionOn=changes.detectionEnabled.newValue!==false;
-    if(changes.hiddenHosts) hostHidden=siteHidden(changes.hiddenHosts.newValue);
-    overlayEnabled=detectionOn&&!hostHidden;
+    if(changes.hiddenHosts) hiddenHosts=storedHosts(changes.hiddenHosts.newValue);
+    applySwitches();
     // Switching discovery back on must bring the page's sources back: the worker has
     // cleared its discoveries, and a paused player would otherwise never be reported
     // again until the page changed. The captured context rule (only observed request
     // context travels) is unchanged.
-    if(overlayEnabled) { lastScan=""; report("scan"); }
+    if(detectionOn) { lastScan=""; report("scan"); }
     observerControl();
     updateOverlays();
   });
 }
 if (typeof window !== "undefined") {
-  window.addEventListener("message",event=>{
-    if(event.source!==window || !event.data || !overlayEnabled) return;
+  listen(window,"message",event=>{
+    if(event.source!==window || !event.data || !observing()) return;
     if(event.data.channel==="ssdownload-observer-ready") {
       observerControl();
       const capabilities=event.data.capabilities;
       if(capabilities && typeof capabilities==="object") {
-        // Kept so the background can ask for them again when an eviction removed
-        // the frame record that held them: the page world sends these once.
         observationCapabilities=capabilities;
         sendToExtension({channel:"ssdownload-content",event:"observation-capabilities",documentId,pageUrl:pageUrl(),capabilities})?.catch(()=>{});
       }
@@ -1096,7 +1373,7 @@ if (typeof window !== "undefined") {
     const data=event.data;
     if(data.channel==="ssdownload-observed-subtitle") {
       if(typeof data.url!=="string" || data.url.length>16384 || !/^https?:/.test(data.url)) return;
-      observeSubtitle(data.url);
+      observeSubtitle(data.url).catch(() => {});
       return;
     }
     if(data.channel!=="ssdownload-observed-manifest" || typeof data.url!=="string" || data.url.length>16384 || !/^https?:/.test(data.url)) return;
@@ -1112,16 +1389,18 @@ if (typeof window !== "undefined") {
       manifest:{url:data.url,kind,relations,children},sources:[{url:data.url,contentType:kind==="dash"?"application/dash+xml":"application/vnd.apple.mpegurl",pageUrl:pageUrl()}]})?.catch(()=>{});
   });
   observerControl();
-  // Scroll fires for every scroller in the page, many times per frame: one repaint per frame.
-  let overlayFrame = 0;
-  const repaintOnce = () => { overlayFrame = 0; updateOverlays(); };
-  const scheduleOverlayUpdate = () => {
-    if (overlayFrame) return;
-    overlayFrame = typeof requestAnimationFrame === "function" ? requestAnimationFrame(repaintOnce) : setTimeout(repaintOnce, 16);
+  // A page restored from the back/forward cache goes on where it stopped; the worker forgot it on the way.
+  listen(window, "pageshow", event => { if (event.persisted) reportAgain(); });
+  // Scroll fires for every scroller in the page, many times per frame: the tiles move once per frame.
+  let moveFrame = 0;
+  const moveOnce = () => { moveFrame = 0; try { moveTiles(); } catch (_) {} };
+  const scheduleMove = () => {
+    if (moveFrame) return;
+    moveFrame = typeof requestAnimationFrame === "function" ? requestAnimationFrame(moveOnce) : setTimeout(moveOnce, 16);
   };
-  window.addEventListener("scroll", scheduleOverlayUpdate, true);
-  window.addEventListener("resize", updateOverlays);
-  window.addEventListener("popstate", scheduleScan);
+  listen(window, "scroll", scheduleMove);
+  listen(window, "resize", scheduleMove);
+  listen(window, "popstate", scheduleScan);
   // Covers history.pushState and MSE source changes without patching page APIs.
-  setInterval(() => { if (detectionOn) report("scan"); }, 1500);
+  scanInterval = setInterval(() => { if (extensionGone()) retire(); else if (detectionOn) report("scan"); }, 1500);
 }

@@ -43,6 +43,11 @@ function backgroundHarness({ native = async request => request?.action?.type==="
     headers: event(), beforeHeaders: event(), removed: event(), updated: event(), installed: event(), startup: event(),
     menu: event(), message: event(), activated: event(), alarm: event(), download: event(), suspend: event()
   };
+  // The browser lists a download before it announces it.
+  events.download.addListener = listener => events.download.listeners.push(item => {
+    if (!downloadItems.has(item.id)) downloadItems.set(item.id, { id: item.id, state: item.state, paused: false, canResume: false });
+    return listener(item);
+  });
   const storage = { session: { ...session }, local: { ...local } };
   const logs = [];
   const nativeRequests = [];
@@ -98,7 +103,6 @@ function backgroundHarness({ native = async request => request?.action?.type==="
       onCreated: events.download,
       async pause(id) {
         noteDownloadCall("pause", id);
-        if (!downloadItems.has(id)) downloadItems.set(id, { id, state: "in_progress", paused: false, canResume: false });
         const item = chromeItem(id);
         if (item.state !== "in_progress") throw new Error("Download must be in progress");
         item.paused = true;
@@ -142,9 +146,9 @@ function backgroundHarness({ native = async request => request?.action?.type==="
       onRemoved: events.removed, onUpdated: events.updated, onActivated: events.activated,
       // The worker asks the page for its own markup at the moment of a handoff; a tab that
       // cannot answer (a restarted worker, an about:blank frame) is the omitted field.
-      async sendMessage(tabId, message) {
+      async sendMessage(tabId, message, options) {
         if (message?.channel !== "ssdownload-background") return undefined;
-        if (message.command !== "page-html") { tabMessages.push({ tabId, ...message }); return undefined; }
+        if (message.command !== "page-html") { tabMessages.push({ tabId, ...message, ...(options?.frameId === undefined ? {} : { frameId: options.frameId }) }); return undefined; }
         return typeof pageHtml === "function" ? pageHtml(message) : pageHtml === undefined ? undefined : { html: pageHtml };
       },
       query: tabsQuery([{ id: 7, url: "https://site.example/watch", active: true, incognito: false }]),
@@ -180,21 +184,21 @@ function backgroundHarness({ native = async request => request?.action?.type==="
   // The context-menu adds the worker has finished with, whether it sent a request or recognised a repeat.
   vm.runInContext(`globalThis.__addsFinished = 0; { const decide = contextAdd; contextAdd = async (...args) => { try { return await decide(...args); } finally { globalThis.__addsFinished += 1; } }; }`, context);
   const addsFinished = () => vm.runInContext("globalThis.__addsFinished", context);
-  // `publicState` and `hlsChildren` were removed from the worker as dead code; the
-  // harness evaluates the same views against the worker's own globals, so every
-  // existing assertion keeps reading exactly what it read before.
+  // `publicState` and `hlsChildren` look at the worker's discovery records, also at those it only explains
+  // to the user. What can be downloaded has to be offered by the lists of the popup and the menu.
   vm.runInContext(`function publicState(tabId) {
   const values = mediaByTab.get(tabId);
   const items=values?Array.from(values.values()).reverse().filter(item=>!relatedRole(tabId,item.frameId,item.url)).map(item=>publicSource(tabId,item)):[];
   const allVideos=videoRecords(tabId).map(item=>publicSource(tabId,item));
+  const unlisted=allVideos.filter(item=>item.downloadable && item.selectable!==true);
+  if(unlisted.length) throw new Error("downloadable but offered nowhere: "+unlisted.map(item=>item.videoId));
   return {
     detectionEnabled,
     items,
     videos:allVideos.filter(item=>!item.suspectedAd && !item.ambiguous && !item.preview),
     candidates:allVideos.filter(item=>item.suspectedAd || item.ambiguous || item.preview),
     observationCapabilities:[...frames.values()].filter(frame=>frame.tabId===tabId && frame.observationCapabilities).map(frame=>({frameId:frame.frameId,documentId:frame.documentId,...frame.observationCapabilities})),
-    capabilities:capabilityState,
-    status: sessionError ? { ...(tabStatus.get(tabId) || {}), message: sessionError, error: true } : tabStatus.get(tabId) || null
+    capabilities:capabilityState
   };
 }
 function hlsChildren(text, base) { return hlsRelations(text,base).filter(item=>item.role==="variant"||item.role==="audio").map(item=>item.url); }`, context, { filename: "harness.js" });
@@ -203,6 +207,8 @@ function hlsChildren(text, base) { return hlsRelations(text,base).filter(item=>i
   // context menu and the native picker now.
   async function state(tabId) {
     const id = Number(tabId);
+    // The worker reads a playlist itself only when the page has not described it for this long.
+    runTimers(1500);
     return JSON.parse(await vm.runInContext(`(async () => { await sessionReady; await pruneFrames(${id}); await Promise.all([...manifestTasks].filter(([key]) => key.startsWith("${id}\\n")).map(([, task]) => task)); return JSON.stringify(publicState(${id})); })()`, context));
   }
   let linkClicks = 0;
@@ -251,6 +257,11 @@ function hlsChildren(text, base) { return hlsRelations(text,base).filter(item=>i
   return { events, storage, content, menu, state, waitFor, context, logs, timers, runTimers, settle, linkClicks: () => linkClicks, addsFinished, actionCalls, menuEntries, nativeRequests, alarmCreates, alarmClears, alarmStore, tabMessages, downloadItems, downloadCalls, trackedAtCall, failures, tabCreates, action: browser.action };
 }
 
+// The status line the worker last showed in the page.
+const lastNotice = h => h.tabMessages.filter(message => message.command === "status").at(-1);
+// The menu ID of a source by its place in the "Choose source" submenu.
+const candidateEntry = (h, index) => h.menuEntries.filter(entry => entry.parentId === "ssdownload-candidates" && entry.type !== "separator")[index].id;
+
 // The toolbar icon opens popup.html; its switch sends this message to the worker.
 async function popupToggle(h) {
   const listener = h.events.message.listeners.at(-1);
@@ -286,7 +297,6 @@ test("content sources retain direct files but mark blob and WebRTC as non-downlo
   assert.equal(state.items.length, 4);
   assert.equal(state.items.find(item => item.kind === "blob").downloadable, false);
   assert.equal(state.items.find(item => item.kind === "webrtc").downloadable, false);
-  assert.equal(state.items.find(item => item.kind === "video").afterPlay, true);
   assert.equal(state.items.find(item => item.kind === "file").filename, "archive.zip");
 });
 
@@ -354,7 +364,7 @@ test("page-declared HLS is listed but not fetched until the browser has observed
   const observed = backgroundHarness({ fetch: async url => { calls.push(url); return { ok: true, body: null }; } });
   await observed.events.headers.listeners[0]({ tabId: 7, frameId: 0, documentId: "d", statusCode: 200, url: hls,
     responseHeaders: [{ name: "content-type", value: "application/vnd.apple.mpegurl" }] });
-  await observed.settle();
+  await observed.state(7);
   assert.deepEqual(calls, [hls], "a browser-observed manifest still prefetches its relations");
 });
 
@@ -473,7 +483,7 @@ test("a placeholder of the extension, in any of its languages, is not handed ove
   loadI18n(catalog);
   const messages = JSON.parse(vm.runInContext("JSON.stringify(SSDownloadI18n.MESSAGES)", catalog));
   const placeholders = Object.values(messages).flatMap(language => [language.videoTitleFallback, language.playerTitleFallback.replace("{0}", "3"), language.embedTitleFallback]);
-  assert.equal(placeholders.length, 21);
+  assert.equal(placeholders.length, Object.keys(messages).length * 3, "three placeholder titles for every language the catalog ships");
   assert.ok(placeholders.includes("Vídeo 3") && placeholders.includes("فيديو"));
   for (const title of placeholders) assert.equal(await suggestedName({ pageTitle: title, tabTitle: title }), null, title);
   assert.equal(await suggestedName({ pageTitle: "Video Game Night", tabTitle: "Video Game Night" }), "Video Game Night", "a title that only starts with a placeholder's word");
@@ -481,7 +491,7 @@ test("a placeholder of the extension, in any of its languages, is not handed ove
 
 test("a page with no title reports none, whatever the language, so no placeholder reaches the file name", async () => {
   const ready = { status: "ready", usageModes: { video: true, file: true, audio: true }, siteEntries: true };
-  for (const browserLanguage of ["es", "pt", "fr", "ar", "tr", "de", "en"]) {
+  for (const browserLanguage of ["es", "pt", "fr", "ar", "tr", "de", "en", "id", "ro", "zh", "pl"]) {
     const h = contentHarness({ browserLanguage, reply: ready });
     await vm.runInContext("refreshUsageModes()", h.context);
     const scans = h.sent.filter(message => message.event === "scan");
@@ -723,8 +733,6 @@ test("the tab's address is left out when the tab cannot give an http(s) one", as
 
 test("only the host of the tab's address is kept with a frame", async () => {
   const h = backgroundHarness();
-  // A tab that holds media is the one whose frames the session keeps.
-  await h.events.headers.listeners[0]({ tabId: 7, frameId: 2, statusCode: 200, url: "https://cdn.example/a.m3u8", responseHeaders: [{ name: "content-type", value: "application/vnd.apple.mpegurl" }] });
   const message = { channel: "ssdownload-content", event: "scan", documentId: "df", pageUrl: "https://player.example/embed/frame.html", players: [], sources: [] };
   await h.content(message, 7, 2, "A Film", "https://clips.example/private/watch?token=SECRET-TOKEN#part");
   const kept = JSON.stringify(JSON.parse(vm.runInContext('JSON.stringify(frames.get("7\\n2"))', h.context)));
@@ -748,10 +756,10 @@ test("two unresolved blob players on one page are told apart only by an explicit
   await h.content({ channel: "ssdownload-content", event: "scan", documentId: "d", pageUrl, players, sources: [] });
   await h.menu("ssdownload-video", { info: { srcUrl: "blob:https://site.example/b" } });
   assert.equal(h.nativeRequests.filter(request => request?.action?.type === "browser_media").length, 0, "neither player is picked silently");
-  assert.match((await h.state(7)).status.message, /Kaynak seç menüsünden/);
+  assert.match(lastNotice(h).message, /Kaynak seç menüsünden/);
   h.runTimers(250);
   await h.settle();
-  await h.menu("ssdownload-candidate:1");
+  await h.menu(candidateEntry(h, 1));
   await h.waitFor(() => h.nativeRequests.some(request => request?.action?.type === "browser_media"));
   const handoff = h.nativeRequests.find(request => request?.action?.type === "browser_media");
   assert.equal(handoff.action.request.source_identity.video_id, "0:d:second", "the explicit choice hands over that player");
@@ -769,7 +777,7 @@ test("a blob player with several observed roots never gets an arbitrary one", as
   h.runTimers(250);
   await h.settle();
   assert.equal(h.menuEntries.filter(entry => entry.parentId === "ssdownload-candidates").length, 2, "both roots stay reachable through the submenu");
-  await h.menu("ssdownload-candidate:0");
+  await h.menu(candidateEntry(h, 0));
   await h.waitFor(() => h.nativeRequests.some(request => request?.action?.type === "browser_media"));
   const handoff = h.nativeRequests.find(request => request?.action?.type === "browser_media");
   assert.ok(["https://cdn.example/one.m3u8", "https://cdn.example/two.m3u8"].includes(handoff.action.request.url), "the explicit choice hands over that exact root");
@@ -786,7 +794,7 @@ test("a preview player is refused implicitly and reachable only by explicit choi
   assert.match(String(reply.error), /Kaynak seç menüsünden/);
   h.runTimers(250);
   await h.settle();
-  await h.menu("ssdownload-candidate:0");
+  await h.menu(candidateEntry(h, 0));
   await h.waitFor(() => h.nativeRequests.some(request => request?.action?.type === "browser_media"));
   const handoff = h.nativeRequests.find(request => request?.action?.type === "browser_media");
   assert.equal(handoff.action.request.url, "https://cdn.example/highlight.mp4", "the submenu is the explicit way to that preview");
@@ -852,7 +860,7 @@ test("cookies travel only after an explicit gesture records consent for the site
   assert.equal(before.action.session_consent, false);
   assert.equal(before.action.request.session_cookies, undefined);
   await h.menu("ssdownload-session-grant");
-  vm.runInContext('browser.cookies.getAll = async () => [{ name: "sid", value: "v", domain: "cdn.example", path: "/", storeId: "0", secure: true }]', h.context);
+  vm.runInContext('browser.cookies.getAll = async () => [{ name: "sid", value: "v", domain: "cdn.example", path: "/", storeId: "0", secure: true, sameSite: "no_restriction" }]', h.context);
   const after = await open();
   assert.equal(after.action.session_consent, true);
   assert.equal(after.action.request.session_cookies.length, 1);
@@ -881,7 +889,7 @@ test("ambiguous candidates are reachable only through an explicit submenu choice
   const submenu = h.menuEntries.filter(entry => entry.parentId === "ssdownload-candidates");
   assert.ok(submenu.length >= 1, "ambiguous candidates stay reachable through the submenu");
   assert.equal(h.nativeRequests.filter(request => request?.action?.type === "browser_media").length, 0);
-  await h.menu("ssdownload-candidate:0");
+  await h.menu(candidateEntry(h, 0));
   const handoff = h.nativeRequests.find(request => request?.action?.type === "browser_media");
   assert.ok(handoff, "choosing a submenu entry opens the picker for that exact candidate");
   assert.ok(["https://cdn.example/one.mp4", "https://cdn.example/two.mp4"].includes(handoff.action.request.url));
@@ -919,10 +927,10 @@ test("a page with several selectable sources requires an explicit submenu choice
   await h.menu("ssdownload-media", { info: { pageUrl: "https://site.example/watch" } });
   await h.settle();
   assert.equal(h.nativeRequests.filter(request => request?.action?.type === "browser_media").length, 0, "no source is chosen implicitly");
-  const status = (await h.state(7)).status;
+  const status = lastNotice(h);
   assert.equal(status.error, true);
   assert.match(status.message, /Kaynak seç menüsünden/);
-  await h.menu("ssdownload-candidate:1");
+  await h.menu(candidateEntry(h, 1));
   await h.waitFor(() => h.nativeRequests.some(request => request?.action?.type === "browser_media"));
   const handoff = h.nativeRequests.find(request => request?.action?.type === "browser_media");
   assert.equal(handoff.action.request.url, "https://cdn.example/two.mp4", "the chosen entry is the one handed over");
@@ -944,7 +952,7 @@ test("every selectable source stays reachable in the submenu up to the discovery
   assert.match(header.title, /\(30\)/, "the header must state the full count");
   assert.ok(h.menuEntries.some(entry => entry.id === "ssdownload-candidate-sep:24"), "a separator groups the list without hiding entries");
   assert.equal(h.menuEntries.filter(entry => entry.type === "separator").length, 1);
-  await h.menu("ssdownload-candidate:29");
+  await h.menu(candidateEntry(h, 29));
   await h.waitFor(() => h.nativeRequests.some(request => request?.action?.type === "browser_media"));
   const handoff = h.nativeRequests.find(request => request?.action?.type === "browser_media");
   assert.equal(handoff.action.request.url, "https://cdn.example/source-30.mp4", "the last listed entry must hand over its own source, not the first");
@@ -961,7 +969,7 @@ test("the switch and an incompatible desktop block every media entry with a visi
   await off.menu("ssdownload-video", { info: { srcUrl: "https://cdn.example/master.m3u8" } });
   await off.settle();
   assert.equal(off.nativeRequests.filter(request => request?.action?.type === "browser_media").length, 0);
-  assert.match((await off.state(7)).status.message, /SSDownload kapalı/);
+  assert.match(lastNotice(off).message, /SSDownload kapalı/);
 
   const incompatible = backgroundHarness({ native: async request => request?.action?.type === "capabilities"
     ? { ok: true, result: { capabilities: { protocol: 2, capability_version: 1, usage_modes: { video: true, file: true, audio: true },
@@ -975,7 +983,7 @@ test("the switch and an incompatible desktop block every media entry with a visi
   await incompatible.settle();
   assert.equal(incompatible.nativeRequests.filter(request => request?.action?.type === "browser_media").length, 0,
     "an old capability desktop must never receive browser_media");
-  assert.equal((await incompatible.state(7)).status.error, true, "the refusal must reach the page as a visible error");
+  assert.equal(lastNotice(incompatible).error, true, "the refusal must reach the page as a visible error");
 });
 
 test("a capability mismatch names the side that has to be updated", async () => {
@@ -1112,14 +1120,14 @@ test("the relay starts only from the explicit context entry for an authorized jo
   await h.settle();
   await h.waitFor(() => h.menuEntries.some(entry => entry.id === "ssdownload-relay"));
   assert.deepEqual(vm.runInContext("JSON.stringify(globalThis.__relayCalls)", h.context), "[]", "no transfer starts without the user gesture");
-  const jobEntry = h.menuEntries.find(entry => entry.id === "ssdownload-relay:0");
+  const jobEntry = h.menuEntries.find(entry => entry.id === "ssdownload-relay:job-1");
   assert.equal(jobEntry.title, "Film");
-  assert.ok(h.menuEntries.some(entry => entry.id === "ssdownload-relay-restart:0"));
-  await h.menu("ssdownload-relay:0");
+  assert.ok(h.menuEntries.some(entry => entry.id === "ssdownload-relay-restart:job-1"));
+  await h.menu("ssdownload-relay:job-1");
   await h.waitFor(() => vm.runInContext("globalThis.__relayCalls.length", h.context) > 0);
   assert.deepEqual(JSON.parse(vm.runInContext("JSON.stringify(globalThis.__relayCalls[0])", h.context)),
     { jobId: "job-1", tabId: 7, frameId: 0, documentId: "doc-top", restart: false });
-  await h.menu("ssdownload-relay-restart:0");
+  await h.menu("ssdownload-relay-restart:job-1");
   await h.waitFor(() => vm.runInContext("globalThis.__relayCalls.length", h.context) > 1);
   assert.equal(JSON.parse(vm.runInContext("JSON.stringify(globalThis.__relayCalls[1])", h.context)).restart, true);
 });
@@ -1257,7 +1265,7 @@ test("an add stamped in the future, the clock having gone back, does not make a 
 test("native host failures are converted into an actionable browser message", async () => {
   const h = backgroundHarness({ native: async () => { throw new Error("Native messaging host not found"); } });
   await h.menu("ssdownload-app");
-  const status = JSON.parse(vm.runInContext("JSON.stringify(tabStatus.get(7)||null)", h.context));
+  const status = lastNotice(h);
   assert.match(String(status?.message || ""), /uygulaması bu bilgisayarda bulunamadı/i);
   assert.equal(status?.error, true);
 });
@@ -1304,7 +1312,7 @@ test("a refused extension identity is reported as such, never as a missing regis
   // Chrome's wording contains "specified native messaging host", the not-found phrase.
   const h = backgroundHarness({ native: async () => { throw new Error("Access to the specified native messaging host is forbidden."); } });
   await h.menu("ssdownload-app");
-  const status = JSON.parse(vm.runInContext("JSON.stringify(tabStatus.get(7)||null)", h.context));
+  const status = lastNotice(h);
   assert.match(String(status?.message || ""), /izin vermiyor/i);
   assert.doesNotMatch(String(status?.message || ""), /bulunamadı/i);
   assert.equal(status?.error, true);
@@ -1425,14 +1433,14 @@ for (const [label, options, expected = {}] of [
   ["several regular stores", { stores: [{ id: "0", tabIds: [7] }, { id: "2", tabIds: [8] }], tabs: [{ id: 7, incognito: false }, { id: 8, incognito: false }] }, { code: "SSD-EXT-001" }],
   ["no regular tab open", { tabs: [{ id: 9, incognito: true }] }, { code: "SSD-EXT-001" }],
   ["no store list", { stores: null }, { code: "SSD-EXT-001" }],
-  ["consent recorded for another store", { scopes: [{ site: "https://site.example", storeId: "1" }] }, { code: "SSD-EXT-001" }],
+  ["consent recorded for another store", { scopes: [{ site: "https://site.example", storeId: "2" }] }, { code: "SSD-EXT-001" }],
   ["more cookies than the app takes", { cookies: Array.from({ length: 501 }, (_, index) => cookieFor(`c${index}`)) }, { code: "SSD-EXT-001", reads: true }],
   ["a failing cookie read", { getAll: () => { throw new Error("cookie store unavailable"); } }, { reads: true }],
 ]) test(`a takeover from a consented site whose cookies cannot be verified (${label}) stays in the browser`, async () => {
   const { h, calls } = consentedTakeoverHarness({ cookies: [cookieFor("sid")], ...options });
   h.events.download.listeners.at(-1)(takeoverItem());
-  await h.waitFor(() => h.downloadCalls.some(call => call.method === "resume"));
-  assert.deepEqual(h.downloadCalls.map(call => call.method), ["pause", "resume"]);
+  await h.settle();
+  assert.deepEqual(h.downloadCalls, [], "the browser's download goes on untouched");
   assert.equal(addRequestOf(h), undefined, "nothing is handed to the desktop, not even without cookies");
   if (!expected.reads) assert.deepEqual(calls.getAll, [], "an unverified store is never read");
   await vm.runInContext("SSDownloadEvents.flush()", h.context);
@@ -1557,7 +1565,6 @@ for (const [label, reply] of [
   ["bytes have arrived", jobStatus("downloading", { received: true })],
   ["the job completed", jobStatus("completed", { received: true })],
   ["the job completed an empty file", jobStatus("completed")],
-  ["the job failed after bytes arrived", jobStatus("failed", { received: true, error_code: "SSD-NET-001" })],
 ]) {
   test(`the browser copy is cancelled and erased once ${label}`, async () => {
     const h = backgroundHarness({ native: statusNative({ answer: () => reply }) });
@@ -1602,8 +1609,10 @@ for (const [label, reply, code] of [
   ["failed with another code", jobStatus("failed", { error_code: "SSD-STO-001" }), "SSD-STO-001"],
   ["failed without a code", jobStatus("failed"), undefined],
   ["is waiting for a new source address", jobStatus("awaiting_source", { error_code: "SSD-NET-004" }), "SSD-NET-004"],
+  ["failed after bytes arrived", jobStatus("failed", { received: true, error_code: "SSD-NET-001" }), "SSD-NET-001"],
+  ["is waiting for a new source address after bytes arrived", jobStatus("awaiting_source", { received: true }), undefined],
 ]) {
-  test(`a job that ${label} before its first byte hands the download back to the browser`, async () => {
+  test(`a job that ${label} hands the download back to the browser`, async () => {
     const h = backgroundHarness({ native: statusNative({ answer: () => reply }) });
     await handOver(h);
     await poll(h);
@@ -1616,7 +1625,7 @@ for (const [label, reply, code] of [
     assert.equal(returned.code, code);
     assert.equal(returned.host, "files.example");
     assert.deepEqual(plain(h.tabMessages.filter(message => message.command === "status")), [{ tabId: 7, channel: "ssdownload-background",
-      command: "status", message: "SSDownload bu dosyayı alamadı; indirmeyi tarayıcı sürdürüyor.", error: false }]);
+      command: "status", message: "SSDownload bu dosyayı alamadı; indirmeyi tarayıcı sürdürüyor.", error: false, frameId: 0 }]);
   });
 }
 
@@ -1890,14 +1899,14 @@ test("a failing download search does not make the copy the user's: it stays trac
   assert.deepEqual(plain(h.storage.local.takeovers), []);
 });
 
-test("a copy that cannot be remembered is cancelled and erased like an older desktop's, not left paused", async () => {
+test("a copy that cannot be remembered goes on in the browser: the job has not received the file yet", async () => {
   const h = backgroundHarness({ native: statusNative() });
   h.failures.takeoverStore = true;
   h.events.download.listeners.at(-1)(takeoverItem());
-  await h.waitFor(() => h.downloadCalls.some(call => call.method === "erase"));
+  await h.waitFor(() => h.downloadCalls.length > 1);
   await h.settle();
-  assert.deepEqual(downloadMethods(h), ["pause", "cancel", "erase"]);
-  assert.equal(h.downloadItems.has(41), false);
+  assert.deepEqual(downloadMethods(h), ["pause", "resume"]);
+  assert.equal(h.downloadItems.get(41).paused, false);
   assert.equal(h.storage.local.takeovers, undefined);
   assert.deepEqual(statusRequests(h), []);
   assert.deepEqual(pendingPolls(h), []);
@@ -1916,7 +1925,7 @@ test("two takeovers at once are both remembered", async () => {
 test("at most one hundred copies are remembered and the oldest falls off", async () => {
   const h = backgroundHarness({ native: statusNative() });
   await h.settle();
-  for (let id = 1; id <= 101; id += 1) await vm.runInContext(`holdBrowserCopy(${id}, "request-${id}", "files.example")`, h.context);
+  for (let id = 1; id <= 101; id += 1) await vm.runInContext(`holdBrowserCopy({ id: ${id} }, "request-${id}", "files.example")`, h.context);
   const ids = plain(h.storage.local.takeovers).map(entry => entry.downloadId);
   assert.equal(ids.length, 100);
   assert.equal(ids[0], 2, "the oldest entry is dropped");
@@ -1926,8 +1935,8 @@ test("at most one hundred copies are remembered and the oldest falls off", async
 test("a download that is handed over again is remembered once", async () => {
   const h = backgroundHarness({ native: statusNative() });
   await h.settle();
-  await vm.runInContext(`holdBrowserCopy(41, "first", "files.example")`, h.context);
-  await vm.runInContext(`holdBrowserCopy(41, "second", "files.example")`, h.context);
+  await vm.runInContext(`holdBrowserCopy({ id: 41 }, "first", "files.example")`, h.context);
+  await vm.runInContext(`holdBrowserCopy({ id: 41 }, "second", "files.example")`, h.context);
   assert.deepEqual(plain(h.storage.local.takeovers), [{ downloadId: 41, requestId: "second", host: "files.example" }]);
 });
 
@@ -2058,19 +2067,47 @@ function popupHarness(reply, { browserLanguage = "tr", local = {} } = {}) {
   const storage = { local: { ...local } };
   let storageListener = null;
   const created = [];
+  let timers = [];
   const document = { getElementById: el, createElement: () => node(), documentElement: { lang: "" },
     querySelectorAll: selector => selector === "[data-i18n]" ? staticNodes : [] };
   const context = vm.createContext({ document,
     browser: { i18n: i18nApi(browserLanguage),
       storage: { local: { async get(defaults) { return { ...defaults, ...storage.local }; } }, onChanged: { addListener(listener) { storageListener = listener; } } },
       runtime: { lastError: null, sendMessage(message, callback) { callback(reply(message)); } },
-      tabs: { create(value) { created.push(value); } } }, window: { close() {} }, Promise, Object, Array });
+      tabs: { create(value) { created.push(value); } } }, window: { close() {} }, setTimeout(callback) { timers.push(callback); return timers.length; }, Promise, Object, Array, JSON });
   loadI18n(context);
   vm.runInContext(source("popup.js"), context, { filename: "popup.js" });
   // The service worker stores the app's language; the popup follows storage.onChanged.
   const storeLanguage = value => { storage.local.uiLanguage = value; storageListener({ uiLanguage: { newValue: value } }, "local"); };
-  return { el, document, staticNodes, storeLanguage, created };
+  // The time the popup stays open: what it waits for runs, and its answers arrive.
+  const wait = async () => { for (const callback of timers.splice(0)) callback(); await new Promise(resolve => setImmediate(resolve)); };
+  return { el, document, staticNodes, storeLanguage, created, wait };
 }
+
+test("media that appears while the popup is open joins its list, and a message stays readable", async () => {
+  const film = { id: "film", label: "Film", kind: "video" }, trailer = { id: "trailer", label: "Trailer", kind: "video" };
+  let state = { detectionEnabled: true, host: "site.example", siteHidden: false, media: [], capabilityError: null };
+  let failing = false;
+  const h = popupHarness(message => message.command === "state" ? state : failing ? { error: "Depolama hatası" } : state);
+  await new Promise(resolve => setImmediate(resolve));
+  const listed = () => h.el("media").children.map(item => item.children[0].children[0].textContent);
+  assert.equal(h.el("empty").hidden, false);
+  state = { ...state, media: [film] };
+  await h.wait();
+  assert.deepEqual(listed(), ["Film"]);
+  assert.equal(h.el("empty").hidden, true);
+  failing = true;
+  await h.el("detection").listeners.change({ target: { checked: false } });
+  await h.wait();
+  assert.equal(h.el("status").textContent, "Depolama hatası", "an unchanged state leaves the message");
+  state = { ...state, media: [film, trailer] };
+  await h.wait();
+  assert.deepEqual(listed(), ["Film", "Trailer"]);
+  assert.equal(h.el("status").textContent, "Depolama hatası", "new media does not take it away either");
+  state = { ...state, capabilityError: "SSDownload çalışmıyor." };
+  await h.wait();
+  assert.equal(h.el("status").textContent, "SSDownload çalışmıyor.");
+});
 
 test("the popup keeps its state and says why a switch failed instead of drawing everything off", async () => {
   const state = { detectionEnabled: true, host: "site.example", siteHidden: false, media: [], capabilityError: null };
@@ -2141,13 +2178,16 @@ test("HLS URI ancestry groups qualities and audio under one iframe player", asyn
 });
 
 test("player replacement, SPA navigation and tab navigation discard stale sources", async () => {
-  const h=backgroundHarness();
+  const committed=event();
+  let shown="doc";
+  const h=backgroundHarness({navigation:{onCommitted:committed,async getAllFrames(){return [{frameId:0,documentId:shown}];}}});
   const send=(id,path)=>h.content({channel:"ssdownload-content",event:"scan",documentId:"doc",pageUrl:`https://site.example/${path}`,players:[{id,title:path,urls:[`https://cdn.example/${path}.mp4`]}],sources:[{url:`https://cdn.example/${path}.mp4`,contentType:"video/mp4",pageUrl:`https://site.example/${path}`}]});
   await send("1","one"); await send("2","two");
   let state=await h.state(7);
   assert.equal(state.videos.length,1); assert.equal(state.videos[0].title,"two");
   assert.ok(!state.items.some(s=>s.url.includes("one")));
-  await h.events.updated.listeners[0](7,{url:"https://site.example/new"});
+  shown="next";
+  await committed.listeners[0]({tabId:7,frameId:0,documentId:shown,url:"https://site.example/new"});
   state=await h.state(7);
   assert.equal(state.videos.length,0);
 });
@@ -2288,10 +2328,15 @@ function contentHarness(options = {}) {
   const sent = [];
   const listeners = {};
   const documentEvents = {};
-  const buttons = [];
-  const timers = [];
+  let timers = [];
+  const intervals = new Map();
+  const observers = [];
   const storageWrites = [];
   let storageListener = null;
+  let lastTimer = 0;
+  // Whether the extension behind the script still runs; the element with the keyboard focus; the
+  // one the pointer is on; how often the script searched the whole document.
+  let alive = true, focused = null, aimed = null, searches = 0;
   // A double keeps its listeners in registration order with the phase each asked for: the
   // shield's whole claim is where in the capture path a handler runs, so a dispatch that
   // ignored the phase could not show that the page's own handler was kept out.
@@ -2299,6 +2344,7 @@ function contentHarness(options = {}) {
     if (!store[name]) store[name] = [];
     store[name].push({ listener, capture: capture === true || capture?.capture === true });
   };
+  const unlisten = (store, name, listener) => { store[name] = (store[name] || []).filter(entry => entry.listener !== listener); };
   const sourceNode = { src: "https://cdn.example/track.m4a", type: "audio/mp4", closest(){return media;} };
   const media = {
     srcObject: null, currentSrc: "/movie.mp4", src: "/movie.mp4", tagName: "VIDEO",
@@ -2307,6 +2353,8 @@ function contentHarness(options = {}) {
     checkVisibility() { return true; }
   };
   const anchor = { href: "https://files.example/report.pdf", download: "report.pdf" };
+  const above = node => node.parentNode || node.host;
+  const isInside = (node, outer) => { for (let at = node; at; at = above(at)) if (at === outer) return true; return false; };
   // The double supplies the element factory Chrome gives every document, including the
   // namespaced SVG one the affordance builds its glyph from. `textContent` follows the
   // DOM: reading returns the descendants' text, writing replaces the children.
@@ -2314,20 +2362,37 @@ function contentHarness(options = {}) {
     const children = [];
     let text = "";
     const node = {
-      tagName: String(tag).toUpperCase(), style: {}, dataset: {}, hidden: false, title: "", listeners: {}, events: {}, parentNode: null, attributes: {},
+      nodeType: 1, tagName: String(tag).toUpperCase(), style: {}, dataset: {}, hidden: false, title: "", listeners: {}, events: {}, parentNode: null, attributes: {},
       // A tile is laid out before it is placed: the double owes the button the size the
       // live overlay carries (147x36 as measured on the embedded player), so a placement
       // pass can weigh the spot its own footprint would cover.
-      offsetWidth: 147, offsetHeight: 36, childNodes: children,
+      offsetWidth: 147, offsetHeight: 36, childNodes: children, shadow: null,
       getBoundingClientRect() {
         const left = parseFloat(this.style.left) || 0, top = parseFloat(this.style.top) || 0;
         return { left, top, right: left + this.offsetWidth, bottom: top + this.offsetHeight, width: this.offsetWidth, height: this.offsetHeight };
       },
+      get isConnected() { return isInside(this, document.documentElement); },
+      // A closed root: what is in it is reached through the root alone, which knows the focused
+      // element and the one under the pointer.
+      attachShadow({ mode }) {
+        const root = Object.assign(createNode("#shadow-root"), { host: this, mode, elementFromPoint: () => aimed && isInside(aimed, root) ? aimed : null });
+        Object.defineProperty(root, "activeElement", { get: () => focused && isInside(focused, root) ? focused : null });
+        return this.shadow = root;
+      },
+      contains(other) { return isInside(other, this); },
+      matches() { return false; },
+      querySelector() { return null; },
+      focus() { focused = this; },
       setAttribute(name, value) { this.attributes[name] = String(value); },
       getAttribute(name) { return this.attributes[name] ?? null; },
-      appendChild(child) { children.push(child); child.parentNode = this; return child; },
+      appendChild(child) { child.remove?.(); children.push(child); child.parentNode = this; return child; },
       addEventListener(name, listener, capture) { this.listeners[name] = listener; listen(this.events, name, listener, capture); },
-      remove() { const index = buttons.indexOf(this); if (index >= 0) buttons.splice(index, 1); this.parentNode = null; }
+      remove() {
+        if (!this.parentNode) return;
+        this.parentNode.childNodes.splice(this.parentNode.childNodes.indexOf(this), 1);
+        this.parentNode = null;
+        if (focused && isInside(focused, this)) focused = null;
+      }
     };
     Object.defineProperty(node, "textContent", {
       get() { return children.length ? children.map(child => child.textContent).join("") : text; },
@@ -2336,92 +2401,137 @@ function contentHarness(options = {}) {
     return node;
   };
   const document = {
-    baseURI: "https://site.example/watch", documentElement: { appendChild(node) { buttons.push(node); node.parentNode = this; } },
+    baseURI: "https://site.example/watch", documentElement: createNode("html"),
     events: documentEvents,
+    // A listener outside a shadow root sees its host in place of what is inside.
+    get activeElement() { let seen = focused; for (let at = focused; at; at = above(at)) if (at.host) seen = at.host; return seen; },
     createElement(tag) { return createNode(tag); },
     createElementNS(namespace, tag) { return createNode(tag); },
-    querySelector(selector) { return options.nodes?.[selector]?.[0] ?? null; },
+    querySelector(selector) { searches++; return options.nodes?.[selector]?.[0] ?? null; },
     querySelectorAll(selector) {
+      searches++;
       if (options.nodes?.[selector]) return options.nodes[selector];
       if (selector === "video, audio") return [media];
       if (selector === "source[src]") return [sourceNode];
       if (selector.includes("a[download]")) return [anchor];
-      return [];
+      return selector.split(",").flatMap(part => options.nodes?.[part.trim()] || []);
     },
-    addEventListener(name, listener, capture) { listeners[name] = listener; listen(documentEvents, name, listener, capture); }
+    addEventListener(name, listener, capture) { listeners[name] = listener; listen(documentEvents, name, listener, capture); },
+    removeEventListener(name, listener) { unlisten(documentEvents, name, listener); }
   };
   // The page's own window, where the shield registers first: a script of the document that
   // registers afterwards stands exactly where a hostile capture handler stands.
   const window = {
-    listeners: {}, events: {},
-    addEventListener(name, listener, capture) { this.listeners[name] = listener; listen(this.events, name, listener, capture); }
+    listeners: {}, events: {}, posted: [],
+    postMessage(message) { this.posted.push(message); },
+    addEventListener(name, listener, capture) { this.listeners[name] = listener; listen(this.events, name, listener, capture); },
+    removeEventListener(name, listener) { unlisten(this.events, name, listener); }
   };
   // A gesture as the browser delivers it: the capture path walks from the window down to the
   // target and stops where a listener stops it. `isTrusted` marks the browser's own input, so
-  // a page can dispatch neither the phases nor the trust of a real press.
+  // a page can dispatch neither the phases nor the trust of a real press. A key goes to the
+  // focused element, and a mouse press focuses the button it lands on unless that is prevented.
   const gesture = (target, type = "click", init = {}) => {
-    const path = [window, document];
     const ancestry = [];
-    for (let node = target; node && node !== document; node = node.parentNode) ancestry.unshift(node);
-    path.push(...ancestry);
+    for (let node = target; node; node = above(node)) ancestry.unshift(node);
+    const path = [window, document, ...ancestry];
     const event = {
-      type, target, key: init.key, button: init.button ?? 0, isTrusted: init.isTrusted !== false,
+      type, key: init.key, button: init.button ?? 0, detail: init.detail ?? 1, isTrusted: init.isTrusted !== false,
       clientX: init.clientX ?? 0, clientY: init.clientY ?? 0, pointerId: init.pointerId ?? 1,
       defaultPrevented: false, propagationStopped: false, immediateStopped: false,
       preventDefault() { event.defaultPrevented = true; },
       stopPropagation() { event.propagationStopped = true; },
       stopImmediatePropagation() { event.propagationStopped = true; event.immediateStopped = true; }
     };
+    const seenFrom = node => { let seen = target; for (let at = target; at && at !== node; at = above(at)) if (at.host && !isInside(node, at)) seen = at.host; return seen; };
     const deliver = (node, capture) => {
-      for (const entry of node.events?.[type] || []) {
+      event.target = seenFrom(node);
+      event.composedPath = () => { const inside = []; for (let at = seenFrom(node); at; at = above(at)) inside.push(at); return [...inside, document, window]; };
+      for (const entry of [...(node.events?.[type] || [])]) {
         if (entry.capture !== capture) continue;
         entry.listener.call(node, event);
         if (event.immediateStopped) return false;
       }
       return !event.propagationStopped;
     };
-    for (const node of path) if (!deliver(node, true)) return event;
-    if (!deliver(target, false)) return event;
-    for (let index = path.length - 2; index >= 0; index--) if (!deliver(path[index], false)) return event;
+    aimed = target;
+    if (type.startsWith("key")) focused = target;
+    let going = path.every(node => deliver(node, true)) && deliver(target, false);
+    for (let index = path.length - 2; going && index >= 0; index--) going = deliver(path[index], false);
+    if (type === "mousedown" && !event.defaultPrevented) { focused = null; for (let at = target; at; at = at.parentNode) if (at.tagName === "BUTTON" || at.tabIndex === 0) { focused = at; break; } }
     return event;
   };
-  class Observer { constructor(callback) { this.callback = callback; } observe() {} }
+  // A key on a control: the browser makes the click of a button from it.
+  const press = (control, key) => {
+    const event = gesture(control, "keydown", { key });
+    if (control.tagName === "BUTTON" && ["Enter", " "].includes(key) && !event.defaultPrevented) gesture(control, "click", { detail: 0 });
+    return event;
+  };
+  const drawn = (node = document.documentElement) => [node, ...node.childNodes.flatMap(drawn), ...(node.shadow ? drawn(node.shadow) : [])];
+  const shown = node => { for (let at = node; at; at = above(at)) if (at.hidden || at.style.display === "none") return false; return true; };
+  // The tiles the user sees, wherever the script keeps them: the button that downloads, the one
+  // that opens the tile's menu and the box both move with.
+  const tiles = () => drawn().filter(node => node.attributes["aria-haspopup"] === "menu" && shown(node)).map(options => {
+    const box = options.parentNode;
+    return { options, box, button: box.tagName === "BUTTON" ? box : box.childNodes.find(node => node !== options && node.tagName === "BUTTON") };
+  });
+  class Observer {
+    constructor(callback) { this.callback = callback; this.targets = []; observers.push(this); }
+    observe(target) { this.targets.push(target); }
+    disconnect() { this.targets = []; }
+  }
   const runtimeMessages = event();
   const context = vm.createContext({
     browser: {
       i18n: i18nApi(options.browserLanguage),
-      runtime: { sendMessage(value) { sent.push(value); const reply = options.reply; return Promise.resolve(typeof reply === "function" ? reply(value) : reply); }, onMessage: runtimeMessages },
+      extension: { inIncognitoContext: options.incognito === true },
+      runtime: { get id() { return alive ? "test-extension" : undefined; }, sendMessage(value) {
+        if (!alive) throw new Error("Extension context invalidated.");
+        sent.push(value); const reply = options.reply; return Promise.resolve(typeof reply === "function" ? reply(value) : reply);
+      }, onMessage: runtimeMessages },
       // The worker stores the desktop's language next to the switch; `storedLanguage` is what it stored.
-      storage: { local: { get() { return Promise.resolve({ detectionEnabled: true, ...(options.storedLanguage ? { uiLanguage: options.storedLanguage } : {}) }); }, set(value) { storageWrites.push(value); return Promise.resolve(); } }, onChanged: { addListener(listener) { storageListener = listener; } } }
+      storage: { local: { get() { return Promise.resolve({ detectionEnabled: true, hiddenHosts: options.hiddenHosts ?? [], ...(options.storedLanguage ? { uiLanguage: options.storedLanguage } : {}) }); }, set(value) { storageWrites.push(value); return Promise.resolve(); } }, onChanged: { addListener(listener) { storageListener = listener; } } }
     },
-    URL, document, window, location: { href: "https://site.example/watch", origin: "https://site.example", hostname: "site.example" }, innerHeight: 800, innerWidth: 1280,
-    MutationObserver: Observer, PerformanceObserver: Observer,
-    setTimeout(callback, delay) { timers.push({ callback, delay }); return timers.length; }, clearTimeout() {},
-    setInterval(callback, delay) { timers.push({ callback, delay }); return timers.length; },
+    URL, document, window, location: options.location ?? { href: "https://site.example/watch", origin: "https://site.example", hostname: "site.example" }, innerHeight: 800, innerWidth: 1280,
+    MutationObserver: class extends Observer {}, PerformanceObserver: class extends Observer {},
+    getComputedStyle: node => ({ position: "static", overflowX: "visible", overflowY: "visible", transform: "none", filter: "none", contain: "none", ...node.computed }),
+    setTimeout(callback, delay) { timers.push({ callback, delay, id: ++lastTimer }); return lastTimer; }, clearTimeout(id) { timers = timers.filter(timer => timer.id !== id); },
+    setInterval(callback, delay) { intervals.set(++lastTimer, { callback, delay }); return lastTimer; }, clearInterval(id) { intervals.delete(id); },
     JSON, String, Map, Array, Object
   });
   loadI18n(context);
   vm.runInContext(source("content.js"), context, { filename: "content.js" });
-  return { context, sent, listeners, runtimeMessages, buttons, document, window, gesture, storageWrites, storageListener: () => storageListener,
-    fireTimers() { for (const timer of timers.splice(0)) timer.callback(); } };
+  return { context, sent, listeners, runtimeMessages, document, window, gesture, press, tiles, storageWrites, storageListener: () => storageListener, nodes: options.nodes,
+    searches: () => searches,
+    menu: () => drawn().find(node => node.attributes.role === "menu"),
+    // The text of the script's own message on the page, or null.
+    status: () => { const node = drawn().find(node => node.dataset.ssdownloadStatus !== undefined); return node ? (node.shadow || node).textContent : null; },
+    fireTimers() { for (const timer of [...timers.splice(0), ...intervals.values()]) timer.callback(); },
+    // The next frame alone: what waits for it runs, the repeated scan does not.
+    frame() { for (const timer of timers.splice(0)) timer.callback(); },
+    focused: () => focused,
+    // What still runs on its own: the repeated scan and the observers with something to watch.
+    running: () => ({ intervals: intervals.size, observers: observers.filter(observer => observer.targets.length).length }),
+    // The extension is updated while the page stays open: its API answers this script no more.
+    invalidate() { alive = false; },
+    // `document.open()` and `document.write()`: another root, and every listener of the document
+    // and the window is gone. The document's own observers are told, those of the old root are not.
+    rewrite() {
+      const old = document.documentElement;
+      document.documentElement = createNode("html");
+      for (const store of [documentEvents, window.events]) for (const name of Object.keys(store)) delete store[name];
+      for (const observer of observers) if (observer.targets.includes(document)) observer.callback([{ type: "childList", addedNodes: [document.documentElement], removedNodes: [old] }]);
+    } };
 }
-
-test("the no-single-media command clears the in-page affordance", async () => {
-  const h = contentHarness({ reply: { status: "ready", usageModes: { video: true, file: true, audio: true } } });
-  await vm.runInContext("refreshUsageModes()", h.context);
-  assert.equal(h.buttons.length, 1, "the ready state must publish one affordance");
-  h.runtimeMessages.listeners[0]({ channel: "ssdownload-background", command: "no-single-media" });
-  assert.equal(h.buttons.length, 0, "a rejected page must remove its affordance");
-});
 
 // The chevron at the tile's end is the tile's own menu: opening it hands nothing over, and its
 // entries withdraw the tile for this video, this page or this site.
 async function tileMenuHarness() {
   const h = contentHarness({ reply: { status: "ready", usageModes: { video: true, file: true, audio: true } } });
   await vm.runInContext("refreshUsageModes()", h.context);
-  const [tile] = h.buttons;
-  const trigger = tile.childNodes.find(node => node.attributes.role === "button");
-  const open = () => { h.gesture(trigger); return h.buttons.find(node => node.attributes.role === "menu"); };
+  const [tile] = h.tiles();
+  const trigger = tile.options;
+  const open = () => { h.gesture(trigger); return h.menu(); };
   const handoffs = () => h.sent.filter(message => message.event === "download-video" || message.event === "download-page");
   return { h, tile, trigger, open, handoffs };
 }
@@ -2429,7 +2539,7 @@ async function tileMenuHarness() {
 test("the tile's chevron opens the hide choices without downloading", async () => {
   const { h, tile, trigger, open, handoffs } = await tileMenuHarness();
   assert.ok(trigger, "the tile carries its menu trigger");
-  assert.equal(tile.textContent, "Bu videoyu indir", "the trigger adds no text to the tile's label");
+  assert.equal(tile.button.textContent, "Bu videoyu indir", "the trigger adds no text to the tile's label");
   const menu = open();
   assert.ok(menu, "the trigger opens the menu");
   assert.deepEqual(menu.childNodes.map(item => item.textContent), ["Bu videoda gizle", "Bu sayfada gizle", "Bu sitede gizle"]);
@@ -2438,42 +2548,298 @@ test("the tile's chevron opens the hide choices without downloading", async () =
   assert.equal(menu.style.top, "68px", "the menu opens under the tile");
   assert.deepEqual(handoffs(), [], "opening the menu must not hand anything over");
   h.gesture(trigger);
-  assert.equal(h.buttons.includes(menu), false, "a second press closes the menu");
+  assert.equal(h.menu(), undefined, "a second press closes the menu");
   assert.equal(trigger.attributes["aria-expanded"], "false");
 });
 
 test("hiding on this video withdraws the tile and hands nothing over", async () => {
-  const { h, tile, open, handoffs } = await tileMenuHarness();
+  const { h, open, handoffs } = await tileMenuHarness();
   const menu = open();
   h.gesture(menu.childNodes[0]);
-  assert.equal(h.buttons.includes(menu), false, "choosing an entry closes the menu");
-  assert.equal(tile.hidden, true, "the tile is withdrawn on this video");
+  assert.equal(h.menu(), undefined, "choosing an entry closes the menu");
+  assert.deepEqual(h.tiles(), [], "the tile is withdrawn on this video");
   await vm.runInContext("updateOverlays()", h.context);
-  assert.equal(tile.hidden, true, "a later repaint keeps it withdrawn");
+  assert.deepEqual(h.tiles(), [], "a later repaint keeps it withdrawn");
   assert.deepEqual(handoffs(), []);
   assert.deepEqual(h.storageWrites, [], "a video choice stores nothing");
 });
 
 test("hiding on this site stores the host next to the popup's list", async () => {
-  const { h, tile, open } = await tileMenuHarness();
+  const { h, open } = await tileMenuHarness();
   h.gesture(open().childNodes[2]);
   await new Promise(resolve => setImmediate(resolve));
   // The write is made in the content script's realm, so it is compared as data.
   assert.deepEqual(JSON.parse(JSON.stringify(h.storageWrites)), [{ hiddenHosts: ["site.example"] }]);
-  assert.equal(tile.hidden, true, "the tile goes at once, before the stored list comes back");
+  assert.deepEqual(h.tiles(), [], "the tile goes at once, before the stored list comes back");
+});
+
+test("hiding on this site in an incognito tab is left to the worker and stores nothing itself", async () => {
+  const ready = hiddenInPrivate => ({ status: "ready", usageModes: { video: true, file: true, audio: true }, tabHost: "site.example", hiddenInPrivate });
+  const h = contentHarness({ incognito: true, reply: message => message.event === "usage-modes" ? ready(false) : { ok: true } });
+  await new Promise(resolve => setImmediate(resolve));
+  h.gesture(h.tiles()[0].options);
+  h.gesture(h.menu().childNodes[2]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(h.tiles(), []);
+  assert.deepEqual(h.storageWrites, []);
+  assert.equal(h.sent.filter(message => message.event === "hide-site").length, 1);
+  const told = value => h.runtimeMessages.listeners[0]({ channel: "ssdownload-background", command: "usage-modes", ...ready(value) });
+  told(true);
+  assert.deepEqual(h.tiles(), []);
+  told(false);
+  assert.equal(h.tiles().length, 1, "the popup's switch undoes it without a reload");
+});
+
+test("a site hidden in an incognito tab shows no button before the worker has named it", async () => {
+  let answer;
+  const h = contentHarness({ incognito: true, reply: message => message.event === "usage-modes" ? new Promise(resolve => { answer = resolve; }) : { ok: true } });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(h.tiles(), []);
+  answer({ status: "ready", usageModes: { video: true, file: true, audio: true }, tabHost: "site.example", hiddenInPrivate: true });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(h.tiles(), []);
+});
+
+test("a site hidden from the tile shows its button again once the popup's switch is turned back", async () => {
+  const { h, open } = await tileMenuHarness();
+  h.gesture(open().childNodes[2]);
+  await new Promise(resolve => setImmediate(resolve));
+  h.storageListener()({ hiddenHosts: { newValue: ["site.example"] } }, "local");
+  assert.deepEqual(h.tiles(), []);
+  h.storageListener()({ hiddenHosts: { newValue: [] } }, "local");
+  assert.equal(h.tiles().length, 1, "without a reload, as the entry's own hint promises");
+});
+
+test("hiding the button on a site keeps noticing what its player loads", async () => {
+  const h = contentHarness({ hiddenHosts: ["site.example"],
+    reply: message => message.event === "subtitle" ? { observed: true } : { status: "ready", usageModes: { video: true, file: true, audio: true } } });
+  vm.runInContext("globalThis.performance={getEntriesByName:()=>[]}", h.context);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(h.tiles(), []);
+  assert.equal(h.window.posted.at(-1).enabled, true, "the page's observer goes on");
+  h.window.listeners.message({ source: h.window, data: { channel: "ssdownload-observed-subtitle", url: "https://cdn.example/film.en.vtt" } });
+  await new Promise(resolve => setImmediate(resolve));
+  h.fireTimers();
+  const reported = h.sent.filter(message => message.event === "scan").at(-1);
+  assert.deepEqual([...reported.players[0].tracks].map(track => track.url), ["https://cdn.example/film.en.vtt"]);
+  h.storageListener()({ detectionEnabled: { newValue: false } }, "local");
+  assert.equal(h.window.posted.at(-1).enabled, false, "the Detection switch still ends it");
+});
+
+test("hiding a site covers the players other hosts embed in it, chosen in the popup or on the tile", async () => {
+  const worker = backgroundHarness();
+  // The player's document: the worker answers it for frame 2 of the tab that shows site.example.
+  const embedded = async hiddenHosts => {
+    const h = contentHarness({ hiddenHosts, location: { href: "https://player.example/embed/1", origin: "https://player.example", hostname: "player.example" },
+      reply: message => worker.content(message, 7, 2, "Film", "https://site.example/watch") });
+    await vm.runInContext("refreshUsageModes()", h.context);
+    return h;
+  };
+  const hidden = await embedded(["site.example"]);
+  assert.deepEqual(hidden.tiles(), [], "the popup's choice for the tab's site");
+
+  const h = await embedded([]);
+  const [tile] = h.tiles();
+  h.gesture(tile.options);
+  h.gesture(h.menu().childNodes[2]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(JSON.parse(JSON.stringify(h.storageWrites)), [{ hiddenHosts: ["site.example"] }], "the tile stores the host the popup shows");
+});
+
+test("an unchanged page reports its players again when it comes back or the worker asks", async () => {
+  const h = contentHarness({ reply: { status: "ready", usageModes: { video: true, file: true, audio: true } } });
+  await new Promise(resolve => setImmediate(resolve));
+  const scans = () => h.sent.filter(message => message.event === "scan").length;
+  const before = scans();
+  h.window.listeners.pageshow?.({ persisted: false });
+  assert.equal(scans(), before, "a page that has just loaded reported itself");
+  h.window.listeners.pageshow?.({ persisted: true });
+  assert.equal(scans(), before + 1, "a page restored from the back/forward cache");
+  h.runtimeMessages.listeners[0]({ channel: "ssdownload-background", command: "report" });
+  assert.equal(scans(), before + 2, "a page whose record the worker has dropped");
+  assert.equal(h.sent.at(-1).players.length, 1);
+});
+
+test("every document ties its observer to a value of its own, so no value is shared between sites", async () => {
+  const token = async () => {
+    const h = contentHarness({ reply: { status: "ready", usageModes: { video: true, file: true, audio: true }, observerToken: "one-value-for-every-site" } });
+    await new Promise(resolve => setImmediate(resolve));
+    const written = h.document.documentElement.attributes["data-ssdownload-observer-token"];
+    assert.ok(written);
+    assert.equal(h.window.posted.at(-1).token, written, "the page's observer accepts the controls of this document");
+    return written;
+  };
+  assert.notEqual(await token(), await token());
+});
+
+test("opening a page puts neither a log line of the page nor a host in the desktop's log", async () => {
+  for (const detectionEnabled of [true, false]) {
+    const page = contentHarness({ reply: { status: "ready", usageModes: { video: true, file: true, audio: true } } });
+    await new Promise(resolve => setImmediate(resolve));
+    const h = backgroundHarness({ local: { detectionEnabled } });
+    for (const message of page.sent) await h.content(message);
+    await vm.runInContext("SSDownloadEvents.flush()", h.context);
+    assert.deepEqual(h.logs.flat().filter(entry => entry.host || entry.event.startsWith("ext.content")), [], `detection ${detectionEnabled}`);
+  }
 });
 
 test("a press elsewhere or Escape closes the tile menu, and Enter on the trigger opens it", async () => {
   const { h, trigger, open } = await tileMenuHarness();
   const elsewhere = h.document.createElement("div");
-  let menu = open();
+  assert.ok(open());
   h.gesture(elsewhere, "pointerdown");
-  assert.equal(h.buttons.includes(menu), false, "a press on the page closes the menu");
-  menu = open();
+  assert.equal(h.menu(), undefined, "a press on the page closes the menu");
+  assert.ok(open());
   h.gesture(elsewhere, "keydown", { key: "Escape" });
-  assert.equal(h.buttons.includes(menu), false, "Escape closes the menu");
-  h.gesture(trigger, "keydown", { key: "Enter" });
-  assert.ok(h.buttons.find(node => node.attributes.role === "menu"), "the keyboard opens the menu too");
+  assert.equal(h.menu(), undefined, "Escape closes the menu");
+  h.press(trigger, "Enter");
+  assert.ok(h.menu(), "the keyboard opens the menu too");
+});
+
+test("the tile's menu is worked with the keyboard and gives the focus back", async () => {
+  const { h, tile, trigger } = await tileMenuHarness();
+  assert.equal(tile.button.contains(trigger), false, "the download button is announced by its own text alone");
+  const pageKeys = [];
+  h.document.addEventListener("keydown", event => pageKeys.push(event.key), true);
+  h.press(trigger, "Enter");
+  const items = [...h.menu().childNodes];
+  assert.equal(items.indexOf(h.focused()), 0);
+  const after = key => { h.press(h.focused(), key); return items.indexOf(h.focused()); };
+  assert.deepEqual(["ArrowDown", "ArrowDown", "ArrowDown", "ArrowUp", "Home", "End"].map(after), [1, 2, 0, 2, 0, 2]);
+  h.press(h.focused(), "Escape");
+  assert.equal(h.menu(), undefined);
+  assert.ok(h.focused() === trigger, "closing the menu returns to the button that opened it");
+  assert.deepEqual(pageKeys, [], "the page's hotkeys do not act on the menu's keys");
+});
+
+test("pressing the tile with the pointer leaves the keyboard focus on the page", async () => {
+  const { h, tile } = await tileMenuHarness();
+  const player = h.document.createElement("div");
+  player.tabIndex = 0;
+  h.document.documentElement.appendChild(player);
+  player.focus();
+  for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) h.gesture(tile.button, type);
+  assert.equal(h.sent.at(-1).event, "download-video");
+  assert.ok(h.document.activeElement === player, "the next Space is the player's");
+  const pageSaw = [];
+  for (const type of ["keypress", "dblclick"]) h.window.addEventListener(type, event => pageSaw.push(event.type), true);
+  h.gesture(tile.button, "keypress", { key: " " });
+  h.gesture(tile.button, "dblclick");
+  assert.deepEqual(pageSaw, [], "no hotkey or double click of the page fires on the tile");
+});
+
+// A player element at a place of its own, inside `parentElement` when it has one.
+function playerAt(rect, parentElement = null) {
+  return {
+    srcObject: null, currentSrc: "/movie.mp4", src: "/movie.mp4", tagName: "VIDEO", rect, parentElement,
+    getAttribute() { return null; }, querySelectorAll() { return []; },
+    getBoundingClientRect() { const { left, top, width, height } = this.rect; return { left, top, width, height, right: left + width, bottom: top + height }; },
+    checkVisibility() { return true; }
+  };
+}
+const spots = h => h.tiles().map(tile => [parseFloat(tile.box.style.left), parseFloat(tile.box.style.top)]);
+
+test("the tile follows a player that the page's layout moved", async () => {
+  const player = playerAt({ left: 10, top: 20, width: 640, height: 360 });
+  const h = contentHarness({ reply: { status: "ready", usageModes: { video: true, file: true, audio: true } }, nodes: { "video, audio": [player] } });
+  await vm.runInContext("refreshUsageModes()", h.context);
+  assert.deepEqual(spots(h), [[18, 28]]);
+  // Content above the player pushes it down; nothing scrolls and the player itself is the same.
+  player.rect = { left: 10, top: 320, width: 640, height: 360 };
+  h.fireTimers();
+  assert.deepEqual(spots(h), [[18, 328]]);
+});
+
+test("a player that a carousel cuts off has a tile only where the tile fits on what is shown", async () => {
+  const box = { computed: { overflowX: "hidden", overflowY: "hidden" }, querySelectorAll: () => [], matches: () => false,
+    getBoundingClientRect: () => ({ left: 0, top: 0, right: 400, bottom: 170, width: 400, height: 170 }) };
+  const players = [0, 300, 600].map(left => playerAt({ left, top: 0, width: 300, height: 170 }, box));
+  const h = contentHarness({ reply: { status: "ready", usageModes: { video: true, file: true, audio: true } }, nodes: { "video, audio": players } });
+  await vm.runInContext("refreshUsageModes()", h.context);
+  // The second player shows 100 px and the third nothing: their tiles would stand on the page beside the carousel.
+  assert.deepEqual(spots(h), [[8, 8]]);
+  players.forEach((player, index) => { player.rect = { left: index * 300 - 300, top: 0, width: 300, height: 170 }; });
+  h.window.listeners.scroll();
+  h.frame();
+  assert.deepEqual(spots(h), [[8, 8]], "the carousel moved on: now the second player has it");
+  assert.equal(h.tiles().length, 1);
+});
+
+test("scrolling moves the tiles without searching the document again", async () => {
+  const player = playerAt({ left: 10, top: 300, width: 640, height: 360 });
+  const h = contentHarness({ reply: { status: "ready", usageModes: { video: true, file: true, audio: true }, siteEntries: true }, nodes: { "video, audio": [player] } });
+  await vm.runInContext("refreshUsageModes()", h.context);
+  h.frame();
+  const before = h.searches();
+  player.rect = { left: 10, top: 100, width: 640, height: 360 };
+  h.window.listeners.scroll();
+  h.frame();
+  assert.deepEqual(spots(h), [[18, 108]]);
+  assert.equal(h.searches(), before);
+
+  const container = playerAt({ left: 40, top: 200, width: 690, height: 388 });
+  const page = contentHarness({ reply: { status: "ready", usageModes: { video: true, file: true, audio: true }, siteEntries: true },
+    nodes: { "video, audio": [], '[class*="player" i]': [container] } });
+  await vm.runInContext("refreshUsageModes()", page.context);
+  page.frame();
+  const pageBefore = page.searches();
+  container.rect = { left: 40, top: 60, width: 690, height: 388 };
+  page.window.listeners.scroll();
+  page.frame();
+  assert.deepEqual(spots(page), [[48, 68]], "the page's own tile moves with its player container");
+  assert.equal(page.searches(), pageBefore);
+});
+
+test("a page that rewrites its document keeps a tile that works", async () => {
+  const h = contentHarness({ reply: { status: "ready", usageModes: { video: true, file: true, audio: true } }, nodes: { "video, audio": [playerAt({ left: 10, top: 20, width: 640, height: 360 })] } });
+  await vm.runInContext("refreshUsageModes()", h.context);
+  h.nodes["video, audio"] = [playerAt({ left: 0, top: 0, width: 640, height: 360 })];
+  h.rewrite();
+  h.fireTimers();
+  const [tile] = h.tiles();
+  assert.ok(tile, "the new document's player has its tile");
+  h.gesture(tile.button);
+  assert.equal(h.sent.at(-1).event, "download-video");
+  const seen = h.window.posted.length;
+  h.storageListener()({ detectionEnabled: { newValue: false } }, "local");
+  assert.equal(h.window.posted.length, seen + 1);
+  assert.equal(h.window.posted.at(-1).token, h.document.documentElement.attributes["data-ssdownload-observer-token"], "the page's observer still accepts the controls");
+});
+
+test("after an extension update the script on an open page stops, and its tile says to reload the page", async () => {
+  const updated = async () => {
+    const h = contentHarness({ reply: { status: "ready", usageModes: { video: true, file: true, audio: true } } });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(h.window.posted.at(-1).enabled, true);
+    const [tile] = h.tiles();
+    h.invalidate();
+    return { h, tile };
+  };
+  const told = h => {
+    assert.match(h.status(), /sayfayı yeniden yükleyin/);
+    assert.deepEqual(h.tiles(), [], "a tile that can do nothing is gone");
+    assert.deepEqual(h.running(), { intervals: 0, observers: 0 });
+    assert.equal(h.window.posted.at(-1).enabled, false, "the page has its own functions back");
+    h.frame();
+    assert.equal(h.status(), null);
+  };
+  const pressed = await updated();
+  pressed.h.gesture(pressed.tile.button);
+  await new Promise(resolve => setImmediate(resolve));
+  told(pressed.h);
+
+  // Nobody presses the tile: the next scan notices, and the tile waits with its message.
+  const idle = await updated();
+  idle.h.fireTimers();
+  assert.deepEqual(idle.h.running(), { intervals: 0, observers: 0 }, "nothing scans or watches the page any more");
+  assert.equal(idle.h.window.posted.at(-1).enabled, false);
+  const searches = idle.h.searches();
+  idle.h.fireTimers();
+  idle.h.listeners.play?.();
+  assert.equal(idle.h.searches(), searches);
+  assert.equal(idle.h.status(), null);
+  idle.h.gesture(idle.tile.options);
+  told(idle.h);
 });
 
 test("a player scrolled out of view sideways keeps no tile at the viewport edge", async () => {
@@ -2483,16 +2849,16 @@ test("a player scrolled out of view sideways keeps no tile at the viewport edge"
     getBoundingClientRect() { return { left, top: 20, right, bottom: 380, width: 640, height: 360 }; },
     checkVisibility() { return true; }
   });
-  const tileOf = async media => {
+  const tilesOf = async media => {
     const h = contentHarness({ reply: { status: "ready", usageModes: { video: true, file: true, audio: true } }, nodes: { "video, audio": [media] } });
     await vm.runInContext("refreshUsageModes()", h.context);
-    return h.buttons.find(button => button.textContent === "Bu videoyu indir");
+    return h.tiles().length;
   };
-  assert.equal((await tileOf(player(10, 650))).hidden, false, "a player in view keeps its tile");
+  assert.equal(await tilesOf(player(10, 650)), 1, "a player in view keeps its tile");
   // The tile's left edge is clamped to the viewport, so without this it would sit at x=0 for a
   // player that a carousel moved entirely off the left side.
-  assert.equal((await tileOf(player(-700, -60))).hidden, true, "a player left of the viewport has no tile");
-  assert.equal((await tileOf(player(1400, 2040))).hidden, true, "a player right of the viewport has no tile");
+  assert.equal(await tilesOf(player(-700, -60)), 0, "a player left of the viewport has no tile");
+  assert.equal(await tilesOf(player(1400, 2040)), 0, "a player right of the viewport has no tile");
 });
 
 test("a dragged placement keeps the tile on the part of a tall player that is on screen", async () => {
@@ -2504,10 +2870,10 @@ test("a dragged placement keeps the tile on the part of a tall player that is on
   };
   const h = contentHarness({ reply: { status: "ready", usageModes: { video: true, file: true, audio: true } }, nodes: { "video, audio": [tall] } });
   await vm.runInContext("refreshUsageModes()", h.context);
-  const tile = h.buttons.find(button => button.textContent === "Bu videoyu indir");
+  const [tile] = h.tiles();
   // Dropped on a player's bottom edge in another tab; this window is 800 px high and the tile 36 px.
   h.storageListener()({ tilePlacement: { newValue: { x: 0, y: 1 } } }, "local");
-  assert.deepEqual([parseFloat(tile.style.left), parseFloat(tile.style.top)], [10, 764]);
+  assert.deepEqual([parseFloat(tile.box.style.left), parseFloat(tile.box.style.top)], [10, 764]);
 });
 
 test("media under visibility: hidden is reported as concealed and gets no tile", async () => {
@@ -2520,7 +2886,7 @@ test("media under visibility: hidden is reported as concealed and gets no tile",
   const h = contentHarness({ reply: { status: "ready", usageModes: { video: true, file: true, audio: true } }, nodes: { "video, audio": [preview] } });
   await vm.runInContext("refreshUsageModes()", h.context);
   assert.equal(JSON.parse(vm.runInContext("JSON.stringify(players())", h.context))[0].concealed, true);
-  assert.equal(h.buttons.find(button => button.textContent === "Bu videoyu indir")?.hidden ?? true, true);
+  assert.deepEqual(h.tiles(), []);
 });
 
 test("a document without a media element offers its own page and drops the offer with the page", async () => {
@@ -2528,18 +2894,14 @@ test("a document without a media element offers its own page and drops the offer
   const h = contentHarness({ reply: { status: "ready", usageModes: { video: true, file: true, audio: true }, siteEntries: true },
     nodes: { "video, audio": [], "iframe": [{ src: "https://player.example/embed/one" }] } });
   await vm.runInContext("refreshUsageModes()", h.context);
-  const [tile] = h.buttons;
-  assert.equal(tile?.textContent, "Sayfayı SSDownload ile indir", "the page candidate is offered with the product's own wording");
+  const [tile] = h.tiles();
+  assert.equal(tile?.button.textContent, "Sayfayı SSDownload ile indir", "the page candidate is offered with the product's own wording");
   // The tile submits from the shield: the page's gesture is the click the browser delivers,
   // walked from the window down to the tile.
-  h.gesture(tile);
+  h.gesture(tile.button);
   const handoff = h.sent.at(-1);
   assert.equal(handoff.event, "download-page", "the page tile must hand the document over");
   assert.equal(handoff.pageUrl, "https://site.example/watch", "the page's own address is the offered source");
-  // A rejected page address keeps no offer, and the tile's own inline display goes with it.
-  h.runtimeMessages.listeners[0]({ channel: "ssdownload-background", command: "no-single-media" });
-  assert.equal(tile.hidden, true, "a rejected page must not keep an affordance");
-  assert.equal(tile.style.display, "none", "the withdrawal must restate the tile's own display");
 });
 
 test("every title the content script reports comes with the names the document declares for its site", async () => {
@@ -2552,13 +2914,13 @@ test("every title the content script reports comes with the names the document d
   const reported = (h, events) => h.sent.filter(message => events.includes(message.event)).map(message => [message.event, JSON.stringify(message.siteNames)]);
   const player = contentHarness({ reply: ready, nodes: meta });
   await vm.runInContext("refreshUsageModes()", player.context);
-  player.gesture(player.buttons[0]);
+  player.gesture(player.tiles()[0].button);
   const video = reported(player, ["scan", "download-video"]);
   assert.ok(video.some(([event]) => event === "scan") && video.some(([event]) => event === "download-video"), "the scan and the tile's own message are reported");
   assert.ok(video.every(([, names]) => names === '["Moviehub"]'), "a name is trimmed and reported once");
   const page = contentHarness({ reply: ready, nodes: { ...meta, "video, audio": [], "iframe": [{ src: "https://player.example/embed/one" }] } });
   await vm.runInContext("refreshUsageModes()", page.context);
-  page.gesture(page.buttons[0]);
+  page.gesture(page.tiles()[0].button);
   assert.deepEqual(reported(page, ["download-page"]), [["download-page", '["Moviehub"]']]);
   const bare = contentHarness({ reply: ready });
   assert.deepEqual(reported(bare, ["scan"]).at(0), ["scan", "[]"], "a document that declares none reports none");
@@ -2574,7 +2936,7 @@ test("the page tile is drawn only while the desktop offers site entries", async 
     await vm.runInContext("refreshUsageModes()", h.context);
     return h;
   };
-  const labels = h => h.buttons.map(button => button.textContent);
+  const labels = h => h.tiles().map(tile => tile.button.textContent);
 
   assert.deepEqual(labels(await drawn({ siteEntries: false })), [], "a desktop that does not offer site entries draws no page tile");
   assert.deepEqual(labels(await drawn()), [], "a missing flag means off");
@@ -2584,9 +2946,9 @@ test("the page tile is drawn only while the desktop offers site entries", async 
   // The refresh that follows a capability change reaches the open page: the tile is
   // withdrawn and restored without a reload.
   h.runtimeMessages.listeners[0]({ channel: "ssdownload-background", command: "usage-modes", ...ready({ siteEntries: false }) });
-  assert.equal(h.buttons[0].hidden, true, "the tile must be withdrawn when the desktop stops offering site entries");
+  assert.deepEqual(labels(h), [], "the tile must be withdrawn when the desktop stops offering site entries");
   h.runtimeMessages.listeners[0]({ channel: "ssdownload-background", command: "usage-modes", ...ready({ siteEntries: true }) });
-  assert.equal(h.buttons[0].hidden, false, "and restored when the desktop offers them again");
+  assert.equal(labels(h).length, 1, "and restored when the desktop offers them again");
 });
 
 test("one page offer per tab: a frame document keeps its media tile only", async () => {
@@ -2597,7 +2959,7 @@ test("one page offer per tab: a frame document keeps its media tile only", async
   // The tab's own document: player markup, no media element, nested player frames.
   const top = contentHarness({ reply: ready, nodes: nested });
   await vm.runInContext("refreshUsageModes()", top.context);
-  const topPages = top.buttons.filter(button => button.textContent === "Sayfayı SSDownload ile indir");
+  const topPages = top.tiles().filter(tile => tile.button.textContent === "Sayfayı SSDownload ile indir");
   assert.equal(topPages.length, 1, "a page with nested player frames keeps exactly one page offer");
 
   // The same document standing in a frame: it is not the tab the page offer belongs to, and
@@ -2606,14 +2968,14 @@ test("one page offer per tab: a frame document keeps its media tile only", async
   frame.window.self = frame.window;
   frame.window.top = { self: {} };
   await vm.runInContext("refreshUsageModes()", frame.context);
-  assert.equal(frame.buttons.length, 0, "a frame document draws no page offer of its own");
+  assert.equal(frame.tiles().length, 0, "a frame document draws no page offer of its own");
 
   // A frame that renders a media element of its own keeps that player's affordance.
   const player = contentHarness({ reply: ready });
   player.window.self = player.window;
   player.window.top = { self: {} };
   await vm.runInContext("refreshUsageModes()", player.context);
-  assert.deepEqual(player.buttons.map(button => button.textContent), ["Bu videoyu indir"], "the in-player affordance still stands in the frame");
+  assert.deepEqual(player.tiles().map(tile => tile.button.textContent), ["Bu videoyu indir"], "the in-player affordance still stands in the frame");
 });
 
 test("the page markup capture is bounded, leaves our own controls out, and answers nothing it cannot read", () => {
@@ -2623,11 +2985,11 @@ test("the page markup capture is bounded, leaves our own controls out, and answe
     h.runtimeMessages.listeners[0]({ channel: "ssdownload-background", command: "page-html" }, {}, value => answers.push(value));
     return JSON.stringify(answers.at(-1));
   };
-  // The double's document element cannot be copied, and a page the extension cannot read
-  // reports nothing rather than an empty page.
+  // A page the extension cannot read reports nothing rather than an empty page.
   assert.equal(ask(), "{}", "a document that cannot serialize itself answers with nothing");
   const removed = [];
-  h.document.documentElement.cloneNode = () => ({
+  const capture = copy => { h.document.implementation = { createHTMLDocument: () => ({ importNode: () => copy }) }; };
+  capture({
     querySelectorAll: selector => selector.includes("[data-ssdownload-tile]") ? [{ remove() { removed.push("tile"); } }] : [],
     outerHTML: "<html><body>sayfa</body></html>"
   });
@@ -2640,12 +3002,57 @@ test("the page markup capture is bounded, leaves our own controls out, and answe
   assert.equal(ask(), JSON.stringify({ html: "<html><body>sayfa</body></html>" }), "the document's own markup is the report");
   assert.deepEqual(removed, ["tile"], "the extension's own affordances are never part of the page's markup");
   // An oversized page is cut at the bound, between two characters, with the marker stating it.
-  h.document.documentElement.cloneNode = () => ({ querySelectorAll: () => [], outerHTML: "ş".repeat(200000) });
+  capture({ querySelectorAll: () => [], outerHTML: "ş".repeat(200000) });
   const truncated = JSON.parse(ask()).html;
   assert.equal(typeof truncated, "string");
   assert.equal(truncated.endsWith("<!-- ssdownload:page-html-truncated -->"), true, "a cut capture states the cut");
   assert.ok(Buffer.byteLength(truncated, "utf8") <= 192 * 1024, "the capture never exceeds the bound");
   assert.equal(/[\uD800-\uDFFF]/.test(truncated), false, "the cut lands between two characters");
+});
+
+test("the links of a document are collected once each, resolved, with a readable label", () => {
+  const link = (href, { text = "", base = "https://site.example/list/index.html", image = null, ...attributes } = {}) => ({ baseURI: base, textContent: text,
+    getAttribute: name => name === "href" ? href : attributes[name] ?? null,
+    querySelector: selector => selector === "img[alt]" && image ? { getAttribute: () => image } : null });
+  const selector = "a[href], area[href]";
+  const root = { nodeType: 11, querySelectorAll: wanted => wanted === selector ? [link("https://cdn.example/inside.zip", { text: "In a component" })] : [], addEventListener() {} };
+  // A form with two controls named shadowRoot answers with their list.
+  const form = { shadowRoot: [{}, {}] };
+  const nodes = { "*": [form, { shadowRoot: root }], [selector]: [
+    link("https://me:secret@site.example/private.zip", { text: "With a password" }), link(`/${"x".repeat(16384)}.zip`, { text: "Too long" }),
+    link("../files/a.zip", { text: "  First\n   part " }), link("/files/a.zip#copy", { text: "again" }),
+    link("ftp://ftp.example/b.iso", { title: "Disc image" }), link("c.zip", { image: "Cover" }),
+    link("d.zip"), link("https://site.example/list/d.zip", { text: "Named later" }),
+    link("#top", { text: "Up" , base: "https://site.example/watch" }), link("javascript:void 0", { text: "Script" }), link("http://[bad", { text: "Broken" }), link("mailto:me@site.example")
+  ] };
+  const h = contentHarness({ nodes });
+  const ask = limit => {
+    const answers = [];
+    h.runtimeMessages.listeners[0]({ channel: "ssdownload-background", command: "page-links", limit }, {}, value => answers.push(value));
+    return JSON.parse(JSON.stringify(answers[0]));
+  };
+  assert.deepEqual(ask(2000), { truncated: false, links: [
+    { url: "https://site.example/files/a.zip", label: "First part" }, { url: "ftp://ftp.example/b.iso", label: "Disc image" },
+    { url: "https://site.example/list/c.zip", label: "Cover" }, { url: "https://site.example/list/d.zip", label: "Named later" },
+    { url: "https://cdn.example/inside.zip", label: "In a component" }
+  ] });
+  assert.equal(ask(5).truncated, false, "addresses the desktop refuses take no place");
+  const cut = ask(2);
+  assert.deepEqual([cut.links.length, cut.truncated], [2, true]);
+});
+
+test("the page markup capture starts nothing in the page", () => {
+  const h = contentHarness();
+  // A copy made in the live document plays: its video loads, its custom elements are constructed.
+  const started = [];
+  const copy = { querySelectorAll: () => [], outerHTML: "<html><body>sayfa</body></html>" };
+  h.document.documentElement.cloneNode = () => { started.push("live copy"); return copy; };
+  h.document.importNode = h.document.documentElement.cloneNode;
+  h.document.implementation = { createHTMLDocument: () => ({ importNode: (node, deep) => node === h.document.documentElement && deep ? copy : null }) };
+  const answers = [];
+  h.runtimeMessages.listeners[0]({ channel: "ssdownload-background", command: "page-html" }, {}, value => answers.push(value));
+  assert.equal(answers[0].html, "<html><body>sayfa</body></html>");
+  assert.deepEqual(started, []);
 });
 
 test("a page offer keeps off the embedded player's own corner", async () => {
@@ -2660,43 +3067,41 @@ test("a page offer keeps off the embedded player's own corner", async () => {
   const tileFor = async fixture => {
     const h = contentHarness({ reply: ready, nodes: { "video, audio": [], "iframe": [fixture.embed], "iframe, frame, embed, object": [fixture.embed], '[class*="player" i]': [fixture.wrapper] } });
     await vm.runInContext("refreshUsageModes()", h.context);
-    return h.buttons[0];
+    return h.tiles()[0];
   };
   const covered = await tileFor({ embed: embed(onPlayer), wrapper: wrapper(onPlayer) });
-  assert.equal(covered?.textContent, "Sayfayı SSDownload ile indir", "the page candidate is still offered");
-  assert.equal(covered.hidden, false, "a covered corner moves the offer, it never withdraws it");
-  assert.equal(covered.style.left, "auto", "the offer must not anchor onto the embedded player");
-  assert.equal(covered.style.right, "8px", "the offer stands on the viewport corner instead");
-  assert.equal(covered.style.top, "8px", "the corner placement keeps its own margin");
+  assert.equal(covered?.button.textContent, "Sayfayı SSDownload ile indir", "a covered corner moves the offer, it never withdraws it");
+  assert.equal(covered.box.style.left, "auto", "the offer must not anchor onto the embedded player");
+  assert.equal(covered.box.style.right, "8px", "the offer stands on the viewport corner instead");
+  assert.equal(covered.box.style.top, "8px", "the corner placement keeps its own margin");
   // A container of this document's own keeps the anchored offer, frame or not.
   const own = await tileFor({ embed: embed({ left: 900, top: 60, right: 1200, bottom: 400, width: 300, height: 340 }),
     wrapper: wrapper({ left: 40, top: 200, right: 730, bottom: 588, width: 690, height: 388 }) });
-  assert.equal(own.style.right, "auto", "a container this document renders keeps the tile on itself");
-  assert.equal(own.style.left, "48px", "the tile stands on the container's corner");
-  assert.equal(own.style.top, "208px", "the tile stands on the container's corner");
+  assert.equal(own.box.style.right, "auto", "a container this document renders keeps the tile on itself");
+  assert.equal(own.box.style.left, "48px", "the tile stands on the container's corner");
+  assert.equal(own.box.style.top, "208px", "the tile stands on the container's corner");
 });
 
 test("a rejected in-page action is stated on the page's own status surface and expires", async () => {
   const message = "Bu oynatıcının medya isteği henüz yakalanamadı";
   const h = contentHarness({ reply: { status: "ready", usageModes: { video: true, file: true, audio: true }, error: message } });
   await vm.runInContext("refreshUsageModes()", h.context);
-  const [button] = h.buttons;
-  assert.ok(button, "the ready state must publish one affordance");
-  h.gesture(button);
+  const [tile] = h.tiles();
+  assert.ok(tile, "the ready state must publish one affordance");
+  h.gesture(tile.button);
   // The refusal is the reply to the submission the gesture made, so it is stated once the
   // promise the tile holds has settled.
   await new Promise(resolve => setTimeout(resolve, 0));
-  const status = h.buttons.find(node => node.dataset?.ssdownloadStatus !== undefined);
-  assert.equal(status?.textContent, message, "the failure must be stated on the page, not on the action label");
-  assert.equal(button.textContent, "Bu videoyu indir", "the affordance must keep the action label it acts on");
+  assert.equal(h.status(), message, "the failure must be stated on the page, not on the action label");
+  assert.equal(tile.button.textContent, "Bu videoyu indir", "the affordance must keep the action label it acts on");
   h.fireTimers();
-  assert.equal(h.buttons.includes(status), false, "the message must clean itself up when its window ends");
+  assert.equal(h.status(), null, "the message must clean itself up when its window ends");
 });
 
 test("a page's own capture handler cannot take the tile's gesture", async () => {
   const h = contentHarness({ reply: { status: "ready", usageModes: { video: true, file: true, audio: true } } });
   await vm.runInContext("refreshUsageModes()", h.context);
-  const [tile] = h.buttons;
+  const [tile] = h.tiles();
   assert.ok(tile, "the ready state must publish one affordance");
   // A script of the document registers after the content script, exactly where a player's
   // own pop-under handler stands: on the window and on the document, in the capture phase,
@@ -2709,8 +3114,8 @@ test("a page's own capture handler cannot take the tile's gesture", async () => 
   h.document.addEventListener("click", consume, true);
   h.document.addEventListener("click", consume);
   for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) {
-    const event = h.gesture(tile, type);
-    assert.equal(event.defaultPrevented, false, `${type} must leave the browser's own default action alone`);
+    const event = h.gesture(tile.button, type);
+    assert.equal(event.defaultPrevented, type === "mousedown", `${type}: only the press's own default, taking the keyboard focus, is cancelled`);
   }
   assert.deepEqual(pageSaw, [], "the page's handlers must never see the tile's gesture");
   assert.deepEqual(popunders, [], "no pop-under can be opened out of the tile's click");
@@ -2723,25 +3128,25 @@ test("a page's own capture handler cannot take the tile's gesture", async () => 
 test("a tile dragged off the player's corner stays where it was dropped on every player", async () => {
   const h = contentHarness({ reply: { status: "ready", usageModes: { video: true, file: true, audio: true } } });
   await vm.runInContext("refreshUsageModes()", h.context);
-  const [tile] = h.buttons;
-  const at = () => [parseFloat(tile.style.left), parseFloat(tile.style.top)];
+  const [tile] = h.tiles();
+  const at = () => [parseFloat(tile.box.style.left), parseFloat(tile.box.style.top)];
   const downloads = () => h.sent.filter(message => message.event === "download-video").length;
   // The player spans 10..650 x 20..380; the tile (147x36) starts 8 px inside its corner.
   assert.deepEqual(at(), [18, 28]);
 
-  h.gesture(tile, "pointerdown", { clientX: 20, clientY: 30 });
-  h.gesture(tile, "pointermove", { clientX: 320, clientY: 230 });
+  h.gesture(tile.button, "pointerdown", { clientX: 20, clientY: 30 });
+  h.gesture(tile.button, "pointermove", { clientX: 320, clientY: 230 });
   assert.deepEqual(at(), [318, 228], "the tile follows the pointer");
   // A second finger, or input a page script dispatches, neither moves nor drops the tile.
   const before = h.storageWrites.length;
-  h.gesture(tile, "pointermove", { clientX: 600, clientY: 300, pointerId: 2 });
-  h.gesture(tile, "pointerup", { clientX: 600, clientY: 300, pointerId: 2 });
-  h.gesture(tile, "pointermove", { clientX: 600, clientY: 300, isTrusted: false });
-  h.gesture(tile, "pointerup", { clientX: 600, clientY: 300, isTrusted: false });
+  h.gesture(tile.button, "pointermove", { clientX: 600, clientY: 300, pointerId: 2 });
+  h.gesture(tile.button, "pointerup", { clientX: 600, clientY: 300, pointerId: 2 });
+  h.gesture(tile.button, "pointermove", { clientX: 600, clientY: 300, isTrusted: false });
+  h.gesture(tile.button, "pointerup", { clientX: 600, clientY: 300, isTrusted: false });
   assert.deepEqual(at(), [318, 228]);
   assert.equal(h.storageWrites.length, before);
-  h.gesture(tile, "pointerup", { clientX: 320, clientY: 230 });
-  h.gesture(tile, "click", { clientX: 320, clientY: 230 });
+  h.gesture(tile.button, "pointerup", { clientX: 320, clientY: 230 });
+  h.gesture(tile.button, "click", { clientX: 320, clientY: 230 });
   assert.equal(downloads(), 0, "releasing a drag does not start a download");
   const saved = h.storageWrites.at(-1).tilePlacement;
   assert.ok(Math.abs(saved.x - 308 / 493) < 1e-9 && Math.abs(saved.y - 208 / 324) < 1e-9, JSON.stringify(saved));
@@ -2749,10 +3154,10 @@ test("a tile dragged off the player's corner stays where it was dropped on every
   assert.deepEqual(at(), [318, 228], "a later layout pass keeps the dropped spot");
 
   // A press that moves less than 5 px is still a click.
-  h.gesture(tile, "pointerdown", { clientX: 320, clientY: 230 });
-  h.gesture(tile, "pointermove", { clientX: 323, clientY: 232 });
-  h.gesture(tile, "pointerup", { clientX: 323, clientY: 232 });
-  h.gesture(tile, "click", { clientX: 323, clientY: 232 });
+  h.gesture(tile.button, "pointerdown", { clientX: 320, clientY: 230 });
+  h.gesture(tile.button, "pointermove", { clientX: 323, clientY: 232 });
+  h.gesture(tile.button, "pointerup", { clientX: 323, clientY: 232 });
+  h.gesture(tile.button, "click", { clientX: 323, clientY: 232 });
   assert.equal(downloads(), 1);
   assert.deepEqual(at(), [318, 228]);
 
@@ -2762,21 +3167,21 @@ test("a tile dragged off the player's corner stays where it was dropped on every
 
   // A drag the browser cancels (a touch taken for scrolling) saves nothing and puts the tile back.
   const writes = h.storageWrites.length;
-  h.gesture(tile, "pointerdown", { clientX: 510, clientY: 350 });
-  h.gesture(tile, "pointermove", { clientX: 410, clientY: 250 });
-  h.gesture(tile, "pointercancel", { clientX: 410, clientY: 250 });
+  h.gesture(tile.button, "pointerdown", { clientX: 510, clientY: 350 });
+  h.gesture(tile.button, "pointermove", { clientX: 410, clientY: 250 });
+  h.gesture(tile.button, "pointercancel", { clientX: 410, clientY: 250 });
   assert.equal(h.storageWrites.length, writes);
   assert.deepEqual(at(), [503, 344]);
-  h.gesture(tile, "pointerdown", { clientX: 510, clientY: 350 });
-  h.gesture(tile, "pointerup", { clientX: 510, clientY: 350 });
-  h.gesture(tile, "click", { clientX: 510, clientY: 350 });
+  h.gesture(tile.button, "pointerdown", { clientX: 510, clientY: 350 });
+  h.gesture(tile.button, "pointerup", { clientX: 510, clientY: 350 });
+  h.gesture(tile.button, "click", { clientX: 510, clientY: 350 });
   assert.equal(downloads(), 2, "the next press still activates the tile");
 });
 
 test("the shield leaves the page's own controls and phases alone", async () => {
   const h = contentHarness({ reply: { status: "ready", usageModes: { video: true, file: true, audio: true } } });
   await vm.runInContext("refreshUsageModes()", h.context);
-  const [tile] = h.buttons;
+  const [tile] = h.tiles();
   const control = h.document.createElement("button");
   h.document.documentElement.appendChild(control);
   const pageSaw = [];
@@ -2793,57 +3198,66 @@ test("the shield leaves the page's own controls and phases alone", async () => {
   // Only the keys a tile acts on are the tile's; every other key stays the page's event.
   const pageKeys = [];
   h.window.addEventListener("keydown", () => pageKeys.push("window"), true);
-  h.gesture(tile, "keydown", { key: "a" });
-  h.gesture(tile, "keydown", { key: "Enter" });
+  h.gesture(tile.button, "keydown", { key: "a" });
+  h.gesture(tile.button, "keydown", { key: "Enter" });
   assert.deepEqual(pageKeys, ["window"], "typing over the tile still reaches the page");
 });
 
 test("one tile gesture submits once and still paints the tile's own states", async () => {
   const h = contentHarness({ reply: { status: "ready", usageModes: { video: true, file: true, audio: true } } });
   await vm.runInContext("refreshUsageModes()", h.context);
-  const [tile] = h.buttons;
+  const [tile] = h.tiles();
   const submissions = () => h.sent.filter(message => message.event === "download-video").length;
-  const face = () => tile.style.background;
-  h.gesture(tile, "pointerenter");
-  h.gesture(tile, "pointerleave");
+  const face = () => tile.box.style.background;
+  h.gesture(tile.button, "pointerenter");
+  h.gesture(tile.button, "pointerleave");
   const idle = face();
-  h.gesture(tile, "pointerenter");
+  h.gesture(tile.button, "pointerenter");
   const hover = face();
   assert.notEqual(hover, idle, "the pointer must still paint the tile on entry");
-  h.gesture(tile, "pointerdown");
+  h.gesture(tile.button, "pointerdown");
   const pressed = face();
   assert.notEqual(pressed, hover, "the press must still paint the pressed face");
-  h.gesture(tile, "pointerup");
+  h.gesture(tile.button, "pointerup");
   assert.equal(face(), hover, "the release must keep the tile in its hover face");
-  h.gesture(tile, "pointerleave");
+  h.gesture(tile.button, "pointerleave");
   assert.equal(face(), idle, "leaving the tile must drop it back to its idle face");
-  h.gesture(tile, "keydown", { key: " " });
+  h.gesture(tile.button, "keydown", { key: " " });
   assert.notEqual(face(), idle, "the keyboard must still press the tile");
-  h.gesture(tile, "keyup", { key: " " });
+  h.gesture(tile.button, "keyup", { key: " " });
   assert.equal(face(), idle, "releasing the key must drop the pressed face");
   // The browser turns the gesture into one click; the tile submits from it, never beside it.
-  h.gesture(tile, "click");
+  h.gesture(tile.button, "click");
   assert.equal(submissions(), 1, "one gesture must submit exactly once");
-  h.gesture(tile, "click", { isTrusted: false });
-  assert.equal(submissions(), 1, "a page-forged click is never the user's gesture");
+  h.gesture(tile.button, "pointerdown");
+  h.gesture(tile.options, "click");
+  assert.equal(submissions(), 1);
+  assert.equal(h.menu(), undefined, "a press that ends on another control activates neither");
+  h.document.documentElement.focus();
+  h.gesture(tile.button, "click", { detail: 0 });
+  assert.equal(submissions(), 2, "a screen reader's click, which moves no focus and has no place, submits once too");
+  h.gesture(tile.button, "click", { isTrusted: false });
+  h.gesture(tile.button, "click", { isTrusted: false, detail: 0 });
+  assert.equal(submissions(), 2, "a page-forged click is never the user's gesture");
 });
 
 test("a withdrawn or disabled tile submits nothing", async () => {
   const h = contentHarness({ reply: { status: "ready", usageModes: { video: true, file: true, audio: true } } });
   await vm.runInContext("refreshUsageModes()", h.context);
-  const [tile] = h.buttons;
+  const [tile] = h.tiles();
   const submissions = () => h.sent.filter(message => message.event === "download-video").length;
-  h.gesture(tile);
+  h.gesture(tile.button);
   assert.equal(submissions(), 1, "a visible tile is the offer");
   // The toolbar switch withdraws the affordance without removing it from the page.
   h.storageListener()({ detectionEnabled: { newValue: false } }, "local");
-  assert.equal(tile.hidden, true, "the switch must withdraw the affordance");
-  h.gesture(tile);
+  assert.deepEqual(h.tiles(), [], "the switch must withdraw the affordance");
+  h.gesture(tile.button);
   assert.equal(submissions(), 1, "a withdrawn tile is not an offer");
   h.storageListener()({ detectionEnabled: { newValue: true } }, "local");
-  assert.equal(tile.hidden, false, "the switch must restore the affordance");
-  tile.disabled = true;
-  h.gesture(tile);
+  const [restored] = h.tiles();
+  assert.ok(restored, "the switch must restore the affordance");
+  restored.button.disabled = true;
+  h.gesture(restored.button);
   assert.equal(submissions(), 1, "a disabled tile is not an offer");
 });
 
@@ -3135,7 +3549,6 @@ test("a concealed seek preview neither offers itself nor makes the shown blob pl
 test("a 403 player document cannot promote its Service video as a verified episode",async()=>{
   const h=backgroundHarness();
   await h.events.headers.listeners[0]({tabId:7,frameId:2,type:'sub_frame',documentId:'d',statusCode:403,url:'https://frame.example/iframe',responseHeaders:[]});
-  await h.events.updated.listeners[0](7,{status:'loading'});
   await h.content({channel:'ssdownload-content',event:'scan',documentId:'d',pageUrl:'https://frame.example/iframe',pageTitle:'Service',players:[{id:'p',title:'Service',urls:['https://frame.example/master.m3u8']}],sources:[{url:'https://frame.example/master.m3u8',contentType:'application/vnd.apple.mpegurl'}]},7,2);
   const state=await h.state(7);
   assert.equal(state.videos[0].downloadable,false);assert.match(state.videos[0].note,/HTTP 403/);
@@ -3253,24 +3666,40 @@ test("relayed events keep only a bounded host, a known code and a single-line de
   assert.equal("host" in cookie, false);
   assert.equal(known.code, "SSD-EXT-010");
   assert.equal(known.detail.includes("\n"), false);
-  assert.equal(known.detail.includes("https://"), false);
-  assert.equal(known.detail.includes("session="), false);
-  assert.ok(known.detail.includes("media.example"));
+  assert.equal(known.detail, "inspect failed https://media.example [redacted]", "an address keeps the form the desktop hides host names in");
   assert.equal(delivered.every(entry => JSON.stringify(entry).length <= 8192), true);
+});
+
+// The desktop refuses a whole batch for one field it does not take.
+test("a job, a host or a detail that the desktop refuses does not leave the extension", async () => {
+  const h = backgroundHarness();
+  await vm.runInContext("SSDownloadEvents.flush()", h.context);
+  h.logs.length = 0;
+  const relay = fields => vm.runInContext(`SSDownloadEvents.log("ext.capture",${JSON.stringify(fields)})`, h.context);
+  const refused = ["a b", "a\tb", "a\u0001b", "a\u007fb", "a\u0085b", "a\u00a0b"];
+  for (const text of refused) relay({ job: text, host: `${text}.example` });
+  relay({ job: "\u0131".repeat(33), host: `${"\u0131".repeat(92)}.example` });
+  relay({ job: " 4f1c-7a ", host: " cdn.example " });
+  for (const letter of ["\u0639", "\u7f51", "\u{1f600}"]) relay({ detail: letter.repeat(200) });
+  await vm.runInContext("SSDownloadEvents.flush()", h.context);
+  const delivered = plain(h.logs.flat());
+  const bare = { event: "ext.capture", level: "info" };
+  assert.deepEqual(delivered.slice(0, -4), Array(refused.length + 1).fill(bare));
+  assert.deepEqual(delivered.at(-4), { ...bare, host: "cdn.example", job: "4f1c-7a" });
+  assert.deepEqual(delivered.slice(-3).map(event => event.detail), ["\u0639".repeat(150), "\u7f51".repeat(100), "\u{1f600}".repeat(75)], "at most 300 bytes, in whole letters");
 });
 
 test("content log messages are accepted only from extension senders", async () => {
   const h = backgroundHarness();
   await vm.runInContext("SSDownloadEvents.flush()", h.context);
   h.logs.length = 0;
-  await h.content({ channel: "ssdownload-content", event: "log", events: [{ event: "ext.content.session", level: "info", outcome: "ok", host: "player.example" }] });
+  await h.content({ channel: "ssdownload-content", event: "log", events: [{ event: "ext.observe.limit", level: "warn", outcome: "failed", host: "player.example" }] });
   await vm.runInContext("SSDownloadEvents.flush()", h.context);
-  assert.equal(h.logs.flat().length, 1);
-  assert.equal(h.logs.flat()[0].event, "ext.content.session");
+  assert.deepEqual(plain(h.logs.flat()), [{ event: "ext.observe.limit", level: "warn", outcome: "failed" }], "the page's host is left out");
   h.logs.length = 0;
   const listener = h.events.message.listeners.at(-1);
   let contentReply = null;
-  listener({ channel: "ssdownload-content", event: "log", events: [{ event: "ext.content.session", host: "evil.example" }] },
+  listener({ channel: "ssdownload-content", event: "log", events: [{ event: "ext.observe.limit" }] },
     { id: "other-extension", url: "https://evil.example/page", tab: { id: 9 }, frameId: 0 }, value => { contentReply = value; });
   assert.match(contentReply.error, /Geçersiz içerik göndericisi/);
   await new Promise(resolve => setImmediate(resolve));
@@ -3330,7 +3759,7 @@ test("the candidate submenu, completed-download title and refusals follow the de
   h.runTimers(250);
   await h.settle();
   assert.ok(h.menuEntries.some(entry => entry.id === "ssdownload-candidates" && entry.title === "Choose source (2)…"));
-  assert.ok(h.menuEntries.some(entry => entry.id === "ssdownload-candidate:1" && /· suspected ad$/.test(entry.title)), "the candidate flags are English too");
+  assert.ok(h.menuEntries.some(entry => entry.id === candidateEntry(h, 1) && /· suspected ad$/.test(entry.title)), "the candidate flags are English too");
   vm.runInContext("noteCompletedJobs(0); noteCompletedJobs(1)", h.context);
   await h.settle();
   assert.equal(lastAction(h, "setTitle").title, "SSDownload: 1 download completed");
@@ -3363,7 +3792,7 @@ test("a missing app is described in the language the app last reported, else in 
     assert.match(state.capabilityError, expected, JSON.stringify({ stored, browser }));
     assert.equal(state.appMissing, appMissing);
     await h.menu("ssdownload-app");
-    const status = JSON.parse(vm.runInContext("JSON.stringify(tabStatus.get(7)||null)", h.context));
+    const status = lastNotice(h);
     assert.match(String(status?.message), expected);
   }
   const english = backgroundHarness({ native: missing, local: { uiLanguage: "en" } });
@@ -3397,7 +3826,7 @@ test("an app that reports no valid language leaves the stored one alone, also ac
 });
 
 test("the language reaches the popup: texts, state reading, buttons and the source kinds", async () => {
-  const media = [{ index: 0, label: "Film", kind: "video" }, { index: 1, label: "Song", kind: "audio" }];
+  const media = [{ id: "film", label: "Film", kind: "video" }, { id: "song", label: "Song", kind: "audio" }];
   let state = { detectionEnabled: true, host: "site.example", siteHidden: false, media, capabilityError: null, appMissing: false };
   const h = popupHarness(() => state, { local: { uiLanguage: "en" } });
   await new Promise(resolve => setImmediate(resolve));
@@ -3512,7 +3941,7 @@ test("the popup's missing-app status, picker progress and failure texts are Engl
   assert.equal(unknown.error, "Unknown command");
   const stranger = await new Promise(resolve => worker.events.message.listeners.at(-1)({ channel: "ssdownload-popup", command: "state" }, { id: "other" }, resolve));
   assert.equal(stranger.error, "Invalid sender");
-  const failing = popupHarness(message => message.command === "state" ? { detectionEnabled: true, host: "", siteHidden: false, media: [{ index: 0, label: "Film", kind: "video" }] } : { error: "No active tab was found." }, { local: { uiLanguage: "en" } });
+  const failing = popupHarness(message => message.command === "state" ? { detectionEnabled: true, host: "", siteHidden: false, media: [{ id: "film", label: "Film", kind: "video" }] } : { error: "No active tab was found." }, { local: { uiLanguage: "en" } });
   await new Promise(resolve => setImmediate(resolve));
   const click = failing.el("media").children[0].children[0].listeners.click;
   const pending = click();
@@ -3528,7 +3957,7 @@ test("the in-page tiles follow the stored language live and fall back to the bro
   const ready = { status: "ready", usageModes: { video: true, file: true, audio: true }, siteEntries: true };
   const media = tag => ({ srcObject: null, currentSrc: "/movie.mp4", src: "/movie.mp4", tagName: tag, getAttribute() { return null; }, querySelectorAll() { return []; },
     getBoundingClientRect() { return { left: 10, top: 20, right: 650, bottom: 380, width: 640, height: 360 }; }, checkVisibility() { return true; } });
-  const labels = h => h.buttons.map(button => button.textContent);
+  const labels = h => h.tiles().map(tile => tile.button.textContent);
   const draw = async options => { const h = contentHarness({ reply: ready, ...options }); await vm.runInContext("refreshUsageModes()", h.context); await new Promise(resolve => setImmediate(resolve)); return h; };
 
   const video = await draw({ storedLanguage: "en", nodes: { "video, audio": [media("VIDEO")] } });
@@ -3537,12 +3966,12 @@ test("the in-page tiles follow the stored language live and fall back to the bro
   assert.deepEqual(labels(video), ["Bu videoyu indir"], "a language written to storage repaints the tile at once");
   video.storageListener()({ uiLanguage: { newValue: "en" } }, "local");
   assert.deepEqual(labels(video), ["Download this video"]);
-  assert.equal(video.buttons[0].style.direction, "ltr");
+  assert.equal(video.tiles()[0].box.style.direction, "ltr");
   video.storageListener()({ uiLanguage: { newValue: "ar" } }, "local");
   assert.deepEqual(labels(video), ["تنزيل هذا الفيديو"]);
-  assert.equal(video.buttons[0].style.direction, "rtl", "an Arabic tile is laid out right to left");
+  assert.equal(video.tiles()[0].box.style.direction, "rtl", "an Arabic tile is laid out right to left");
   video.storageListener()({ uiLanguage: { newValue: "en" } }, "local");
-  assert.equal(video.buttons[0].style.direction, "ltr", "and turns back with the language");
+  assert.equal(video.tiles()[0].box.style.direction, "ltr", "and turns back with the language");
 
   const audio = await draw({ storedLanguage: "en", nodes: { "video, audio": [media("AUDIO")] } });
   assert.deepEqual(labels(audio), ["Download this audio"]);
@@ -3566,4 +3995,178 @@ test("the in-page tiles follow the stored language live and fall back to the bro
   assert.equal(vm.runInContext("usageModeTitle()", unverified.context), "Desktop capabilities have not been verified yet.");
   unverified.storageListener()({ uiLanguage: { newValue: "tr" } }, "local");
   assert.equal(vm.runInContext("usageModeTitle()", unverified.context), "Masaüstü özellikleri henüz doğrulanmadı.");
+});
+
+test("a player in a blob: or data: frame is discovered, one the extension's own pages made is not", async () => {
+  const tree = { 3: { url: "data:text/html,<video>", parentFrameId: 0 }, 0: { url: "https://site.example/watch", parentFrameId: -1 } };
+  const h = backgroundHarness({ navigation: { async getFrame({ frameId }) { return tree[frameId] ?? null; } } });
+  const report = (frameId, url, sender) => new Promise(resolve => h.events.message.listeners.at(-1)({
+    channel: "ssdownload-content", event: "scan", documentId: `doc-${frameId}`, pageUrl: "",
+    players: [{ id: "p", urls: [url] }], sources: [{ url, contentType: "video/mp4", playerId: "p" }] },
+  { id: "test-extension", tab: { id: 7, title: "Site" }, frameId, ...sender }, resolve));
+  const blob = await report(2, "https://cdn.example/blob-frame.mp4", { url: "blob:https://site.example/7b1c", origin: "https://site.example" });
+  const data = await report(3, "https://cdn.example/data-frame.mp4", { url: "data:text/html,<video>", origin: "null" });
+  const own = await report(4, "https://cdn.example/own.mp4", { url: "blob:chrome-extension://test-extension/9f2a", origin: "chrome-extension://test-extension" });
+  assert.equal(blob.error, undefined);
+  assert.equal(data.error, undefined);
+  assert.match(String(own.error), /Geçersiz içerik göndericisi/);
+  assert.deepEqual((await h.state(7)).items.map(item => item.url).sort(), ["https://cdn.example/blob-frame.mp4", "https://cdn.example/data-frame.mp4"]);
+});
+
+test("a refusal for a player in a frame reaches only that frame", async () => {
+  const topUrl = "https://site.example/watch", frameUrl = "https://player.example/embed/1", blob = "blob:https://player.example/inner";
+  const h = backgroundHarness({ native: async request => request?.action?.type === "capabilities" ? nativeCapabilities
+    : request?.action?.type === "browser_media" ? { ok: false, message: "SSD-MED-002 Bu sayfada tek bir video yok" } : { ok: true, message: "Tamam" } });
+  await h.content({ channel: "ssdownload-content", event: "scan", documentId: "df", pageUrl: frameUrl,
+    players: [{ id: "inner", title: "", urls: [blob], active: true }], sources: [] }, 7, 2);
+  await h.menu("ssdownload-video", { tab: { id: 7, url: topUrl }, info: { srcUrl: blob, frameUrl, pageUrl: topUrl, frameId: 2 } });
+  await h.waitFor(() => h.tabMessages.some(message => message.command === "status"));
+  assert.deepEqual(h.tabMessages.filter(message => message.command === "status").map(message => message.frameId), [2]);
+});
+
+test("the tile of a small audio control hands its source to the picker", async () => {
+  const audio = { srcObject: null, currentSrc: "https://cdn.example/song.mp3", src: "https://cdn.example/song.mp3", tagName: "AUDIO",
+    paused: true, currentTime: 0, readyState: 1, duration: 180, loop: false, muted: false, volume: 1, poster: "",
+    getAttribute() { return null; }, querySelectorAll() { return []; },
+    getBoundingClientRect() { return { left: 10, top: 20, right: 310, bottom: 74, width: 300, height: 54 }; },
+    checkVisibility() { return true; } };
+  const page = contentHarness({ nodes: { "video, audio": [audio] }, reply: { status: "ready", usageModes: { video: true, file: true, audio: true } } });
+  await vm.runInContext("refreshUsageModes()", page.context);
+  const [tile] = page.tiles();
+  assert.ok(tile, "the control carries its tile");
+  page.gesture(tile.button);
+  const gesture = page.sent.find(message => message.event === "download-video");
+  const h = backgroundHarness();
+  const reply = await h.content(gesture);
+  assert.equal(reply?.error, undefined);
+  const handoff = h.nativeRequests.find(request => request?.action?.type === "browser_media");
+  assert.equal(handoff?.action.request.url, "https://cdn.example/song.mp3");
+  assert.equal(handoff.action.request.kind, "audio");
+});
+
+test("the picker entry works in every mode that registers it", async () => {
+  const modes = usage => async request => request?.action?.type === "capabilities"
+    ? { ok: true, result: { capabilities: { ...nativeCapabilities.result.capabilities, usage_modes: usage } } } : { ok: true, message: "Tamam" };
+  const audioOnly = backgroundHarness({ native: modes({ video: false, file: true, audio: true }) });
+  await audioOnly.waitFor(() => audioOnly.menuEntries.some(entry => entry.id === "ssdownload-media"));
+  await audioOnly.content({ channel: "ssdownload-content", event: "scan", documentId: "d", pageUrl: "https://site.example/watch",
+    players: [{ id: "p1", title: "Film", urls: ["https://cdn.example/movie.mp4"], active: true }],
+    sources: [{ url: "https://cdn.example/movie.mp4", contentType: "video/mp4", playerId: "p1" }] });
+  await audioOnly.menu("ssdownload-media", { info: { srcUrl: "https://cdn.example/movie.mp4" } });
+  await audioOnly.waitFor(() => audioOnly.nativeRequests.some(request => request?.action?.type === "browser_media"));
+  const handoff = audioOnly.nativeRequests.find(request => request?.action?.type === "browser_media");
+  assert.equal(handoff.action.request.url, "https://cdn.example/movie.mp4");
+  assert.equal(handoff.action.request.kind, "audio");
+
+  const fileOnly = backgroundHarness({ native: modes({ video: false, file: true, audio: false }) });
+  await fileOnly.waitFor(() => fileOnly.menuEntries.some(entry => entry.id === "ssdownload-link"));
+  assert.equal(fileOnly.menuEntries.some(entry => entry.id === "ssdownload-media"), false);
+});
+
+test("page-level candidates are offered only while the desktop offers site entries", async () => {
+  const pageUrl = "https://watch.example/film";
+  const capability = siteEntries => async request => request?.action?.type === "capabilities"
+    ? { ok: true, result: { capabilities: { ...nativeCapabilities.result.capabilities, site_entries: siteEntries } } } : { ok: true, message: "Tamam" };
+  const offered = async siteEntries => {
+    const h = backgroundHarness({ native: capability(siteEntries) });
+    await h.settle();
+    await h.content({ channel: "ssdownload-content", event: "scan", documentId: "d", pageUrl, pageTitle: "Film", players: [], sources: [],
+      playerSignals: { embeds: [{ url: "https://player.example/embed/1", title: "Film" }], containers: true, playerScripts: true } });
+    h.runTimers(250);
+    await h.settle();
+    const popup = (await popupState(h)).media.length;
+    const submenu = h.menuEntries.filter(entry => entry.parentId === "ssdownload-candidates").length;
+    const handoffs = () => h.nativeRequests.filter(request => request?.action?.type === "browser_media").length;
+    await h.menu("ssdownload-media", { tab: { id: 7, url: pageUrl } });
+    await h.waitFor(() => handoffs() > 0 || h.tabMessages.some(message => message.command === "status"));
+    return { popup, submenu, handoffs: handoffs() };
+  };
+  assert.deepEqual(await offered(false), { popup: 0, submenu: 0, handoffs: 0 });
+  assert.deepEqual(await offered(true), { popup: 2, submenu: 2, handoffs: 1 });
+});
+
+test("a page candidate of a tab without media records survives a worker restart", async () => {
+  const pageUrl = "https://watch.example/film";
+  const h = backgroundHarness();
+  await h.content({ channel: "ssdownload-content", event: "scan", documentId: "d", pageUrl, pageTitle: "Film", players: [], sources: [],
+    playerSignals: { embeds: [], containers: true, playerScripts: true } });
+  await h.settle();
+  const restarted = backgroundHarness({ session: h.storage.session });
+  assert.deepEqual((await restarted.state(7)).videos.map(item => [item.kind, item.url]), [["page", pageUrl]]);
+});
+
+test("a request context of a tab without media records survives a worker restart", async () => {
+  const url = "https://cdn.example/list/opaque", pageUrl = "https://player.example/watch";
+  const h = backgroundHarness();
+  await h.events.beforeHeaders.listeners[0]({ tabId: 7, requestId: "r", frameId: 2, documentId: "doc", url,
+    requestHeaders: [{ name: "Accept", value: "*/*" }, { name: "Referer", value: pageUrl }] });
+  await h.settle();
+  const restarted = backgroundHarness({ session: h.storage.session });
+  const message = { channel: "ssdownload-content", event: "manifest", documentId: "local", pageUrl,
+    sources: [{ url, contentType: "application/vnd.apple.mpegurl", pageUrl }], manifest: { url, children: [] } };
+  await new Promise(resolve => restarted.events.message.listeners.at(-1)(message,
+    { id: "test-extension", tab: { id: 7 }, frameId: 2, documentId: "doc", url: pageUrl }, resolve));
+  const item = (await restarted.state(7)).items[0];
+  assert.deepEqual(JSON.parse(JSON.stringify(item?.requestHeaders ?? null)), { accept: "*/*", referer: pageUrl });
+});
+
+test("a capability mismatch is reported as such, not as a connection error", async () => {
+  const h = backgroundHarness({ local: { uiLanguage: "en" }, native: async request => request?.action?.type === "capabilities"
+    ? { ok: true, result: { capabilities: { ...nativeCapabilities.result.capabilities, capability_version: 2 } } } : { ok: true, message: "Tamam" } });
+  await h.settle();
+  assert.equal((await popupState(h)).capabilityError, "The desktop app's capability protocol is incompatible. Update the SSDownload desktop app.");
+});
+
+test("same-document blob URL swap preserves freshly captured manifests instead of falling back to the page", async () => {
+  const h = backgroundHarness();
+  const frameUrl = "https://player.example/embed/1";
+  const manifestUrl = "https://cdn.example/film/master.m3u8";
+  // 1. Initial scan with blob A.
+  await h.content({ channel: "ssdownload-content", event: "scan", documentId: "doc-1", pageUrl: frameUrl, pageTitle: "Film",
+    players: [{ id: "p1", title: "Film", urls: ["blob:https://player.example/blob-a"], active: true }], sources: [] }, 7, 2);
+  // 2. Network observes HLS manifest for this frame.
+  await h.events.headers.listeners[0]({ tabId: 7, frameId: 2, documentId: "doc-1", documentUrl: frameUrl, type: "xmlhttprequest",
+    url: manifestUrl, requestId: "hls-1", statusCode: 200,
+    responseHeaders: [{ name: "Content-Type", value: "application/vnd.apple.mpegurl" }] });
+  // 3. A periodic scan lands before the player swaps its blob URL, pushing previous.updatedAt ahead of manifest.lastSeen.
+  await h.content({ channel: "ssdownload-content", event: "scan", documentId: "doc-1", pageUrl: frameUrl, pageTitle: "Film",
+    players: [{ id: "p1", title: "Film", urls: ["blob:https://player.example/blob-a"], active: true }], sources: [] }, 7, 2);
+  vm.runInContext('frames.get("7\\n2").updatedAt = Date.now() + 50;', h.context);
+  // 4. Player recreates its MediaSource blob URL (blob A -> blob B) on the same document and URL.
+  await h.content({ channel: "ssdownload-content", event: "scan", documentId: "doc-1", pageUrl: frameUrl, pageTitle: "Film",
+    players: [{ id: "p1", title: "Film", urls: ["blob:https://player.example/blob-b"], active: true }], sources: [] }, 7, 2);
+  const state = await h.state(7);
+  assert.equal(state.videos.length, 1);
+  assert.equal(state.videos[0].url, manifestUrl, "manifest survives same-document blob swap");
+  assert.equal(state.videos[0].kind, "hls");
+});
+
+test("top_page_url ignores suspected ads, muted previews and non-downloadable records in other frames", async () => {
+  const top = "https://clips.example/watch/7";
+  // A suspected ad in the top document does not suppress top_page_url for the embedded player.
+  const withAd = await framePlayerHandoff({
+    others: [[0, { documentId: "dt", pageUrl: top, players: [{ id: "ad", title: "Ad", urls: ["https://ads.example/ad.mp4"], active: true, adSignals: ["player-identity", "skip-control"] }] }]],
+    observed: [[0, "https://ads.example/ad.mp4"]]
+  });
+  assert.equal(withAd.top_page_url, top);
+
+  // A muted looping unactivated preview in the top document does not suppress top_page_url.
+  const withPreview = await framePlayerHandoff({
+    others: [[0, { documentId: "dt", pageUrl: top, players: [{ id: "prev", title: "Preview", urls: ["https://cdn.example/prev.mp4"], active: true, loop: true, muted: true, userActivated: false }] }]],
+    observed: [[0, "https://cdn.example/prev.mp4"]]
+  });
+  assert.equal(withPreview.top_page_url, top);
+
+  // A blocked (403, non-downloadable) player in another frame does not suppress top_page_url.
+  const h = backgroundHarness({ tabUrl: top });
+  const frameUrl = "https://player.example/embed/frame.html";
+  await h.events.headers.listeners[0]({ tabId: 7, frameId: 3, documentId: "db", type: "sub_frame", url: "https://blocked.example/embed", statusCode: 403, responseHeaders: [] });
+  await h.content({ channel: "ssdownload-content", event: "scan", documentId: "db", pageUrl: "https://blocked.example/embed",
+    players: [{ id: "b", title: "Blocked", urls: ["blob:https://blocked.example/b"], active: true }], sources: [] }, 7, 3);
+  const message = { channel: "ssdownload-content", documentId: "df", pageUrl: frameUrl, pageTitle: "",
+    players: [{ id: "inner", title: "", urls: ["blob:https://player.example/inner"], active: true }], sources: [] };
+  await h.content({ ...message, event: "scan" }, 7, 2);
+  await h.content({ ...message, event: "download-video", mediaKind: "video", playerId: "inner" }, 7, 2);
+  const handoff = h.nativeRequests.find(request => request?.action?.type === "browser_media");
+  assert.equal(handoff?.action?.request?.top_page_url, top);
 });

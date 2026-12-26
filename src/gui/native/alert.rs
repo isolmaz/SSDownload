@@ -32,6 +32,8 @@ pub(super) struct AlertUi {
     pub(super) body_handle: HWND,
     pub(super) buttons: Vec<AlertButton>,
     pub(super) default: i32,
+    /// The control that had the keyboard when the alert was last the active window.
+    pub(super) kept_focus: std::cell::Cell<HWND>,
     pub(super) escape: i32,
     pub(super) result: i32,
     pub(super) dpi: u32,
@@ -498,6 +500,24 @@ pub(super) unsafe fn paint_alert(ui: &AlertUi, dc: HDC, client: &RECT) {
     }
 }
 
+/// The size of an alert whose client area is `width` by `height`, with the frame Windows gives it
+/// at `dpi`.
+pub(super) unsafe fn alert_window_size(
+    width: i32,
+    height: i32,
+    ex_style: u32,
+    dpi: u32,
+) -> (i32, i32) {
+    let mut frame = RECT {
+        left: 0,
+        top: 0,
+        right: width,
+        bottom: height,
+    };
+    AdjustWindowRectExForDpi(&mut frame, ALERT_STYLE, 0, ex_style, dpi);
+    (frame.right - frame.left, frame.bottom - frame.top)
+}
+
 /// The alert moved to a monitor at `dpi`: the fonts and sizes of the new scale
 /// first, then the window is given the size they need.
 unsafe fn alert_dpi_changed(ui: &mut AlertUi, dpi: u32, suggested: &RECT) {
@@ -530,16 +550,9 @@ unsafe fn alert_dpi_changed(ui: &mut AlertUi, dpi: u32, suggested: &RECT) {
     ui.text_width = metrics.text_width;
     ui.body_height = metrics.body_height;
     ui.link_height = metrics.link_height;
-    let mut frame = RECT {
-        left: 0,
-        top: 0,
-        right: metrics.client_width,
-        bottom: metrics.client_height,
-    };
-    AdjustWindowRectExForDpi(
-        &mut frame,
-        ALERT_STYLE,
-        0,
+    let (width, height) = alert_window_size(
+        metrics.client_width,
+        metrics.client_height,
         GetWindowLongPtrW(ui.hwnd, GWL_EXSTYLE) as u32,
         dpi,
     );
@@ -548,11 +561,13 @@ unsafe fn alert_dpi_changed(ui: &mut AlertUi, dpi: u32, suggested: &RECT) {
         null_mut(),
         suggested.left,
         suggested.top,
-        frame.right - frame.left,
-        frame.bottom - frame.top,
+        width,
+        height,
         SWP_NOZORDER | SWP_NOACTIVATE,
     );
     alert_layout(ui);
+    // The command bar is painted at the bottom of the client area, so its place follows the height.
+    InvalidateRect(ui.hwnd, null(), 1);
 }
 
 pub(super) unsafe extern "system" fn alert_proc(
@@ -575,6 +590,16 @@ pub(super) unsafe extern "system" fn alert_proc(
     match msg {
         WM_CREATE => {
             alert_create(ui);
+            0
+        }
+        WM_ACTIVATE => {
+            if loword(wparam) as u32 == WA_INACTIVE {
+                keep_focus(hwnd, &ui.kept_focus);
+            }
+            DefWindowProcW(hwnd, msg, wparam, lparam)
+        }
+        WM_SETFOCUS => {
+            pass_focus(hwnd, &ui.kept_focus, GetDlgItem(hwnd, ui.default));
             0
         }
         WM_DPICHANGED => {
@@ -601,14 +626,15 @@ pub(super) unsafe extern "system" fn alert_proc(
                 );
             }
             ui.dark = !window.is_null() && scheme_dark(window);
-            if !ui.link_handle.is_null() && !ui.modern {
-                let mut item: LITEM = zeroed();
-                item.mask = LIF_ITEMINDEX | LIF_STATE;
-                item.state = if ui.dark { LIS_DEFAULTCOLORS } else { 0 };
-                item.stateMask = LIS_DEFAULTCOLORS;
-                SendMessageW(ui.link_handle, LM_SETITEM, 0, &item as *const _ as LPARAM);
-            }
-            apply_dark_mode(hwnd, ui.dark);
+            apply_scheme(hwnd, ui.dark, || {
+                if !ui.link_handle.is_null() && !ui.modern {
+                    let mut item: LITEM = zeroed();
+                    item.mask = LIF_ITEMINDEX | LIF_STATE;
+                    item.state = if ui.dark { LIS_DEFAULTCOLORS } else { 0 };
+                    item.stateMask = LIS_DEFAULTCOLORS;
+                    SendMessageW(ui.link_handle, LM_SETITEM, 0, &item as *const _ as LPARAM);
+                }
+            });
             0
         }
         WM_ERASEBKGND | WM_PAINT | WM_PRINTCLIENT => {
@@ -619,10 +645,11 @@ pub(super) unsafe extern "system" fn alert_proc(
                 let dc = BeginPaint(hwnd, &mut paint);
                 paint_alert(ui, dc, &rect);
                 EndPaint(hwnd, &paint);
+                0
             } else {
                 paint_alert(ui, wparam as HDC, &rect);
+                LRESULT::from(msg == WM_ERASEBKGND)
             }
-            0
         }
         WM_CTLCOLORSTATIC | WM_CTLCOLORBTN | WM_CTLCOLOREDIT if ui.modern => {
             let palette = main_palette(hwnd);
@@ -822,6 +849,8 @@ pub(super) unsafe fn run_alert_linked(
         GetDpiForWindow(owner)
     }
     .max(96);
+    // A test lays the alert out for another scale; its frame stays the one of its monitor.
+    let frame_dpi = dpi;
     #[cfg(test)]
     let dpi = ALERT_DPI.with(std::cell::Cell::get).unwrap_or(dpi);
     let modern = modern();
@@ -852,13 +881,7 @@ pub(super) unsafe fn run_alert_linked(
     );
     let style = ALERT_STYLE;
     let ex_style = owned_layout(WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT);
-    let mut frame = RECT {
-        left: 0,
-        top: 0,
-        right: client_width,
-        bottom: client_height,
-    };
-    AdjustWindowRectEx(&mut frame, style, 0, ex_style);
+    let (width, height) = alert_window_size(client_width, client_height, ex_style, frame_dpi);
     let buttons: Vec<AlertButton> = plan
         .iter()
         .map(|(id, label)| AlertButton {
@@ -876,6 +899,7 @@ pub(super) unsafe fn run_alert_linked(
         body_handle: null_mut(),
         buttons,
         default,
+        kept_focus: std::cell::Cell::new(null_mut()),
         escape,
         result: escape,
         dpi,
@@ -901,8 +925,8 @@ pub(super) unsafe fn run_alert_linked(
         style,
         CW_USEDEFAULT,
         CW_USEDEFAULT,
-        frame.right - frame.left,
-        frame.bottom - frame.top,
+        width,
+        height,
         owner,
         null_mut(),
         GetModuleHandleW(null()),
@@ -917,13 +941,7 @@ pub(super) unsafe fn run_alert_linked(
         drop(Box::from_raw(raw));
         return None;
     }
-    if dark {
-        SetPropW(hwnd, dark_prop(), 1usize as HANDLE);
-        let theme = wide("DarkMode_Explorer");
-        SetWindowTheme(hwnd, theme.as_ptr(), null());
-        set_dark_caption(hwnd, true);
-        EnumChildWindows(hwnd, Some(theme_child), 1);
-    }
+    apply_scheme(hwnd, dark, || {});
     center_window(hwnd, owner);
     if flags & MB_TOPMOST != 0 {
         SetWindowPos(
@@ -936,10 +954,9 @@ pub(super) unsafe fn run_alert_linked(
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
         );
     }
-    if !owner.is_null() {
-        EnableWindow(owner, 0);
-    }
-    ShowWindow(hwnd, SW_SHOW);
+    // A dialog that has the owner disabled already keeps it.
+    let owner_enabled = !owner.is_null() && EnableWindow(owner, 0) == 0;
+    show_painted(hwnd);
     if flags & MB_SETFOREGROUND != 0 || owner.is_null() {
         SetForegroundWindow(hwnd);
     }
@@ -961,7 +978,7 @@ pub(super) unsafe fn run_alert_linked(
         // (WM_QUIT or pump failure leaves one here; the normal path destroys it itself).
         DestroyWindow(hwnd);
     }
-    if !owner.is_null() {
+    if owner_enabled {
         EnableWindow(owner, 1);
         SetForegroundWindow(owner);
     }

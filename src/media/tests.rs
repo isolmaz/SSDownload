@@ -190,6 +190,54 @@ fn only_a_merge_that_asks_for_the_repair_gets_the_filters_and_only_for_mpeg_ts_v
     fs::remove_dir_all(root).unwrap();
 }
 
+#[test]
+fn a_copy_stops_at_a_corrupt_packet_except_where_joined_segments_only_look_like_one() {
+    let root = crate::test_http::TempDir::new("copy-strictness");
+    let mut packets = vec![0u8; 188 * 3];
+    for packet in packets.chunks_mut(188) {
+        packet[0] = 0x47;
+    }
+    let (transport, other) = (root.0.join("segments.part"), root.0.join("other.part"));
+    fs::write(&transport, &packets).unwrap();
+    fs::write(&other, vec![0x1a; 188 * 3]).unwrap();
+    let request = AddRequest {
+        kind: DownloadKind::Video,
+        container: Some("mkv".into()),
+        ..AddRequest::default()
+    };
+    let merge_stops = |video: &Path, audio: &Path| {
+        let streams = [(video, "video"), (audio, "audio")].map(|(path, role)| {
+            crate::browser_transfer::StreamFile {
+                path: path.to_path_buf(),
+                role: role.into(),
+                format_id: None,
+                language: None,
+            }
+        });
+        browser_mux_args(&request, &streams, Path::new("out.tmp"), false)
+            .contains(&"-xerror".to_owned())
+    };
+    assert!(merge_stops(&other, &other));
+    assert!(!merge_stops(&transport, &other));
+    assert!(!merge_stops(&other, &transport));
+    let tagging_stops = |input: &Path| {
+        selected_output_args(input, &[], Path::new("out.mkv"), &request, 0, None)
+            .contains(&"-xerror".to_owned())
+    };
+    assert!(tagging_stops(&other));
+    assert!(!tagging_stops(&transport));
+}
+
+#[test]
+fn a_copy_gets_the_time_a_slow_disk_needs_for_the_size_of_the_file() {
+    let hours = |bytes: u64| copy_timeout(bytes).as_secs_f64() / 3600.0;
+    assert_eq!(copy_timeout(0), Duration::from_secs(600));
+    // 30 GB take thirteen minutes on a disk that copies 40 MB a second, and more than an hour on
+    // one that copies 8 MB.
+    assert!(hours(30_000_000_000) > 1.5);
+    assert!(hours(100_000_000_000) > 5.0);
+}
+
 /// What `ffprobe -show_entries packet=pts,dts,size,flags -of csv=p=0` listed for the video of
 /// MPEG-TS segments that end with a parameter set, and a keyframe whose pictures follow it in
 /// decoding order and are shown before it (an open group of pictures): the fifteen packets the two
@@ -1104,7 +1152,9 @@ fn an_mp4_download_takes_the_stream_mp4_can_hold_over_a_taller_one_it_cannot() {
     // MKV holds any codec: the tool keeps choosing by size.
     assert_eq!(
         format_selector(&video_request("mkv", Some(720)), &info).unwrap(),
-        "bestvideo[height<=720]/best[height<=720]/bestvideo[height<=?720]/best[height<=?720]"
+        "bestvideo[aspect_ratio<1][width<=720]/best[aspect_ratio<1][width<=720]\
+         /bestvideo[height<=720]/best[height<=720]\
+         /bestvideo[height<=?720]/best[height<=?720]"
     );
 }
 
@@ -1254,7 +1304,8 @@ fn the_strict_height_filters_come_before_the_loose_ones_in_the_selector() {
     .unwrap();
     assert_eq!(
         format_selector(&request, &with_audio).unwrap(),
-        "bestvideo[height<=480]+bestaudio/best[height<=480]/\
+        "bestvideo[aspect_ratio<1][width<=480]+bestaudio/best[aspect_ratio<1][width<=480]/\
+         bestvideo[height<=480]+bestaudio/best[height<=480]/\
          bestvideo[height<=?480]+bestaudio/best[height<=?480]"
     );
     let silent = media_info_from_json(&json!({"formats":[
@@ -1263,7 +1314,8 @@ fn the_strict_height_filters_come_before_the_loose_ones_in_the_selector() {
     .unwrap();
     assert_eq!(
         format_selector(&request, &silent).unwrap(),
-        "bestvideo[height<=480]/best[height<=480]/bestvideo[height<=?480]/best[height<=?480]"
+        "bestvideo[aspect_ratio<1][width<=480]/best[aspect_ratio<1][width<=480]/\
+         bestvideo[height<=480]/best[height<=480]/bestvideo[height<=?480]/best[height<=?480]"
     );
 }
 
@@ -1760,7 +1812,13 @@ fn media_publication_moves_only_the_final_file_out_of_private_workspace() {
     fs::write(&staged, b"test media").unwrap();
 
     let published = plan
-        .publish(&output, false, &HashSet::new(), Some(&staged))
+        .publish(
+            &output,
+            false,
+            &HashSet::new(),
+            &Default::default(),
+            Some(&staged),
+        )
         .unwrap();
 
     assert_eq!(published, root.join("chosen-name.mp4"));
@@ -1797,6 +1855,7 @@ fn a_download_without_a_name_is_saved_under_its_title_and_never_over_a_file() {
             &published_output(output, &request, &info),
             false,
             &HashSet::new(),
+            &Default::default(),
             Some(&staged),
         )
         .unwrap()
@@ -1871,21 +1930,118 @@ fn a_retry_that_finds_only_the_files_of_an_early_failure_starts_fresh() {
 }
 
 #[test]
-fn files_of_a_stream_without_an_identity_record_are_still_refused() {
+fn a_source_that_can_be_recorded_only_now_starts_the_unfinished_files_over() {
+    // The first attempt could not read the list of segments and downloaded without a record.
     let request = hls_request();
     let (root, output, workspace) = folder_of_an_early_failure(&request);
-    fs::write(workspace.join("media.native-video.part"), b"segments").unwrap();
+    for (name, content) in [
+        ("media.native-video.part", "segments"),
+        ("media.native-video.part.next", "3 8"),
+        ("media.f2.m4a.part", "fragments"),
+        ("media.f2.m4a.ytdl", "the index of the tool"),
+        ("media.f1.mp4", "a finished stream"),
+    ] {
+        fs::write(workspace.join(name), content).unwrap();
+    }
 
-    let error = OutputPlan::new(&output, &request, Some(&source_evidence()))
-        .err()
-        .expect("the folder holds segments that no record vouches for");
+    OutputPlan::new(&output, &request, Some(&source_evidence())).unwrap();
 
-    let text = format!("{error:#}");
-    assert!(text.contains("uyumluluk kanıtı"), "{text}");
-    assert!(!workspace.join(MEDIA_SOURCE_FILE).exists());
-    // The system's own wording of why belongs in the log, not in the message.
-    assert!(!text.contains("os error"), "{text}");
+    let mut files = fs::read_dir(&workspace)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| !name.starts_with('.'))
+        .collect::<Vec<_>>();
+    files.sort();
+    assert_eq!(files, ["media.f1.mp4"]);
+    let state = read_media_source_state(&workspace).unwrap();
+    assert_eq!(state.evidence, source_evidence());
     fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_playlist_goes_on_whatever_an_earlier_version_recorded_of_its_source() {
+    let folder = crate::test_http::TempDir::new("playlist-source");
+    let output = folder.0.join("list");
+    let request = AddRequest {
+        playlist: true,
+        ..hls_request()
+    };
+    let plan = OutputPlan::new(&output, &request, Some(&source_evidence())).unwrap();
+    fs::write(plan.workspace.join("001 - Clip.mp4"), b"finished").unwrap();
+    fs::write(plan.workspace.join(MEDIA_PINNED_FILE), b"sealed").unwrap();
+
+    assert!(load_pinned_source_for_request(&output, &request)
+        .unwrap()
+        .is_none());
+    let plan = OutputPlan::new(&output, &request, None).unwrap_or_else(|error| panic!("{error:#}"));
+
+    assert!(plan.workspace.join("001 - Clip.mp4").exists());
+    assert!(!plan.workspace.join(MEDIA_PINNED_FILE).exists());
+}
+
+/// A list handed to the tool is dropped, and the tool asks the page for its entries again. With
+/// the recorded source it may open local files, which the page could name by then.
+#[test]
+fn only_an_item_by_itself_is_given_to_the_tool_as_a_recorded_source() {
+    let entry = |marker: &str| {
+        json!({"id": "film", "webpage_url": FRAME, "duration": 4.0, "formats": [{
+            "format_id": "hls", "url": marker, "protocol": "m3u8_native", "ext": "mp4",
+            "vcodec": "avc1.64001f", "acodec": "mp4a.40.2",
+        }]})
+    };
+    let list = json!({"_type": "playlist", "webpage_url": FRAME, "entries": [
+        null, entry("ssdownload-pinned-manifest:0")
+    ]});
+    let folder = crate::test_http::TempDir::new("pinned-list");
+    let plan = OutputPlan::new(&folder.0.join("film"), &hls_request(), None).unwrap();
+    plan.install_pinned_source(&PinnedMediaSource {
+        inspection: list,
+        manifests: vec![PinnedManifest {
+            marker: "ssdownload-pinned-manifest:0".into(),
+            body: "#EXTM3U\n#EXTINF:2,\nhttps://cdn.example/0.ts\n#EXT-X-ENDLIST\n".into(),
+        }],
+        dash_formats: Vec::new(),
+    })
+    .unwrap();
+
+    let lease = SourceInfoLease::from_pinned_workspace(&plan.workspace).unwrap();
+
+    let document: Value = serde_json::from_slice(&fs::read(&lease.info_path).unwrap()).unwrap();
+    assert_eq!(document["id"], "film");
+    assert_eq!(document["entries"], Value::Null);
+    assert_eq!(document["webpage_url"], Value::Null);
+
+    // The entries of a playlist job are never recorded, however few there are.
+    let server = crate::test_http::Server::start(crate::test_http::Config {
+        documents: vec![crate::test_http::Document {
+            path: "/film.m3u8".into(),
+            status: 200,
+            headers: vec!["Content-Type: application/vnd.apple.mpegurl".into()],
+            body: b"#EXTM3U\n#EXTINF:2,\n0.ts\n#EXT-X-ENDLIST\n".to_vec(),
+            unframed: false,
+        }],
+        ..crate::test_http::Config::default()
+    });
+    let list = json!({"_type": "playlist", "entries": [entry(&server.url("/film.m3u8"))]});
+    let info = media_info_from_json(&list).unwrap();
+    for (playlist, recorded) in [(false, true), (true, false)] {
+        let request = AddRequest {
+            url: server.url("/film.m3u8"),
+            playlist,
+            ..hls_request()
+        };
+        let capture = capture_media_source(
+            &request,
+            &list,
+            &info,
+            "hls",
+            &TransferControl::default(),
+            &NetworkGovernor::new(2),
+        )
+        .unwrap();
+        assert_eq!(capture.pinned.is_some(), recorded, "playlist: {playlist}");
+        assert_eq!(capture.evidence.is_some(), recorded, "playlist: {playlist}");
+    }
 }
 
 #[test]
@@ -1966,7 +2122,13 @@ fn published_name_keeps_dots_that_belong_to_the_title() {
     let staged = plan.workspace.join("media.mkv");
     fs::write(&staged, b"test media").unwrap();
     let published = plan
-        .publish(&output, false, &HashSet::new(), Some(&staged))
+        .publish(
+            &output,
+            false,
+            &HashSet::new(),
+            &Default::default(),
+            Some(&staged),
+        )
         .unwrap();
     assert_eq!(published, root.join("Python 3.12 guide.mkv"));
     fs::remove_dir_all(root).unwrap();
@@ -1993,7 +2155,9 @@ fn a_published_playlist_item_never_keeps_a_bidirectional_control_from_its_title(
         plain.canonicalize().unwrap(),
     ]);
 
-    let published = plan.publish(&output, true, &completed, None).unwrap();
+    let published = plan
+        .publish(&output, true, &completed, &Default::default(), None)
+        .unwrap();
 
     let mut names = fs::read_dir(&published)
         .unwrap()
@@ -2023,15 +2187,18 @@ fn discarding_a_failed_playlist_attempt_keeps_workspace_state_and_finished_items
     let plan = OutputPlan::new(&output, &request, None).unwrap();
     let finished = plan.workspace.join("001 - First.mp4");
     let partial = plan.workspace.join("002 - Second.mp4.part");
+    let in_one_piece = plan.workspace.join("003 - Third.mp4.part");
     fs::write(&finished, b"done").unwrap();
     fs::write(&partial, b"partial").unwrap();
+    fs::write(&in_one_piece, b"goes on").unwrap();
     // The tool reports the extended-length form of the workspace path.
     let keep = HashSet::from([finished.canonicalize().unwrap()]);
 
-    let (removed, bytes) = discard_attempt_outputs(&plan, &keep).unwrap();
+    let entries = BTreeSet::from(["003".to_owned()]);
+    let (removed, bytes) = discard_attempt_outputs(&plan, &keep, &entries).unwrap();
 
     assert_eq!((removed, bytes), (1, 7));
-    assert!(finished.exists());
+    assert!(finished.exists() && in_one_piece.exists());
     assert!(!partial.exists());
     verify_workspace(&plan.workspace, &plan.owner).unwrap();
     assert!(plan.workspace.join(".request").exists());
@@ -2064,7 +2231,7 @@ fn a_lost_fragment_discards_only_the_unfinished_stream() {
         fs::write(path, b"x").unwrap();
     }
 
-    let (removed, _) = discard_attempt_outputs(&plan, &HashSet::new()).unwrap();
+    let (removed, _) = discard_attempt_outputs(&plan, &HashSet::new(), &BTreeSet::new()).unwrap();
 
     assert_eq!(removed, unfinished.len());
     assert!(video.exists());
@@ -2087,7 +2254,9 @@ fn incomplete_playlist_cannot_be_published() {
     };
     let plan = OutputPlan::new(&output, &request, None).unwrap();
 
-    assert!(plan.publish(&output, true, &HashSet::new(), None).is_err());
+    assert!(plan
+        .publish(&output, true, &HashSet::new(), &Default::default(), None)
+        .is_err());
     assert!(!output.with_extension("").exists());
     assert!(plan.workspace.exists());
     remove_workspace(&plan.workspace, &plan.owner).unwrap();
@@ -2200,7 +2369,6 @@ fn cancellation_terminates_the_owned_media_process_tree() {
     let result = monitor_download(
         &mut running,
         &control,
-        0,
         &mut |_| {},
         &mut HashSet::new(),
         &mut None,
@@ -2287,7 +2455,6 @@ fn a_finish_request_stops_the_tool_with_its_own_outcome() {
     let result = monitor_download(
         &mut running,
         &control,
-        0,
         &mut |_| {},
         &mut HashSet::new(),
         &mut None,
@@ -2297,6 +2464,108 @@ fn a_finish_request_stops_the_tool_with_its_own_outcome() {
 
     assert!(matches!(result, MonitorOutcome::Finished));
     assert_tool_tree_ended(grandchild);
+    drop(running);
+    fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn a_finish_request_during_post_processing_keeps_the_file_the_tool_finishes() {
+    let root = std::env::temp_dir().join(format!("ssdownload-live-test-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&root).unwrap();
+    let finished = root.join("media.mp4");
+    fs::write(&finished, b"merged").unwrap();
+    let variable = format!("SSDOWNLOAD_TEST_FILE_{}", uuid::Uuid::new_v4().simple());
+    let script = format!(
+        "[Console]::Error.WriteLine('{POSTPROCESS_PREFIX}started'); \
+         Start-Sleep -Milliseconds 1500; \
+         [Console]::Error.WriteLine('{POSTPROCESS_PREFIX}finished'); \
+         [Console]::Out.WriteLine('{FILE_PREFIX}' + $env:{variable})"
+    );
+    let args = vec![
+        "-NoProfile".into(),
+        "-NonInteractive".into(),
+        "-Command".into(),
+        script,
+    ];
+    std::env::set_var(
+        &variable,
+        serde_json::to_string(&finished.to_string_lossy()).unwrap(),
+    );
+    let mut running =
+        RunningDownload::spawn_with_proxy(Path::new("powershell.exe"), &args, b"", None).unwrap();
+    std::env::remove_var(&variable);
+    let control = TransferControl::default();
+    let mut last_path = None;
+
+    let result = monitor_download(
+        &mut running,
+        &control,
+        &mut |update| {
+            if update.processing {
+                control.finish_recording();
+            }
+        },
+        &mut HashSet::new(),
+        &mut last_path,
+        None,
+    )
+    .unwrap();
+
+    assert!(control.finish_requested());
+    assert!(
+        matches!(result, MonitorOutcome::Exited(status) if status.success()),
+        "the tool was stopped before it finished its file"
+    );
+    assert_eq!(last_path, Some(finished));
+    drop(running);
+    fs::remove_dir_all(&root).unwrap();
+}
+
+/// One run downloads every entry of a playlist, so an earlier entry's post-processing must not
+/// disarm "Finish and keep" for the live entry that is recording after it.
+#[test]
+fn a_finish_request_stops_a_live_playlist_entry_after_an_earlier_entry_was_post_processed() {
+    let root = std::env::temp_dir().join(format!("ssdownload-live-test-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&root).unwrap();
+    fs::write(root.join("002.mp4.part"), b"recorded").unwrap();
+    let script = format!(
+        "[Console]::Error.WriteLine('{POSTPROCESS_PREFIX}started'); \
+         [Console]::Error.WriteLine('{POSTPROCESS_PREFIX}finished'); \
+         Start-Sleep -Seconds 20"
+    );
+    let args = vec![
+        "-NoProfile".into(),
+        "-NonInteractive".into(),
+        "-Command".into(),
+        script,
+    ];
+    let mut running =
+        RunningDownload::spawn_with_proxy(Path::new("powershell.exe"), &args, b"", None).unwrap();
+    let control = TransferControl::default();
+    let mut gauge = LiveRecordingGauge::new(&root);
+    let mut post_processed = false;
+
+    let result = monitor_download(
+        &mut running,
+        &control,
+        &mut |update| {
+            if update.processing {
+                post_processed = true;
+            } else if post_processed {
+                control.finish_recording();
+            }
+        },
+        &mut HashSet::new(),
+        &mut None,
+        Some(&mut gauge),
+    )
+    .unwrap();
+
+    assert!(post_processed);
+    assert!(
+        matches!(result, MonitorOutcome::Finished),
+        "the finish request was ignored"
+    );
     drop(running);
     fs::remove_dir_all(&root).unwrap();
 }
@@ -2317,6 +2586,19 @@ fn the_beginning_is_recorded_only_where_the_site_offers_it() {
     assert!(!from_start_formats(&json!({"title": "no formats"})));
 }
 
+#[test]
+fn the_beginning_of_a_live_playlist_entry_is_recorded_where_the_site_offers_it() {
+    let offered = json!({"_type": "playlist", "entries": [
+        null,
+        {"is_live": true, "formats": [{"format_id": "160p", "is_from_start": true}]}
+    ]});
+    assert!(from_start_formats(&offered));
+    let live_only = json!({"_type": "playlist", "entries": [
+        {"is_live": true, "formats": [{"format_id": "160p"}]}
+    ]});
+    assert!(!from_start_formats(&live_only));
+}
+
 /// A stopped recording keeps its `.part` outputs; the per-fragment pieces and empty files
 /// are not media to keep.
 #[test]
@@ -2326,17 +2608,14 @@ fn a_stopped_recording_keeps_only_its_part_outputs() {
     fs::write(root.join("media.f140.m4a.part"), b"audio").unwrap();
     fs::write(root.join("media.f299.mp4.part"), b"video").unwrap();
     fs::write(root.join("media.f299.mp4.part-Frag7.part"), b"piece").unwrap();
-    fs::write(root.join("empty.mp4.part"), b"").unwrap();
+    fs::write(root.join("media.f300.mp4.part"), b"").unwrap();
     fs::write(root.join("media.info.json"), b"{}").unwrap();
+    fs::write(root.join("media.tr.vtt"), b"WEBVTT").unwrap();
+    fs::write(root.join("media.temp.mp4"), b"unfinished").unwrap();
 
-    let parts = live_recording_parts(&root).unwrap();
-    assert_eq!(
-        parts,
-        vec![
-            root.join("media.f140.m4a.part"),
-            root.join("media.f299.mp4.part")
-        ]
-    );
+    let names = recorded_files(&root, false).unwrap();
+    assert_eq!(names, ["media.f140.m4a.part", "media.f299.mp4.part"]);
+    let parts = names.iter().map(|name| root.join(name)).collect::<Vec<_>>();
     let args = live_recording_remux_args(&parts, &root.join("media.mp4"), "mp4", Some(61.0333));
     let maps: Vec<&str> = args
         .windows(2)
@@ -2379,7 +2658,6 @@ fn monitor_reports_live_recording_size_from_a_silent_process() {
     let result = monitor_download(
         &mut running,
         &control,
-        0,
         &mut |update| reported.push(update.downloaded),
         &mut HashSet::new(),
         &mut None,
@@ -3044,83 +3322,40 @@ fn startup_sweep_removes_cookie_jars_and_extractor_document_and_plugin_leases_on
     fs::remove_dir_all(root).unwrap();
 }
 
-/// A new speed limit ends a plain download so it can resume with the limit; a live recording
-/// keeps running, because a restart would cut the capture and start it over from the present.
+/// The proxy of the tool keeps to a new speed limit, so neither a download nor a recording is cut
+/// off for one.
 #[test]
-fn a_new_speed_limit_restarts_a_download_but_not_a_live_recording() {
+fn a_new_speed_limit_leaves_the_tool_running() {
     let args: Vec<String> = vec!["/C".into(), "ping -n 10 127.0.0.1 > nul".into()];
-
-    let mut plain =
-        RunningDownload::spawn_with_proxy(Path::new("cmd.exe"), &args, b"", None).unwrap();
-    let control = TransferControl::default();
-    control.set_speed_limit(1_000_000);
-    let outcome = monitor_download(
-        &mut plain,
-        &control,
-        0,
-        &mut |_| {},
-        &mut HashSet::new(),
-        &mut None,
-        None,
-    )
-    .unwrap();
-    assert!(matches!(outcome, MonitorOutcome::RestartForSpeed));
-
-    let root = std::env::temp_dir().join(format!("ssdownload-live-test-{}", uuid::Uuid::new_v4()));
-    fs::create_dir_all(&root).unwrap();
-    let mut live =
-        RunningDownload::spawn_with_proxy(Path::new("cmd.exe"), &args, b"", None).unwrap();
-    let control = TransferControl::default();
-    control.set_speed_limit(1_000_000);
-    let stopper = {
-        let control = control.clone();
-        thread::spawn(move || {
-            thread::sleep(Duration::from_millis(2500));
-            control.cancel();
-        })
-    };
-    let mut gauge = LiveRecordingGauge::new(&root);
-    let outcome = monitor_download(
-        &mut live,
-        &control,
-        0,
-        &mut |_| {},
-        &mut HashSet::new(),
-        &mut None,
-        Some(&mut gauge),
-    )
-    .unwrap();
-    stopper.join().unwrap();
-    assert!(
-        matches!(outcome, MonitorOutcome::Cancelled),
-        "the recording must run until it is stopped"
-    );
-    fs::remove_dir_all(&root).unwrap();
-}
-
-/// A restarted fragmented download starts its fragments again, whatever the stream is; a
-/// download that is not fragmented resumes its partial file.
-#[test]
-fn a_restarted_fragmented_download_starts_its_fragments_again() {
-    let root =
-        std::env::temp_dir().join(format!("ssdownload-restart-test-{}", uuid::Uuid::new_v4()));
-    fs::create_dir_all(&root).unwrap();
-    let request = AddRequest {
-        url: "https://example.test/stream.m3u8".into(),
-        kind: DownloadKind::Video,
-        ..AddRequest::default()
-    };
-    let plan = OutputPlan::new(&root.join("stream"), &request, None).unwrap();
-    let partial = plan.workspace.join("media.f299.mp4.part");
-    fs::write(&partial, b"partial").unwrap();
-
-    discard_fragmented_restart(false, &plan, &HashSet::new(), "job").unwrap();
-    assert!(partial.exists());
-
-    discard_fragmented_restart(true, &plan, &HashSet::new(), "job").unwrap();
-    assert!(!partial.exists());
-    remove_workspace(&plan.workspace, &plan.owner).unwrap();
-    fs::remove_dir_all(root).unwrap();
+    let folder = recording_folder();
+    for live in [false, true] {
+        let mut running =
+            RunningDownload::spawn_with_proxy(Path::new("cmd.exe"), &args, b"", None).unwrap();
+        let control = TransferControl::default();
+        control.set_speed_limit(1_000_000);
+        let stopper = {
+            let control = control.clone();
+            thread::spawn(move || {
+                thread::sleep(Duration::from_millis(2500));
+                control.cancel();
+            })
+        };
+        let mut gauge = live.then(|| LiveRecordingGauge::new(&folder.0));
+        let outcome = monitor_download(
+            &mut running,
+            &control,
+            &mut |_| {},
+            &mut HashSet::new(),
+            &mut None,
+            gauge.as_mut(),
+        )
+        .unwrap();
+        stopper.join().unwrap();
+        assert!(
+            matches!(outcome, MonitorOutcome::Cancelled),
+            "the tool runs until it is stopped"
+        );
+    }
 }
 
 #[test]
@@ -3155,6 +3390,112 @@ fn only_a_pinned_source_enables_file_urls() {
     );
 }
 
+/// The tool that cannot use the recorded source must end with an error: the page it would turn to
+/// can name other segments by now, and local files.
+#[test]
+fn the_recorded_source_gives_the_tool_no_page_and_every_position_of_its_segments() {
+    let folder = crate::test_http::TempDir::new("pinned-lease");
+    let request = hls_request();
+    let plan = OutputPlan::new(&folder.0.join("film"), &request, None).unwrap();
+    plan.install_pinned_source(&PinnedMediaSource {
+        inspection: json!({"id": "film", "webpage_url": request.url, "formats": [{
+            "format_id": "hls", "url": "ssdownload-pinned-manifest:0", "protocol": "m3u8_native",
+        }]}),
+        manifests: vec![PinnedManifest {
+            marker: "ssdownload-pinned-manifest:0".into(),
+            body: "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:4\n\
+                   #EXT-X-KEY:METHOD=AES-128,URI=\"https://cdn.example/k\"\n\
+                   #EXTINF:2,\nhttps://cdn.example/0.ts\n#EXT-X-ENDLIST\n"
+                .into(),
+        }],
+        dash_formats: Vec::new(),
+    })
+    .unwrap();
+
+    let lease = SourceInfoLease::from_pinned_workspace(&plan.workspace).unwrap();
+
+    let document: Value = serde_json::from_slice(&fs::read(&lease.info_path).unwrap()).unwrap();
+    assert_eq!(document["webpage_url"], Value::Null);
+    let playlist = Url::parse(document["formats"][0]["url"].as_str().unwrap()).unwrap();
+    let playlist = fs::read_to_string(playlist.to_file_path().unwrap()).unwrap();
+    assert!(
+        playlist.contains(",IV=0x00000000000000000000000000000004\nhttps://cdn.example/0.ts"),
+        "{playlist}"
+    );
+}
+
+/// The media tools read more addresses in a playlist than the app writes there, and may open the
+/// ones of files in a recorded one.
+#[test]
+fn a_playlist_that_hides_an_address_from_the_app_is_not_recorded_or_given_to_the_tool() {
+    const SHARE: &str = "file:////attacker/share/a.ts";
+    let playlist = |tag: &str| format!("#EXTM3U\n{tag}\n#EXTINF:2,\n0.ts\n#EXT-X-ENDLIST\n");
+    let hidden = [
+        format!("#EXT-X-KEY:METHOD=AES-128,URI={SHARE}"),
+        format!("#EXT-X-MAP:URI={SHARE},BYTERANGE=\"9@0\""),
+        format!("#EXT-X-KEY:METHOD=\"x,URI=\",A=1,URI={SHARE},B=\"\""),
+        format!("#EXTINF:2,\r{SHARE}"),
+        format!("#EXTINF:2,\u{2028}{SHARE}"),
+        format!("#EXTINF:2,\0{SHARE}"),
+        "#a\r#EXT-X-STREAM-INF:BANDWIDTH=1\rhttps://cdn.example/other.m3u8".into(),
+    ];
+    let recorded = |tag: &str| {
+        let server = crate::test_http::Server::start(crate::test_http::Config {
+            documents: vec![crate::test_http::Document {
+                path: "/film.m3u8".into(),
+                status: 200,
+                headers: vec!["Content-Type: application/vnd.apple.mpegurl".into()],
+                body: playlist(tag).into_bytes(),
+                unframed: false,
+            }],
+            ..crate::test_http::Config::default()
+        });
+        let inspection = json!({"id": "film", "duration": 4.0, "formats": [{
+            "format_id": "hls", "url": server.url("/film.m3u8"), "protocol": "m3u8_native",
+            "ext": "mp4", "vcodec": "avc1.64001f", "acodec": "mp4a.40.2",
+        }]});
+        let request = AddRequest {
+            url: server.url("/film.m3u8"),
+            ..hls_request()
+        };
+        let captured = capture_media_source(
+            &request,
+            &inspection,
+            &media_info_from_json(&inspection).unwrap(),
+            "hls",
+            &TransferControl::default(),
+            &NetworkGovernor::new(2),
+        );
+        captured.unwrap().pinned
+    };
+    let given = |body: String| {
+        let folder = crate::test_http::TempDir::new("pinned-hidden");
+        let plan = OutputPlan::new(&folder.0.join("film"), &hls_request(), None).unwrap();
+        plan.install_pinned_source(&PinnedMediaSource {
+            inspection: json!({"id": "film", "formats": [{
+                "format_id": "hls", "url": "ssdownload-pinned-manifest:0",
+            }]}),
+            manifests: vec![PinnedManifest {
+                marker: "ssdownload-pinned-manifest:0".into(),
+                body,
+            }],
+            dash_formats: Vec::new(),
+        })
+        .unwrap();
+        SourceInfoLease::from_pinned_workspace(&plan.workspace)
+    };
+    let base = Url::parse("https://cdn.example/film.m3u8").unwrap();
+    for tag in &hidden {
+        assert!(recorded(tag).is_none(), "{tag:?}");
+        // An earlier version has recorded it.
+        let body = absolutize_hls_manifest(&playlist(tag), &base).unwrap();
+        assert!(given(body).is_err(), "{tag:?}");
+    }
+    let plain = "#EXT-X-KEY:METHOD=AES-128,URI=\"key\"\n#EXT-X-MAP:URI=\"init.mp4\"";
+    let body = recorded(plain).unwrap().manifests.remove(0).body;
+    assert!(given(body).is_ok());
+}
+
 #[test]
 fn an_extractor_document_cannot_name_a_file_or_a_network_share() {
     let hostile = [
@@ -3171,10 +3512,23 @@ fn an_extractor_document_cannot_name_a_file_or_a_network_share() {
     for document in &hostile {
         assert!(reject_file_urls(document).is_err(), "{document}");
     }
+    for address in [
+        "concat:file://attacker/share/a.ts|b.ts",
+        r"CONCAT:\\attacker\share\a.ts",
+        "crypto+file://attacker/share/a.ts",
+        "cache:file://attacker/share/a.ts",
+        "subfile,,start,0,end,0,,:file://attacker/share/a.ts",
+        r"\\attacker\share\a.ts",
+        r"C:\Users\x\secret.ts",
+    ] {
+        let document = json!({"formats": [{"format_id": "a", "url": address}]});
+        assert!(reject_file_urls(&document).is_err(), "{address}");
+    }
     let fine = json!({"webpage_url": "https://example.test/watch", "formats": [
         {"format_id": "a", "url": "https://cdn.example/a.m3u8", "manifest_url": "https://cdn.example/m.m3u8",
          "fragments": [{"url": "https://cdn.example/1.ts"}, {"path": "2.ts"}]},
         {"format_id": "pinned", "url": "ssdownload-pinned-manifest:0"},
+        {"format_id": "live", "url": "rtmp://cdn.example/live"},
         {"format_id": "inline", "url": "data:application/vnd.apple.mpegurl;base64,I0VYVE0zVQ=="}
     ], "subtitles": {"en": [{"ext": "vtt", "url": "https://cdn.example/en.vtt"}]}});
     reject_file_urls(&fine).unwrap();
@@ -3207,6 +3561,22 @@ fn dash_format_ids_with_an_equals_sign_are_selectable_and_selector_syntax_stays_
 }
 
 #[test]
+fn a_playlist_refuses_an_audio_format_id_with_a_code() {
+    let mut request = AddRequest {
+        kind: DownloadKind::Audio,
+        audio_format_id: Some("140".into()),
+        ..AddRequest::default()
+    };
+    validate_options(&request).unwrap();
+    request.playlist = true;
+    let error = validate_options(&request).unwrap_err();
+    assert_eq!(
+        crate::error_codes::code_of(&error),
+        Some(crate::error_codes::Code("SSD-MED-018"))
+    );
+}
+
+#[test]
 fn a_separate_audio_track_is_refused_for_a_video_format_that_already_has_audio() {
     let info = media_info_from_json(&json!({"formats": [
         {"format_id": "muxed", "height": 720, "vcodec": "avc1.64001f", "acodec": "mp4a.40.2"},
@@ -3232,6 +3602,7 @@ fn a_separate_audio_track_is_refused_for_a_video_format_that_already_has_audio()
 #[test]
 fn a_rounded_extractor_frame_rate_matches_the_exact_ntsc_rate_but_not_another_rate() {
     let info = media_info_from_json(&json!({"formats": [
+        {"format_id": "v30", "height": 720, "vcodec": "avc1.64001f", "acodec": "none", "fps": 30},
         {"format_id": "v60", "height": 720, "vcodec": "avc1.64001f", "acodec": "none", "fps": 60},
         {"format_id": "audio", "vcodec": "none", "acodec": "mp4a.40.2"}
     ]}))
@@ -3247,10 +3618,16 @@ fn a_rounded_extractor_frame_rate_matches_the_exact_ntsc_rate_but_not_another_ra
             {"codec_type": "audio", "codec_name": "aac"}
         ], "format": {"duration": "2"}})
     };
-    validate_probe(&probe("60000/1001"), &request, &info).unwrap();
-    validate_probe(&probe("60/1"), &request, &info).unwrap();
-    assert!(validate_probe(&probe("30000/1001"), &request, &info).is_err());
-    assert!(validate_probe(&probe("50/1"), &request, &info).is_err());
+    let findings = |rate: &str| validate_probe(&probe(rate), &request, &info);
+    assert!(findings("60000/1001").unwrap().is_empty());
+    assert!(findings("60/1").unwrap().is_empty());
+    assert!(findings("30000/1001").is_err());
+    // No offered quality has this rate, so it is the chosen one, with a remark.
+    let remarks = findings("50/1").unwrap().join("\n");
+    assert!(
+        remarks.contains("50.00") && remarks.contains("60.00"),
+        "{remarks}"
+    );
 }
 
 /// The extractor lists formats from worst to best in its own preference order; an alternate
@@ -3375,7 +3752,12 @@ fn a_playlist_mp4_selector_resolves_for_every_entry_not_only_the_sampled_one() {
     };
     assert_eq!(
         selector,
-        format!("{}/{}", stage("[height<=720]"), stage("[height<=?720]"))
+        format!(
+            "{}/{}/{}",
+            stage("[aspect_ratio<1][width<=720]"),
+            stage("[height<=720]"),
+            stage("[height<=?720]")
+        )
     );
     assert_eq!(
         selected_format_ids(&selector, &sampled).unwrap(),
@@ -3726,6 +4108,29 @@ fn a_converted_audio_file_is_not_compared_with_the_source_track() {
 }
 
 #[test]
+fn an_m4a_output_tags_the_selected_language_with_its_three_letter_code() {
+    let request = AddRequest {
+        kind: DownloadKind::Audio,
+        audio_format_id: Some("audio-tr".into()),
+        audio_language: Some("tr".into()),
+        ..AddRequest::default()
+    };
+    let args = selected_output_args(
+        Path::new("media.m4a"),
+        &[],
+        Path::new("selected-output.m4a"),
+        &request,
+        1,
+        None,
+    );
+    let tag = args
+        .windows(2)
+        .find(|pair| pair[0] == "-metadata:s:a:0")
+        .map(|pair| pair[1].as_str());
+    assert_eq!(tag, Some("language=tur"), "{args:?}");
+}
+
+#[test]
 fn every_ffmpeg_input_carries_its_own_protocol_whitelist() {
     fn assert_each_input_is_guarded(args: &[String], whitelist: &str, inputs: usize) {
         let at: Vec<usize> = (0..args.len()).filter(|i| args[*i] == "-i").collect();
@@ -3765,8 +4170,89 @@ fn every_ffmpeg_input_carries_its_own_protocol_whitelist() {
         Path::new("selected-output.mp4"),
         &request,
         0,
+        None,
     );
     assert_each_input_is_guarded(&tagged, "file,pipe", 3);
+}
+
+/// The one place that starts FFmpeg and ffprobe tells them which formats an input may have.
+#[test]
+fn every_start_of_ffmpeg_and_ffprobe_limits_the_formats_of_every_input() {
+    let folder = crate::test_http::TempDir::new("tool-formats");
+    let started = |tool: &str, args: &[&str]| {
+        let tool = folder.0.join(tool);
+        fs::write(&tool, "@echo %*\r\n").unwrap();
+        let args = args.iter().map(|arg| arg.to_string()).collect::<Vec<_>>();
+        let control = TransferControl::default();
+        let result = run_capture(&tool, &args, b"", Duration::from_secs(30), &control).unwrap();
+        // Windows quotes what holds a comma for a script.
+        let said = String::from_utf8(result.stdout).unwrap();
+        said.trim().replace('"', "")
+    };
+    let limit = format!("-format_whitelist {MEDIA_FORMATS}");
+
+    assert_eq!(
+        started("ffprobe.cmd", &["-show_streams", "file"]),
+        format!("{limit} -show_streams file")
+    );
+    let args = [
+        &["-y", "-i", "a", "-f", "concat", "-safe", "0", "-i", "list"][..],
+        &["-format_whitelist", "jpeg_pipe", "-i", "cover"],
+        &["-i", "b", "-f", "mp4", "out"],
+    ];
+    assert_eq!(
+        started("ffmpeg.cmd", &args.concat()),
+        format!(
+            "-y {limit} -i a -f concat -safe 0 -format_whitelist concat,{MEDIA_FORMATS} -i list \
+             -format_whitelist jpeg_pipe -i cover {limit} -i b -f mp4 out"
+        )
+    );
+    assert_eq!(started("yt-dlp.cmd", &["-i", "a"]), "-i a");
+}
+
+/// yt-dlp starts FFmpeg on the files it has downloaded, too.
+#[test]
+fn the_tool_is_told_which_formats_its_own_ffmpeg_may_read() {
+    let run = "echo %* > \"%~dp0args.txt\"\r\n>&2 echo ERROR: ended\r\nexit /b 1\r\n";
+    let scripted = ScriptedTools::new(&[analysis_answer(), run.into()]);
+    let request = AddRequest {
+        url: FRAME.into(),
+        kind: DownloadKind::Video,
+        ..AddRequest::default()
+    };
+    let output = scripted.root.join("film");
+    let job = (scripted, request, output);
+    assert!(start_scripted(&job).is_err(), "the scripted download fails");
+    let args = fs::read_to_string(job.0.root.join("args.txt")).unwrap();
+    let options = format!("SSDownloadFormats:when=playlist;formats={MEDIA_FORMATS}");
+    assert!(args.contains("--use-postprocessor"), "{args}");
+    assert!(args.contains(&options), "{args}");
+    assert!(args.contains("--plugin-dirs"), "{args}");
+    assert!(!args.contains("manifests="), "{args}");
+
+    // The folder is named whole: any other computer can have one whose name starts alike.
+    let folder = Path::new(r"C:\Local; Files\ssdownload-pinned-source-1");
+    let [_, options] = tool_format_options(Some(folder));
+    let (_, address) = options.rsplit_once(";manifests=").unwrap();
+    assert_eq!(
+        hex::decode(address).unwrap(),
+        b"file:///C:/Local;%20Files/ssdownload-pinned-source-1/"
+    );
+}
+
+/// This computer does not let ffprobe list the packets, which says nothing of missing segments.
+#[test]
+fn a_search_for_missing_segments_that_could_not_be_made_is_no_result() {
+    let scripted = ScriptedTools::new(&[]);
+    let file = scripted.root.join("media.mp4");
+    fs::write(&file, "a download").unwrap();
+    let searched = |said: &str| {
+        let answer = format!("@>&2 echo {said}\r\n@exit /b 1\r\n");
+        fs::write(scripted.root.join("ffprobe.cmd"), answer).unwrap();
+        verify_segments_present(&file, None, &scripted.tools, &TransferControl::default())
+    };
+    assert!(searched("media.mp4: Cannot allocate memory").is_err());
+    assert!(searched("Invalid data found when processing input").is_ok());
 }
 
 #[test]
@@ -4261,7 +4747,6 @@ fn updates_from_script(
     let outcome = monitor_download(
         &mut running,
         &TransferControl::default(),
-        0,
         &mut |update| updates.push((Instant::now(), update)),
         &mut HashSet::new(),
         &mut None,
@@ -4339,7 +4824,6 @@ fn a_post_processor_marker_on_stderr_reaches_the_progress() {
         monitor_download(
             &mut running,
             &TransferControl::default(),
-            0,
             &mut |update| updates.push(update),
             &mut HashSet::new(),
             &mut None,
@@ -4378,7 +4862,6 @@ fn a_silent_post_processor_is_stalled_by_its_own_limit_not_the_transfer_limit() 
     let outcome = monitor_download(
         &mut running,
         &TransferControl::default(),
-        0,
         &mut |_| {},
         &mut HashSet::new(),
         &mut None,
@@ -4423,7 +4906,6 @@ fn a_live_recording_that_the_tool_post_processes_stays_in_processing() {
     let outcome = monitor_download(
         &mut running,
         &TransferControl::default(),
-        0,
         &mut |update| updates.push(update),
         &mut HashSet::new(),
         &mut None,
@@ -4470,7 +4952,6 @@ fn live_updates(
     let outcome = monitor_download(
         &mut running,
         &TransferControl::default(),
-        0,
         &mut |update| {
             updates.push(update);
             after_update();
@@ -4826,11 +5307,11 @@ fn every_stream_is_decoded_up_to_half_a_second_before_its_own_end() {
     let unconfirmed = [stream(0, None), stream(1, None)];
     assert_eq!(
         args(&unconfirmed, 8.0, Some(2.0)),
-        "-t 2.000 -map 0:v? -map 0:a? -f null -"
+        "-t 2.000 -map 0:V? -map 0:a? -f null -"
     );
     assert_eq!(
         args(&unconfirmed, 0.0, None),
-        "-map 0:v? -map 0:a? -f null -"
+        "-map 0:V? -map 0:a? -f null -"
     );
 
     // Both are confirmed: the video stops at 9.5 s and the audio at 8.8 s.
@@ -5131,7 +5612,8 @@ fn the_tool_names_an_address_the_way_it_was_given() {
 
 /// Media tools that are scripts. The yt-dlp answers its calls in turn from `answers` (a call
 /// beyond them fails) and keeps the configuration each call received on its standard input, which
-/// is where the address it works on is given.
+/// is where the address it works on is given. FFmpeg and ffprobe answer as they do to a file that
+/// is no media.
 struct ScriptedTools {
     root: PathBuf,
     tools: Arc<tools::VerifiedTools>,
@@ -5175,11 +5657,19 @@ impl ScriptedTools {
         script.push_str(":failure\r\n>&2 echo ERROR: the download stops here\r\nexit /b 1\r\n");
         let yt_dlp = root.join("yt-dlp.cmd");
         fs::write(&yt_dlp, script).unwrap();
+        let [ffmpeg, ffprobe] =
+            [("ffmpeg.cmd", -1094995529), ("ffprobe.cmd", 1)].map(|(name, code)| {
+                let answer = format!(
+                    "@>&2 echo Invalid data found when processing input\r\n@exit /b {code}\r\n"
+                );
+                fs::write(root.join(name), answer).unwrap();
+                root.join(name)
+            });
         let tools = Arc::new(tools::VerifiedTools::staged(
             yt_dlp,
             "deno".into(),
-            "ffmpeg".into(),
-            "ffprobe".into(),
+            ffmpeg,
+            ffprobe,
         ));
         Self { root, tools }
     }
@@ -5221,6 +5711,7 @@ fn the_analysis_says_which_page_it_was_made_for_when_that_is_not_the_requested_a
         let scripted = ScriptedTools::new(answers);
         let outcome = inspect_document_with_tools(
             request,
+            None,
             &scripted.tools,
             &TransferControl::default(),
             &NetworkGovernor::new(2),
@@ -5298,5 +5789,1767 @@ fn a_download_runs_the_tool_on_the_page_it_analysed_instead_of_the_frame_it_coul
     assert!(
         names(&calls[1], FRAME) && !names(&calls[1], EMBEDDING_PAGE),
         "the download is given the frame the tool supports"
+    );
+}
+
+/// Tools that analyse a finished HLS playlist of `segments` two-second segments with video and
+/// audio in one stream, which a server offers, and then answer the runs that download it with
+/// `runs`. A run finds the folder `left` beside its script and the job's work folder as `%%w`.
+struct ScriptedStream {
+    scripted: ScriptedTools,
+    _server: crate::test_http::Server,
+    request: AddRequest,
+}
+
+impl ScriptedStream {
+    fn new(segments: usize, tags: &str, runs: &[&str]) -> Self {
+        let mut playlist = format!("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:2\n{tags}");
+        for index in 0..segments {
+            playlist.push_str(&format!("#EXTINF:2.0,\ns{index}.ts\n"));
+        }
+        playlist.push_str("#EXT-X-ENDLIST\n");
+        let server = crate::test_http::Server::start(crate::test_http::Config {
+            documents: vec![crate::test_http::Document {
+                path: "/film.m3u8".into(),
+                status: 200,
+                headers: vec!["Content-Type: application/vnd.apple.mpegurl".into()],
+                body: playlist.into_bytes(),
+                unframed: false,
+            }],
+            ..crate::test_http::Config::default()
+        });
+        let url = server.url("/film.m3u8");
+        let answers = std::iter::once(analysis_answer())
+            .chain(runs.iter().map(|run| {
+                format!(
+                    "for /d %%w in (\"%~dp0.ssdownload-work\\*\") do (\r\n{run}\r\n)\r\n\
+                     >&2 echo ERROR: the tool was ended\r\nexit /b 1\r\n"
+                )
+            }))
+            .collect::<Vec<_>>();
+        let scripted = ScriptedTools::new(&answers);
+        for folder in ["left", "seen"] {
+            fs::create_dir(scripted.root.join(folder)).unwrap();
+        }
+        fs::write(
+            scripted.root.join("analysis.json"),
+            json!({
+                "id": "film", "title": "Film", "webpage_url": url, "extractor_key": "Generic",
+                "duration": segments as f64 * 2.0,
+                "formats": [{
+                    "format_id": "hls", "ext": "mp4", "protocol": "m3u8_native", "url": url,
+                    "vcodec": "avc1.64001e", "acodec": "mp4a.40.2", "width": 640, "height": 360,
+                }],
+            })
+            .to_string(),
+        )
+        .unwrap();
+        Self {
+            scripted,
+            _server: server,
+            request: AddRequest {
+                url,
+                kind: DownloadKind::Video,
+                container: Some("mp4".into()),
+                ..AddRequest::default()
+            },
+        }
+    }
+
+    fn file(&self, folder: &str, name: &str) -> PathBuf {
+        self.scripted.root.join(folder).join(name)
+    }
+
+    fn run(&self) -> anyhow::Error {
+        self.run_with(&TransferControl::default())
+    }
+
+    fn run_with(&self, control: &TransferControl) -> anyhow::Error {
+        self.outcome(control)
+            .expect_err("every scripted run ends with an error")
+    }
+
+    fn outcome(&self, control: &TransferControl) -> Result<TransferResult> {
+        download_with(
+            |_| Ok(self.scripted.tools.clone()),
+            &self.request,
+            &self.scripted.root.join("film"),
+            control,
+            &NetworkGovernor::new(4),
+            &mut |_| {},
+            "job-1",
+        )
+    }
+}
+
+/// A run that ends leaves what is in `left` in the work folder; the next one copies the work
+/// folder to `seen` before it does anything.
+const LEAVE_FILES: &str = "copy /b /y \"%~dp0left\\*\" \"%%w\\\" > nul";
+const SHOW_FILES: &str = "copy /b /y \"%%w\\*\" \"%~dp0seen\\\" > nul";
+
+/// The tool counts the fragments it has downloaded, which run ahead of the ones it has written
+/// into the file, so an index it left behind by a kill can name fragments the file lacks.
+#[test]
+fn a_download_never_continues_behind_fragments_its_file_does_not_hold() {
+    const FRAGMENT: usize = 188 * 40;
+    // The fragment files a run was told to keep say which fragments the file holds; a run of an
+    // earlier version left none.
+    for (kept, continued) in [(3, 3), (0, 0)] {
+        let stream = ScriptedStream::new(8, "", &[LEAVE_FILES, SHOW_FILES]);
+        let fragment = |number: usize| vec![number as u8; FRAGMENT];
+        let part = (1..=3).flat_map(fragment).collect::<Vec<_>>();
+        fs::write(stream.file("left", "media.mp4.part"), &part).unwrap();
+        fs::write(
+            stream.file("left", "media.mp4.ytdl"),
+            r#"{"downloader": {"current_fragment": {"index": 5}}}"#,
+        )
+        .unwrap();
+        for number in (1..=kept).chain([6]) {
+            let name = format!("media.mp4.part-Frag{number}");
+            fs::write(stream.file("left", &name), fragment(number)).unwrap();
+        }
+
+        stream.run();
+        stream.run();
+
+        assert_eq!(stream.scripted.calls().len(), 3);
+        let index = fs::read(stream.file("seen", "media.mp4.ytdl")).map_or(0, |state| {
+            let state: Value = serde_json::from_slice(&state).unwrap();
+            state["downloader"]["current_fragment"]["index"]
+                .as_u64()
+                .unwrap() as usize
+        });
+        let held = fs::read(stream.file("seen", "media.mp4.part")).unwrap_or_default();
+        assert_eq!(held.len(), index * FRAGMENT, "{kept} kept fragment files");
+        assert_eq!(held, part[..held.len()], "{kept} kept fragment files");
+        assert_eq!(index, continued, "{kept} kept fragment files");
+    }
+}
+
+/// A live source that breaks off, a fragment that is gone and a job that starts again each lead to
+/// a new run of the tool, which writes to the same file name as the runs before it.
+#[test]
+fn no_run_of_a_live_recording_writes_over_what_earlier_runs_recorded() {
+    let run = |error: &str| {
+        format!(
+            "for /d %%w in (\"%~dp0.ssdownload-work\\*\") do >\"%%w\\media.mp4.part\" echo run %n%\r\n\
+             >&2 echo ERROR: {error}\r\nexit /b 1\r\n"
+        )
+    };
+    let scripted = ScriptedTools::new(&[
+        analysis_answer(),
+        run("fragment 41 not found, unable to continue"),
+        analysis_answer(),
+        run("unable to download video data: timed out"),
+        // The site says that the stream is over, and the recording cannot be put together here.
+        ">&2 echo ERROR: [site] film: The channel is not currently live\r\nexit /b 1\r\n".into(),
+        analysis_answer(),
+        run("unable to download video data: timed out"),
+    ]);
+    fs::write(
+        scripted.root.join("analysis.json"),
+        json!({
+            "id": "film", "title": "Film", "webpage_url": FRAME, "extractor_key": "Generic",
+            "is_live": true,
+            "formats": [{
+                "format_id": "hls", "ext": "mp4", "protocol": "m3u8_native",
+                "url": "https://media.example/live.m3u8",
+                "vcodec": "avc1.64001e", "acodec": "mp4a.40.2", "width": 640, "height": 360,
+            }],
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let request = AddRequest {
+        url: FRAME.into(),
+        kind: DownloadKind::Video,
+        ..AddRequest::default()
+    };
+    for _ in 0..2 {
+        let outcome = download_with(
+            |_| Ok(scripted.tools.clone()),
+            &request,
+            &scripted.root.join("film"),
+            &TransferControl::default(),
+            &NetworkGovernor::new(2),
+            &mut |_| {},
+            "job-1",
+        );
+        assert!(
+            outcome.is_err(),
+            "nothing here can put the recording together"
+        );
+    }
+
+    // The runs are the second, the fourth and the seventh call of the tool.
+    let workspace = fs::read_dir(scripted.root.join(".ssdownload-work"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let mut recorded = fs::read_dir(workspace)
+        .unwrap()
+        .map(|entry| fs::read_to_string(entry.unwrap().path()).unwrap_or_default())
+        .filter(|content| content.starts_with("run "))
+        .map(|content| content.trim().to_owned())
+        .collect::<Vec<_>>();
+    recorded.sort();
+    assert_eq!(recorded, ["run 2", "run 4", "run 7"]);
+}
+
+/// The tool ends with an error when an entry of a list is not available and prints the others all
+/// the same.
+#[test]
+fn a_playlist_with_an_unavailable_entry_is_analysed_without_it() {
+    let answer = ">\"%~dp0arguments.txt\" echo %*\r\ntype \"%~dp0analysis.json\"\r\n\
+                  >&2 echo ERROR: [site] b: Private video\r\nexit /b 1\r\n";
+    let analyse = |playlist, items| {
+        let scripted = ScriptedTools::new(&[answer.to_owned()]);
+        let clip = |index: u32| {
+            json!({"id": index, "title": format!("Clip {index}"), "playlist_index": index,
+                "formats": [{"format_id": "18", "ext": "mp4", "url": "https://media.example/a.mp4",
+                    "vcodec": "avc1", "acodec": "mp4a.40.2"}]})
+        };
+        fs::write(
+            scripted.root.join("analysis.json"),
+            json!({"_type": "playlist", "title": "List", "requested_entries": [2, 3],
+                "entries": [null, clip(3)]})
+            .to_string(),
+        )
+        .unwrap();
+        let request = InspectRequest {
+            url: EMBEDDING_PAGE.into(),
+            playlist,
+            ..InspectRequest::default()
+        };
+        let outcome = inspect_document_with_tools(
+            &request,
+            items,
+            &scripted.tools,
+            &TransferControl::default(),
+            &NetworkGovernor::new(2),
+        );
+        let arguments = fs::read_to_string(scripted.root.join("arguments.txt")).unwrap();
+        (outcome, arguments)
+    };
+
+    let (outcome, arguments) = analyse(true, Some("2-3"));
+    let (document, info) = outcome.unwrap_or_else(|error| panic!("{error:#}"));
+    assert_eq!(info.title, "List");
+    let entries = entry_infos(&document);
+    assert!(entries["002"].is_none());
+    assert_eq!(entries["003"].as_ref().unwrap().title, "Clip 3");
+    assert!(arguments.contains("--playlist-items 2-3"), "{arguments}");
+
+    // An error of a single video stays one.
+    assert!(analyse(false, None).0.is_err());
+}
+
+#[test]
+fn an_analysis_is_kept_no_longer_than_it_can_be_used() {
+    let analysis = || Some(("key".to_owned(), Instant::now(), json!({}), None));
+    let mut recent = analysis();
+    release_inspection(&mut recent, INSPECTION_REUSE);
+    assert!(recent.is_some(), "a newer analysis stays its own time");
+    release_inspection(&mut recent, Duration::ZERO);
+    assert!(recent.is_none());
+}
+
+#[test]
+fn a_height_limit_holds_for_the_shorter_side_of_the_picture() {
+    let video = |id: &str, width: u32, height: u32| {
+        json!({"format_id": id, "ext": "mp4", "width": width, "height": height,
+            "vcodec": "avc1.640028", "acodec": "none"})
+    };
+    let sound = json!({"format_id": "a", "ext": "m4a", "vcodec": "none", "acodec": "mp4a.40.2"});
+    let upright = [
+        sound.clone(),
+        video("720", 720, 1280),
+        video("1080", 1080, 1920),
+        video("1440", 1440, 2560),
+    ];
+    let wide = [
+        sound,
+        video("720", 1280, 720),
+        video("1080", 1920, 1080),
+        video("1440", 2560, 1440),
+    ];
+    for formats in [upright, wide] {
+        let info = media_info_from_json(&json!({"formats": formats})).unwrap();
+        for (container, playlist) in [(None, false), (Some("mp4"), false), (Some("mp4"), true)] {
+            let request = AddRequest {
+                url: EMBEDDING_PAGE.into(),
+                kind: DownloadKind::Video,
+                container: container.map(Into::into),
+                max_height: Some(1080),
+                playlist,
+                ..AddRequest::default()
+            };
+            let ids = selected_formats(&request, &info)
+                .into_iter()
+                .map(|format| format.id.as_str())
+                .collect::<Vec<_>>();
+            assert_eq!(ids, ["1080", "a"], "{container:?} {playlist} {formats:?}");
+        }
+    }
+
+    let request = AddRequest {
+        kind: DownloadKind::Video,
+        max_height: Some(1080),
+        ..AddRequest::default()
+    };
+    let check = |width: u32, height: u32| {
+        let probe = json!({"streams": [
+            {"codec_type": "video", "codec_name": "h264", "width": width, "height": height},
+            {"codec_type": "audio", "codec_name": "aac"}
+        ]});
+        validate_probe(&probe, &request, &MediaInfo::default())
+    };
+    assert!(check(1080, 1920).is_ok());
+    for (width, height) in [(1440, 2560), (2560, 1440)] {
+        let error = check(width, height).unwrap_err().to_string();
+        assert!(error.contains("kısa kenarı 1440 piksel"), "{error}");
+    }
+}
+
+#[test]
+fn variants_of_a_language_are_subtitles_of_their_own() {
+    let track = |language: &str, automatic| SubtitleSelection {
+        language: language.into(),
+        automatic,
+    };
+    let info = media_info_from_json(&json!({
+        "formats": [{"format_id": "v", "vcodec": "avc1", "acodec": "aac"}],
+        "subtitles": {"zh-Hans": [{"ext": "vtt"}], "zh-Hant": [{"ext": "vtt"}],
+            "en": [{"ext": "vtt"}]},
+        "automatic_captions": {"en": [{"ext": "vtt"}], "tr": [{"ext": "vtt"}]},
+    }))
+    .unwrap();
+    let check = |subtitle_tracks: Vec<SubtitleSelection>| {
+        let request = AddRequest {
+            kind: DownloadKind::Video,
+            subtitle_tracks,
+            ..AddRequest::default()
+        };
+        validate_track_selection(&request, &info).map(|()| request)
+    };
+
+    let request = check(vec![track("zh-Hans", false), track("zh-Hant", false)]).unwrap();
+    // MP4 writes one tag for both.
+    let probe = |languages: [&str; 2]| {
+        let subtitle = |language: &str| {
+            json!({"codec_type": "subtitle", "codec_name": "mov_text",
+                "tags": {"language": language}})
+        };
+        json!({"streams": [
+            {"codec_type": "video", "codec_name": "h264"},
+            {"codec_type": "audio", "codec_name": "aac"},
+            subtitle(languages[0]), subtitle(languages[1])
+        ]})
+    };
+    assert!(validate_probe(&probe(["zho", "zho"]), &request, &info).is_ok());
+    assert!(validate_probe(&probe(["zho", "eng"]), &request, &info).is_err());
+
+    assert!(check(vec![track("zh-Hans", false), track("zh-hans", false)]).is_err());
+    // The tool would take the manual subtitles of the language in place of the automatic ones.
+    assert!(check(vec![track("zh-Hans", false), track("en", true)]).is_err());
+    assert!(check(vec![track("zh-Hans", false), track("tr", true)]).is_ok());
+    assert!(check(vec![track("en", true), track("tr", true)]).is_ok());
+}
+
+#[test]
+fn a_cookie_without_a_name_does_not_stop_the_download_that_carries_it() {
+    let cookie = |name: &str| ScopedCookie {
+        name: name.into(),
+        value: "value".into(),
+        domain: "media.example".into(),
+        path: "/".into(),
+        ..ScopedCookie::default()
+    };
+    let cookies = [cookie(""), cookie("session")];
+
+    validate_scoped_cookies(&cookies, None).unwrap();
+    let jar = TemporaryCookieJar(write_cookie_jar(&cookies).unwrap());
+
+    let lines = fs::read_to_string(&jar.0).unwrap();
+    let cookies_written = lines.lines().filter(|line| line.contains("media.example"));
+    assert_eq!(cookies_written.count(), 1, "{lines}");
+    let target = Url::parse("https://media.example/film").unwrap();
+    assert!(!scoped_cookie_applies(&cookies[0], &target));
+    assert!(scoped_cookie_applies(&cookies[1], &target));
+    // Any other name that a cookie file cannot hold is still refused.
+    assert!(validate_scoped_cookies(&[cookie("a b")], None).is_err());
+}
+
+#[test]
+fn a_conversion_that_was_cut_off_gives_way_to_the_download_it_reads() {
+    let scripted = ScriptedTools::new(&[]);
+    let job = |request: &AddRequest, files: &[&str]| {
+        let output = scripted.root.join(uuid::Uuid::new_v4().to_string());
+        let plan = OutputPlan::new(&output, request, None).unwrap();
+        for name in files {
+            fs::write(plan.workspace.join(name), b"media").unwrap();
+        }
+        let job = MediaJob {
+            request,
+            output: &output,
+            toolchain: &scripted.tools,
+            control: &TransferControl::default(),
+            network: &NetworkGovernor::new(2),
+            id: "job-1",
+        };
+        // Reading the download that is left needs a real tool.
+        let _ = complete_finished_files(&job, &plan);
+        recorded_files(&plan.workspace, request.playlist).unwrap()
+    };
+    let video = AddRequest {
+        container: Some("mkv".into()),
+        ..hls_request()
+    };
+    assert_eq!(job(&video, &["media.mkv", "media.mp4"]), ["media.mp4"]);
+    assert_eq!(job(&video, &["media.mkv"]), ["media.mkv"]);
+    let list = AddRequest {
+        playlist: true,
+        ..video
+    };
+    assert_eq!(
+        job(&list, &["001 - A.mkv", "002 - B.mkv", "002 - B.webm"]),
+        ["001 - A.mkv", "002 - B.webm"]
+    );
+    let audio = |format: Option<&str>| AddRequest {
+        url: EMBEDDING_PAGE.into(),
+        kind: DownloadKind::Audio,
+        audio_format: format.map(Into::into),
+        ..AddRequest::default()
+    };
+    assert_eq!(
+        job(&audio(Some("mp3")), &["media.m4a", "media.mp3"]),
+        ["media.m4a"]
+    );
+    assert_eq!(
+        job(&audio(None), &["media.opus", "media.webm"]),
+        ["media.webm"]
+    );
+}
+
+/// The app was closed before the download was copied into its container.
+#[test]
+fn a_finished_download_is_deleted_only_where_it_is_the_reason_that_it_cannot_be_copied() {
+    let damaged = ">&2 echo Invalid data found when processing input\r\nexit /b 1\r\n";
+    let transport_stream = "echo mpegts\r\nexit /b 0\r\n";
+    let full = ">&2 echo Error writing trailer: No space left on device\r\nexit /b 1\r\n";
+    let refused = ">&2 echo Cannot allocate memory\r\nexit /b 1\r\n";
+    // Windows ends a program it has no memory for with this status.
+    let ended = "exit /b -1073741523\r\n";
+    for (ffprobe, ffmpeg, kept) in [
+        (transport_stream, damaged, false),
+        (transport_stream, full, true),
+        (transport_stream, refused, true),
+        (transport_stream, ended, true),
+        (refused, damaged, true),
+    ] {
+        let scripted = ScriptedTools::new(&[]);
+        for (tool, answer) in [("ffprobe.cmd", ffprobe), ("ffmpeg.cmd", ffmpeg)] {
+            fs::write(scripted.root.join(tool), format!("@echo off\r\n{answer}")).unwrap();
+        }
+        let request = hls_request();
+        let output = scripted.root.join("film");
+        let plan = OutputPlan::new(&output, &request, None).unwrap();
+        let download = plan.workspace.join("media.mp4");
+        fs::write(&download, b"downloaded").unwrap();
+        let job = MediaJob {
+            request: &request,
+            output: &output,
+            toolchain: &scripted.tools,
+            control: &TransferControl::default(),
+            network: &NetworkGovernor::new(2),
+            id: "job-1",
+        };
+
+        let completed = complete_finished_files(&job, &plan);
+
+        assert_eq!(completed.is_err(), kept, "{ffprobe}, {ffmpeg}");
+        assert_eq!(download.exists(), kept, "{ffprobe}, {ffmpeg}");
+        if ffmpeg == full {
+            assert!(disk_is_full(&completed.unwrap_err()));
+        }
+    }
+}
+
+/// Only a space that is known and too small is a full disk.
+#[test]
+fn a_drive_that_does_not_answer_is_not_a_full_one() {
+    let missing = std::env::temp_dir().join(format!("ssdownload-gone-{}", uuid::Uuid::new_v4()));
+    let error = require_space(&missing.join("film.mp4"), 1).unwrap_err();
+    assert!(!disk_is_full(&error), "{error:#}");
+    assert!(error.is::<std::io::Error>(), "{error:#}");
+
+    let full = require_space(&std::env::temp_dir().join("film.mp4"), u64::MAX).unwrap_err();
+    assert!(disk_is_full(&full), "{full:#}");
+}
+
+#[test]
+fn only_a_verdict_on_the_file_counts_against_it() {
+    use crate::error_codes::{coded_default, MED_011, TRF_012};
+    assert!(judges_the_content(&coded_default(TRF_012)));
+    assert!(judges_the_content(&anyhow!("the video stream is missing")));
+    assert!(!judges_the_content(&coded_default(MED_011)));
+    let missing_tool = std::io::Error::from(std::io::ErrorKind::NotFound);
+    assert!(!judges_the_content(
+        &anyhow::Error::new(missing_tool).context("ffprobe could not be started")
+    ));
+}
+
+/// The one work folder of a scripted job.
+fn scripted_work_folder(scripted: &ScriptedTools) -> PathBuf {
+    let mut folders = fs::read_dir(scripted.root.join(".ssdownload-work")).unwrap();
+    folders.next().unwrap().unwrap().path()
+}
+
+/// Downloads a playlist whose entries are `lists[n]` when the job starts for the n-th time. The run
+/// of each start does `actions[n]` in the work folder `%%w`, and then the connection fails.
+fn start_playlist(lists: &[Value], actions: &[&str]) -> ScriptedTools {
+    let answers = actions
+        .iter()
+        .flat_map(|action| {
+            let run = format!(
+                ">\"%~dp0arguments%n%.txt\" echo %*\r\n\
+                 for /d %%w in (\"%~dp0.ssdownload-work\\*\") do (\r\n{action}\r\n)\r\n\
+                 >&2 echo ERROR: unable to download video data: timed out\r\nexit /b 1\r\n"
+            );
+            [analysis_answer(), run]
+        })
+        .collect::<Vec<_>>();
+    let scripted = ScriptedTools::new(&answers);
+    let request = AddRequest {
+        url: EMBEDDING_PAGE.into(),
+        kind: DownloadKind::Video,
+        playlist: true,
+        ..AddRequest::default()
+    };
+    for entries in lists {
+        let list = json!({"_type": "playlist", "title": "List", "entries": entries});
+        fs::write(scripted.root.join("analysis.json"), list.to_string()).unwrap();
+        let outcome = download_with(
+            |_| Ok(scripted.tools.clone()),
+            &request,
+            &scripted.root.join("list"),
+            &TransferControl::default(),
+            &NetworkGovernor::new(2),
+            &mut |_| {},
+            "job-1",
+        );
+        assert!(outcome.is_err(), "the connection failed");
+    }
+    scripted
+}
+
+fn playlist_item(id: &str, live: bool) -> Value {
+    json!({"id": id, "title": "Video", "extractor_key": "Site", "is_live": live,
+        "formats": [{"format_id": "18", "ext": "mp4", "url": "https://media.example/a.mp4",
+            "vcodec": "avc1", "acodec": "mp4a.40.2"}]})
+}
+
+/// The stream of the second item ends while the job is stopped, and the site no longer has it.
+#[test]
+fn a_recording_in_a_playlist_outlives_its_stream() {
+    let clip = playlist_item("a", false);
+    let scripted = start_playlist(
+        &[json!([clip, playlist_item("b", true)]), json!([clip, null])],
+        &[">\"%%w\\002 - Video.mp4.part\" echo recorded", "rem"],
+    );
+
+    let workspace = scripted_work_folder(&scripted);
+    let recorded = fs::read_to_string(workspace.join("recording-001-now-002 - Video.mp4.part"));
+    assert_eq!(recorded.unwrap().trim(), "recorded");
+    // A download of the item would go on behind the recording.
+    let arguments = fs::read_to_string(scripted.root.join("arguments4.txt")).unwrap();
+    assert!(arguments.contains("--playlist-items 1 "), "{arguments}");
+}
+
+/// A new item at the top of the list gives every other one the next number, and all of them have
+/// one title.
+#[test]
+fn the_files_of_an_item_follow_it_to_its_new_number() {
+    let [new, first, second] = ["new", "a", "b"].map(|id| playlist_item(id, false));
+    let scripted = start_playlist(
+        &[json!([first, second]), json!([new, first, second])],
+        &[
+            ">\"%%w\\001 - Video.mp4.part\" echo first\r\n\
+             >\"%%w\\002 - Video.mp4.part\" echo second",
+            "rem",
+        ],
+    );
+
+    let workspace = scripted_work_folder(&scripted);
+    let content = |name: &str| fs::read_to_string(workspace.join(name)).ok();
+    assert_eq!(content("001 - Video.mp4.part"), None);
+    assert_eq!(
+        content("002 - Video.mp4.part").as_deref(),
+        Some("first\r\n")
+    );
+    assert_eq!(
+        content("003 - Video.mp4.part").as_deref(),
+        Some("second\r\n")
+    );
+}
+
+/// YouTube calls a stream `post_live` from its end until the site has processed it.
+#[test]
+fn a_stream_that_has_ended_is_downloaded_like_any_other_video() {
+    let video = |status: &str| {
+        serde_json::json!({
+            "id": "1", "title": "Match", "duration": 7200.0, "live_status": status,
+            "formats": [{"format_id": "18", "url": "https://site.example/v", "ext": "mp4",
+                "vcodec": "avc1", "acodec": "mp4a"}]
+        })
+    };
+    for (status, live) in [
+        ("is_live", true),
+        ("is_upcoming", true),
+        ("post_live", false),
+    ] {
+        let info = media_info_from_json(&video(status)).unwrap();
+        assert_eq!(info.is_live, live, "{status}");
+    }
+    // What the site offers until then can be shorter than the stream was.
+    let ended = media_info_from_json(&video("post_live")).unwrap();
+    assert_eq!(ended.duration, None);
+    let list = serde_json::json!({"entries": [video("is_live"), video("post_live")]});
+    let run = LiveRun::new(&MediaInfo::default(), false, &list, true);
+    assert_eq!(run.entries, BTreeSet::from(["001".to_owned()]));
+}
+
+/// What a recording holds that no tool of a scripted job can read. It is longer than a header.
+fn unreadable_recording() -> String {
+    "recorded".repeat(10_000)
+}
+
+/// Version 1.12.1 left an unfinished file without a record of what it is. By now the address gives a
+/// finished playlist. Only a job that recorded a live stream can have left a recording.
+#[test]
+fn an_unfinished_file_of_an_earlier_version_is_kept_where_it_can_be_a_recording() {
+    let start = |was_live: bool| {
+        let stream = ScriptedStream::new(8, "", &["rem"]);
+        let output = stream.scripted.root.join("film");
+        let plan = OutputPlan::new(&output, &stream.request, None).unwrap();
+        fs::write(
+            plan.workspace.join("media.mp4.part"),
+            unreadable_recording(),
+        )
+        .unwrap();
+        let control = TransferControl::default();
+        if was_live {
+            control.mark_live();
+        }
+        (stream.outcome(&control), stream)
+    };
+
+    let (recording, stream) = start(true);
+    let recording = recording.unwrap_or_else(|error| panic!("{error:#}"));
+    let published = fs::read_to_string(&recording.path).unwrap();
+    assert!(published == unreadable_recording());
+    assert!(recording.warning.is_some());
+    assert_eq!(stream.scripted.calls().len(), 1);
+
+    // The file is an ordinary download, which begins again.
+    let (download, stream) = start(false);
+    assert!(download.is_err(), "the scripted download fails");
+    assert_eq!(stream.scripted.calls().len(), 2);
+}
+
+/// The addresses of a recorded source expire in the middle of the download.
+#[test]
+fn a_download_with_expired_addresses_keeps_its_segments_and_names_the_refusal() {
+    const FRAGMENT: usize = 188 * 40;
+    let refused = format!(
+        "{LEAVE_FILES}\r\n\
+         >&2 echo [download] Got error: HTTP Error 403: Forbidden. Retrying fragment 4 ^(20/20^)...\r\n\
+         >&2 echo ERROR: fragment 4 not found, unable to continue\r\nexit /b 1"
+    );
+    let stream = ScriptedStream::new(8, "", &[&refused, &refused, &refused, &refused]);
+    let fragment = |number: usize| vec![number as u8; FRAGMENT];
+    let part = (1..=3).flat_map(fragment).collect::<Vec<_>>();
+    fs::write(stream.file("left", "media.mp4.part"), &part).unwrap();
+    fs::write(
+        stream.file("left", "media.mp4.ytdl"),
+        r#"{"downloader": {"current_fragment": {"index": 3}}}"#,
+    )
+    .unwrap();
+    for number in 1..=3 {
+        let name = format!("media.mp4.part-Frag{number}");
+        fs::write(stream.file("left", &name), fragment(number)).unwrap();
+    }
+
+    let error = format!("{:#}", stream.run());
+
+    assert!(error.contains("HTTP Error 403"), "{error}");
+    let workspace = scripted_work_folder(&stream.scripted);
+    let kept = fs::read(workspace.join("media.mp4.part")).expect("the downloaded segments");
+    assert_eq!(kept, part);
+}
+
+#[test]
+fn a_file_the_tools_could_not_check_is_not_called_bad() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let scripted = ScriptedTools::new(&[]);
+    let file = scripted.root.join("media.mp4");
+    fs::write(&file, b"a download").unwrap();
+    let request = AddRequest {
+        kind: DownloadKind::Video,
+        ..AddRequest::default()
+    };
+    // An ffprobe that prints `said` and ends with `code`.
+    let checked = |said: &str, code: u32| {
+        let ffprobe = scripted.root.join("ffprobe.cmd");
+        let script = format!(
+            "@echo off\r\n>&2 echo {said}\r\nexit /b {}\r\n",
+            code as i32
+        );
+        fs::write(&ffprobe, script).unwrap();
+        let tools =
+            tools::VerifiedTools::staged("yt-dlp".into(), "deno".into(), "ffmpeg".into(), ffprobe);
+        let job = MediaJob {
+            request: &request,
+            output: &file,
+            toolchain: &tools,
+            control: &TransferControl::default(),
+            network: &NetworkGovernor::new(2),
+            id: "job-1",
+        };
+        check_file(&job, &request, &MediaInfo::default(), None, &file, None)
+    };
+    // Windows ends a program it has no memory for with this status.
+    assert!(checked("media.mp4", 0xc000_012d).is_err());
+    // The processor lacks an instruction the tool was built with.
+    assert!(checked("media.mp4", 0xc000_001d).is_err());
+    assert!(checked("media.mp4: Permission denied", 1).is_err());
+    let damaged = "media.mp4: Invalid data found when processing input";
+    // A damaged file can crash a tool, every time it is checked.
+    let of_the_file = [(damaged, 1), ("media.mp4", 0xc000_0005)];
+    for (said, code) in of_the_file {
+        assert!(matches!(checked(said, code), Ok(Check::Rejected(_))));
+    }
+    // A tool that is refused a part of the file calls the file damaged, or goes wrong itself.
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(&file)
+        .unwrap();
+    for (said, code) in of_the_file {
+        assert!(checked(said, code).is_err());
+    }
+    drop(held);
+}
+
+/// Tools that write a recording of four seconds: FFmpeg says `said` and writes a file, and ffprobe
+/// counts 1000 packets in what was recorded and `copied` in what FFmpeg wrote.
+fn scripted_recorder(said: &str, copied: &str) -> ScriptedTools {
+    let mut scripted = ScriptedTools::new(&[]);
+    let [ffmpeg, ffprobe] = ["ffmpeg.cmd", "ffprobe.cmd"].map(|name| scripted.root.join(name));
+    // The file is the last argument.
+    let last = "@echo off\r\n:next\r\nif not \"%~2\"==\"\" (shift & goto next)\r\n";
+    let write = format!("{last}>\"%~1\" echo copy\r\n>&2 echo {said}\r\nexit /b 0\r\n");
+    fs::write(&ffmpeg, write).unwrap();
+    let probe = format!(
+        "{last}set count={copied}\r\nif \"%~x1\"==\".part\" set count=1000\r\n\
+         echo {{\"streams\":[{{\"codec_type\":\"video\",\"nb_read_packets\":\"%count%\",\
+         \"start_time\":\"0\",\"duration\":\"4\"}}]}}\r\n"
+    );
+    fs::write(&ffprobe, probe).unwrap();
+    scripted.tools = Arc::new(tools::VerifiedTools::staged(
+        "yt-dlp".into(),
+        "deno".into(),
+        ffmpeg,
+        ffprobe,
+    ));
+    scripted
+}
+
+/// The recording of one run is copied and then written to the finished file. What FFmpeg says and
+/// how much of the recording it writes decide whether the recording may be deleted. It is published
+/// as it was recorded only if the recording is the reason, and not this computer.
+#[test]
+fn a_recording_is_deleted_only_for_a_copy_that_holds_all_of_it() {
+    let refused = "[in#0/mpegts] Error during demuxing: Permission denied";
+    for (said, copied, published) in [
+        (refused, "1000", None),
+        ("nothing of note", "400", Some("part")),
+        ("nothing of note", "1000", Some("mp4")),
+    ] {
+        let scripted = scripted_recorder(said, copied);
+        let request = hls_request();
+        let output = scripted.root.join("channel");
+        let plan = OutputPlan::new(&output, &request, None).unwrap();
+        let recording = plan.workspace.join("recording-001-now-media.mp4.part");
+        fs::write(&recording, "recorded").unwrap();
+        let job = MediaJob {
+            request: &request,
+            output: &output,
+            toolchain: &scripted.tools,
+            control: &TransferControl::default(),
+            network: &NetworkGovernor::new(2),
+            id: "job-1",
+        };
+        let run = LiveRun::new(&MediaInfo::default(), false, &Value::Null, false);
+
+        let mut files = HashSet::new();
+        let joined = join_recording(&job, &plan, &run, &mut files, &mut None);
+
+        assert_eq!(joined.is_ok(), published.is_some(), "{said}, {copied}");
+        let end = files.iter().next().and_then(|file| file.extension());
+        assert_eq!(end, published.map(std::ffi::OsStr::new), "{said}, {copied}");
+        let deleted = published == Some("mp4");
+        assert_eq!(recording.exists(), !deleted, "{said}, {copied}");
+    }
+}
+
+/// A job of scripted tools with the runs `recorded` in its work folder, whose files are joined.
+fn join_scripted(
+    scripted: &ScriptedTools,
+    last: &LiveRun,
+    recorded: &[(&str, usize)],
+) -> (Result<Recording>, HashSet<PathBuf>, PathBuf) {
+    let request = hls_request();
+    let output = scripted.root.join("channel");
+    let plan = OutputPlan::new(&output, &request, None).unwrap();
+    for (name, bytes) in recorded {
+        fs::write(plan.workspace.join(name), vec![0; *bytes]).unwrap();
+    }
+    let job = MediaJob {
+        request: &request,
+        output: &output,
+        toolchain: &scripted.tools,
+        control: &TransferControl::default(),
+        network: &NetworkGovernor::new(2),
+        id: "job-1",
+    };
+    let mut files = HashSet::new();
+    let joined = join_recording(&job, &plan, last, &mut files, &mut None);
+    (joined, files, plan.workspace)
+}
+
+/// FFmpeg copies no picture in front of the first keyframe, and nothing can show those.
+#[test]
+fn a_copy_of_a_recording_lacks_only_the_pictures_in_front_of_the_first_keyframe() {
+    for (kind, copied, opening, whole) in [
+        ("video", "1000", 0, true),
+        ("video", "979", 21, true),
+        ("video", "950", 0, false),
+        ("video", "950", 21, false),
+        ("video", "999", 21, false),
+        // No keyframe follows.
+        ("video", "0", 1000, false),
+        ("audio", "950", 0, false),
+        ("audio", "999", 0, false),
+    ] {
+        let scripted = scripted_recorder("nothing of note", copied);
+        let keyframe = if opening < 1000 { "K__\r\n" } else { "" };
+        let flags = "___\r\n".repeat(opening) + keyframe;
+        fs::write(scripted.root.join("flags.txt"), flags).unwrap();
+        let ffprobe = scripted.root.join("ffprobe.cmd");
+        let script = fs::read_to_string(&ffprobe).unwrap();
+        let script = script
+            .replace("\"video\"", &format!("\"{kind}\""))
+            .replacen(
+                "@echo off\r\n",
+                "@echo off\r\necho %* | findstr read_intervals > nul && \
+                 (type \"%~dp0flags.txt\" & exit /b 0)\r\n",
+                1,
+            );
+        fs::write(&ffprobe, script).unwrap();
+        let run = LiveRun::new(&MediaInfo::default(), false, &Value::Null, false);
+        let recording = "recording-001-now-media.mp4.part";
+
+        let (joined, files, workspace) = join_scripted(&scripted, &run, &[(recording, 8)]);
+
+        let case = format!("{kind}: {copied} copied, {opening} in front of the keyframe");
+        joined.unwrap_or_else(|error| panic!("{case}: {error:#}"));
+        let file = files.iter().next().unwrap();
+        let end = if whole { "mp4" } else { "part" };
+        assert_eq!(file.extension(), Some(std::ffi::OsStr::new(end)), "{case}");
+        assert_eq!(workspace.join(recording).exists(), !whole, "{case}");
+    }
+}
+
+/// The run of 90 seconds has the better quality.
+#[test]
+fn the_longest_run_from_the_beginning_is_kept_and_not_the_largest() {
+    let scripted = scripted_recorder("nothing of note", "1000");
+    let ffmpeg = scripted.root.join("ffmpeg.cmd");
+    let script = fs::read_to_string(&ffmpeg).unwrap();
+    let measured = "@echo off\r\necho %* | findstr progress > nul && (\r\n\
+                    echo %* | findstr recording-001 > nul && (echo out_time_us=90000000) \
+                    || (echo out_time_us=100000000)\r\nexit /b 0\r\n)\r\n";
+    fs::write(&ffmpeg, script.replacen("@echo off\r\n", measured, 1)).unwrap();
+    let run = LiveRun::new(&MediaInfo::default(), true, &Value::Null, false);
+    let runs = [
+        ("recording-001-start-media.mp4.part", 9_000),
+        ("recording-002-start-media.mp4.part", 1_000),
+    ];
+
+    let (joined, files, workspace) = join_scripted(&scripted, &run, &runs);
+
+    joined.unwrap_or_else(|error| panic!("{error:#}"));
+    assert_eq!(files.len(), 1);
+    // What the finished file is made of is deleted.
+    let left = runs.map(|(name, _)| workspace.join(name).exists());
+    assert_eq!(left, [true, false]);
+}
+
+/// The run breaks off, and the stream is over when the source is asked again. A run from the
+/// beginning that has everything ends by itself, so this one lacks the end.
+#[test]
+fn a_recording_from_the_beginning_that_broke_off_says_that_the_end_is_missing() {
+    for from_start in [true, false] {
+        let run = "for /d %%w in (\"%~dp0.ssdownload-work\\*\") do \
+             copy /b /y \"%~dp0recorded\" \"%%w\\media.mp4.part\" > nul\r\n\
+             >&2 echo ERROR: unable to download video data: timed out\r\nexit /b 1\r\n";
+        let over =
+            ">&2 echo ERROR: [site] film: The channel is not currently live\r\nexit /b 1\r\n";
+        // A source that is wanted from its beginning is asked a second time without that.
+        let scripted =
+            ScriptedTools::new(&[analysis_answer(), run.into(), over.into(), over.into()]);
+        fs::write(scripted.root.join("recorded"), unreadable_recording()).unwrap();
+        let film = json!({
+            "id": "film", "title": "Film", "webpage_url": FRAME, "extractor_key": "Site",
+            "is_live": true,
+            "formats": [{
+                "format_id": "18", "ext": "mp4", "protocol": "https",
+                "url": "https://media.example/live", "vcodec": "avc1", "acodec": "mp4a",
+                "is_from_start": from_start,
+            }],
+        });
+        fs::write(scripted.root.join("analysis.json"), film.to_string()).unwrap();
+        let request = AddRequest {
+            url: FRAME.into(),
+            kind: DownloadKind::Video,
+            live_from_start: from_start,
+            ..AddRequest::default()
+        };
+        let output = scripted.root.join("film");
+
+        let result = start_scripted(&(scripted, request, output)).unwrap();
+
+        let warning = result.warning.unwrap();
+        let told = warning.contains("kayıt yapılmadığı sırada bitti");
+        assert_eq!(told, from_start, "{warning}");
+    }
+}
+
+/// The joined file is whole, and this computer does not let ffprobe look at it.
+#[test]
+fn a_recording_that_could_not_be_checked_stays_for_another_try() {
+    let scripted = scripted_recorder("nothing of note", "1000");
+    let ffprobe = scripted.root.join("ffprobe.cmd");
+    let refuse =
+        ":next\r\nif \"%~1\"==\"-show_format\" (>&2 echo Permission denied& exit /b 1)\r\n";
+    let script = fs::read_to_string(&ffprobe).unwrap();
+    fs::write(&ffprobe, script.replace(":next\r\n", refuse)).unwrap();
+    let request = hls_request();
+    let output = scripted.root.join("channel");
+    let workspace = OutputPlan::new(&output, &request, None).unwrap().workspace;
+    fs::write(workspace.join("media.mp4.part"), "recorded").unwrap();
+    let job = MediaJob {
+        request: &request,
+        output: &output,
+        toolchain: &scripted.tools,
+        control: &TransferControl::default(),
+        network: &NetworkGovernor::new(2),
+        id: "job-1",
+    };
+    let run = LiveRun::new(&MediaInfo::default(), false, &Value::Null, false);
+
+    let published = publish_recording(&job, &run, &Reconnects::default(), &mut |_| {});
+
+    let error = published.expect_err("no file is published unchecked");
+    assert!(
+        format!("{error:#}").contains("Permission denied"),
+        "{error:#}"
+    );
+    let copy = workspace.join("recording-001-now-media.cut.mkv");
+    assert!(copy.exists(), "the recording is gone");
+}
+
+/// A playlist whose second entry is a channel, on tools that answer with `answers`, and the work
+/// folder an interrupted recording of the channel left.
+fn recorded_playlist(answers: &[String]) -> (ScriptedTools, AddRequest, PathBuf) {
+    let scripted = ScriptedTools::new(answers);
+    let entries = [1, 2].map(|number| {
+        json!({
+            "id": format!("entry-{number}"), "title": "Entry", "extractor_key": "Site",
+            "is_live": number == 2,
+            "formats": [{
+                "format_id": "18", "ext": "mp4", "protocol": "https",
+                "url": "https://media.example/film.mp4", "vcodec": "avc1", "acodec": "mp4a",
+            }],
+        })
+    });
+    let list = json!({
+        "_type": "playlist", "id": "list", "title": "List", "extractor_key": "Site",
+        "webpage_url": FRAME, "entries": entries,
+    });
+    fs::write(scripted.root.join("analysis.json"), list.to_string()).unwrap();
+    let request = AddRequest {
+        url: FRAME.into(),
+        kind: DownloadKind::Video,
+        playlist: true,
+        ..AddRequest::default()
+    };
+    let output = scripted.root.join("list");
+    let plan = OutputPlan::new(&output, &request, None).unwrap();
+    LiveRun::new(&MediaInfo::default(), false, &list, true)
+        .start(&plan.workspace, true)
+        .unwrap();
+    let recorded = plan.workspace.join("002 - Entry.mp4.part");
+    fs::write(recorded, unreadable_recording()).unwrap();
+    (scripted, request, output)
+}
+
+fn start_scripted(
+    (scripted, request, output): &(ScriptedTools, AddRequest, PathBuf),
+) -> Result<TransferResult> {
+    download_with(
+        |_| Ok(scripted.tools.clone()),
+        request,
+        output,
+        &TransferControl::default(),
+        &NetworkGovernor::new(2),
+        &mut |_| {},
+        "job-1",
+    )
+}
+
+#[test]
+fn a_playlist_whose_page_is_gone_is_published_with_its_recordings() {
+    let answer = |error: &str| format!(">&2 echo ERROR: {error}\r\nexit /b 1\r\n");
+    let gone = answer("[site] list: Unable to download webpage: HTTP Error 404: Not Found");
+    let job = recorded_playlist(&vec![gone; 12]);
+
+    let result = start_scripted(&job).unwrap_or_else(|error| panic!("{error:#}"));
+
+    let names = file_names(&result.path).unwrap();
+    assert_eq!(names, ["002 - Entry.mp4"]);
+    let recorded = fs::read_to_string(result.path.join(&names[0])).unwrap();
+    assert!(recorded == unreadable_recording());
+    assert!(result.warning.is_some());
+
+    // Without a connection nothing is known of the page, and the next start asks it again.
+    let offline = answer("[site] list: Unable to download webpage: Failed to resolve host name");
+    let job = recorded_playlist(&vec![offline; 12]);
+    assert!(start_scripted(&job).is_err());
+}
+
+#[test]
+fn a_playlist_whose_page_refuses_for_now_keeps_everything_for_another_try() {
+    for refusal in [
+        "[site] list: Unable to download webpage: HTTP Error 403: Forbidden",
+        "[site] list: Sign in to confirm you are not a bot",
+        "[site] list: Unable to extract the list; please report this issue",
+    ] {
+        let answer = format!(">&2 echo ERROR: {refusal}\r\nexit /b 1\r\n");
+        let job = recorded_playlist(&vec![answer; 12]);
+        let workspace = OutputPlan::new(&job.2, &job.1, None).unwrap().workspace;
+        fs::write(workspace.join("001 - Entry.mp4"), "finished").unwrap();
+
+        assert!(start_scripted(&job).is_err(), "{refusal}");
+
+        for name in ["001 - Entry.mp4", "002 - Entry.mp4.part"] {
+            assert!(workspace.join(name).exists(), "{refusal}: {name}");
+        }
+    }
+}
+
+/// The page is gone, so nothing says which of the chosen subtitles an item was to have.
+#[test]
+fn a_finished_item_of_a_playlist_that_is_gone_is_kept_when_it_does_not_pass_the_check() {
+    let gone = ">&2 echo ERROR: [site] list: HTTP Error 410: Gone\r\nexit /b 1\r\n".to_owned();
+    let job = recorded_playlist(&vec![gone; 12]);
+    let workspace = OutputPlan::new(&job.2, &job.1, None).unwrap().workspace;
+    fs::write(workspace.join("001 - Entry.mp4"), "finished").unwrap();
+
+    let result = start_scripted(&job).unwrap_or_else(|error| panic!("{error:#}"));
+
+    let names = file_names(&result.path).unwrap();
+    assert_eq!(names, ["001 - Entry.mp4", "002 - Entry.mp4"]);
+    let finished = fs::read_to_string(result.path.join(&names[0])).unwrap();
+    assert_eq!(finished, "finished");
+    let warning = result.warning.unwrap();
+    assert!(
+        warning.contains("denetimi geçemedi, oldukları gibi"),
+        "{warning}"
+    );
+}
+
+/// An item was added in front of the others after the analysis: the tool numbers the entries by its
+/// own look at the list.
+#[test]
+fn a_playlist_that_changed_since_its_analysis_is_analysed_again() {
+    let run = |id: &str| {
+        format!(
+            "echo SSDOWNLOAD_ENTRY\t001\t\"Site\"\t\"{id}\"\r\n\
+             >&2 echo ERROR: the tool was ended\r\nexit /b 1\r\n"
+        )
+    };
+    let started = |ids: &[&str]| {
+        let runs = ids.iter().flat_map(|id| [analysis_answer(), run(id)]);
+        let job = recorded_playlist(&runs.collect::<Vec<_>>());
+        let _ = start_scripted(&job);
+        job.0.calls().len()
+    };
+    assert_eq!(started(&["entry-0", "entry-1"]), 4);
+    assert_eq!(started(&["entry-1", "entry-1"]), 2);
+    // A list that never stays the same is downloaded as it comes.
+    assert_eq!(started(&["entry-0"; 6]), 8);
+}
+
+/// The tool numbers the items of a list within the list from one again.
+#[test]
+fn the_numbers_of_a_list_of_lists_stand_for_no_entry() {
+    let item = |id: &str| json!({"id": id, "extractor_key": "Site", "_type": "video"});
+    let flat = json!({"entries": [item("a"), item("b")]});
+    assert_eq!(entry_ids(&flat).len(), 2);
+    let page = json!({"id": "page", "_type": "playlist", "entries": [item("a"), item("b")]});
+    let nested = json!({"entries": [page, item("clip")]});
+    assert_eq!(entry_ids(&nested), EntryIds::new());
+}
+
+/// Another program reads one of the files, so the folder cannot be moved. The file itself can.
+#[test]
+fn a_publication_that_fails_leaves_the_files_where_they_were() {
+    let folder = crate::test_http::TempDir::new("recording-parts");
+    let output = folder.0.join("channel");
+    let plan = OutputPlan::new(&output, &hls_request(), None).unwrap();
+    let workspace = plan.workspace.canonicalize().unwrap();
+    fs::create_dir(workspace.join("joined")).unwrap();
+    let files = [
+        ("joined/media - part 1.mp4", "channel - part 1.mp4"),
+        ("recording-002-now-media.mp4.part", "channel - part 2.mp4"),
+    ]
+    .map(|(file, name)| {
+        let path = workspace.join(Path::new(file));
+        fs::write(&path, name).unwrap();
+        (path, name.to_owned())
+    });
+    let completed = HashSet::from(files.clone().map(|(path, _)| path));
+    let names = BTreeMap::from(files.clone());
+    let publish = || plan.publish(&output, true, &completed, &names, None);
+
+    let reader = File::open(&files[0].0).unwrap();
+    assert!(publish().is_err());
+    for (path, name) in &files {
+        assert_eq!(fs::read_to_string(path).unwrap(), *name);
+    }
+    assert!(!plan.has_ready_files());
+
+    drop(reader);
+    let published = publish().unwrap();
+    assert_eq!(
+        file_names(&published).unwrap(),
+        ["channel - part 1.mp4", "channel - part 2.mp4"]
+    );
+}
+
+/// The app was closed while a playlist was published, and then the channel went on. The second time
+/// the recording is joined, or the tool recorded the stream to its end.
+#[test]
+fn a_recording_does_not_give_way_to_what_a_cut_off_publication_left() {
+    for recorded in ["002 - Entry.mp4.part", "002 - Entry.mp4"] {
+        let scripted = scripted_recorder("nothing of note", "1000");
+        let request = AddRequest {
+            playlist: true,
+            ..hls_request()
+        };
+        let output = scripted.root.join("list");
+        let plan = OutputPlan::new(&output, &request, None).unwrap();
+        fs::write(plan.workspace.join(recorded), "copy\r\n").unwrap();
+        let ready = plan.workspace.join(READY_DIR);
+        fs::create_dir(&ready).unwrap();
+        fs::write(ready.join("002 - Entry.mp4"), "the first run").unwrap();
+        let job = MediaJob {
+            request: &request,
+            output: &output,
+            toolchain: &scripted.tools,
+            control: &TransferControl::default(),
+            network: &NetworkGovernor::new(2),
+            id: "job-1",
+        };
+        let list = json!({"entries": [{}, {"is_live": true}]});
+        let run = LiveRun::new(&MediaInfo::default(), false, &list, true);
+        let mut files = HashSet::new();
+        let recording = join_recording(&job, &plan, &run, &mut files, &mut None).unwrap();
+
+        let published = plan
+            .publish(&output, true, &files, &recording.names, None)
+            .unwrap();
+
+        let text = |name: &str| fs::read_to_string(published.join(name)).unwrap();
+        assert_eq!(text("002 - Entry.mp4"), "the first run", "{recorded}");
+        assert_eq!(text("002 - Entry (1).mp4"), "copy\r\n", "{recorded}");
+    }
+}
+
+/// A publication that was cut off has moved the first part of a recording.
+#[test]
+fn a_recording_whose_publication_was_cut_off_loses_no_part() {
+    let folder = crate::test_http::TempDir::new("recording-parts");
+    let output = folder.0.join("channel");
+    let plan = OutputPlan::new(&output, &hls_request(), None).unwrap();
+    let mut run = LiveRun::new(&MediaInfo::default(), false, &Value::Null, false);
+    run.start(&plan.workspace, false).unwrap();
+    let ready = plan.workspace.join(READY_DIR);
+    fs::create_dir(&ready).unwrap();
+    fs::write(ready.join("channel - part 1.mp4"), "first").unwrap();
+    let earlier = LiveRun::earlier(&output, false, false).unwrap();
+    assert!(earlier.is_some(), "the recording is not found");
+    let left = plan.workspace.join("recording-002-now-media.mp4.part");
+    fs::write(&left, "second").unwrap();
+    let left = left.canonicalize().unwrap();
+    let names = [(left.clone(), "channel - part 1.mp4".to_owned())].into();
+
+    let published = plan
+        .publish(&output, true, &HashSet::from([left]), &names, None)
+        .unwrap();
+
+    let mut contents = file_names(&published)
+        .unwrap()
+        .iter()
+        .map(|name| fs::read_to_string(published.join(name)).unwrap())
+        .collect::<Vec<_>>();
+    contents.sort();
+    assert_eq!(contents, ["first", "second"]);
+}
+
+/// The job is started for its last recording by the user, who paused it or saw it fail. The tool is
+/// not asked for anything.
+fn finish_scripted(
+    (scripted, request, output): &(ScriptedTools, AddRequest, PathBuf),
+) -> Result<TransferResult> {
+    let control = TransferControl::default();
+    control.mark_live();
+    control.finish_recording_for_user();
+    let asked = scripted.calls().len();
+    let result = download_with(
+        |_| Ok(scripted.tools.clone()),
+        request,
+        output,
+        &control,
+        &NetworkGovernor::new(2),
+        &mut |_| {},
+        "job-1",
+    );
+    assert_eq!(scripted.calls().len(), asked, "the source is asked");
+    result
+}
+
+#[test]
+fn a_playlist_that_does_not_run_is_finished_without_its_page() {
+    let unreachable = ">&2 echo ERROR: [site] list: Unable to download webpage: \
+                       Failed to resolve host name\r\nexit /b 1\r\n";
+    let waiting = "ping -n 30 127.0.0.1 > nul\r\nexit /b 1\r\n";
+    for paused in [false, true] {
+        let answer = if paused { waiting } else { unreachable };
+        let job = recorded_playlist(&vec![answer.to_owned(); 12]);
+        let (scripted, request, output) = &job;
+        let workspace = OutputPlan::new(output, request, None).unwrap().workspace;
+        fs::write(workspace.join("001 - Entry.mp4"), "finished").unwrap();
+        let control = TransferControl::default();
+        let ended = thread::scope(|scope| {
+            if paused {
+                scope.spawn(|| {
+                    let until = Instant::now() + Duration::from_secs(20);
+                    while scripted.calls().is_empty() && Instant::now() < until {
+                        thread::sleep(Duration::from_millis(20));
+                    }
+                    control.pause();
+                });
+            }
+            download_with(
+                |_| Ok(scripted.tools.clone()),
+                request,
+                output,
+                &control,
+                &NetworkGovernor::new(2),
+                &mut |_| {},
+                "job-1",
+            )
+        });
+        assert!(ended.is_err());
+        assert!(control.is_live(), "the user is not offered to finish it");
+
+        let result = finish_scripted(&job).unwrap_or_else(|error| panic!("{error:#}"));
+
+        let text = |name: &str| fs::read_to_string(result.path.join(name)).unwrap();
+        assert_eq!(text("001 - Entry.mp4"), "finished");
+        assert!(text("002 - Entry.mp4") == unreadable_recording());
+    }
+}
+
+/// Version 1.12.1 kept no record of what it recorded.
+#[test]
+fn a_playlist_of_an_earlier_version_is_finished_with_all_that_can_be_a_recording() {
+    let start = |files: &[&str]| {
+        let scripted = ScriptedTools::new(&[]);
+        let request = AddRequest {
+            playlist: true,
+            ..hls_request()
+        };
+        let output = scripted.root.join("list");
+        let workspace = OutputPlan::new(&output, &request, None).unwrap().workspace;
+        for name in files {
+            fs::write(workspace.join(name), unreadable_recording()).unwrap();
+        }
+        let job = (scripted, request, output);
+        (finish_scripted(&job), job)
+    };
+
+    let (result, _job) = start(&["001 - Entry.mp4", "002 - Channel.mp4.part"]);
+    let result = result.unwrap_or_else(|error| panic!("{error:#}"));
+    let names = file_names(&result.path).unwrap();
+    assert_eq!(names.len(), 2, "{names:?}");
+    assert!(names[1].starts_with("002 - Channel"), "{names:?}");
+
+    let (nothing, _job) = start(&[]);
+    let error = format!("{:#}", nothing.unwrap_err());
+    assert!(error.contains("henüz kaydedilmiş bir bölüm yok"), "{error}");
+}
+
+/// Two runs, of which FFmpeg cannot copy the first one for a `reason` that can pass and can last.
+#[test]
+fn a_run_that_cannot_be_joined_does_not_keep_the_user_from_the_recording() {
+    let start = |reason: &str, finish: fn(&TransferControl)| {
+        let scripted = scripted_recorder("nothing of note", "1000");
+        let ffmpeg = scripted.root.join("ffmpeg.cmd");
+        let script = fs::read_to_string(&ffmpeg).unwrap();
+        let refuse = format!(
+            "@echo off\r\necho %* | findstr recording-001 > nul && \
+             (>&2 echo Error: {reason}& exit /b 1)\r\n"
+        );
+        fs::write(&ffmpeg, script.replacen("@echo off\r\n", &refuse, 1)).unwrap();
+        let request = hls_request();
+        let output = scripted.root.join("channel");
+        let workspace = OutputPlan::new(&output, &request, None).unwrap().workspace;
+        LiveRun::new(&MediaInfo::default(), false, &Value::Null, false)
+            .start(&workspace, false)
+            .unwrap();
+        let runs =
+            [1, 2].map(|run| workspace.join(format!("recording-00{run}-now-media.mp4.part")));
+        for run in &runs {
+            fs::write(run, "recorded").unwrap();
+        }
+        let control = TransferControl::default();
+        control.mark_live();
+        finish(&control);
+        let result = download_with(
+            |_| Ok(scripted.tools.clone()),
+            &request,
+            &output,
+            &control,
+            &NetworkGovernor::new(2),
+            &mut |_| {},
+            "job-1",
+        );
+        let kept = runs.iter().all(|run| run.exists());
+        (result, kept, scripted)
+    };
+    let by_user: fn(&TransferControl) = TransferControl::finish_recording_for_user;
+
+    let (result, _, _scripted) = start("Cannot allocate memory", by_user);
+    let result = result.unwrap_or_else(|error| panic!("{error:#}"));
+    let text = |name: &str| fs::read_to_string(result.path.join(name)).unwrap();
+    assert_eq!(
+        file_names(&result.path).unwrap(),
+        ["channel - part 1.mp4", "channel - part 2.mp4"]
+    );
+    assert_eq!(text("channel - part 1.mp4"), "recorded");
+    assert_eq!(text("channel - part 2.mp4"), "copy\r\n");
+    assert!(result.warning.is_some());
+
+    // The user can make room, and an app that closes leaves its recording to the next start.
+    let by_app: fn(&TransferControl) = TransferControl::finish_recording;
+    for (reason, finish) in [
+        ("No space left on device", by_user),
+        ("Cannot allocate memory", by_app),
+    ] {
+        let (result, kept, _scripted) = start(reason, finish);
+        let error = format!("{:#}", result.expect_err(reason));
+        assert!(error.contains(reason), "{error}");
+        assert!(kept, "{reason}: the recording is gone");
+    }
+}
+
+/// This computer does not let ffprobe look at the finished files, which can last.
+#[test]
+fn what_cannot_be_checked_is_saved_for_a_user_who_finishes() {
+    let job = recorded_playlist(&[]);
+    let (scripted, request, output) = &job;
+    fs::write(
+        scripted.root.join("ffprobe.cmd"),
+        "@>&2 echo Permission denied\r\n@exit /b 1\r\n",
+    )
+    .unwrap();
+    let workspace = OutputPlan::new(output, request, None).unwrap().workspace;
+    fs::write(workspace.join("001 - Entry.mp4"), "finished").unwrap();
+
+    let result = finish_scripted(&job).unwrap_or_else(|error| panic!("{error:#}"));
+
+    let names = file_names(&result.path).unwrap();
+    assert_eq!(names, ["001 - Entry.mp4", "002 - Entry.mp4"]);
+}
+
+/// The source of a job gets a new address. What the job recorded or finished may not be there to be
+/// downloaded again, so not even a restart takes it out of the work folder.
+#[test]
+fn a_refreshed_source_goes_on_beside_a_recording_and_finished_items() {
+    let paths_root = crate::test_http::TempDir::new("refresh-recording");
+    let paths = AppPaths::new(paths_root.0.clone()).unwrap();
+    let list = json!({"entries": [{}, {"is_live": true}]});
+    for (file, playlist, was_live, recorded, keeps) in [
+        ("media.mp4.part", false, true, true, true),
+        // As version 1.12.1 left it.
+        ("media.mp4.part", false, true, false, true),
+        ("media.mp4.part", false, false, false, false),
+        ("002 - Entry.mp4.part", true, false, true, true),
+        ("001 - Entry.mp4", true, false, false, true),
+        ("001 - Entry.mp4.part", true, false, false, false),
+    ] {
+        for restart in [false, true] {
+            let case = format!("{file}, {was_live}, {recorded}, {restart}");
+            let scripted = ScriptedTools::new(&[]);
+            let request = AddRequest {
+                playlist,
+                ..hls_request()
+            };
+            let output = scripted.root.join("channel");
+            let workspace = OutputPlan::new(&output, &request, None).unwrap().workspace;
+            if recorded {
+                LiveRun::new(&MediaInfo::default(), false, &list, playlist)
+                    .start(&workspace, playlist)
+                    .unwrap();
+            }
+            fs::write(workspace.join(file), unreadable_recording()).unwrap();
+            let renewed = AddRequest {
+                url: "https://example.test/renewed.m3u8".into(),
+                ..request.clone()
+            };
+            let control = TransferControl::default();
+            if was_live {
+                control.mark_live();
+            }
+
+            let prepared = prepare_source_refresh(
+                &paths,
+                &request,
+                &renewed,
+                &output,
+                restart,
+                &control,
+                &NetworkGovernor::new(2),
+            );
+
+            let kept = prepared.as_ref().is_ok_and(|work| work.keeps_the_work());
+            assert_eq!(kept, keeps, "{case}");
+            if !keeps {
+                assert_eq!(prepared.is_ok(), restart, "{case}");
+                continue;
+            }
+            assert!(stage_source_refresh(&prepared.unwrap()).unwrap(), "{case}");
+            assert!(workspace.join(file).exists(), "{case}");
+            // The app can end before the job is saved with the new address, and after it.
+            for request in [&request, &renewed, &renewed] {
+                let plan = OutputPlan::new(&output, request, None);
+                assert!(plan.is_ok(), "{case}");
+            }
+            assert!(OutputPlan::new(&output, &request, None).is_err(), "{case}");
+            let job = (scripted, renewed, output);
+            let result = finish_scripted(&job).unwrap_or_else(|error| panic!("{case}: {error:#}"));
+            assert!(path_bytes(&result.path).unwrap() >= 80_000, "{case}");
+        }
+    }
+}
+
+#[test]
+fn impersonation_retry_strips_user_agent_but_preserves_other_headers_referer_and_cookies() {
+    let mut headers = std::collections::BTreeMap::new();
+    headers.insert("User-Agent".into(), "Mozilla/5.0 CustomBrowser/1.0".into());
+    headers.insert("user-agent".into(), "Mozilla/5.0 Lowercase/1.0".into());
+    headers.insert("Origin".into(), "https://player.example.test".into());
+    headers.insert("Accept-Language".into(), "tr-TR,tr;q=0.9".into());
+    let cookies = vec![ScopedCookie {
+        name: "sid".into(),
+        value: "secret-cookie-value".into(),
+        domain: "cdn.example.test".into(),
+        path: "/".into(),
+        secure: true,
+        host_only: true,
+        ..Default::default()
+    }];
+    let mut input = SensitiveInputs::create(
+        "https://cdn.example.test/video.m3u8",
+        &headers,
+        Some("https://watch.example.test/episode/1"),
+        Some("https://watch.example.test/episode/1"),
+        &cookies,
+    )
+    .unwrap();
+    let observed = String::from_utf8(input.config.clone()).unwrap();
+    assert!(observed.contains("CustomBrowser/1.0") && observed.contains("Lowercase/1.0"));
+    input.impersonate();
+    let config = std::str::from_utf8(&input.config).unwrap();
+    assert!(!config.to_ascii_lowercase().contains("user-agent"));
+    // Each remaining header has its option, and everything behind the headers is as it was.
+    assert_eq!(
+        config,
+        format!(
+            "--add-headers\n\"Accept-Language: tr-TR,tr;q=0.9\"\n\
+             --add-headers\n\"Origin: https://player.example.test\"\n{}",
+            &observed[observed.find("--cookies").unwrap()..]
+        )
+    );
+    assert!(config.contains("--referer"));
+    assert!(config.contains("https://watch.example.test/episode/1"));
+    assert!(config.contains("--cookies"));
+}
+
+/// The browser that was observed, the cookie that came with it and the one the site sets later.
+const OBSERVED_BROWSER: &str = "Mozilla/5.0 Observed/1.0";
+const GIVEN_COOKIE: &str = "given-cookie-4711";
+const SITE_COOKIE: &str = "site-cookie-4712";
+const RENEWED_COOKIE: &str = "renewed-cookie-4713";
+
+fn observed_headers() -> std::collections::BTreeMap<String, String> {
+    [
+        ("Accept-Language".to_owned(), "tr-TR,tr;q=0.9".to_owned()),
+        ("User-Agent".to_owned(), OBSERVED_BROWSER.to_owned()),
+    ]
+    .into()
+}
+
+fn given_cookie(domain: &str) -> Vec<ScopedCookie> {
+    vec![ScopedCookie {
+        name: "sid".into(),
+        value: GIVEN_COOKIE.into(),
+        domain: domain.into(),
+        path: "/".into(),
+        host_only: true,
+        ..ScopedCookie::default()
+    }]
+}
+
+/// What a scripted run does with the cookie file named in its configuration, `%%j`.
+fn with_jar(command: &str) -> String {
+    format!(
+        "for /f \"delims=\" %%j in ('findstr ssdownload-cookie- \"%~dp0call%n%.txt\"') do {command}\r\n"
+    )
+}
+
+/// A run in which the site sets a cookie and then refuses the media.
+fn refused_with_a_cookie() -> String {
+    format!(
+        "{}>&2 echo ERROR: unable to download video data: HTTP Error 403: Forbidden\r\nexit /b 1\r\n",
+        with_jar(&format!(
+            ">>%%j echo cdn.example\tFALSE\t/\tFALSE\t0\tclearance\t{SITE_COOKIE}"
+        ))
+    )
+}
+
+/// The cookie file a call of the tool was given.
+fn jar_of(call: &str) -> PathBuf {
+    let line = call
+        .lines()
+        .find(|line| line.contains("ssdownload-cookie-"));
+    line.unwrap()
+        .trim()
+        .trim_matches('"')
+        .replace("\\\\", "\\")
+        .into()
+}
+
+#[test]
+fn an_analysis_retried_as_a_browser_keeps_the_cookies_the_site_set() {
+    let show = with_jar("type %%j > \"%~dp0jar.txt\"");
+    let scripted = ScriptedTools::new(&[
+        refused_with_a_cookie(),
+        format!("{show}{}", analysis_answer()),
+    ]);
+    let request = InspectRequest {
+        url: "https://media.example/film".into(),
+        headers: observed_headers(),
+        session_cookies: given_cookie("media.example"),
+        ..InspectRequest::default()
+    };
+    inspect_document_with_tools(
+        &request,
+        None,
+        &scripted.tools,
+        &TransferControl::default(),
+        &NetworkGovernor::new(2),
+    )
+    .unwrap();
+
+    let calls = scripted.calls();
+    assert_eq!(calls.len(), 2);
+    let jar = fs::read_to_string(scripted.root.join("jar.txt")).unwrap();
+    assert!(
+        jar.contains(GIVEN_COOKIE) && jar.contains(SITE_COOKIE),
+        "{jar}"
+    );
+    assert!(calls[0].contains(OBSERVED_BROWSER) && !calls[1].contains("User-Agent"));
+    assert!(calls[1].contains("Accept-Language: tr-TR"));
+    assert!(!jar_of(&calls[0]).exists() && !jar_of(&calls[1]).exists());
+}
+
+#[test]
+fn a_download_retried_as_a_browser_keeps_the_sites_cookies_and_names_no_other_browser() {
+    let show = format!(
+        "{}for %%a in (%*) do if \"%%~nxa\"==\"source.info.json\" type \"%%~a\" > \"%~dp0seen\\info.json\"\r\n\
+         >&2 echo [debug] ffmpeg command line: ffmpeg -cookies clearance={SITE_COOKIE}",
+        with_jar("type %%j > \"%~dp0seen\\jar.txt\"")
+    );
+    let mut stream = ScriptedStream::new(4, "", &[&refused_with_a_cookie(), &show]);
+    stream.request.headers = observed_headers();
+    stream.request.session_cookies = given_cookie("127.0.0.1");
+    let analysis = stream.scripted.root.join("analysis.json");
+    let mut document: Value = serde_json::from_slice(&fs::read(&analysis).unwrap()).unwrap();
+    document["formats"][0]["http_headers"] =
+        json!({"User-Agent": OBSERVED_BROWSER, "Accept-Language": "tr-TR"});
+    fs::write(&analysis, document.to_string()).unwrap();
+    let error = format!("{:#}", stream.run());
+
+    // The analysis, the refused run and the retry.
+    let calls = stream.scripted.calls();
+    assert_eq!(calls.len(), 3);
+    let jar = fs::read_to_string(stream.file("seen", "jar.txt")).unwrap();
+    assert!(
+        jar.contains(GIVEN_COOKIE) && jar.contains(SITE_COOKIE),
+        "{jar}"
+    );
+    assert!(calls[1].contains(OBSERVED_BROWSER) && !calls[2].contains("User-Agent"));
+    assert!(calls[2].contains("Accept-Language: tr-TR"));
+    let loaded = fs::read_to_string(stream.file("seen", "info.json")).unwrap();
+    assert!(
+        loaded.contains("Accept-Language") && !loaded.contains("User-Agent"),
+        "{loaded}"
+    );
+
+    for call in &calls {
+        assert!(!jar_of(call).exists());
+    }
+    let logged = crate::logging::recorded_job_events("job-1")
+        .into_iter()
+        .filter_map(|event| event.detail)
+        .filter(|detail| detail.contains("-cookies clearance="))
+        .collect::<Vec<_>>();
+    assert!(!logged.is_empty());
+    for text in logged.iter().chain([&error]) {
+        assert!(!text.contains(SITE_COOKIE), "{text}");
+    }
+}
+
+/// A run in which the site replaces its cookie, and which names the old and the new one in the
+/// line that starts with `said`.
+fn renews_its_cookie(said: &str) -> String {
+    format!(
+        "{}>&2 echo {said} clearance={SITE_COOKIE} clearance={RENEWED_COOKIE}\r\nexit /b 1\r\n",
+        with_jar(&format!(
+            ">%%j echo cdn.example\tFALSE\t/\tFALSE\t0\tclearance\t{RENEWED_COOKIE}"
+        ))
+    )
+}
+
+#[test]
+fn an_error_of_an_analysis_names_no_cookie_the_site_set_during_a_run() {
+    let scripted = ScriptedTools::new(&[
+        refused_with_a_cookie(),
+        renews_its_cookie("ERROR: no answer for"),
+    ]);
+    let request = InspectRequest {
+        url: "https://media.example/film".into(),
+        session_cookies: given_cookie("media.example"),
+        ..InspectRequest::default()
+    };
+    let error = inspect_document_with_tools(
+        &request,
+        None,
+        &scripted.tools,
+        &TransferControl::default(),
+        &NetworkGovernor::new(2),
+    )
+    .unwrap_err();
+    let error = format!("{error:#}");
+    assert_eq!(scripted.calls().len(), 2);
+    assert!(error.contains("no answer for clearance="), "{error}");
+    assert!(
+        !error.contains(SITE_COOKIE) && !error.contains(RENEWED_COOKIE),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_download_names_no_cookie_the_site_set_during_a_run() {
+    let mut stream = ScriptedStream::new(
+        4,
+        "",
+        &[
+            &refused_with_a_cookie(),
+            &renews_its_cookie("[download] Skipping fragment 2 of"),
+            &renews_its_cookie("ERROR: no answer for"),
+        ],
+    );
+    stream.request.headers = observed_headers();
+    stream.request.session_cookies = given_cookie("127.0.0.1");
+    let error = format!("{:#}", stream.run());
+
+    // The analysis, the refused run, the retry that loses a fragment and the run after it.
+    let calls = stream.scripted.calls();
+    assert_eq!(calls.len(), 4);
+    assert!(!calls[2].contains("User-Agent") && !calls[3].contains("User-Agent"));
+    assert!(error.contains("no answer for clearance="), "{error}");
+    let logged = crate::logging::recorded_job_events("job-1")
+        .into_iter()
+        .filter_map(|event| Some((event.event, event.detail?)))
+        .filter(|(_, detail)| detail.contains("clearance=") && !detail.contains("-cookies"))
+        .collect::<Vec<_>>();
+    for event in ["download.fragment_loss_output", "download.failed_output"] {
+        assert!(logged.iter().any(|(name, _)| *name == event), "{event}");
+    }
+    for text in logged.iter().map(|(_, detail)| detail).chain([&error]) {
+        assert!(
+            !text.contains(SITE_COOKIE) && !text.contains(RENEWED_COOKIE),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn a_loaded_analysis_forgets_its_browser_and_keeps_the_one_an_extractor_chose() {
+    let path = std::env::temp_dir().join(format!("ssdownload-info-{}.json", uuid::Uuid::new_v4()));
+    let headers = |agent: &str| json!({"User-Agent": agent, "Accept": "*/*"});
+    let tool = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) \
+                Chrome/153.0.0.0 Safari/537.36";
+    let document = json!({
+        "http_headers": headers(OBSERVED_BROWSER),
+        "formats": [
+            {"http_headers": headers(tool)},
+            {"http_headers": headers("facebookexternalhit/1.1")},
+        ],
+        "entries": [{"formats": [{"http_headers": headers(OBSERVED_BROWSER)}]}],
+    });
+    fs::write(&path, document.to_string()).unwrap();
+    let outcome = forget_analysis_browser(&path, &observed_headers());
+    let left: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let _ = fs::remove_file(&path);
+    outcome.unwrap();
+    assert_eq!(
+        left,
+        json!({
+            "http_headers": {"Accept": "*/*"},
+            "formats": [
+                {"http_headers": {"Accept": "*/*"}},
+                {"http_headers": headers("facebookexternalhit/1.1")},
+            ],
+            "entries": [{"formats": [{"http_headers": {"Accept": "*/*"}}]}],
+        })
     );
 }
