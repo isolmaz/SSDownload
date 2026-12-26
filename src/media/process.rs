@@ -1063,11 +1063,10 @@ pub(super) fn completed_file_bytes(files: &HashSet<PathBuf>) -> u64 {
         .fold(0u64, u64::saturating_add)
 }
 /// The NTSTATUS codes with which Windows ends a program that went wrong itself, as a tool can over a
-/// damaged file: an access violation, an illegal instruction, a division by zero, a full stack, a
-/// corrupt heap and a failed check of its own.
-const CRASHES: [u32; 6] = [
+/// damaged file: an access violation, a division by zero, a full stack, a corrupt heap and a failed
+/// check of its own. An illegal instruction speaks of the processor.
+const CRASHES: [u32; 5] = [
     0xc000_0005,
-    0xc000_001d,
     0xc000_0094,
     0xc000_00fd,
     0xc000_0374,

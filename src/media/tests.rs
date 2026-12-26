@@ -6522,6 +6522,8 @@ fn a_file_the_tools_could_not_check_is_not_called_bad() {
     };
     // Windows ends a program it has no memory for with this status.
     assert!(checked("media.mp4", 0xc000_012d).is_err());
+    // The processor lacks an instruction the tool was built with.
+    assert!(checked("media.mp4", 0xc000_001d).is_err());
     assert!(checked("media.mp4: Permission denied", 1).is_err());
     let damaged = "media.mp4: Invalid data found when processing input";
     // A damaged file can crash a tool, every time it is checked.
