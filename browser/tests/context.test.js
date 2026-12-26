@@ -528,25 +528,43 @@ for (const firefox of [false,true]) test(`a blob player hands over the subtitles
   assert.deepEqual(request.external_subtitles.map(({url})=>url),[loaded]);
 });
 
-for (const firefox of [false,true]) test(`the content script tells a film's new source from another player (${firefox?"Firefox":"Chrome"})`,async()=>{
-  const h=await openBrowser({firefox,tabs:[{id:7,url:"https://site.example/watch",title:""}]});
+// The real content script on one media element. `loaded` is what the element holds: a source that is taken away
+// stays its `currentSrc`, without data.
+async function sourcesOfOnePlayer() {
+  const h=await openBrowser({tabs:[{id:7,url:"https://site.example/watch",title:""}]});
   const page=videoPage({address:"",sendMessage:message=>h.send(message)});
-  const shows=async(address,title,duration)=>{
-    Object.assign(page.media,{currentSrc:address,src:address,duration});
-    vm.runInContext(`document.title=${JSON.stringify(title)}`,page.context);
-    await h.scan({title,players:page.players()});
-    await h.advance(1500);
+  return {
+    async shows(name,loaded) {
+      Object.assign(page.media,{currentSrc:`blob:https://site.example/${name}`,currentTime:loaded?1:0,readyState:loaded?4:0});
+      await h.scan({title:"Film",players:page.players()});
+      await h.advance(1500);
+    },
+    requests:name=>h.network({url:`https://cdn.example/${name}.m3u8`,mime:"application/vnd.apple.mpegurl"}).then(()=>h.advance(500)),
+    async handedOver(){await h.tile(page.players()[0].id);return h.handoffs().at(-1)?.url;}
   };
-  const handed=async()=>{await h.tile(page.players()[0].id);const {url,filename}=h.handoffs().at(-1);return [url,filename];};
-  await shows("blob:https://site.example/one","Film A",NaN);
-  await h.network({url:"https://cdn.example/a.m3u8",mime:"application/vnd.apple.mpegurl"});
-  await shows("blob:https://site.example/one","Film A",5400);
-  await shows("blob:https://site.example/two","Film A",NaN);
-  await shows("blob:https://site.example/two","Film A",5400);
-  assert.deepEqual(await handed(),["https://cdn.example/a.m3u8","Film A"],"a quality switch keeps the playlist");
-  await shows("","Film A",NaN);
-  await shows("blob:https://site.example/three","Film B",NaN);
-  assert.deepEqual(await handed(),["https://site.example/watch","Film B"],"another film does not get it");
+}
+
+test("a player that recreates its MediaSource while it starts keeps the film's playlist",async()=>{
+  const {shows,requests,handedOver}=await sourcesOfOnePlayer();
+  await shows("one",false);
+  await requests("film");
+  await shows("one",false);
+  await shows("two",false);
+  await shows("two",true);
+  assert.equal(await handedOver(),"https://cdn.example/film.m3u8");
+});
+
+test("a player that has shown a film does not hand its playlist over for the next one",async()=>{
+  const {shows,requests,handedOver}=await sourcesOfOnePlayer();
+  await shows("one",false);
+  await requests("film");
+  await shows("one",true);
+  await shows("one",false);
+  await shows("two",false);
+  assert.equal(await handedOver(),"https://site.example/watch","no playlist of its own was seen");
+  await requests("next");
+  await shows("two",true);
+  assert.equal(await handedOver(),"https://cdn.example/next.m3u8");
 });
 
 test("page observer reports subtitle files but not thumbnail sprites or stream segments",async()=>{
