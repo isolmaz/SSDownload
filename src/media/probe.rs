@@ -262,7 +262,7 @@ pub(super) fn validate_probe(
         }
         // The limit holds for the shorter side of the picture.
         let side = actual.map(|height| video["width"].as_u64().map_or(height, |w| w.min(height)));
-        if let Some((max, height)) = request
+        if let Some((max, side)) = request
             .max_height
             .zip(side)
             .filter(|(max, side)| *side > u64::from(*max))
@@ -280,9 +280,9 @@ pub(super) fn validate_probe(
                 bail!(
                     "{}",
                     crate::i18n::ui_format!(
-                        "Medya doğrulaması: video {height} piksel yüksekliğinde, istenen {max} sınırını aşıyor",
-                        "Media verification: the video is {height} pixels high, above the requested limit of {max}",
-                        height = height,
+                        "Medya doğrulaması: videonun kısa kenarı {side} piksel, istenen {max} sınırını aşıyor",
+                        "Media verification: the shorter side of the video is {side} pixels, above the requested limit of {max}",
+                        side = side,
                         max = max
                     )
                 );

@@ -106,11 +106,16 @@ pub(super) const MEDIA_FORMATS: &str =
     jpeg_pipe,png_pipe,webp_pipe,webp_anim,gif,gif_pipe,apng,bmp_pipe,tiff_pipe,jpegxl_pipe,\
     jpegxl_anim";
 
-/// The options that hold every FFmpeg and ffprobe that yt-dlp starts to `MEDIA_FORMATS`, except
-/// for the manifests the app pinned. They name a plugin of the app, and yt-dlp does not start
-/// without it.
-pub(super) fn tool_format_options() -> [String; 2] {
-    let options = format!("manifests={PINNED_LEASE_PREFIX};formats={MEDIA_FORMATS}");
+/// The options that hold every FFmpeg and ffprobe that yt-dlp starts to addresses on the web, the
+/// files of the download and `MEDIA_FORMATS`. Of all other files, yt-dlp and they open only those
+/// in the folder `given`, which the app gives yt-dlp by their address. The options name a plugin
+/// of the app, and yt-dlp does not start without it.
+pub(super) fn tool_format_options(given: Option<&Path>) -> [String; 2] {
+    let mut options = format!("formats={MEDIA_FORMATS}");
+    if let Some(folder) = given.and_then(|folder| Url::from_directory_path(folder).ok()) {
+        // A `;` would end the option.
+        options.push_str(&format!(";manifests={}", hex::encode(folder.as_str())));
+    }
     [
         "--use-postprocessor".into(),
         // It acts from its creation on; its own turn comes where it does nothing.
@@ -1057,8 +1062,20 @@ pub(super) fn completed_file_bytes(files: &HashSet<PathBuf>) -> u64 {
         .filter_map(|p| fs::metadata(p).ok().map(|m| m.len()))
         .fold(0u64, u64::saturating_add)
 }
+/// The NTSTATUS codes with which Windows ends a program that went wrong itself, as a tool can over a
+/// damaged file: an access violation, a division by zero, a full stack, a corrupt heap and a failed
+/// check of its own. An illegal instruction speaks of the processor.
+const CRASHES: [u32; 5] = [
+    0xc000_0005,
+    0xc000_0094,
+    0xc000_00fd,
+    0xc000_0374,
+    0xc000_0409,
+];
+
 /// What stopped a tool where that was this computer and not the file: the tool says that it was
-/// refused memory, space or access, or Windows ended it with an error of its own (an NTSTATUS).
+/// refused memory, space or access, or Windows ended it with an NTSTATUS that is none of `CRASHES`,
+/// for want of memory or because it could not be started.
 pub(super) fn machine_failure(result: &Captured) -> Option<String> {
     const REFUSALS: [&str; 4] = [
         "Cannot allocate memory",
@@ -1071,8 +1088,7 @@ pub(super) fn machine_failure(result: &Captured) -> Option<String> {
         return Some(line.trim().to_owned());
     }
     let status = result.status.code().unwrap_or_default() as u32;
-    (0xc000_0000..=0xc000_ffff)
-        .contains(&status)
+    ((0xc000_0000..=0xc000_ffff).contains(&status) && !CRASHES.contains(&status))
         .then(|| format!("NTSTATUS 0x{status:08x}"))
 }
 
@@ -1096,10 +1112,15 @@ pub(super) fn machine_error(reason: &str, error: anyhow::Error) -> anyhow::Error
     std::io::Error::new(kind, error).into()
 }
 
-/// `crate::output::require_space` with an error that `disk_is_full` knows.
+/// `crate::output::require_space` with an error that `disk_is_full` knows where the space is known
+/// and too little.
 pub(super) fn require_space(output: &Path, required: u64) -> Result<()> {
-    crate::output::require_space(output, required)
-        .map_err(|error| std::io::Error::new(std::io::ErrorKind::StorageFull, error).into())
+    crate::output::require_space(output, required).map_err(|error| {
+        if error.is::<std::io::Error>() {
+            return error;
+        }
+        std::io::Error::new(std::io::ErrorKind::StorageFull, error).into()
+    })
 }
 
 pub(super) fn disk_is_full(error: &anyhow::Error) -> bool {

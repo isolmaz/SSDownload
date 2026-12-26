@@ -635,19 +635,25 @@ fn follows_host_label(before: &str) -> bool {
 }
 
 fn hide_word_host(word: &str) -> String {
-    for index in std::iter::once(0).chain(embedded_url_start(word)) {
-        let (head, tail) = word.split_at(index);
-        let Ok(mut url) = url::Url::parse(tail.trim_matches(WORD_TRIM)) else {
-            continue;
-        };
-        if matches!(url.scheme(), "http" | "https" | "ftp" | "ftps")
-            && url.host().is_some()
-            && url.set_host(Some(HIDDEN_HOST)).is_ok()
-        {
-            return format!("{head}{url}");
+    let mut hidden = String::with_capacity(word.len());
+    let mut rest = word;
+    while let Some(at) = rest.find("://") {
+        let (scheme, address) = rest.split_at(at + 3);
+        hidden.push_str(scheme);
+        // The colons in brackets belong to an IPv6 address.
+        let brackets = address.strip_prefix('[').and_then(|inner| inner.find(']'));
+        let host_end = brackets.map(|end| end + 2).unwrap_or_else(|| {
+            address
+                .find(|character| r#"/?#:"'\,;)]}<>"#.contains(character))
+                .unwrap_or(address.len())
+        });
+        if host_end > 0 {
+            hidden.push_str(HIDDEN_HOST);
         }
+        rest = &address[host_end..];
     }
-    word.to_owned()
+    hidden.push_str(rest);
+    hidden
 }
 
 const fn level_code(level: Level) -> u8 {
@@ -856,12 +862,30 @@ pub fn sanitize(text: &str) -> String {
         .collect();
     collapsed
         .split_whitespace()
-        .map(redact_word)
+        .map(|word| without_logins(redact_word(&plain_slashes(word))))
         .collect::<Vec<_>>()
         .join(" ")
         .chars()
         .take(DETAIL_LIMIT)
         .collect()
+}
+
+/// `word` with the slashes that JSON escaped (`https:\/\/`) as an address has them.
+fn plain_slashes(word: &str) -> Cow<'_, str> {
+    if !word.contains(r"\/") {
+        return word.into();
+    }
+    let mut plain = String::with_capacity(word.len());
+    for part in word.split_inclusive('/') {
+        match part.strip_suffix('/') {
+            Some(text) => {
+                plain.push_str(text.trim_end_matches('\\'));
+                plain.push('/');
+            }
+            None => plain.push_str(part),
+        }
+    }
+    plain.into()
 }
 
 const WORD_TRIM: [char; 6] = ['\'', '"', '(', ')', ',', ';'];
@@ -897,15 +921,67 @@ fn embedded_url_start(word: &str) -> Option<usize> {
         .min()
 }
 
+/// What follows the `://` of the first address of `word`, up to its closing quote, when it stands
+/// in a quoted text as in JSON. The closing quote is the next one with as many backslashes as the
+/// opening one. When nothing that can follow a text comes after it, this is no proper quoted text,
+/// and nothing tells where the address ends.
+fn quoted_address(word: &str) -> Option<std::ops::Range<usize>> {
+    let start = word.find("://")? + 3;
+    let (before, address) = word.split_at(start);
+    let ends_text = |after: &str| after.is_empty() || after.starts_with([',', ':', '}', ']', ')']);
+    let backslashes = |text: &str| text.len() - text.trim_end_matches('\\').len();
+    let opening = before.rfind(['"', '\''])?;
+    if ends_text(&before[opening + 1..]) {
+        return None;
+    }
+    let depth = backslashes(&before[..opening]);
+    let closing = address
+        .match_indices(&before[opening..=opening])
+        .map(|(at, _)| at)
+        .find(|&at| backslashes(&address[..at]) == depth)?;
+    ends_text(&address[closing + 1..]).then_some(start..start + closing - depth)
+}
+
+/// Adds `address`, what follows the `://` of one, without user information, query and fragment.
+fn push_bare_address(text: &mut String, address: &str) {
+    let host_end = address.find(['/', '?', '#']).unwrap_or(address.len());
+    let login_end = address[..host_end].rfind('@').map_or(0, |login| login + 1);
+    let address = &address[login_end..];
+    let path_end = address.find(['?', '#']).unwrap_or(address.len());
+    text.push_str(&address[..path_end]);
+    if address[path_end..].starts_with('?') {
+        text.push_str("?REDACTED");
+    }
+}
+
+/// `word` without the secrets of its addresses. One in quotes ends at the closing quote; what
+/// follows any other one can belong to its query and goes with it.
 fn redact_word(word: &str) -> String {
+    let mut redacted = String::new();
+    let mut rest = word;
+    while let Some(address) = quoted_address(rest) {
+        redacted.push_str(&rest[..address.start]);
+        push_bare_address(&mut redacted, &rest[address.clone()]);
+        rest = &rest[address.end..];
+    }
+    redacted + &redact_unquoted(rest)
+}
+
+fn redact_unquoted(word: &str) -> String {
     if let Some(redacted) = redact_url(word.trim_matches(WORD_TRIM)) {
         return redacted;
     }
     if let Some(index) = embedded_url_start(word) {
         let (head, tail) = word.split_at(index);
-        if let Some(redacted) = redact_url(tail.trim_matches(WORD_TRIM)) {
+        let redacted = redact_url(tail.trim_matches(WORD_TRIM));
+        if let Some(redacted) = redacted.filter(|_| !head.contains("://")) {
             return format!("{head}{redacted}");
         }
+    }
+    if let Some((scheme, address)) = word.split_once("://") {
+        let mut redacted = format!("{scheme}://");
+        push_bare_address(&mut redacted, address);
+        return redacted;
     }
     // A long opaque token is treated as a credential and never written.
     if word.len() > 64
@@ -916,6 +992,27 @@ fn redact_word(word: &str) -> String {
         return "REDACTED".into();
     }
     word.to_owned()
+}
+
+/// `word` without the user information of an address that is a part of the path of another one,
+/// which `redact_word` leaves.
+fn without_logins(word: String) -> String {
+    if !word.contains("://") {
+        return word;
+    }
+    let mut kept = String::with_capacity(word.len());
+    let mut rest = word.as_str();
+    while let Some(at) = rest.find("://") {
+        let (scheme, address) = rest.split_at(at + 3);
+        kept.push_str(scheme);
+        let host_end = address
+            .find(['/', '?', '#', '"', '\''])
+            .unwrap_or(address.len());
+        let login_end = address[..host_end].rfind('@').map_or(0, |login| login + 1);
+        rest = &address[login_end..];
+    }
+    kept.push_str(rest);
+    kept
 }
 
 /// Host name of an address, for events that record which site was involved.
@@ -1473,6 +1570,118 @@ mod tests {
             "{sanitized}"
         );
         assert_eq!(sanitize("Çıktı yolu: dosya.mp4"), "Çıktı yolu: dosya.mp4");
+    }
+
+    #[test]
+    fn an_address_that_ends_in_other_text_loses_its_login() {
+        for (text, shown) in [
+            (
+                r#"{"url":"https://user:pass@site","x":1}"#,
+                r#"{"url":"https://site","x":1}"#,
+            ),
+            (
+                r#"[{"url":"https://user:pass@site"}]"#,
+                r#"[{"url":"https://site"}]"#,
+            ),
+            (
+                r#"{"url":"https://user:p@ss@site:80"}"#,
+                r#"{"url":"https://site:80"}"#,
+            ),
+            (
+                "https://a.example/x,https://user:pass@site/y",
+                "https://a.example/x,https://site/y",
+            ),
+            (
+                "socks5://user:pass@proxy.example:1080",
+                "socks5://proxy.example:1080",
+            ),
+            ("https://site.example/@user", "https://site.example/@user"),
+            (
+                r#"{"url":"https://a.example","x":1,"to":"https://site.example?x=a@b"}"#,
+                r#"{"url":"https://a.example","x":1,"to":"https://site.example?REDACTED"}"#,
+            ),
+            (
+                r#"{"url":"https://a.example","x":1,"to":"https://user:pass@site.example#a@b"}"#,
+                r#"{"url":"https://a.example","x":1,"to":"https://site.example"}"#,
+            ),
+            // JSON can escape the slashes.
+            (
+                r#"{"url":"https:\/\/user:pass@site","x":1}"#,
+                r#"{"url":"https://site","x":1}"#,
+            ),
+            (
+                r"url=https:\/\/user:pass@site.example\/a?token=SECRET",
+                "url=https://site.example/a?REDACTED",
+            ),
+            (r"C:\Users\a\", r"C:\Users\a\"),
+        ] {
+            assert_eq!(sanitize(text), shown);
+        }
+        // And once more in a JSON text inside another one.
+        let nested = sanitize(r#"{\"url\":\"https:\\/\\/user:pass@site\",\"x\":1}"#);
+        assert!(nested.contains("https://site"), "{nested}");
+    }
+
+    #[test]
+    fn every_address_of_a_word_loses_its_login_query_and_fragment() {
+        for (text, shown) in [
+            (
+                r#"{"a":"https://a.example","n":1,"b":"https://b.example/y?token=S1","c":"https://c.example/z?token=S2"}"#,
+                r#"{"a":"https://a.example","n":1,"b":"https://b.example/y?REDACTED","c":"https://c.example/z?REDACTED"}"#,
+            ),
+            (
+                r#"{"a":"https://a.example/x?token=S1","b":"https://u:pw@b.example/y?token=S2#S3"}"#,
+                r#"{"a":"https://a.example/x?REDACTED","b":"https://b.example/y?REDACTED"}"#,
+            ),
+            (
+                r#"["https://a.example?token=S1","https://b.example/y#S2","https://c.example/z?token=S3"]"#,
+                r#"["https://a.example?REDACTED","https://b.example/y","https://c.example/z?REDACTED"]"#,
+            ),
+            (
+                r#"{"a":"https:\/\/a.example\/x?token=S1","b":"https:\/\/u:pw@b.example\/y?token=S2"}"#,
+                r#"{"a":"https://a.example/x?REDACTED","b":"https://b.example/y?REDACTED"}"#,
+            ),
+            (
+                r#"{"a":"https:\/\/a.example\/x?token=S1","n":1,"b":{"c":"blob:https:\/\/b.example\/y?token=S2","d":["https:\/\/c.example\/z?token=S3"]}}"#,
+                r#"{"a":"https://a.example/x?REDACTED","n":1,"b":{"c":"blob:https://b.example/y?REDACTED","d":["https://c.example/z?REDACTED"]}}"#,
+            ),
+            // A JSON text inside another one, and a quote that belongs to a query.
+            (
+                r#"{\"a\":\"https://a.example/x?token=S1\",\"b\":\"https://b.example/y?token=S2\"}"#,
+                r#"{\"a\":\"https://a.example/x?REDACTED\",\"b\":\"https://b.example/y?REDACTED\"}"#,
+            ),
+            (
+                r#"{"a":"https://a.example/x?q=\"b\",token=S1","b":"https://b.example/?t=S2"}"#,
+                r#"{"a":"https://a.example/x?REDACTED","b":"https://b.example/?REDACTED"}"#,
+            ),
+            // Without proper quotes nothing tells where a query ends.
+            (
+                r#"{"url":"https://a.example/x?q="b",token=SECRET"}"#,
+                r#"{"url":"https://a.example/x?REDACTED"#,
+            ),
+            (
+                "wss://u:pw@a.example/x?token=S1,https://b.example/y?token=S2",
+                "wss://a.example/x?REDACTED",
+            ),
+            (
+                r#"{"a":1,"b":2}https://a.example/x?q="c",token=S1"#,
+                r#"{"a":1,"b":2}https://a.example/x?REDACTED"#,
+            ),
+        ] {
+            assert_eq!(sanitize(text), shown);
+        }
+    }
+
+    #[test]
+    fn the_host_of_every_address_of_a_word_is_hidden() {
+        let hidden = |text: &str| hide_hosts(&sanitize(text), None);
+        assert_eq!(
+            hidden(
+                r#"{"a":"https://a.example:8443/x?t=1","b":"https://[2001:db8::1]:80/y","c":"http://b.example"}"#
+            ),
+            r#"{"a":"https://host-hidden.invalid:8443/x?REDACTED","b":"https://host-hidden.invalid:80/y","c":"http://host-hidden.invalid"}"#
+        );
+        assert_eq!(hidden("file:///C:/a.mp4"), "file:///C:/a.mp4");
     }
 
     #[test]

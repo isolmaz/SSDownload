@@ -256,7 +256,7 @@ impl ProxyConfig {
         })
     }
 
-    /// The host name of the proxy server.
+    /// The host of the proxy, `None` without one.
     pub(crate) fn server(&self) -> Option<&str> {
         match &self.upstream {
             Upstream::Direct => None,
@@ -467,6 +467,8 @@ fn wildcard_match(pattern: &str, value: &str) -> bool {
 /// The addresses of `host`. Windows can take many seconds to give a lookup up and cannot be
 /// interrupted, so a name is looked up on a thread of its own, which `stop` leaves behind.
 pub(crate) fn lookup(host: &str, port: u16, stop: &dyn Fn() -> bool) -> Result<Vec<SocketAddr>> {
+    #[cfg(test)]
+    tests::LOOKED_UP.with_borrow_mut(|names| names.push(host.to_owned()));
     if let Ok(address) = host.parse::<IpAddr>() {
         return Ok(vec![SocketAddr::new(address, port)]);
     }
@@ -775,7 +777,7 @@ pub(crate) fn same_host(left: &str, right: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -823,8 +825,11 @@ mod tests {
 
     thread_local! {
         /// `ProxyServer` and `ProxyOverride` as the code under test finds them in Windows.
-        pub(super) static SYSTEM_ENTRY: std::cell::RefCell<Option<(String, String)>> =
+        pub(crate) static SYSTEM_ENTRY: std::cell::RefCell<Option<(String, String)>> =
             const { std::cell::RefCell::new(None) };
+        /// The names and addresses this thread asked `lookup` for.
+        pub(crate) static LOOKED_UP: std::cell::RefCell<Vec<String>> =
+            const { std::cell::RefCell::new(Vec::new()) };
     }
 
     fn http_proxy(host: &str, port: u16) -> Upstream {

@@ -2187,15 +2187,18 @@ fn discarding_a_failed_playlist_attempt_keeps_workspace_state_and_finished_items
     let plan = OutputPlan::new(&output, &request, None).unwrap();
     let finished = plan.workspace.join("001 - First.mp4");
     let partial = plan.workspace.join("002 - Second.mp4.part");
+    let in_one_piece = plan.workspace.join("003 - Third.mp4.part");
     fs::write(&finished, b"done").unwrap();
     fs::write(&partial, b"partial").unwrap();
+    fs::write(&in_one_piece, b"goes on").unwrap();
     // The tool reports the extended-length form of the workspace path.
     let keep = HashSet::from([finished.canonicalize().unwrap()]);
 
-    let (removed, bytes) = discard_attempt_outputs(&plan, &keep).unwrap();
+    let entries = BTreeSet::from(["003".to_owned()]);
+    let (removed, bytes) = discard_attempt_outputs(&plan, &keep, &entries).unwrap();
 
     assert_eq!((removed, bytes), (1, 7));
-    assert!(finished.exists());
+    assert!(finished.exists() && in_one_piece.exists());
     assert!(!partial.exists());
     verify_workspace(&plan.workspace, &plan.owner).unwrap();
     assert!(plan.workspace.join(".request").exists());
@@ -2228,7 +2231,7 @@ fn a_lost_fragment_discards_only_the_unfinished_stream() {
         fs::write(path, b"x").unwrap();
     }
 
-    let (removed, _) = discard_attempt_outputs(&plan, &HashSet::new()).unwrap();
+    let (removed, _) = discard_attempt_outputs(&plan, &HashSet::new(), &BTreeSet::new()).unwrap();
 
     assert_eq!(removed, unfinished.len());
     assert!(video.exists());
@@ -3421,6 +3424,78 @@ fn the_recorded_source_gives_the_tool_no_page_and_every_position_of_its_segments
     );
 }
 
+/// The media tools read more addresses in a playlist than the app writes there, and may open the
+/// ones of files in a recorded one.
+#[test]
+fn a_playlist_that_hides_an_address_from_the_app_is_not_recorded_or_given_to_the_tool() {
+    const SHARE: &str = "file:////attacker/share/a.ts";
+    let playlist = |tag: &str| format!("#EXTM3U\n{tag}\n#EXTINF:2,\n0.ts\n#EXT-X-ENDLIST\n");
+    let hidden = [
+        format!("#EXT-X-KEY:METHOD=AES-128,URI={SHARE}"),
+        format!("#EXT-X-MAP:URI={SHARE},BYTERANGE=\"9@0\""),
+        format!("#EXT-X-KEY:METHOD=\"x,URI=\",A=1,URI={SHARE},B=\"\""),
+        format!("#EXTINF:2,\r{SHARE}"),
+        format!("#EXTINF:2,\u{2028}{SHARE}"),
+        format!("#EXTINF:2,\0{SHARE}"),
+        "#a\r#EXT-X-STREAM-INF:BANDWIDTH=1\rhttps://cdn.example/other.m3u8".into(),
+    ];
+    let recorded = |tag: &str| {
+        let server = crate::test_http::Server::start(crate::test_http::Config {
+            documents: vec![crate::test_http::Document {
+                path: "/film.m3u8".into(),
+                status: 200,
+                headers: vec!["Content-Type: application/vnd.apple.mpegurl".into()],
+                body: playlist(tag).into_bytes(),
+                unframed: false,
+            }],
+            ..crate::test_http::Config::default()
+        });
+        let inspection = json!({"id": "film", "duration": 4.0, "formats": [{
+            "format_id": "hls", "url": server.url("/film.m3u8"), "protocol": "m3u8_native",
+            "ext": "mp4", "vcodec": "avc1.64001f", "acodec": "mp4a.40.2",
+        }]});
+        let request = AddRequest {
+            url: server.url("/film.m3u8"),
+            ..hls_request()
+        };
+        let captured = capture_media_source(
+            &request,
+            &inspection,
+            &media_info_from_json(&inspection).unwrap(),
+            "hls",
+            &TransferControl::default(),
+            &NetworkGovernor::new(2),
+        );
+        captured.unwrap().pinned
+    };
+    let given = |body: String| {
+        let folder = crate::test_http::TempDir::new("pinned-hidden");
+        let plan = OutputPlan::new(&folder.0.join("film"), &hls_request(), None).unwrap();
+        plan.install_pinned_source(&PinnedMediaSource {
+            inspection: json!({"id": "film", "formats": [{
+                "format_id": "hls", "url": "ssdownload-pinned-manifest:0",
+            }]}),
+            manifests: vec![PinnedManifest {
+                marker: "ssdownload-pinned-manifest:0".into(),
+                body,
+            }],
+            dash_formats: Vec::new(),
+        })
+        .unwrap();
+        SourceInfoLease::from_pinned_workspace(&plan.workspace)
+    };
+    let base = Url::parse("https://cdn.example/film.m3u8").unwrap();
+    for tag in &hidden {
+        assert!(recorded(tag).is_none(), "{tag:?}");
+        // An earlier version has recorded it.
+        let body = absolutize_hls_manifest(&playlist(tag), &base).unwrap();
+        assert!(given(body).is_err(), "{tag:?}");
+    }
+    let plain = "#EXT-X-KEY:METHOD=AES-128,URI=\"key\"\n#EXT-X-MAP:URI=\"init.mp4\"";
+    let body = recorded(plain).unwrap().manifests.remove(0).body;
+    assert!(given(body).is_ok());
+}
+
 #[test]
 fn an_extractor_document_cannot_name_a_file_or_a_network_share() {
     let hostile = [
@@ -3437,10 +3512,23 @@ fn an_extractor_document_cannot_name_a_file_or_a_network_share() {
     for document in &hostile {
         assert!(reject_file_urls(document).is_err(), "{document}");
     }
+    for address in [
+        "concat:file://attacker/share/a.ts|b.ts",
+        r"CONCAT:\\attacker\share\a.ts",
+        "crypto+file://attacker/share/a.ts",
+        "cache:file://attacker/share/a.ts",
+        "subfile,,start,0,end,0,,:file://attacker/share/a.ts",
+        r"\\attacker\share\a.ts",
+        r"C:\Users\x\secret.ts",
+    ] {
+        let document = json!({"formats": [{"format_id": "a", "url": address}]});
+        assert!(reject_file_urls(&document).is_err(), "{address}");
+    }
     let fine = json!({"webpage_url": "https://example.test/watch", "formats": [
         {"format_id": "a", "url": "https://cdn.example/a.m3u8", "manifest_url": "https://cdn.example/m.m3u8",
          "fragments": [{"url": "https://cdn.example/1.ts"}, {"path": "2.ts"}]},
         {"format_id": "pinned", "url": "ssdownload-pinned-manifest:0"},
+        {"format_id": "live", "url": "rtmp://cdn.example/live"},
         {"format_id": "inline", "url": "data:application/vnd.apple.mpegurl;base64,I0VYVE0zVQ=="}
     ], "subtitles": {"en": [{"ext": "vtt", "url": "https://cdn.example/en.vtt"}]}});
     reject_file_urls(&fine).unwrap();
@@ -4136,12 +4224,20 @@ fn the_tool_is_told_which_formats_its_own_ffmpeg_may_read() {
     let job = (scripted, request, output);
     assert!(start_scripted(&job).is_err(), "the scripted download fails");
     let args = fs::read_to_string(job.0.root.join("args.txt")).unwrap();
-    let options = format!(
-        "SSDownloadFormats:when=playlist;manifests={PINNED_LEASE_PREFIX};formats={MEDIA_FORMATS}"
-    );
+    let options = format!("SSDownloadFormats:when=playlist;formats={MEDIA_FORMATS}");
     assert!(args.contains("--use-postprocessor"), "{args}");
     assert!(args.contains(&options), "{args}");
     assert!(args.contains("--plugin-dirs"), "{args}");
+    assert!(!args.contains("manifests="), "{args}");
+
+    // The folder is named whole: any other computer can have one whose name starts alike.
+    let folder = Path::new(r"C:\Local; Files\ssdownload-pinned-source-1");
+    let [_, options] = tool_format_options(Some(folder));
+    let (_, address) = options.rsplit_once(";manifests=").unwrap();
+    assert_eq!(
+        hex::decode(address).unwrap(),
+        b"file:///C:/Local;%20Files/ssdownload-pinned-source-1/"
+    );
 }
 
 /// This computer does not let ffprobe list the packets, which says nothing of missing segments.
@@ -6011,8 +6107,10 @@ fn a_height_limit_holds_for_the_shorter_side_of_the_picture() {
         validate_probe(&probe, &request, &MediaInfo::default())
     };
     assert!(check(1080, 1920).is_ok());
-    assert!(check(1440, 2560).is_err());
-    assert!(check(2560, 1440).is_err());
+    for (width, height) in [(1440, 2560), (2560, 1440)] {
+        let error = check(width, height).unwrap_err().to_string();
+        assert!(error.contains("kısa kenarı 1440 piksel"), "{error}");
+    }
 }
 
 #[test]
@@ -6133,6 +6231,62 @@ fn a_conversion_that_was_cut_off_gives_way_to_the_download_it_reads() {
         job(&audio(None), &["media.opus", "media.webm"]),
         ["media.webm"]
     );
+}
+
+/// The app was closed before the download was copied into its container.
+#[test]
+fn a_finished_download_is_deleted_only_where_it_is_the_reason_that_it_cannot_be_copied() {
+    let damaged = ">&2 echo Invalid data found when processing input\r\nexit /b 1\r\n";
+    let transport_stream = "echo mpegts\r\nexit /b 0\r\n";
+    let full = ">&2 echo Error writing trailer: No space left on device\r\nexit /b 1\r\n";
+    let refused = ">&2 echo Cannot allocate memory\r\nexit /b 1\r\n";
+    // Windows ends a program it has no memory for with this status.
+    let ended = "exit /b -1073741523\r\n";
+    for (ffprobe, ffmpeg, kept) in [
+        (transport_stream, damaged, false),
+        (transport_stream, full, true),
+        (transport_stream, refused, true),
+        (transport_stream, ended, true),
+        (refused, damaged, true),
+    ] {
+        let scripted = ScriptedTools::new(&[]);
+        for (tool, answer) in [("ffprobe.cmd", ffprobe), ("ffmpeg.cmd", ffmpeg)] {
+            fs::write(scripted.root.join(tool), format!("@echo off\r\n{answer}")).unwrap();
+        }
+        let request = hls_request();
+        let output = scripted.root.join("film");
+        let plan = OutputPlan::new(&output, &request, None).unwrap();
+        let download = plan.workspace.join("media.mp4");
+        fs::write(&download, b"downloaded").unwrap();
+        let job = MediaJob {
+            request: &request,
+            output: &output,
+            toolchain: &scripted.tools,
+            control: &TransferControl::default(),
+            network: &NetworkGovernor::new(2),
+            id: "job-1",
+        };
+
+        let completed = complete_finished_files(&job, &plan);
+
+        assert_eq!(completed.is_err(), kept, "{ffprobe}, {ffmpeg}");
+        assert_eq!(download.exists(), kept, "{ffprobe}, {ffmpeg}");
+        if ffmpeg == full {
+            assert!(disk_is_full(&completed.unwrap_err()));
+        }
+    }
+}
+
+/// Only a space that is known and too small is a full disk.
+#[test]
+fn a_drive_that_does_not_answer_is_not_a_full_one() {
+    let missing = std::env::temp_dir().join(format!("ssdownload-gone-{}", uuid::Uuid::new_v4()));
+    let error = require_space(&missing.join("film.mp4"), 1).unwrap_err();
+    assert!(!disk_is_full(&error), "{error:#}");
+    assert!(error.is::<std::io::Error>(), "{error:#}");
+
+    let full = require_space(&std::env::temp_dir().join("film.mp4"), u64::MAX).unwrap_err();
+    assert!(disk_is_full(&full), "{full:#}");
 }
 
 #[test]
@@ -6368,16 +6522,24 @@ fn a_file_the_tools_could_not_check_is_not_called_bad() {
     };
     // Windows ends a program it has no memory for with this status.
     assert!(checked("media.mp4", 0xc000_012d).is_err());
+    // The processor lacks an instruction the tool was built with.
+    assert!(checked("media.mp4", 0xc000_001d).is_err());
     assert!(checked("media.mp4: Permission denied", 1).is_err());
     let damaged = "media.mp4: Invalid data found when processing input";
-    assert!(matches!(checked(damaged, 1), Ok(Check::Rejected(_))));
-    // A tool that is refused a part of the file calls the file damaged.
+    // A damaged file can crash a tool, every time it is checked.
+    let of_the_file = [(damaged, 1), ("media.mp4", 0xc000_0005)];
+    for (said, code) in of_the_file {
+        assert!(matches!(checked(said, code), Ok(Check::Rejected(_))));
+    }
+    // A tool that is refused a part of the file calls the file damaged, or goes wrong itself.
     let held = fs::OpenOptions::new()
         .read(true)
         .share_mode(0)
         .open(&file)
         .unwrap();
-    assert!(checked(damaged, 1).is_err());
+    for (said, code) in of_the_file {
+        assert!(checked(said, code).is_err());
+    }
     drop(held);
 }
 
@@ -6441,6 +6603,99 @@ fn a_recording_is_deleted_only_for_a_copy_that_holds_all_of_it() {
         let deleted = published == Some("mp4");
         assert_eq!(recording.exists(), !deleted, "{said}, {copied}");
     }
+}
+
+/// A job of scripted tools with the runs `recorded` in its work folder, whose files are joined.
+fn join_scripted(
+    scripted: &ScriptedTools,
+    last: &LiveRun,
+    recorded: &[(&str, usize)],
+) -> (Result<Recording>, HashSet<PathBuf>, PathBuf) {
+    let request = hls_request();
+    let output = scripted.root.join("channel");
+    let plan = OutputPlan::new(&output, &request, None).unwrap();
+    for (name, bytes) in recorded {
+        fs::write(plan.workspace.join(name), vec![0; *bytes]).unwrap();
+    }
+    let job = MediaJob {
+        request: &request,
+        output: &output,
+        toolchain: &scripted.tools,
+        control: &TransferControl::default(),
+        network: &NetworkGovernor::new(2),
+        id: "job-1",
+    };
+    let mut files = HashSet::new();
+    let joined = join_recording(&job, &plan, last, &mut files, &mut None);
+    (joined, files, plan.workspace)
+}
+
+/// FFmpeg copies no picture in front of the first keyframe, and nothing can show those.
+#[test]
+fn a_copy_of_a_recording_lacks_only_the_pictures_in_front_of_the_first_keyframe() {
+    for (kind, copied, opening, whole) in [
+        ("video", "1000", 0, true),
+        ("video", "979", 21, true),
+        ("video", "950", 0, false),
+        ("video", "950", 21, false),
+        ("video", "999", 21, false),
+        // No keyframe follows.
+        ("video", "0", 1000, false),
+        ("audio", "950", 0, false),
+        ("audio", "999", 0, false),
+    ] {
+        let scripted = scripted_recorder("nothing of note", copied);
+        let keyframe = if opening < 1000 { "K__\r\n" } else { "" };
+        let flags = "___\r\n".repeat(opening) + keyframe;
+        fs::write(scripted.root.join("flags.txt"), flags).unwrap();
+        let ffprobe = scripted.root.join("ffprobe.cmd");
+        let script = fs::read_to_string(&ffprobe).unwrap();
+        let script = script
+            .replace("\"video\"", &format!("\"{kind}\""))
+            .replacen(
+                "@echo off\r\n",
+                "@echo off\r\necho %* | findstr read_intervals > nul && \
+                 (type \"%~dp0flags.txt\" & exit /b 0)\r\n",
+                1,
+            );
+        fs::write(&ffprobe, script).unwrap();
+        let run = LiveRun::new(&MediaInfo::default(), false, &Value::Null, false);
+        let recording = "recording-001-now-media.mp4.part";
+
+        let (joined, files, workspace) = join_scripted(&scripted, &run, &[(recording, 8)]);
+
+        let case = format!("{kind}: {copied} copied, {opening} in front of the keyframe");
+        joined.unwrap_or_else(|error| panic!("{case}: {error:#}"));
+        let file = files.iter().next().unwrap();
+        let end = if whole { "mp4" } else { "part" };
+        assert_eq!(file.extension(), Some(std::ffi::OsStr::new(end)), "{case}");
+        assert_eq!(workspace.join(recording).exists(), !whole, "{case}");
+    }
+}
+
+/// The run of 90 seconds has the better quality.
+#[test]
+fn the_longest_run_from_the_beginning_is_kept_and_not_the_largest() {
+    let scripted = scripted_recorder("nothing of note", "1000");
+    let ffmpeg = scripted.root.join("ffmpeg.cmd");
+    let script = fs::read_to_string(&ffmpeg).unwrap();
+    let measured = "@echo off\r\necho %* | findstr progress > nul && (\r\n\
+                    echo %* | findstr recording-001 > nul && (echo out_time_us=90000000) \
+                    || (echo out_time_us=100000000)\r\nexit /b 0\r\n)\r\n";
+    fs::write(&ffmpeg, script.replacen("@echo off\r\n", measured, 1)).unwrap();
+    let run = LiveRun::new(&MediaInfo::default(), true, &Value::Null, false);
+    let runs = [
+        ("recording-001-start-media.mp4.part", 9_000),
+        ("recording-002-start-media.mp4.part", 1_000),
+    ];
+
+    let (joined, files, workspace) = join_scripted(&scripted, &run, &runs);
+
+    joined.unwrap_or_else(|error| panic!("{error:#}"));
+    assert_eq!(files.len(), 1);
+    // What the finished file is made of is deleted.
+    let left = runs.map(|(name, _)| workspace.join(name).exists());
+    assert_eq!(left, [true, false]);
 }
 
 /// The run breaks off, and the stream is over when the source is asked again. A run from the

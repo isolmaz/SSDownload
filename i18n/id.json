@@ -482,7 +482,7 @@
   "Media verification: the selected video height does not match in the output": "Verifikasi media: tinggi video yang dipilih tidak cocok di keluaran",
   "Media verification: the selected video stream is not in the output": "Verifikasi media: aliran video yang dipilih tidak ada di keluaran",
   "Media verification: the source duration is known but the output timestamps could not be read": "Verifikasi media: durasi sumber diketahui tetapi stempel waktu keluaran tidak dapat dibaca",
-  "Media verification: the video is {height} pixels high, above the requested limit of {max}": "Verifikasi media: tinggi video {height} piksel, melebihi batas yang diminta {max}",
+  "Media verification: the shorter side of the video is {side} pixels, above the requested limit of {max}": "Verifikasi media: sisi terpendek video {side} piksel, melebihi batas yang diminta {max}",
   "Media verification: the video stream is missing": "Verifikasi media: aliran video tidak ada",
   "Media verification: the {stream} stream lasts {length:.1} s, its source playlist declares {declared} s (missing or duplicated fragment).": "Verifikasi media: aliran {stream} berdurasi {length:.1} s, daftar putar sumbernya menyatakan {declared} s (fragmen hilang atau ganda).",
   "Media verification: unexpected video stream in an audio-only output": "Verifikasi media: aliran video tak terduga pada keluaran hanya audio",
@@ -1170,7 +1170,7 @@
   "The local reply exceeds the {0} byte limit": "Balasan lokal melebihi batas {0} byte",
   "The log folder could not be opened.": "Folder log tidak dapat dibuka.",
   "The log folder could not be read": "Folder log tidak dapat dibaca",
-  "The logging level must be off, error, normal or detailed.": "Tingkat pencatatan harus nonaktif, error, normal, atau rinci.",
+  "The logging level must be off, error, normal or detailed.": "Tingkat pencatatan harus off, error, normal, atau detailed.",
   "The main manifest URL is invalid": "URL manifest utama tidak valid",
   "The main window class could not be registered": "Kelas jendela utama tidak dapat didaftarkan",
   "The main window could not be created": "Jendela utama tidak dapat dibuat",
@@ -1620,7 +1620,7 @@
   "Unlimited": "Tanpa batas",
   "Unpin": "Lepas sematan",
   "Unsafe redirect rejected": "Pengalihan tidak aman ditolak",
-  "Unsupported audio output: {other}. Available options: original, MP3, M4A, Opus, FLAC": "Keluaran audio tidak didukung: {other}. Opsi yang tersedia: asli, MP3, M4A, Opus, FLAC",
+  "Unsupported audio output: {other}. Available options: original, MP3, M4A, Opus, FLAC": "Keluaran audio tidak didukung: {other}. Opsi yang tersedia: original, MP3, M4A, Opus, FLAC",
   "Unsupported or unprotected queue record": "Catatan antrean tidak didukung atau tidak terlindungi",
   "Unsupported proxy type": "Jenis proxy tidak didukung",
   "Unsupported redirect address": "Alamat pengalihan tidak didukung",
@@ -1714,7 +1714,7 @@
   "runtime": "runtime",
   "selected": "dipilih",
   "selected audio": "audio yang dipilih",
-  "source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.": "halaman penyegaran sumber dibuka. Tombol SSDownload di browser akan menautkannya dengan aman ke tugas tertunda.",
+  "{count} source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.": "{count} halaman penyegaran sumber dibuka. Tombol SSDownload di browser akan menautkannya dengan aman ke tugas tertunda.",
   "ssdownload-list.txt": "ssdownload-list.txt",
   "ssdownload.exe was not found next to this program": "ssdownload.exe tidak ditemukan di samping program ini",
   "sub-playlist": "sub-daftar putar",
@@ -1876,5 +1876,6 @@
   "The user name has changed; enter its password too.": "Nama pengguna berubah; masukkan juga kata sandinya.",
   "The proxy address or user name has changed; enter its password too.": "Alamat proxy atau nama pengguna berubah; masukkan juga kata sandinya.",
   "The app cannot prove that this is the file it downloaded, so it was not deleted; you can delete it yourself": "Aplikasi tidak dapat membuktikan bahwa ini adalah file yang diunduhnya, sehingga file tidak dihapus; Anda dapat menghapusnya sendiri",
-  "The media components folder cannot be used, so the download was not started": "Folder komponen media tidak dapat digunakan, sehingga unduhan tidak dimulai"
+  "The media components folder cannot be used, so the download was not started": "Folder komponen media tidak dapat digunakan, sehingga unduhan tidak dimulai",
+  "The file could not be read because of an unexpected error.": "File tidak dapat dibaca karena kesalahan tak terduga."
 }

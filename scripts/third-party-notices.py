@@ -122,10 +122,10 @@ installer or the portable ZIP.
     Selected asset: yt-dlp.exe from the newest stable release (an install the application
     starts by itself takes the newest one published at least three days earlier)
     License: The Unlicense
-    SSDownload hands yt-dlp one extractor plugin of its own
-    (src/media/yt_dlp_plugin/instagram_story_fallback.py), part of SSDownload's source
-    under the MIT License; it is written into a folder for each run and is not a part of
-    yt-dlp.
+    SSDownload hands yt-dlp plugins of its own
+    ({plugins}),
+    part of SSDownload's source under the MIT License; they are written into a folder for
+    each run and are not a part of yt-dlp.
 
   Deno
     Project/source: https://github.com/denoland/deno
@@ -269,10 +269,13 @@ def notices():
     add(f'Rust standard library {rust}', RUST_MIT)
     source = (ROOT / 'src' / 'tools.rs').read_text(encoding='utf-8')
     ffmpeg = re.search(r'^const FFMPEG_MAJOR: u32 = (\d+);', source, re.M).group(1)
+    source = (ROOT / 'src' / 'media' / 'plugin.rs').read_text(encoding='utf-8')
+    plugins = re.findall(r'include_bytes!\("(yt_dlp_plugin/\w+\.py)"\)', source)
+    footer = FOOTER.replace('{ffmpeg}', ffmpeg).replace(
+        '{plugins}', ',\n    '.join(f'src/media/{plugin}' for plugin in plugins))
 
     parts = [HEADER, '\n'.join(lines), '\n', C_HEADER, '\n'.join(libraries), '\n',
-             SQLITE.format(rust=rust), FOOTER.replace('{ffmpeg}', ffmpeg),
-             '\nLicense texts\n-------------\n']
+             SQLITE.format(rust=rust), footer, '\nLicense texts\n-------------\n']
     for text, users in texts.values():
         parts.append(f'\n{"=" * 80}\n{wrapped(users)}\n{"-" * 80}\n\n{text}\n')
     return ''.join(parts)

@@ -1641,8 +1641,8 @@ pub(super) unsafe fn fill_menu_bar(dc: HDC, strip: &MenuStrip, hwnd: HWND) {
     FillRect(dc, &edge, palette_brush(DARK_BORDER));
 }
 
-/// The font the bar's captions are drawn with: the font the menu carries, so
-/// the captions and the item boxes the shell measured agree.
+/// The font the bar's captions are drawn with. It is as large as the system's
+/// menu font, which the shell measures the item boxes with.
 pub(super) unsafe fn menu_font(ui: &MainUi) -> HFONT {
     let font = if modern() { ui.menu_font } else { ui.font };
     if font.is_null() {
@@ -2553,17 +2553,26 @@ unsafe fn scheme_stamp(dark: bool) -> HANDLE {
     }
     (hasher.finish() as usize | 1) as HANDLE
 }
+/// The window property that holds the `scheme_stamp` a window was coloured for.
+fn stamp_prop() -> *const u16 {
+    static NAME: std::sync::LazyLock<Vec<u16>> =
+        std::sync::LazyLock::new(|| wide("SSDownload.Scheme"));
+    NAME.as_ptr()
+}
+/// Has the next `apply_scheme` colour `hwnd` in any case: controls made since the last one have
+/// no colours yet.
+pub(super) unsafe fn clear_scheme_stamp(hwnd: HWND) {
+    RemovePropW(hwnd, stamp_prop());
+}
 /// Gives `hwnd` the dark or the light colours, and what `own` sets for this kind of window only.
 /// A window that has these colours already is left alone. A shown one keeps its picture until all
 /// of them are set and is then painted once.
 pub(super) unsafe fn apply_scheme(hwnd: HWND, dark: bool, own: impl FnOnce()) {
-    static STAMP: std::sync::LazyLock<Vec<u16>> =
-        std::sync::LazyLock::new(|| wide("SSDownload.Scheme"));
     let stamp = scheme_stamp(dark);
-    if GetPropW(hwnd, STAMP.as_ptr()) == stamp {
+    if GetPropW(hwnd, stamp_prop()) == stamp {
         return;
     }
-    SetPropW(hwnd, STAMP.as_ptr(), stamp);
+    SetPropW(hwnd, stamp_prop(), stamp);
     // SetWindowTheme can draw the frame active again, so the state to keep is
     // read before it.
     let framed = frame_is_active(hwnd);

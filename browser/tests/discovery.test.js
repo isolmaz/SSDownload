@@ -356,6 +356,24 @@ test("browsing alone tells the desktop neither a page nor the host of its media"
   for (const host of ["site.example", "player.example", "cdn.example"]) assert.equal(told.includes(host), false, host);
 });
 
+test("only a page whose player gave no source tells the desktop so, not every page of a new worker", async () => {
+  const limits = async fields => {
+    const h = await openBrowser();
+    await h.restart();
+    // The page reports what its scripts can observe before its first scan.
+    await h.send({ channel: "ssdownload-content", event: "observation-capabilities", documentId: "doc-7", pageUrl: PAGE, capabilities: { performanceResourceUrl: true, responseCloning: true } });
+    await h.scan(fields);
+    await h.sameDocument(`${PAGE}#comments`, { hash: true });
+    await h.scan(fields);
+    await h.advance(10000);
+    return h.calls("log").flatMap(action => action.request.events).filter(entry => entry.event === "ext.observe.limit").map(entry => entry.detail);
+  };
+  assert.deepEqual(await limits({}), []);
+  const [detail, ...more] = await limits({ players: [player({ urls: [], active: false, visible: false })] });
+  assert.match(detail, /players=1\b/);
+  assert.deepEqual(more, []);
+});
+
 test("a page's log lines stay in the browser while detection is off and in incognito tabs", async () => {
   const line = { channel: "ssdownload-content", event: "log", events: [{ event: "ext.observe.limit", level: "warn", outcome: "failed", code: "SSD-EXT-010", detail: "players=1" }] };
   const delivered = async (options, before) => {

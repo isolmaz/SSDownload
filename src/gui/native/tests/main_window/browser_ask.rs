@@ -79,6 +79,27 @@ fn minimizing_the_main_window_leaves_the_one_question_and_what_was_typed() {
 }
 
 #[test]
+fn the_question_follows_a_colour_mode_chosen_while_it_is_open() {
+    for in_modern in [false, true] {
+        on_main_window(in_modern, ask_first, |window| unsafe {
+            let question = hand_over(window);
+            for (mode, dark) in [
+                (ColorMode::Dark, true),
+                (ColorMode::Light, false),
+                (ColorMode::Dark, true),
+            ] {
+                let mut settings = window.app.snapshot().settings;
+                settings.set_color_mode(mode);
+                window.app.update_settings_quiet(settings).unwrap();
+                run_until("the question has the colours of the mode", || {
+                    scheme_dark(question) == dark
+                });
+            }
+        });
+    }
+}
+
+#[test]
 fn the_question_opens_in_the_middle_of_the_screen_while_the_main_window_is_minimized() {
     on_main_window(true, ask_first, |window| unsafe {
         ShowWindow(window.hwnd, SW_MINIMIZE);

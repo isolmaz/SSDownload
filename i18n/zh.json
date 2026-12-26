@@ -482,7 +482,7 @@
   "Media verification: the selected video height does not match in the output": "媒体校验：所选视频高度与输出不匹配",
   "Media verification: the selected video stream is not in the output": "媒体校验：输出中不含所选视频流",
   "Media verification: the source duration is known but the output timestamps could not be read": "媒体校验：已知源时长，但无法读取输出时间戳",
-  "Media verification: the video is {height} pixels high, above the requested limit of {max}": "媒体校验：视频高度为 {height} 像素，超过请求上限 {max}",
+  "Media verification: the shorter side of the video is {side} pixels, above the requested limit of {max}": "媒体校验：视频短边为 {side} 像素，超过请求上限 {max}",
   "Media verification: the video stream is missing": "媒体校验：视频流缺失",
   "Media verification: the {stream} stream lasts {length:.1} s, its source playlist declares {declared} s (missing or duplicated fragment).": "媒体校验：{stream} 流持续 {length:.1} 秒，其源播放列表声明 {declared} 秒（分片缺失或重复）。",
   "Media verification: unexpected video stream in an audio-only output": "媒体校验：纯音频输出中出现意外的视频流",
@@ -1170,7 +1170,7 @@
   "The local reply exceeds the {0} byte limit": "本地回复超过 {0} 字节限制",
   "The log folder could not be opened.": "无法打开日志文件夹。",
   "The log folder could not be read": "无法读取日志文件夹",
-  "The logging level must be off, error, normal or detailed.": "日志级别必须为关闭、错误、普通或详细。",
+  "The logging level must be off, error, normal or detailed.": "日志级别必须为 off、error、normal 或 detailed。",
   "The main manifest URL is invalid": "主清单 URL 无效",
   "The main window class could not be registered": "无法注册主窗口类",
   "The main window could not be created": "无法创建主窗口",
@@ -1620,7 +1620,7 @@
   "Unlimited": "无限制",
   "Unpin": "取消固定",
   "Unsafe redirect rejected": "已拒绝不安全的重定向",
-  "Unsupported audio output: {other}. Available options: original, MP3, M4A, Opus, FLAC": "不支持的音频输出：{other}。可用选项：原始、MP3、M4A、Opus、FLAC",
+  "Unsupported audio output: {other}. Available options: original, MP3, M4A, Opus, FLAC": "不支持的音频输出：{other}。可用选项：original、MP3、M4A、Opus、FLAC",
   "Unsupported or unprotected queue record": "不支持或未受保护的队列记录",
   "Unsupported proxy type": "不支持的代理类型",
   "Unsupported redirect address": "不支持的重定向地址",
@@ -1714,7 +1714,7 @@
   "runtime": "运行时间",
   "selected": "已选择",
   "selected audio": "已选音频",
-  "source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.": "已打开源刷新页面。浏览器中的 SSDownload 按钮会将它们安全地关联到待处理任务。",
+  "{count} source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.": "已打开 {count} 个源刷新页面。浏览器中的 SSDownload 按钮会将它们安全地关联到待处理任务。",
   "ssdownload-list.txt": "ssdownload-list.txt",
   "ssdownload.exe was not found next to this program": "未在此程序旁边找到 ssdownload.exe",
   "sub-playlist": "子播放列表",
@@ -1876,5 +1876,6 @@
   "The user name has changed; enter its password too.": "用户名已更改；请同时输入其密码。",
   "The proxy address or user name has changed; enter its password too.": "代理地址或用户名已更改；请同时输入密码。",
   "The app cannot prove that this is the file it downloaded, so it was not deleted; you can delete it yourself": "应用无法证明这就是它下载的文件，因此未删除；您可以自行删除",
-  "The media components folder cannot be used, so the download was not started": "无法使用媒体组件文件夹，因此未开始下载"
+  "The media components folder cannot be used, so the download was not started": "无法使用媒体组件文件夹，因此未开始下载",
+  "The file could not be read because of an unexpected error.": "因意外错误无法读取文件。"
 }

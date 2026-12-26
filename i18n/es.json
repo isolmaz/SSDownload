@@ -419,7 +419,7 @@
   "Media verification: the external subtitle language/order does not match the selected track": "Verificación de medios: el idioma u orden del subtítulo externo no coincide con la pista seleccionada",
   "Media verification: the output could not be read": "Verificación de medios: no se pudo leer la salida",
   "Media verification: the output duration does not match the source (early-end tolerance {tolerance:.3} s; late end {0:.3} s)": "Verificación de medios: la duración de la salida no coincide con el origen (tolerancia de final anticipado {tolerance:.3} s; final tardío {0:.3} s)",
-  "Media verification: the video is {height} pixels high, above the requested limit of {max}": "Verificación de medios: el vídeo mide {height} píxeles de alto, por encima del límite solicitado de {max}",
+  "Media verification: the shorter side of the video is {side} pixels, above the requested limit of {max}": "Verificación de medios: el lado más corto del vídeo mide {side} píxeles, por encima del límite solicitado de {max}",
   "Media verification: the sampled start/middle/end section could not be decoded": "Verificación de medios: no se pudo decodificar la sección de muestra de inicio/medio/final",
   "Media verification: the file's content ({0}) does not match its .{1} extension": "Verificación de medios: el contenido del archivo ({0}) no coincide con su extensión .{1}",
   "Media verification: the selected HDR/dynamic range could not be verified in the output": "Verificación de medios: no se pudo verificar en la salida el rango dinámico HDR seleccionado",
@@ -1613,7 +1613,7 @@
   "runtime": "entorno de ejecución",
   "selected": "seleccionadas",
   "selected audio": "audio seleccionado",
-  "source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.": "se han abierto las páginas de actualización del origen. El botón de SSDownload del navegador las vinculará de forma segura a las tareas pendientes.",
+  "{count} source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.": "Se han abierto {count} páginas de actualización del origen. El botón de SSDownload del navegador las vinculará de forma segura a las tareas pendientes.",
   "ssdownload-list.txt": "ssdownload-list.txt",
   "ssdownload.exe was not found next to this program": "No se ha encontrado ssdownload.exe junto a este programa",
   "sub-playlist": "sublista",
@@ -1876,5 +1876,6 @@
   "The user name has changed; enter its password too.": "El nombre de usuario ha cambiado; introduzca también su contraseña.",
   "The proxy address or user name has changed; enter its password too.": "La dirección del proxy o el nombre de usuario ha cambiado; introduzca también la contraseña.",
   "The app cannot prove that this is the file it downloaded, so it was not deleted; you can delete it yourself": "La aplicación no puede demostrar que este es el archivo que descargó, por eso no se eliminó; puede eliminarlo usted mismo",
-  "The media components folder cannot be used, so the download was not started": "No se puede usar la carpeta de componentes multimedia, por lo que no se inició la descarga"
+  "The media components folder cannot be used, so the download was not started": "No se puede usar la carpeta de componentes multimedia, por lo que no se inició la descarga",
+  "The file could not be read because of an unexpected error.": "No se pudo leer el archivo por un error inesperado."
 }

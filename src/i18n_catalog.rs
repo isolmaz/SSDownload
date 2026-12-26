@@ -984,6 +984,7 @@ static AR: &[(&str, &str)] = &[
     ("The external track kind can only be subtitles or captions", "لا يمكن أن يكون نوع المسار الخارجي إلا subtitles أو captions"),
     ("The failure report could not be started", "تعذّر بدء تقرير الفشل"),
     ("The file contains no HTTP, HTTPS or FTP address.", "لا يحتوي الملف على أي عنوان HTTP أو HTTPS أو FTP."),
+    ("The file could not be read because of an unexpected error.", "تعذّرت قراءة الملف بسبب خطأ غير متوقع."),
     ("The file could not be renamed", "تعذّر إعادة تسمية الملف"),
     ("The file could not be written; the disk is full or access was denied", "تعذّرت كتابة الملف؛ القرص ممتلئ أو تم رفض الوصول"),
     ("The file identity could not be verified", "تعذّر التحقق من هوية الملف"),
@@ -1559,7 +1560,6 @@ static AR: &[(&str, &str)] = &[
     ("runtime", "بيئة التشغيل"),
     ("selected", "محدد"),
     ("selected audio", "الصوت المحدد"),
-    ("source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.", "تم فتح صفحات تحديث المصدر. سيربطها زر SSDownload في المتصفح بأمان بالمهام المعلّقة."),
     ("ssdownload-list.txt", "ssdownload-list.txt"),
     ("ssdownload.exe was not found next to this program", "لم يُعثر على ssdownload.exe بجانب هذا البرنامج"),
     ("sub-playlist", "قائمة التشغيل الفرعية"),
@@ -2546,6 +2546,7 @@ static ES: &[(&str, &str)] = &[
     ("The external track kind can only be subtitles or captions", "El tipo de pista externa solo puede ser subtitles o captions"),
     ("The failure report could not be started", "No se pudo iniciar el informe de fallos"),
     ("The file contains no HTTP, HTTPS or FTP address.", "El archivo no contiene ninguna dirección HTTP, HTTPS ni FTP."),
+    ("The file could not be read because of an unexpected error.", "No se pudo leer el archivo por un error inesperado."),
     ("The file could not be renamed", "No se pudo cambiar el nombre del archivo"),
     ("The file could not be written; the disk is full or access was denied", "No se pudo escribir el archivo; el disco está lleno o se ha denegado el acceso"),
     ("The file identity could not be verified", "No se pudo verificar la identidad del archivo"),
@@ -3121,7 +3122,6 @@ static ES: &[(&str, &str)] = &[
     ("runtime", "entorno de ejecución"),
     ("selected", "seleccionadas"),
     ("selected audio", "audio seleccionado"),
-    ("source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.", "se han abierto las páginas de actualización del origen. El botón de SSDownload del navegador las vinculará de forma segura a las tareas pendientes."),
     ("ssdownload-list.txt", "ssdownload-list.txt"),
     ("ssdownload.exe was not found next to this program", "No se ha encontrado ssdownload.exe junto a este programa"),
     ("sub-playlist", "sublista"),
@@ -4108,6 +4108,7 @@ static PT: &[(&str, &str)] = &[
     ("The external track kind can only be subtitles or captions", "O tipo da faixa externa só pode ser subtitles ou captions"),
     ("The failure report could not be started", "Não foi possível iniciar o relatório de falha"),
     ("The file contains no HTTP, HTTPS or FTP address.", "O arquivo não contém nenhum endereço HTTP, HTTPS ou FTP."),
+    ("The file could not be read because of an unexpected error.", "Não foi possível ler o arquivo devido a um erro inesperado."),
     ("The file could not be renamed", "Não foi possível renomear o arquivo"),
     ("The file could not be written; the disk is full or access was denied", "Não foi possível gravar o arquivo; o disco está cheio ou o acesso foi negado"),
     ("The file identity could not be verified", "Não foi possível verificar a identidade do arquivo"),
@@ -4683,7 +4684,6 @@ static PT: &[(&str, &str)] = &[
     ("runtime", "ambiente de execução"),
     ("selected", "selecionado"),
     ("selected audio", "áudio selecionado"),
-    ("source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.", "páginas de atualização da fonte foram abertas. O botão do SSDownload no navegador vai vinculá-las com segurança às tarefas pendentes."),
     ("ssdownload-list.txt", "ssdownload-list.txt"),
     ("ssdownload.exe was not found next to this program", "ssdownload.exe não foi encontrado ao lado deste programa"),
     ("sub-playlist", "sub-playlist"),
@@ -5670,6 +5670,7 @@ static FR: &[(&str, &str)] = &[
     ("The external track kind can only be subtitles or captions", "Le type de piste externe ne peut être que subtitles ou captions"),
     ("The failure report could not be started", "Le rapport d'erreur n'a pas pu être démarré"),
     ("The file contains no HTTP, HTTPS or FTP address.", "Le fichier ne contient aucune adresse HTTP, HTTPS ou FTP."),
+    ("The file could not be read because of an unexpected error.", "Le fichier n'a pas pu être lu à cause d'une erreur inattendue."),
     ("The file could not be renamed", "Le fichier n'a pas pu être renommé"),
     ("The file could not be written; the disk is full or access was denied", "Le fichier n'a pas pu être écrit ; le disque est plein ou l'accès a été refusé"),
     ("The file identity could not be verified", "L'identité du fichier n'a pas pu être vérifiée"),
@@ -6245,7 +6246,6 @@ static FR: &[(&str, &str)] = &[
     ("runtime", "environnement d'exécution"),
     ("selected", "sélectionné"),
     ("selected audio", "audio sélectionné"),
-    ("source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.", "les pages d'actualisation de la source ont été ouvertes. Le bouton SSDownload du navigateur les reliera en toute sécurité aux tâches en attente."),
     ("ssdownload-list.txt", "ssdownload-list.txt"),
     ("ssdownload.exe was not found next to this program", "ssdownload.exe est introuvable à côté de ce programme"),
     ("sub-playlist", "sous-liste de lecture"),
@@ -7232,6 +7232,7 @@ static DE: &[(&str, &str)] = &[
     ("The external track kind can only be subtitles or captions", "Der Typ der externen Spur darf nur subtitles oder captions sein"),
     ("The failure report could not be started", "Der Fehlerbericht konnte nicht gestartet werden"),
     ("The file contains no HTTP, HTTPS or FTP address.", "Die Datei enthält keine HTTP-, HTTPS- oder FTP-Adresse."),
+    ("The file could not be read because of an unexpected error.", "Die Datei konnte wegen eines unerwarteten Fehlers nicht gelesen werden."),
     ("The file could not be renamed", "Die Datei konnte nicht umbenannt werden"),
     ("The file could not be written; the disk is full or access was denied", "Die Datei konnte nicht geschrieben werden; der Datenträger ist voll oder der Zugriff wurde verweigert"),
     ("The file identity could not be verified", "Die Dateiidentität konnte nicht geprüft werden"),
@@ -7807,7 +7808,6 @@ static DE: &[(&str, &str)] = &[
     ("runtime", "Laufzeitumgebung"),
     ("selected", "ausgewählt"),
     ("selected audio", "ausgewähltes Audio"),
-    ("source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.", "Seiten zur Aktualisierung der Quelle wurden geöffnet. Die SSDownload-Schaltfläche im Browser verknüpft sie sicher mit den ausstehenden Aufträgen."),
     ("ssdownload-list.txt", "ssdownload-list.txt"),
     ("ssdownload.exe was not found next to this program", "ssdownload.exe wurde neben diesem Programm nicht gefunden"),
     ("sub-playlist", "Unter-Playlist"),
@@ -8794,6 +8794,7 @@ static ID: &[(&str, &str)] = &[
     ("The external track kind can only be subtitles or captions", "Jenis trek eksternal hanya dapat berupa subjudul atau takarir"),
     ("The failure report could not be started", "Laporan kegagalan tidak dapat dimulai"),
     ("The file contains no HTTP, HTTPS or FTP address.", "File tidak berisi alamat HTTP, HTTPS, atau FTP."),
+    ("The file could not be read because of an unexpected error.", "File tidak dapat dibaca karena kesalahan tak terduga."),
     ("The file could not be renamed", "File tidak dapat diganti namanya"),
     ("The file could not be written; the disk is full or access was denied", "File tidak dapat ditulis; disk penuh atau akses ditolak"),
     ("The file identity could not be verified", "Identitas file tidak dapat diverifikasi"),
@@ -8879,7 +8880,7 @@ static ID: &[(&str, &str)] = &[
     ("The local network proxy was stopped", "Proxy jaringan lokal dihentikan"),
     ("The log folder could not be opened.", "Folder log tidak dapat dibuka."),
     ("The log folder could not be read", "Folder log tidak dapat dibaca"),
-    ("The logging level must be off, error, normal or detailed.", "Tingkat pencatatan harus nonaktif, error, normal, atau rinci."),
+    ("The logging level must be off, error, normal or detailed.", "Tingkat pencatatan harus off, error, normal, atau detailed."),
     ("The main manifest URL is invalid", "URL manifest utama tidak valid"),
     ("The main window class could not be registered", "Kelas jendela utama tidak dapat didaftarkan"),
     ("The main window could not be created", "Jendela utama tidak dapat dibuat"),
@@ -9369,7 +9370,6 @@ static ID: &[(&str, &str)] = &[
     ("runtime", "runtime"),
     ("selected", "dipilih"),
     ("selected audio", "audio yang dipilih"),
-    ("source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.", "halaman penyegaran sumber dibuka. Tombol SSDownload di browser akan menautkannya dengan aman ke tugas tertunda."),
     ("ssdownload-list.txt", "ssdownload-list.txt"),
     ("ssdownload.exe was not found next to this program", "ssdownload.exe tidak ditemukan di samping program ini"),
     ("sub-playlist", "sub-daftar putar"),
@@ -9422,7 +9422,7 @@ static RO: &[(&str, &str)] = &[
     ("&Mini panel", "&Mini panou"),
     ("&New download", "Descărcare &nouă"),
     ("&New download...\tCtrl+N", "Descărcare &nouă...\tCtrl+N"),
-    ("&Open file\tEnter", "Deschideți fi&șierul\tEnter"),
+    ("&Open file\tEnter", "Deschideți f&ișierul\tEnter"),
     ("&Pause", "&Pauză"),
     ("&Pause / Resume", "&Pauză / Reluare"),
     ("&Pause / resume selected\tSpace", "&Pauzați / reluați selecția\tSpace"),
@@ -9609,7 +9609,7 @@ static RO: &[(&str, &str)] = &[
     ("Create a diagnostic package", "Creați un pachet de diagnostic"),
     ("Create a diagnostic package and report this error", "Creați un pachet de diagnostic și raportați această eroare"),
     ("Credentials in HTTP addresses are not supported; use the authorization header", "Datele de autentificare din adresele HTTP nu sunt acceptate; folosiți antetul de autorizare"),
-    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+C  Copy address\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF2  Rename\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom", "Ctrl+N  Descărcare nouă\nCtrl+Shift+N  Descărcați video\nCtrl+V  Adăugați URL-uri din clipboard\nCtrl+C  Copiați adresa\nCtrl+F  Căutare\nCtrl+A  Selectați tot\nDelete  Eliminați selecția\nF2  Redenumiți\nF5  Reîmprospătați\nEnter  Deschideți fișierul\nSpace  Pauză / reluare\nAlt+Home / Alt+End  În sus / în jos"),
+    ("Ctrl+N  New download\nCtrl+Shift+N  Download video\nCtrl+V  Add URLs from the clipboard\nCtrl+C  Copy address\nCtrl+F  Search\nCtrl+A  Select all\nDelete  Remove selected\nF2  Rename\nF5  Refresh\nEnter  Open file\nSpace  Pause / resume\nAlt+Home / Alt+End  Move to top / bottom", "Ctrl+N  Descărcare nouă\nCtrl+Shift+N  Descărcați video\nCtrl+V  Adăugați URL-uri din clipboard\nCtrl+C  Copiați adresa\nCtrl+F  Căutare\nCtrl+A  Selectați tot\nDelete  Eliminați selecția\nF2  Redenumiți\nF5  Reîmprospătați\nEnter  Deschideți fișierul\nSpace  Pauză / reluare\nAlt+Home / Alt+End  Mutați la început / la sfârșit"),
     ("Custom...", "Personalizat..."),
     ("DRM-protected content is not supported.", "Conținutul protejat prin DRM nu este acceptat."),
     ("Dark", "Întunecat"),
@@ -9845,9 +9845,9 @@ static RO: &[(&str, &str)] = &[
     ("Modern", "Modern"),
     ("Modern - the Windows 11 look", "Modern - aspectul Windows 11"),
     ("Move selected job", "Mutați"),
-    ("Move to bottom\tAlt+End", "Mutați în jos\tAlt+End"),
-    ("Move to queue", "Mutați în coadă"),
-    ("Move to top\tAlt+Home", "Mutați în sus\tAlt+Home"),
+    ("Move to bottom\tAlt+End", "Mutați la sfârșit\tAlt+End"),
+    ("Move to queue", "Mutați într-o coadă"),
+    ("Move to top\tAlt+Home", "Mutați la început\tAlt+Home"),
     ("Moving to quarantine failed", "Mutarea în carantină a eșuat"),
     ("Multiple audio selection cannot be used together with the legacy single audio fields", "Selecția multiplă audio nu poate fi folosită împreună cu câmpurile vechi pentru un singur audio"),
     ("Multiple audio selection cannot be used together with the legacy single audio selection", "Selecția multiplă audio nu poate fi folosită împreună cu selecția veche pentru un singur audio"),
@@ -10102,7 +10102,7 @@ static RO: &[(&str, &str)] = &[
     ("Shut down when done", "Opriți calculatorul la finalizare"),
     ("Single and multiple audio selections cannot be combined.", "Selecțiile audio simple și multiple nu pot fi combinate."),
     ("Site e&xplorer...", "E&xplorator de site..."),
-    ("Site lo&gins...", "Conectări pe site... (&G)"),
+    ("Site lo&gins...", "Autentificări pe site... (&G)"),
     ("Site logins", "Autentificări pe site"),
     ("Site permission is required; allow this site in the browser extension.", "Este necesară permisiunea pentru site; permiteți acest site în extensia de browser."),
     ("Site session: included", "Sesiune de site: inclusă"),
@@ -10356,6 +10356,7 @@ static RO: &[(&str, &str)] = &[
     ("The external track kind can only be subtitles or captions", "Tipul pistei externe poate fi doar subtitrare sau legendă"),
     ("The failure report could not be started", "Raportul de eroare nu a putut fi pornit"),
     ("The file contains no HTTP, HTTPS or FTP address.", "Fișierul nu conține nicio adresă HTTP, HTTPS sau FTP."),
+    ("The file could not be read because of an unexpected error.", "Fișierul nu a putut fi citit din cauza unei erori neașteptate."),
     ("The file could not be renamed", "Fișierul nu a putut fi redenumit"),
     ("The file could not be written; the disk is full or access was denied", "Fișierul nu a putut fi scris; discul este plin sau accesul a fost refuzat"),
     ("The file identity could not be verified", "Identitatea fișierului nu a putut fi verificată"),
@@ -10441,7 +10442,7 @@ static RO: &[(&str, &str)] = &[
     ("The local network proxy was stopped", "Proxy-ul de rețea local a fost oprit"),
     ("The log folder could not be opened.", "Dosarul de jurnale nu a putut fi deschis."),
     ("The log folder could not be read", "Dosarul de jurnale nu a putut fi citit"),
-    ("The logging level must be off, error, normal or detailed.", "Nivelul de jurnalizare trebuie să fie oprit, eroare, normal sau detaliat."),
+    ("The logging level must be off, error, normal or detailed.", "Nivelul de jurnalizare trebuie să fie off, error, normal sau detailed."),
     ("The main manifest URL is invalid", "URL-ul manifestului principal este invalid"),
     ("The main window class could not be registered", "Clasa ferestrei principale nu a putut fi înregistrată"),
     ("The main window could not be created", "Fereastra principală nu a putut fi creată"),
@@ -10931,7 +10932,6 @@ static RO: &[(&str, &str)] = &[
     ("runtime", "runtime"),
     ("selected", "selectat"),
     ("selected audio", "audio selectat"),
-    ("source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.", "paginile de reîmprospătare a sursei au fost deschise. Butonul SSDownload din browser le va asocia în siguranță activităților în așteptare."),
     ("ssdownload-list.txt", "ssdownload-list.txt"),
     ("ssdownload.exe was not found next to this program", "ssdownload.exe nu a fost găsit lângă acest program"),
     ("sub-playlist", "sub-listă de redare"),
@@ -11918,6 +11918,7 @@ static ZH: &[(&str, &str)] = &[
     ("The external track kind can only be subtitles or captions", "外部轨道类型只能是字幕或隐藏式字幕"),
     ("The failure report could not be started", "无法启动失败报告"),
     ("The file contains no HTTP, HTTPS or FTP address.", "文件中不包含 HTTP、HTTPS 或 FTP 地址。"),
+    ("The file could not be read because of an unexpected error.", "因意外错误无法读取文件。"),
     ("The file could not be renamed", "无法重命名文件"),
     ("The file could not be written; the disk is full or access was denied", "无法写入文件；磁盘已满或访问被拒绝"),
     ("The file identity could not be verified", "无法验证文件标识"),
@@ -12003,7 +12004,7 @@ static ZH: &[(&str, &str)] = &[
     ("The local network proxy was stopped", "本地网络代理已停止"),
     ("The log folder could not be opened.", "无法打开日志文件夹。"),
     ("The log folder could not be read", "无法读取日志文件夹"),
-    ("The logging level must be off, error, normal or detailed.", "日志级别必须为关闭、错误、普通或详细。"),
+    ("The logging level must be off, error, normal or detailed.", "日志级别必须为 off、error、normal 或 detailed。"),
     ("The main manifest URL is invalid", "主清单 URL 无效"),
     ("The main window class could not be registered", "无法注册主窗口类"),
     ("The main window could not be created", "无法创建主窗口"),
@@ -12493,7 +12494,6 @@ static ZH: &[(&str, &str)] = &[
     ("runtime", "运行时间"),
     ("selected", "已选择"),
     ("selected audio", "已选音频"),
-    ("source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.", "已打开源刷新页面。浏览器中的 SSDownload 按钮会将它们安全地关联到待处理任务。"),
     ("ssdownload-list.txt", "ssdownload-list.txt"),
     ("ssdownload.exe was not found next to this program", "未在此程序旁边找到 ssdownload.exe"),
     ("sub-playlist", "子播放列表"),
@@ -12539,22 +12539,22 @@ static PL: &[(&str, &str)] = &[
     ("&File", "&Plik"),
     ("&Help", "Pomo&c"),
     ("&Import list...", "&Importuj listę..."),
-    ("&Install or update media support...", "Zainstaluj lub zaktualizuj obsługę multimedi&ów..."),
+    ("&Install or update media support...", "Zain&staluj lub zaktualizuj obsługę multimediów..."),
     ("&Keyboard shortcuts", "Skróty &klawiaturowe"),
     ("&Larger details pane", "&Większy panel szczegółów"),
     ("&Media tools...", "&Narzędzia multimedialne..."),
     ("&Mini panel", "&Minipanel"),
-    ("&New download", "&Nowe pobieranie"),
+    ("&New download", "Now&e pobieranie"),
     ("&New download...\tCtrl+N", "&Nowe pobieranie...\tCtrl+N"),
     ("&Open file\tEnter", "&Otwórz plik\tEnter"),
-    ("&Pause", "&Wstrzymaj"),
-    ("&Pause / Resume", "&Wstrzymaj / Wznów"),
+    ("&Pause", "W&strzymaj"),
+    ("&Pause / Resume", "W&strzymaj / Wznów"),
     ("&Pause / resume selected\tSpace", "&Wstrzymaj / wznów zaznaczone\tSpace"),
     ("&Queue manager...", "&Menedżer kolejek..."),
     ("&Queue order", "&Kolejność kolejki"),
-    ("&Refresh source address...", "Odśwież adres &źródła..."),
-    ("&Resume", "&Wznów"),
-    ("&Settings", "&Ustawienia"),
+    ("&Refresh source address...", "Odśwież &adres źródła..."),
+    ("&Resume", "W&znów"),
+    ("&Settings", "Us&tawienia"),
     ("&Settings...", "&Ustawienia..."),
     ("&Sort by", "&Sortuj według"),
     ("&Tools", "&Narzędzia"),
@@ -12569,7 +12569,7 @@ static PL: &[(&str, &str)] = &[
     ("1 quarantined job record could be read again and was restored.", "1 rekord zadania w kwarantannie udało się ponownie odczytać i przywrócono go."),
     ("512 KB/s", "512 KB/s"),
     ("<li>Open <b>about:debugging#/runtime/this-firefox</b>.</li><li>Choose <b>Load Temporary Add-on</b>.</li><li>Select the manifest file shown below.</li>", "<li>Otwórz <b>about:debugging#/runtime/this-firefox</b>.</li><li>Wybierz <b>Tymczasowo wczytaj dodatek…</b>.</li><li>Wybierz plik manifestu pokazany poniżej.</li>"),
-    ("<li>Open <b>chrome://extensions</b> (Edge: <b>edge://extensions</b>) in the address bar.</li><li>Turn on <b>Developer mode</b>.</li><li>Choose <b>Load unpacked</b> and select the folder below.</li>", "<li>Otwórz <b>chrome://extensions</b> (Edge: <b>edge://extensions</b>) w pasku adresu.</li><li>Włącz <b>Tryb programisty</b>.</li><li>Wybierz <b>Wczytaj rozpakowane</b> i wskaż folder poniżej.</li>"),
+    ("<li>Open <b>chrome://extensions</b> (Edge: <b>edge://extensions</b>) in the address bar.</li><li>Turn on <b>Developer mode</b>.</li><li>Choose <b>Load unpacked</b> and select the folder below.</li>", "<li>Otwórz <b>chrome://extensions</b> (Edge: <b>edge://extensions</b>) w pasku adresu.</li><li>Włącz <b>Tryb dewelopera</b>.</li><li>Wybierz <b>Załaduj rozpakowane</b> i wskaż folder poniżej.</li>"),
     ("A Chrome/Edge policy entry written by an older SSDownload version blocks the browser extension.\n\nRemove it with administrator approval?", "Wpis zasad Chrome/Edge utworzony przez starszą wersję SSDownload blokuje rozszerzenie przeglądarki.\n\nUsunąć go za zgodą administratora?"),
     ("A Chrome/Edge policy entry written by an older SSDownload version blocks the extension.\n\nRemove it with administrator approval?", "Wpis zasad Chrome/Edge utworzony przez starszą wersję SSDownload blokuje rozszerzenie.\n\nUsunąć go za zgodą administratora?"),
     ("A batch pattern can produce at most 1000 addresses and a range cannot start after its end.", "Wzorzec wsadowy może wygenerować co najwyżej 1000 adresów, a zakres nie może zaczynać się po swoim końcu."),
@@ -12815,7 +12815,7 @@ static PL: &[(&str, &str)] = &[
     ("External subtitle language", "Język napisów zewnętrznych"),
     ("External subtitles", "Napisy zewnętrzne"),
     ("External subtitles cannot be used together with extractor subtitle selections", "Zewnętrznych napisów nie można używać razem z wyborem napisów ekstraktora"),
-    ("F&older", "F&older"),
+    ("F&older", "&Folder"),
     ("FTP exceeded the limit of two concurrent sockets", "FTP przekroczył limit dwóch równoczesnych gniazd"),
     ("Failed", "Nie powiodło się"),
     ("Fetching current version information", "Pobieranie informacji o bieżącej wersji"),
@@ -13480,6 +13480,7 @@ static PL: &[(&str, &str)] = &[
     ("The external track kind can only be subtitles or captions", "Ścieżką zewnętrzną mogą być tylko napisy lub napisy dla niesłyszących"),
     ("The failure report could not be started", "Nie udało się uruchomić raportu awarii"),
     ("The file contains no HTTP, HTTPS or FTP address.", "Plik nie zawiera adresu HTTP, HTTPS ani FTP."),
+    ("The file could not be read because of an unexpected error.", "Nie udało się odczytać pliku z powodu nieoczekiwanego błędu."),
     ("The file could not be renamed", "Nie udało się zmienić nazwy pliku"),
     ("The file could not be written; the disk is full or access was denied", "Nie udało się zapisać pliku; dysk jest pełny lub odmówiono dostępu"),
     ("The file identity could not be verified", "Nie udało się zweryfikować tożsamości pliku"),
@@ -13565,7 +13566,7 @@ static PL: &[(&str, &str)] = &[
     ("The local network proxy was stopped", "Lokalne proxy sieciowe zostało zatrzymane"),
     ("The log folder could not be opened.", "Nie udało się otworzyć folderu dzienników."),
     ("The log folder could not be read", "Nie udało się odczytać folderu dzienników"),
-    ("The logging level must be off, error, normal or detailed.", "Poziom rejestrowania musi być: wyłączony, błąd, normalny lub szczegółowy."),
+    ("The logging level must be off, error, normal or detailed.", "Poziom rejestrowania musi być: off, error, normal lub detailed."),
     ("The main manifest URL is invalid", "Główny adres URL manifestu jest nieprawidłowy"),
     ("The main window class could not be registered", "Nie udało się zarejestrować klasy okna głównego"),
     ("The main window could not be created", "Nie udało się utworzyć okna głównego"),
@@ -13814,7 +13815,7 @@ static PL: &[(&str, &str)] = &[
     ("The source refresh worker stopped unexpectedly", "Proces odświeżania źródła zatrzymał się nieoczekiwanie"),
     ("The source request ID is missing", "Brak identyfikatora żądania źródła"),
     ("The source selection changed. Select the source again.", "Wybór źródła się zmienił. Wybierz źródło ponownie."),
-    ("The source was refreshed; the download was rescheduled.", "Źródło odświeżono; pobieranie przełożono."),
+    ("The source was refreshed; the download was rescheduled.", "Źródło odświeżono; pobieranie zaplanowano ponownie."),
     ("The source was refreshed; the previous parts were archived and the download will start over", "Odświeżono źródło; poprzednie części zarchiwizowano, a pobieranie rozpocznie się od nowa"),
     ("The source's playlist uses variables in its addresses (EXT-X-DEFINE), which is not supported", "Playlista źródła używa zmiennych w adresach (EXT-X-DEFINE), co nie jest obsługiwane"),
     ("The source-refresh grant is invalid or expired.", "Zezwolenie na odświeżenie źródła jest nieprawidłowe lub wygasło."),
@@ -14055,7 +14056,6 @@ static PL: &[(&str, &str)] = &[
     ("runtime", "środowisko uruchomieniowe"),
     ("selected", "zazn."),
     ("selected audio", "wybrany dźwięk"),
-    ("source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.", "str. odświeżania źródła otwarto. Przycisk SSDownload w przeglądarce bezpiecznie powiąże je z oczekującymi zadaniami."),
     ("ssdownload-list.txt", "ssdownload-list.txt"),
     ("ssdownload.exe was not found next to this program", "nie znaleziono ssdownload.exe obok tego programu"),
     ("sub-playlist", "podplaylista"),
@@ -14283,14 +14283,14 @@ macro_rules! __ui_template_ar {
     ("Media verification: the selected subtitle is not in the output: {language}") => {
         "التحقق من الوسائط: الترجمة المحددة غير موجودة في المخرجات: {language}"
     };
+    ("Media verification: the shorter side of the video is {side} pixels, above the requested limit of {max}") => {
+        "التحقق من الوسائط: الضلع الأقصر للفيديو {side} بكسل، وهو أعلى من الحد المطلوب {max}"
+    };
     ("Media verification: the video has {0:.2} frames per second, the source announced {1:.2}") => {
         "التحقق من الوسائط: معدل الفيديو {0:.2} إطار في الثانية، بينما أعلن المصدر {1:.2}"
     };
     ("Media verification: the video is {0} pixels high, the source announced {1}") => {
         "التحقق من الوسائط: ارتفاع الفيديو {0} بكسل، بينما أعلن المصدر {1}"
-    };
-    ("Media verification: the video is {height} pixels high, above the requested limit of {max}") => {
-        "التحقق من الوسائط: ارتفاع الفيديو {height} بكسل، وهو أعلى من الحد المطلوب {max}"
     };
     ("Media verification: the {0} stream has nothing from {1} to {2}, although the source lists segments for that time (missing fragment).") => {
         "التحقق من الوسائط: لا يوجد شيء في بث {0} من {1} إلى {2}، مع أن المصدر يدرج مقاطع لهذه الفترة (مقطع مفقود)."
@@ -14955,6 +14955,9 @@ macro_rules! __ui_template_ar {
     ("{count} downloads added to the queue.") => {
         "تمت إضافة التنزيلات: {count} إلى قائمة الانتظار."
     };
+    ("{count} source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.") => {
+        "صفحات تحديث المصدر التي فُتحت: {count}. سيربطها زر SSDownload في المتصفح بأمان بالمهام المعلّقة."
+    };
     ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
         "العناوين الموجودة بالفعل في قائمة التنزيلات: {duplicates}.\n\nهل تريد استخدام المهام الموجودة، أم تنزيل نسخ جديدة؟"
     };
@@ -15248,14 +15251,14 @@ macro_rules! __ui_template_es {
     ("Media verification: the selected subtitle is not in the output: {language}") => {
         "Verificación de medios: el subtítulo seleccionado no está en la salida: {language}"
     };
+    ("Media verification: the shorter side of the video is {side} pixels, above the requested limit of {max}") => {
+        "Verificación de medios: el lado más corto del vídeo mide {side} píxeles, por encima del límite solicitado de {max}"
+    };
     ("Media verification: the video has {0:.2} frames per second, the source announced {1:.2}") => {
         "Verificación de medios: el vídeo tiene {0:.2} fotogramas por segundo; el origen anunciaba {1:.2}"
     };
     ("Media verification: the video is {0} pixels high, the source announced {1}") => {
         "Verificación de medios: el vídeo tiene {0} píxeles de alto; el origen anunciaba {1}"
-    };
-    ("Media verification: the video is {height} pixels high, above the requested limit of {max}") => {
-        "Verificación de medios: el vídeo mide {height} píxeles de alto, por encima del límite solicitado de {max}"
     };
     ("Media verification: the {0} stream has nothing from {1} to {2}, although the source lists segments for that time (missing fragment).") => {
         "Verificación de medios: el flujo de {0} no tiene nada de {1} a {2}, aunque el origen incluye segmentos para ese tiempo (fragmento que falta)."
@@ -15920,6 +15923,9 @@ macro_rules! __ui_template_es {
     ("{count} downloads added to the queue.") => {
         "{count} descargas añadidas a la cola."
     };
+    ("{count} source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.") => {
+        "Se han abierto {count} páginas de actualización del origen. El botón de SSDownload del navegador las vinculará de forma segura a las tareas pendientes."
+    };
     ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
         "{duplicates} direcciones ya están en la lista de descargas.\n\n¿Usar las tareas existentes o descargar copias nuevas?"
     };
@@ -16213,14 +16219,14 @@ macro_rules! __ui_template_pt {
     ("Media verification: the selected subtitle is not in the output: {language}") => {
         "Verificação de mídia: a legenda selecionada não está na saída: {language}"
     };
+    ("Media verification: the shorter side of the video is {side} pixels, above the requested limit of {max}") => {
+        "Verificação de mídia: o lado mais curto do vídeo tem {side} pixels, acima do limite solicitado de {max}"
+    };
     ("Media verification: the video has {0:.2} frames per second, the source announced {1:.2}") => {
         "Verificação de mídia: o vídeo tem {0:.2} quadros por segundo; a origem anunciava {1:.2}"
     };
     ("Media verification: the video is {0} pixels high, the source announced {1}") => {
         "Verificação de mídia: o vídeo tem {0} pixels de altura; a origem anunciava {1}"
-    };
-    ("Media verification: the video is {height} pixels high, above the requested limit of {max}") => {
-        "Verificação de mídia: o vídeo tem {height} pixels de altura, acima do limite solicitado de {max}"
     };
     ("Media verification: the {0} stream has nothing from {1} to {2}, although the source lists segments for that time (missing fragment).") => {
         "Verificação de mídia: o fluxo de {0} não tem nada de {1} a {2}, embora a origem liste segmentos para esse período (segmento ausente)."
@@ -16885,6 +16891,9 @@ macro_rules! __ui_template_pt {
     ("{count} downloads added to the queue.") => {
         "{count} downloads adicionados à fila."
     };
+    ("{count} source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.") => {
+        "{count} páginas de atualização da fonte foram abertas. O botão do SSDownload no navegador vai vinculá-las com segurança às tarefas pendentes."
+    };
     ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
         "{duplicates} endereços já estão na lista de downloads.\n\nUsar as tarefas existentes ou baixar novas cópias?"
     };
@@ -17178,14 +17187,14 @@ macro_rules! __ui_template_fr {
     ("Media verification: the selected subtitle is not in the output: {language}") => {
         "Vérification du média : le sous-titre sélectionné ne figure pas dans la sortie : {language}"
     };
+    ("Media verification: the shorter side of the video is {side} pixels, above the requested limit of {max}") => {
+        "Vérification du média : le côté le plus court de la vidéo fait {side} pixels, au-dessus de la limite demandée de {max}"
+    };
     ("Media verification: the video has {0:.2} frames per second, the source announced {1:.2}") => {
         "Vérification du média : la vidéo a {0:.2} images par seconde, la source annonçait {1:.2}"
     };
     ("Media verification: the video is {0} pixels high, the source announced {1}") => {
         "Vérification du média : la vidéo fait {0} pixels de haut, la source annonçait {1}"
-    };
-    ("Media verification: the video is {height} pixels high, above the requested limit of {max}") => {
-        "Vérification du média : la vidéo fait {height} pixels de haut, au-dessus de la limite demandée de {max}"
     };
     ("Media verification: the {0} stream has nothing from {1} to {2}, although the source lists segments for that time (missing fragment).") => {
         "Vérification du média : le flux {0} ne contient rien de {1} à {2}, alors que la source indique des segments pour cette période (fragment manquant)."
@@ -17850,6 +17859,9 @@ macro_rules! __ui_template_fr {
     ("{count} downloads added to the queue.") => {
         "{count} téléchargements ajoutés à la file d'attente."
     };
+    ("{count} source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.") => {
+        "{count} pages d'actualisation de la source ont été ouvertes. Le bouton SSDownload du navigateur les reliera en toute sécurité aux tâches en attente."
+    };
     ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
         "{duplicates} adresses figurent déjà dans la liste des téléchargements.\n\nUtiliser les tâches existantes ou télécharger de nouvelles copies ?"
     };
@@ -18143,14 +18155,14 @@ macro_rules! __ui_template_de {
     ("Media verification: the selected subtitle is not in the output: {language}") => {
         "Medienprüfung: Der ausgewählte Untertitel ist nicht in der Ausgabe enthalten: {language}"
     };
+    ("Media verification: the shorter side of the video is {side} pixels, above the requested limit of {max}") => {
+        "Medienprüfung: Die kürzere Seite des Videos ist {side} Pixel lang und liegt über dem gewünschten Limit von {max}"
+    };
     ("Media verification: the video has {0:.2} frames per second, the source announced {1:.2}") => {
         "Medienprüfung: Das Video hat {0:.2} Bilder pro Sekunde, die Quelle hatte {1:.2} angegeben"
     };
     ("Media verification: the video is {0} pixels high, the source announced {1}") => {
         "Medienprüfung: Das Video ist {0} Pixel hoch, die Quelle hatte {1} angegeben"
-    };
-    ("Media verification: the video is {height} pixels high, above the requested limit of {max}") => {
-        "Medienprüfung: Das Video ist {height} Pixel hoch und liegt über dem gewünschten Limit von {max}"
     };
     ("Media verification: the {0} stream has nothing from {1} to {2}, although the source lists segments for that time (missing fragment).") => {
         "Medienprüfung: Der Stream {0} enthält von {1} bis {2} nichts, obwohl die Quelle für diese Zeit Segmente aufführt (fehlendes Fragment)."
@@ -18815,6 +18827,9 @@ macro_rules! __ui_template_de {
     ("{count} downloads added to the queue.") => {
         "{count} Downloads zur Warteschlange hinzugefügt."
     };
+    ("{count} source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.") => {
+        "{count} Seiten zur Aktualisierung der Quelle wurden geöffnet. Die SSDownload-Schaltfläche im Browser verknüpft sie sicher mit den ausstehenden Aufträgen."
+    };
     ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
         "{duplicates} Adressen befinden sich bereits in der Downloadliste.\n\nVorhandene Aufträge verwenden oder neue Kopien herunterladen?"
     };
@@ -18825,7 +18840,7 @@ macro_rules! __ui_template_de {
         "{id}: nicht in der Warteschlange\r\n"
     };
     ("{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.") => {
-        "{kind}-Downloads sind für Ihren Verwendungszweck deaktiviert. Aktivieren Sie sie unter Einstellungen > Verwendungszweck."
+        "Downloads der Art „{kind}“ sind für Ihren Verwendungszweck deaktiviert. Aktivieren Sie sie unter Einstellungen > Verwendungszweck."
     };
     ("{label} HTTPS download failed") => {
         "{label}: HTTPS-Download fehlgeschlagen"
@@ -19108,14 +19123,14 @@ macro_rules! __ui_template_id {
     ("Media verification: the selected subtitle is not in the output: {language}") => {
         "Verifikasi media: subjudul yang dipilih tidak ada di keluaran: {language}"
     };
+    ("Media verification: the shorter side of the video is {side} pixels, above the requested limit of {max}") => {
+        "Verifikasi media: sisi terpendek video {side} piksel, melebihi batas yang diminta {max}"
+    };
     ("Media verification: the video has {0:.2} frames per second, the source announced {1:.2}") => {
         "Verifikasi media: video memiliki {0:.2} frame per detik, sumber menyebutkan {1:.2}"
     };
     ("Media verification: the video is {0} pixels high, the source announced {1}") => {
         "Verifikasi media: tinggi video {0} piksel, sumber menyebutkan {1}"
-    };
-    ("Media verification: the video is {height} pixels high, above the requested limit of {max}") => {
-        "Verifikasi media: tinggi video {height} piksel, melebihi batas yang diminta {max}"
     };
     ("Media verification: the {0} stream has nothing from {1} to {2}, although the source lists segments for that time (missing fragment).") => {
         "Verifikasi media: aliran {0} kosong dari {1} hingga {2}, padahal sumber mencantumkan segmen untuk waktu itu (fragmen hilang)."
@@ -19685,7 +19700,7 @@ macro_rules! __ui_template_id {
         "Pengaturan tidak dikenal: {key}"
     };
     ("Unsupported audio output: {other}. Available options: original, MP3, M4A, Opus, FLAC") => {
-        "Keluaran audio tidak didukung: {other}. Opsi yang tersedia: asli, MP3, M4A, Opus, FLAC"
+        "Keluaran audio tidak didukung: {other}. Opsi yang tersedia: original, MP3, M4A, Opus, FLAC"
     };
     ("Verifying: {0}%") => {
         "Memverifikasi: {0}%"
@@ -19779,6 +19794,9 @@ macro_rules! __ui_template_id {
     };
     ("{count} downloads added to the queue.") => {
         "{count} unduhan ditambahkan ke antrean."
+    };
+    ("{count} source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.") => {
+        "{count} halaman penyegaran sumber dibuka. Tombol SSDownload di browser akan menautkannya dengan aman ke tugas tertunda."
     };
     ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
         "{duplicates} alamat sudah ada di daftar unduhan.\n\nGunakan tugas yang ada, atau unduh salinan baru?"
@@ -20073,14 +20091,14 @@ macro_rules! __ui_template_ro {
     ("Media verification: the selected subtitle is not in the output: {language}") => {
         "Verificare media: subtitrarea selectată nu este în ieșire: {language}"
     };
+    ("Media verification: the shorter side of the video is {side} pixels, above the requested limit of {max}") => {
+        "Verificare media: latura mai scurtă a videoclipului are {side} pixeli, peste limita solicitată de {max}"
+    };
     ("Media verification: the video has {0:.2} frames per second, the source announced {1:.2}") => {
         "Verificare media: videoclipul are {0:.2} cadre pe secundă, sursa anunța {1:.2}"
     };
     ("Media verification: the video is {0} pixels high, the source announced {1}") => {
         "Verificare media: videoclipul are înălțimea de {0} pixeli, sursa anunța {1}"
-    };
-    ("Media verification: the video is {height} pixels high, above the requested limit of {max}") => {
-        "Verificare media: videoclipul are {height} pixeli înălțime, peste limita solicitată de {max}"
     };
     ("Media verification: the {0} stream has nothing from {1} to {2}, although the source lists segments for that time (missing fragment).") => {
         "Verificare media: fluxul {0} nu conține nimic de la {1} la {2}, deși sursa enumeră segmente pentru acel interval (fragment lipsă)."
@@ -20107,13 +20125,13 @@ macro_rules! __ui_template_ro {
         "Nu s-a găsit nicio valoare SHA-256 validă pentru {filename} în fișierul de sume de control upstream"
     };
     ("Not enough free space: {0} MiB needed, {1} MiB available. The downloaded parts were kept.") => {
-        "Spațiu liber insuficient: sunt necesare {0} MiB, sunt disponibili {1} MiB. Părțile descărcate au fost păstrate."
+        "Spațiu liber insuficient: sunt necesari {0} MiB, sunt disponibili {1} MiB. Părțile descărcate au fost păstrate."
     };
     ("Not enough space on the destination disk: {0} MiB needed, {1} MiB free, and running downloads will use {2} MiB of it. Free some space or let them finish, then resume.") => {
-        "Spațiu insuficient pe discul destinație: sunt necesare {0} MiB, sunt liberi {1} MiB, din care descărcările în curs vor folosi {2} MiB. Eliberați spațiu sau așteptați să se termine, apoi reluați."
+        "Spațiu insuficient pe discul destinație: sunt necesari {0} MiB, sunt liberi {1} MiB, din care descărcările în curs vor folosi {2} MiB. Eliberați spațiu sau așteptați să se termine, apoi reluați."
     };
     ("Not enough space on the destination disk: {0} MiB needed, {1} MiB free. Free some space and resume.") => {
-        "Spațiu insuficient pe discul destinație: sunt necesare {0} MiB, sunt liberi {1} MiB. Eliberați spațiu și reluați."
+        "Spațiu insuficient pe discul destinație: sunt necesari {0} MiB, sunt liberi {1} MiB. Eliberați spațiu și reluați."
     };
     ("Old tool files kept: {error}") => {
         "Fișierele vechi ale uneltei au fost păstrate: {error}"
@@ -20745,6 +20763,9 @@ macro_rules! __ui_template_ro {
     ("{count} downloads added to the queue.") => {
         "{count} descărcări adăugate în coadă."
     };
+    ("{count} source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.") => {
+        "Pagini de reîmprospătare a sursei deschise: {count}. Butonul SSDownload din browser le va asocia în siguranță activităților în așteptare."
+    };
     ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
         "{duplicates} adrese sunt deja în lista de descărcări.\n\nFolosiți activitățile existente sau descărcați copii noi?"
     };
@@ -21038,14 +21059,14 @@ macro_rules! __ui_template_zh {
     ("Media verification: the selected subtitle is not in the output: {language}") => {
         "媒体校验：输出中不含所选字幕：{language}"
     };
+    ("Media verification: the shorter side of the video is {side} pixels, above the requested limit of {max}") => {
+        "媒体校验：视频短边为 {side} 像素，超过请求上限 {max}"
+    };
     ("Media verification: the video has {0:.2} frames per second, the source announced {1:.2}") => {
         "媒体校验：视频为每秒 {0:.2} 帧，而源声明为 {1:.2}"
     };
     ("Media verification: the video is {0} pixels high, the source announced {1}") => {
         "媒体校验：视频高度为 {0} 像素，而源声明为 {1}"
-    };
-    ("Media verification: the video is {height} pixels high, above the requested limit of {max}") => {
-        "媒体校验：视频高度为 {height} 像素，超过请求上限 {max}"
     };
     ("Media verification: the {0} stream has nothing from {1} to {2}, although the source lists segments for that time (missing fragment).") => {
         "媒体校验：{0} 流在 {1} 至 {2} 之间没有内容，但源列出了该时段的分片（分片缺失）。"
@@ -21615,7 +21636,7 @@ macro_rules! __ui_template_zh {
         "未知设置：{key}"
     };
     ("Unsupported audio output: {other}. Available options: original, MP3, M4A, Opus, FLAC") => {
-        "不支持的音频输出：{other}。可用选项：原始、MP3、M4A、Opus、FLAC"
+        "不支持的音频输出：{other}。可用选项：original、MP3、M4A、Opus、FLAC"
     };
     ("Verifying: {0}%") => {
         "正在校验：{0}%"
@@ -21709,6 +21730,9 @@ macro_rules! __ui_template_zh {
     };
     ("{count} downloads added to the queue.") => {
         "已将 {count} 个下载添加到队列。"
+    };
+    ("{count} source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.") => {
+        "已打开 {count} 个源刷新页面。浏览器中的 SSDownload 按钮会将它们安全地关联到待处理任务。"
     };
     ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
         "{duplicates} 个地址已在下载列表中。\n\n使用现有任务，还是下载新副本？"
@@ -22003,14 +22027,14 @@ macro_rules! __ui_template_pl {
     ("Media verification: the selected subtitle is not in the output: {language}") => {
         "Weryfikacja multimediów: wybranych napisów nie ma w pliku wynikowym: {language}"
     };
+    ("Media verification: the shorter side of the video is {side} pixels, above the requested limit of {max}") => {
+        "Weryfikacja multimediów: krótszy bok wideo ({side} px) przekracza żądany limit ({max} px)"
+    };
     ("Media verification: the video has {0:.2} frames per second, the source announced {1:.2}") => {
         "Weryfikacja multimediów: wideo ma {0:.2} kl./s, a źródło zapowiadało {1:.2} kl./s"
     };
     ("Media verification: the video is {0} pixels high, the source announced {1}") => {
         "Weryfikacja multimediów: wideo ma wysokość {0} px, a źródło zapowiadało {1} px"
-    };
-    ("Media verification: the video is {height} pixels high, above the requested limit of {max}") => {
-        "Weryfikacja multimediów: wysokość wideo ({height} px) przekracza żądany limit ({max} px)"
     };
     ("Media verification: the {0} stream has nothing from {1} to {2}, although the source lists segments for that time (missing fragment).") => {
         "Weryfikacja multimediów: w strumieniu {0} nie ma nic od {1} do {2}, choć źródło podaje segmenty dla tego czasu (brakujący fragment)."
@@ -22580,7 +22604,7 @@ macro_rules! __ui_template_pl {
         "Nieznane ustawienie: {key}"
     };
     ("Unsupported audio output: {other}. Available options: original, MP3, M4A, Opus, FLAC") => {
-        "Nieobsługiwany format pliku audio: {other}. Dostępne opcje: oryginalny, MP3, M4A, Opus, FLAC"
+        "Nieobsługiwany format pliku audio: {other}. Dostępne opcje: original, MP3, M4A, Opus, FLAC"
     };
     ("Verifying: {0}%") => {
         "Weryfikowanie: {0}%"
@@ -22673,7 +22697,10 @@ macro_rules! __ui_template_pl {
         "Dodano pobrań: {count}"
     };
     ("{count} downloads added to the queue.") => {
-        "Dodano do kolejki pobierania: {count}."
+        "Dodano pobrań do kolejki: {count}."
+    };
+    ("{count} source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.") => {
+        "Otwarte strony odświeżania źródła: {count}. Przycisk SSDownload w przeglądarce bezpiecznie powiąże je z oczekującymi zadaniami."
     };
     ("{duplicates} addresses are already in the download list.\n\nUse the existing jobs, or download new copies?") => {
         "Adresy już na liście pobierania: {duplicates}.\n\nUżyć istniejących zadań czy pobrać nowe kopie?"

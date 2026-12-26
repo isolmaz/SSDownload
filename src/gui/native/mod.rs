@@ -108,6 +108,8 @@ const CF_HDROP_: u32 = 15;
 /// File paths from an OLE drop (lparam = `Box<Vec<PathBuf>>`), delivered the way
 /// `WM_DROPFILES` would be: a registered OLE drop target replaces that message.
 const WM_DROP_FILES: u32 = WM_APP + 41;
+/// The links of dropped files or of an imported list (lparam = `Box<ListRead>`).
+const WM_LIST_READ: u32 = WM_APP + 45;
 const WM_SHOW_WIZARD: u32 = WM_APP + 33;
 /// A second launch whose handoff ran out (the pipe stayed silent) asks for the raise the
 /// desktop performs for `Action::ShowWindow`; the value is shared through `bridge`.
@@ -587,6 +589,8 @@ struct MainUi {
     /// Whether a `WM_SELECTION` is on its way.
     selection_posted: std::cell::Cell<bool>,
     commands: Commands,
+    /// Lists whose links wait for the modal dialog over the window to close.
+    lists_read: Vec<ListRead>,
     snapshot: AppSnapshot,
     filter_value: Filter,
     last_show_seq: u64,
@@ -1494,6 +1498,7 @@ unsafe fn create_main_window(
         taskbar_created: RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()),
         taskbar_button_created: RegisterWindowMessageW(wide("TaskbarButtonCreated").as_ptr()),
         selection_posted: std::cell::Cell::new(false),
+        lists_read: Vec::new(),
         snapshot: snapshot.clone(),
         filter_value: Filter::All,
         last_show_seq: snapshot.show_window_seq,
@@ -2238,6 +2243,33 @@ unsafe extern "system" fn main_proc(
             let paths = Box::from_raw(lparam as *mut Vec<PathBuf>);
             handle_dropped_paths(ui, *paths);
             0
+        }
+        WM_LIST_READ => {
+            let list = *Box::from_raw(lparam as *mut ListRead);
+            if ui.exiting {
+                // The window goes before anyone could answer the dialog.
+                return 0;
+            }
+            if IsWindowEnabled(hwnd) == 0 {
+                // It waits for the modal dialog that has opened meanwhile.
+                ui.lists_read.push(list);
+                return 0;
+            }
+            match list.links {
+                Ok(links) => show_add_dialog(hwnd, ui.app.clone(), links, false),
+                Err((text, icon)) => {
+                    message(hwnd, &text, list.title, MB_OK | icon);
+                }
+            }
+            0
+        }
+        WM_ENABLE => {
+            if wparam != 0 {
+                for list in ui.lists_read.drain(..) {
+                    post_list(hwnd, list);
+                }
+            }
+            DefWindowProcW(hwnd, msg, wparam, lparam)
         }
         WM_DROP_TEXT => {
             let value = Box::from_raw(lparam as *mut String);
@@ -3231,12 +3263,7 @@ unsafe fn create_classic_controls(ui: &mut MainUi) {
     );
     apply_font(ui.status, ui.font);
     subclass(ui.status, status_proc);
-    // A menu bar measures its items with the menu font, so the bar has to carry
-    // the same font the strip paints with; otherwise every caption outgrows its
-    // item rect and the last letter is clipped.
-    let menu = create_main_menu(ui.ui_mode, ui.debug_mode);
-    SendMessageW(menu as HWND, WM_SETFONT, ui.font as usize, 1);
-    SetMenu(ui.hwnd, menu);
+    SetMenu(ui.hwnd, create_main_menu(ui.ui_mode, ui.debug_mode));
 }
 
 /// The Modern main window: owner-drawn command buttons with icons, the search
@@ -3703,7 +3730,6 @@ unsafe fn apply_menu_mode(ui: &mut MainUi, snapshot: &AppSnapshot) {
         ui.job_log.borrow_mut().take();
     }
     let menu = create_main_menu(mode, debug);
-    SendMessageW(menu as HWND, WM_SETFONT, menu_font(ui) as usize, 1);
     let previous = GetMenu(ui.hwnd);
     SetMenu(ui.hwnd, menu);
     if !previous.is_null() {
@@ -3910,12 +3936,6 @@ unsafe fn refresh_classic_fonts(ui: &mut MainUi) {
     DeleteObject(ui.details_font);
     ui.font = new_font;
     ui.details_font = new_details;
-    // The bar measures its items with the menu font, so the items have to be
-    // re-measured with the new font before the strip paints with it.
-    let menu = GetMenu(ui.hwnd);
-    if !menu.is_null() {
-        SendMessageW(menu as HWND, WM_SETFONT, ui.font as usize, 1);
-    }
 }
 
 unsafe fn layout_main(ui: &MainUi) {
@@ -5064,9 +5084,18 @@ unsafe fn change_folder(ui: &MainUi) {
     let app = ui.app.clone();
     if let Some(folder) = browse_folder(ui.hwnd, &current) {
         // A copy to another drive takes long. The app posts a message when a download stays.
-        std::thread::spawn(move || {
-            let _ = app.dispatch(Action::ChangeFolder { ids, folder });
-        });
+        let spawned = std::thread::Builder::new()
+            .name("change-folder".into())
+            .spawn(move || {
+                let _ = app.dispatch(Action::ChangeFolder { ids, folder });
+            });
+        if let Err(error) = spawned {
+            let failed = crate::i18n::ui(
+                "Çalışma dosyaları yeni klasöre taşınamadı",
+                "The work files could not be moved to the new folder",
+            );
+            ui.app.message(format!("{failed}: {error}"), true);
+        }
     }
 }
 
@@ -5140,41 +5169,74 @@ unsafe fn import_url_list(ui: &MainUi) {
     let Some(path) = text_file_dialog(ui.hwnd, false, "") else {
         return;
     };
-    let text = match read_list_file(&path) {
-        Ok(text) => text,
-        Err(error) => {
-            message(
-                ui.hwnd,
-                &format!("{error:#}"),
-                crate::i18n::ui("Listeyi içe aktar", "Import list"),
-                MB_OK | MB_ICONERROR,
-            );
-            return;
-        }
-    };
-    let lines = text
-        .lines()
-        .map(str::trim)
-        .filter(|line| {
-            let lower = line.to_ascii_lowercase();
-            lower.starts_with("http://")
-                || lower.starts_with("https://")
-                || lower.starts_with("ftp://")
-        })
-        .collect::<Vec<_>>();
-    if lines.is_empty() {
-        message(
-            ui.hwnd,
-            crate::i18n::ui(
+    let title = crate::i18n::ui("Listeyi içe aktar", "Import list");
+    offer_links(ui.hwnd, title, move || {
+        let text = read_list_file(&path).map_err(|error| (format!("{error:#}"), MB_ICONERROR))?;
+        let lines = text
+            .lines()
+            .map(str::trim)
+            .filter(|line| {
+                let lower = line.to_ascii_lowercase();
+                lower.starts_with("http://")
+                    || lower.starts_with("https://")
+                    || lower.starts_with("ftp://")
+            })
+            .collect::<Vec<_>>();
+        if lines.is_empty() {
+            let none = crate::i18n::ui(
                 "Dosyada HTTP, HTTPS veya FTP adresi bulunamadı.",
                 "The file contains no HTTP, HTTPS or FTP address.",
-            ),
-            crate::i18n::ui("Listeyi içe aktar", "Import list"),
-            MB_OK | MB_ICONINFORMATION,
-        );
-        return;
+            );
+            return Err((none.to_owned(), MB_ICONINFORMATION));
+        }
+        Ok(lines.join("\r\n"))
+    });
+}
+
+/// Links for New download, one per line, or what to say instead and the icon beside it.
+type OfferedLinks = std::result::Result<String, (String, MESSAGEBOX_STYLE)>;
+
+struct ListRead {
+    /// The title of the message, if one is shown.
+    title: &'static str,
+    links: OfferedLinks,
+}
+
+/// Opens New download with the links `read` finds. It runs on a worker: a sleeping disk or a slow
+/// share holds up the reading of a file for a long time.
+unsafe fn offer_links(
+    hwnd: HWND,
+    title: &'static str,
+    read: impl FnOnce() -> OfferedLinks + Send + 'static,
+) {
+    let window = hwnd as isize;
+    let spawned = std::thread::Builder::new()
+        .name("read-list".into())
+        .spawn(move || {
+            let links = std::panic::catch_unwind(std::panic::AssertUnwindSafe(read))
+                .unwrap_or_else(|panic| {
+                    crate::logging::record(crate::logging::Event::panic(
+                        "gui.list_panic",
+                        panic.as_ref(),
+                    ));
+                    let failed = crate::i18n::ui(
+                        "Dosya beklenmeyen bir hata nedeniyle okunamadı.",
+                        "The file could not be read because of an unexpected error.",
+                    );
+                    Err((failed.to_owned(), MB_ICONERROR))
+                });
+            unsafe { post_list(window as HWND, ListRead { title, links }) };
+        });
+    if let Err(error) = spawned {
+        message(hwnd, &error.to_string(), title, MB_OK | MB_ICONERROR);
     }
-    show_add_dialog(ui.hwnd, ui.app.clone(), lines.join("\r\n"), false);
+}
+
+unsafe fn post_list(hwnd: HWND, list: ListRead) {
+    let list = Box::into_raw(Box::new(list));
+    if PostMessageW(hwnd, WM_LIST_READ, 0, list as LPARAM) == 0 {
+        drop(Box::from_raw(list));
+    }
 }
 
 /// Writes the addresses of the selected downloads (all of them when nothing is
@@ -6704,7 +6766,6 @@ unsafe fn begin_source_refresh(ui: &MainUi) {
     if targets.is_empty() {
         return;
     }
-    let total = targets.len();
     let mut opened = 0usize;
     let mut failures: Vec<String> = Vec::new();
     for id in targets {
@@ -6784,30 +6845,30 @@ unsafe fn begin_source_refresh(ui: &MainUi) {
             refresh_title,
             MB_OK | MB_ICONERROR,
         );
-    } else if total == 1 {
+    } else {
         message(
             ui.hwnd,
-            crate::i18n::ui(
-                "İlgili sayfa açıldı. Tarayıcıdaki SSDownload düğmesi bu bekleyen işe güvenli biçimde bağlanacaktır.",
-                "The related page was opened. The SSDownload button in the browser will safely link it to this pending job.",
-            ),
+            &refresh_pages_text(opened),
             refresh_title,
             MB_OK | MB_ICONINFORMATION,
         );
-    } else if opened > 0 {
-        message(
-            ui.hwnd,
-            &format!(
-                "{} {}",
-                opened,
-                crate::i18n::ui(
-                    "kaynak yenileme sayfası açıldı. Tarayıcıdaki SSDownload düğmesi bekleyen işlere güvenli biçimde bağlanacaktır.",
-                    "source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.",
-                )
-            ),
-            refresh_title,
-            MB_OK | MB_ICONINFORMATION,
-        );
+    }
+}
+
+/// What the user is told once the pages of `opened` downloads are open in the browser.
+fn refresh_pages_text(opened: usize) -> String {
+    if opened == 1 {
+        crate::i18n::ui(
+            "İlgili sayfa açıldı. Tarayıcıdaki SSDownload düğmesi bu bekleyen işe güvenli biçimde bağlanacaktır.",
+            "The related page was opened. The SSDownload button in the browser will safely link it to this pending job.",
+        )
+        .to_owned()
+    } else {
+        crate::i18n::ui_format!(
+            "{count} kaynak yenileme sayfası açıldı. Tarayıcıdaki SSDownload düğmesi bekleyen işlere güvenli biçimde bağlanacaktır.",
+            "{count} source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.",
+            count = opened
+        )
     }
 }
 
@@ -7920,43 +7981,34 @@ unsafe fn handle_dropped_paths(ui: &MainUi, paths: Vec<PathBuf>) {
         // A modal dialog opened between the drop and this message.
         return;
     }
-    let mut collected = Vec::new();
-    for path in paths {
-        if path.extension().and_then(|v| v.to_str()).is_some_and(|e| {
-            matches!(
-                e.to_ascii_lowercase().as_str(),
-                "url" | "txt" | "m3u" | "m3u8"
-            )
-        }) {
-            match read_list_file(&path) {
-                Ok(text) => collected.extend(extract_urls(&text)),
-                Err(error) => {
-                    message(
-                        ui.hwnd,
-                        &format!("{}\n{error:#}", path.display()),
-                        crate::i18n::ui("Sürükle ve bırak", "Drag and drop"),
-                        MB_OK | MB_ICONERROR,
-                    );
-                    return;
-                }
+    let title = crate::i18n::ui("Sürükle ve bırak", "Drag and drop");
+    offer_links(ui.hwnd, title, move || {
+        let mut collected = Vec::new();
+        for path in paths {
+            if path.extension().and_then(|v| v.to_str()).is_some_and(|e| {
+                matches!(
+                    e.to_ascii_lowercase().as_str(),
+                    "url" | "txt" | "m3u" | "m3u8"
+                )
+            }) {
+                let text = read_list_file(&path).map_err(|error| {
+                    let text = format!("{}\n{error:#}", path.display());
+                    (text, MB_ICONERROR)
+                })?;
+                collected.extend(extract_urls(&text));
+            } else if let Some(s) = path.to_str() {
+                collected.extend(extract_urls(s));
             }
-        } else if let Some(s) = path.to_str() {
-            collected.extend(extract_urls(s));
         }
-    }
-    if !collected.is_empty() {
-        show_add_dialog(ui.hwnd, ui.app.clone(), collected.join("\r\n"), false);
-    } else {
-        message(
-            ui.hwnd,
-            crate::i18n::ui(
+        if collected.is_empty() {
+            let none = crate::i18n::ui(
                 "Bırakılan öğelerde HTTP/HTTPS bağlantısı bulunamadı.",
                 "No HTTP/HTTPS link was found in the dropped items.",
-            ),
-            crate::i18n::ui("Sürükle ve bırak", "Drag and drop"),
-            MB_OK | MB_ICONINFORMATION,
-        );
-    }
+            );
+            return Err((none.to_owned(), MB_ICONINFORMATION));
+        }
+        Ok(collected.join("\r\n"))
+    });
 }
 /// Chrome colours of the dark scheme. Every dark surface, frame and separator
 /// in the application comes from this list so the scheme stays one palette.
@@ -10123,6 +10175,43 @@ unsafe fn show_dialog_page(dlg: &DialogUi) {
     paint_again(dlg.hwnd);
 }
 
+/// Brings out a `field` that is not on the open page of Settings or that lies in the folded options
+/// of New download or of the media picker. The layout alone knows the page of a field, so the pages
+/// are laid out in turn until it is placed.
+unsafe fn uncover_field(dlg: &DialogUi, field: HWND) {
+    let placed = || GetWindowLongPtrW(field, GWL_STYLE) as u32 & WS_VISIBLE != 0;
+    if placed() {
+        return;
+    }
+    match &dlg.kind {
+        DialogKind::Settings(_) => {}
+        // A picker that still prepares shows none of its fields.
+        DialogKind::Media(f) if !f.held.is_empty() => return,
+        DialogKind::Add(_) | DialogKind::Media(_) => {
+            // As a press on the button does it.
+            SendMessageW(dlg.hwnd, WM_COMMAND, D_ADVANCED as usize, 0);
+            return;
+        }
+        _ => return,
+    }
+    let shown = IsWindowVisible(dlg.hwnd) != 0;
+    if shown {
+        SendMessageW(dlg.hwnd, WM_SETREDRAW, 0, 0);
+    }
+    let tabs = GetDlgItem(dlg.hwnd, S_TABS);
+    for page in 0..SendMessageW(tabs, TCM_GETITEMCOUNT, 0, 0) as usize {
+        dlg.tab.set(page);
+        layout_dialog(dlg);
+        if placed() {
+            break;
+        }
+    }
+    SendMessageW(tabs, TCM_SETCURSEL, dlg.tab.get(), 0);
+    if shown {
+        paint_again(dlg.hwnd);
+    }
+}
+
 /// Ends a `WM_SETREDRAW` pause of a shown window with its new picture, painted at once.
 unsafe fn paint_again(hwnd: HWND) {
     SendMessageW(hwnd, WM_SETREDRAW, 1, 0);
@@ -10410,6 +10499,7 @@ unsafe fn rebuild_dialog_controls(dlg: &mut DialogUi) {
     dlg.error = null_mut();
     dlg.scroll_y.set(0);
     dlg.scroll_range.set(0);
+    clear_scheme_stamp(dlg.hwnd);
     create_dialog_controls(dlg);
 }
 
@@ -10969,6 +11059,9 @@ unsafe fn set_dialog_error(hwnd: HWND, error: HWND, value: &str, focus: HWND) {
         NotifyWinEvent(EVENT_SYSTEM_ALERT, error, OBJID_CLIENT, CHILDID_SELF as i32);
     }
     if !focus.is_null() {
+        if !state.is_null() {
+            uncover_field(&*state, focus);
+        }
         SetFocus(focus);
         if !state.is_null() {
             reveal_focus(&*state);

@@ -419,7 +419,7 @@
   "Media verification: the external subtitle language/order does not match the selected track": "Medienprüfung: Sprache oder Reihenfolge des externen Untertitels stimmen nicht mit der ausgewählten Spur überein",
   "Media verification: the output could not be read": "Medienprüfung: Die Ausgabe konnte nicht gelesen werden",
   "Media verification: the output duration does not match the source (early-end tolerance {tolerance:.3} s; late end {0:.3} s)": "Medienprüfung: Die Ausgabedauer stimmt nicht mit der Quelle überein (Toleranz für frühes Ende {tolerance:.3} s; spätes Ende {0:.3} s)",
-  "Media verification: the video is {height} pixels high, above the requested limit of {max}": "Medienprüfung: Das Video ist {height} Pixel hoch und liegt über dem gewünschten Limit von {max}",
+  "Media verification: the shorter side of the video is {side} pixels, above the requested limit of {max}": "Medienprüfung: Die kürzere Seite des Videos ist {side} Pixel lang und liegt über dem gewünschten Limit von {max}",
   "Media verification: the sampled start/middle/end section could not be decoded": "Medienprüfung: Der stichprobenartig geprüfte Abschnitt am Anfang, in der Mitte oder am Ende konnte nicht dekodiert werden",
   "Media verification: the file's content ({0}) does not match its .{1} extension": "Medienprüfung: Der Inhalt der Datei ({0}) passt nicht zur Dateiendung .{1}",
   "Media verification: the selected HDR/dynamic range could not be verified in the output": "Medienprüfung: Der ausgewählte HDR- bzw. Dynamikbereich konnte in der Ausgabe nicht geprüft werden",
@@ -1613,7 +1613,7 @@
   "runtime": "Laufzeitumgebung",
   "selected": "ausgewählt",
   "selected audio": "ausgewähltes Audio",
-  "source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.": "Seiten zur Aktualisierung der Quelle wurden geöffnet. Die SSDownload-Schaltfläche im Browser verknüpft sie sicher mit den ausstehenden Aufträgen.",
+  "{count} source refresh pages were opened. The SSDownload button in the browser will safely link them to the pending jobs.": "{count} Seiten zur Aktualisierung der Quelle wurden geöffnet. Die SSDownload-Schaltfläche im Browser verknüpft sie sicher mit den ausstehenden Aufträgen.",
   "ssdownload-list.txt": "ssdownload-list.txt",
   "ssdownload.exe was not found next to this program": "ssdownload.exe wurde neben diesem Programm nicht gefunden",
   "sub-playlist": "Unter-Playlist",
@@ -1860,7 +1860,7 @@
   "The title, cover and chapters could not be added to the file: {0}": "Titel, Cover und Kapitel konnten der Datei nicht hinzugefügt werden: {0}",
   "The cover image could not be added to the file": "Das Coverbild konnte der Datei nicht hinzugefügt werden",
   "this file type cannot hold them": "dieser Dateityp kann sie nicht aufnehmen",
-  "{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.": "{kind}-Downloads sind für Ihren Verwendungszweck deaktiviert. Aktivieren Sie sie unter Einstellungen > Verwendungszweck.",
+  "{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.": "Downloads der Art „{kind}“ sind für Ihren Verwendungszweck deaktiviert. Aktivieren Sie sie unter Einstellungen > Verwendungszweck.",
   "The folder of the download cannot be reached now; its files stay where they are": "Der Ordner des Downloads ist jetzt nicht erreichbar; seine Dateien bleiben an ihrem Ort",
   "The file could not be checked because of a problem on this computer: {0}": "Die Datei konnte wegen eines Problems auf diesem Computer nicht geprüft werden: {0}",
   "These unfinished files can be live recordings of an earlier version and were saved as they are: {0}": "Diese unfertigen Dateien können Live-Aufnahmen einer früheren Version sein und wurden unverändert gespeichert: {0}",
@@ -1876,5 +1876,6 @@
   "The user name has changed; enter its password too.": "Der Benutzername wurde geändert; geben Sie auch das zugehörige Passwort ein.",
   "The proxy address or user name has changed; enter its password too.": "Die Proxy-Adresse oder der Benutzername wurde geändert; geben Sie auch das zugehörige Passwort ein.",
   "The app cannot prove that this is the file it downloaded, so it was not deleted; you can delete it yourself": "Die App kann nicht nachweisen, dass dies die von ihr heruntergeladene Datei ist; sie wurde daher nicht gelöscht. Sie können sie selbst löschen",
-  "The media components folder cannot be used, so the download was not started": "Der Ordner für Medienkomponenten kann nicht verwendet werden, daher wurde der Download nicht gestartet"
+  "The media components folder cannot be used, so the download was not started": "Der Ordner für Medienkomponenten kann nicht verwendet werden, daher wurde der Download nicht gestartet",
+  "The file could not be read because of an unexpected error.": "Die Datei konnte wegen eines unerwarteten Fehlers nicht gelesen werden."
 }

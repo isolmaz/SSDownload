@@ -445,7 +445,7 @@ struct Actor {
     quota_accounted: HashMap<String, u64>,
     completion_armed: BTreeSet<String>,
     completion_countdown: Option<Countdown>,
-    /// When the scheduler last went over the countdown.
+    /// When the scheduler last went over the countdown, or began it since.
     countdown_checked: Instant,
     shutdown_when_done: ShutdownWhenDone,
     completion_events: Vec<CompletionEvent>,
@@ -650,6 +650,8 @@ impl Engine {
             .collect::<BTreeSet<_>>();
         let mut initial = make_snapshot(&job_map, &settings, None, &[]);
         initial.warning = warning.clone();
+        let mut hold_monitor = HoldMonitor::new(sensors, hold_poll);
+        initial.hold = hold_monitor.current(&settings);
         let snapshot = Arc::new(RwLock::new(initial));
         let (sender, receiver) = mpsc::sync_channel(CHANNEL_CAPACITY);
         for job in &finished {
@@ -699,7 +701,7 @@ impl Engine {
                     last_recovery: Instant::now(),
                     keeping_awake: false,
                     hold: Hold::default(),
-                    hold_monitor: HoldMonitor::new(sensors, hold_poll),
+                    hold_monitor,
                     history_checked: Instant::now() - Duration::from_secs(7200),
                 }
                 .run();
@@ -996,6 +998,7 @@ impl Drop for EngineInner {
 
 impl Actor {
     fn run(mut self) {
+        self.refresh_hold();
         self.publish();
         while !self.stopping {
             let received = self.receiver.recv_timeout(Duration::from_millis(150));
@@ -3605,6 +3608,7 @@ impl Actor {
                 // queues are evaluated again when it expires.
                 if self.completion_countdown.is_none() && self.every_job_completed() {
                     self.completion_countdown = Some(Countdown::new(queue_id, action));
+                    self.countdown_checked = Instant::now();
                 }
             }
         }
@@ -5191,7 +5195,9 @@ fn run_job(
     let scratch = if job.work_dir.is_some() {
         let scratch = crate::recovery::prepare_work(job)?;
         if let Some(done) = crate::recovery::finished_result(job)? {
-            return publish_result(paths, job, done, &settings(), control);
+            let settings = settings();
+            find_missing_kind(job, &done.path, &settings, control, network)?;
+            return publish_result(paths, job, done, &settings, control);
         }
         scratch
     } else {
@@ -5222,6 +5228,9 @@ fn run_job(
                 "The automatic source resolved to a download type that is not allowed by your usage purpose settings"
             )
         );
+    }
+    if request.kind == DownloadKind::Auto {
+        record_found_kind(job, use_media)?;
     }
     let retained = |output: &Path| {
         if use_media {
@@ -5828,7 +5837,10 @@ fn volume_of(path: &Path) -> Option<String> {
         )
     };
     let length = mount.iter().position(|unit| *unit == 0)?;
-    (ok != 0).then(|| String::from_utf16_lossy(&mount[..length]).to_lowercase())
+    // The answer has the prefix of the question, which `wide_long` gives no drive root.
+    (ok != 0).then(|| {
+        crate::winpath::without_prefix(&String::from_utf16_lossy(&mount[..length])).to_lowercase()
+    })
 }
 
 /// Divides the global limit among jobs with these own limits, all in bytes per second (0 = no

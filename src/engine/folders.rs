@@ -68,24 +68,91 @@ pub(super) fn is_safe_folder(folder: &Path) -> bool {
             .any(|part| matches!(part, std::path::Component::ParentDir))
 }
 
-/// Where the finished file `result` of `job` belongs when its final name leads to another folder
-/// than the name the download began with.
-fn folder_of_final_name(settings: &Settings, job: &Job, result: &Path) -> Option<PathBuf> {
+/// Holds the type that a run of `job` found for a request which leaves it open. A later run can
+/// find the file finished, and then nothing else tells it.
+fn found_kind_path(job: &Job) -> Option<PathBuf> {
+    let output = job.work_dir.as_ref()?.join(job.path.file_name()?);
+    Some(append_path_suffix(&output, ".ssdownload.kind"))
+}
+
+fn found_kind(job: &Job) -> Option<DownloadKind> {
+    serde_json::from_slice(&fs::read(found_kind_path(job)?).ok()?).ok()
+}
+
+/// Records what a request that leaves the type open gets: from the media tools a video.
+pub(super) fn record_found_kind(job: &Job, use_media: bool) -> Result<()> {
+    let kind = if use_media {
+        DownloadKind::Video
+    } else {
+        DownloadKind::File
+    };
+    match found_kind_path(job) {
+        Some(path) => crate::recovery::atomic_write(&path, &serde_json::to_vec(&kind)?),
+        None => Ok(()),
+    }
+}
+
+/// Asks the source of the finished download `job` for its type when the folder of `result` depends
+/// on it and no run has recorded it, as with one that version 1.12.1 finished.
+pub(super) fn find_missing_kind(
+    job: &Job,
+    result: &Path,
+    settings: &Settings,
+    control: &TransferControl,
+    network: &NetworkGovernor,
+) -> Result<()> {
+    let folder = |kind| final_folder(settings, job, result, kind);
+    // The answer is one of these two types.
+    let depends = || {
+        let open = folder(DownloadKind::Auto);
+        folder(DownloadKind::File) != open || folder(DownloadKind::Video) != open
+    };
+    if job.request.kind != DownloadKind::Auto || found_kind(job).is_some() || !depends() {
+        return Ok(());
+    }
+    // Only the media tools record.
+    if job.live {
+        return record_found_kind(job, true);
+    }
+    match transfer::prepare_auto(&job.request, control, network) {
+        Ok((use_media, _)) => record_found_kind(job, use_media),
+        Err(error) if control.stop_requested() => Err(error),
+        // The address need not answer any more; the type then stays open.
+        Err(_) => Ok(()),
+    }
+}
+
+/// The type of the finished download `job`, `Auto` when nothing tells it.
+fn final_kind(job: &Job) -> DownloadKind {
+    match job.request.kind {
+        DownloadKind::Auto => found_kind(job).unwrap_or_default(),
+        kind => kind,
+    }
+}
+
+/// Where the finished file `result` of `job` belongs when its final name and its type `kind` lead to
+/// another folder than what was known of it when the download began.
+fn final_folder(
+    settings: &Settings,
+    job: &Job,
+    result: &Path,
+    kind: DownloadKind,
+) -> Option<PathBuf> {
     let request = &job.request;
     if request.directory.is_some() || request.playlist {
         return None;
     }
     let url = Url::parse(&request.url).ok()?;
-    let folder = |name: &str| {
-        matching_folder(&settings.folder_rules, &url, request.kind, Some(name))
+    let folder = |kind: DownloadKind, name: &str| {
+        matching_folder(&settings.folder_rules, &url, kind, Some(name))
             .unwrap_or_else(|| settings.download_dir.clone())
     };
     let given = request
         .publish_as
         .as_deref()
         .filter(|name| crate::output::real_extension(Path::new(name)).is_some());
-    let last = folder(given.or(result.file_name()?.to_str())?);
-    let first = folder(job.path.file_name()?.to_str()?);
+    let last = folder(kind, given.or(result.file_name()?.to_str())?);
+    let first = folder(request.kind, job.path.file_name()?.to_str()?);
     if last == first {
         return None;
     }
@@ -94,16 +161,16 @@ fn folder_of_final_name(settings: &Settings, job: &Job, result: &Path) -> Option
     apart.unwrap_or(true).then_some(last)
 }
 
-/// Publishes the finished `result` of `job`, in the folder its final name leads to. When it cannot
-/// be put there, it stays in the folder of the job with a note.
+/// Publishes the finished `result` of `job`, in the folder its final name and type lead to. When it
+/// cannot be put there, it stays in the folder of the job with a note.
 pub(super) fn publish_result(
     paths: &AppPaths,
     job: &Job,
-    result: TransferResult,
+    mut result: TransferResult,
     settings: &Settings,
     control: &TransferControl,
 ) -> Result<TransferResult> {
-    let Some(folder) = folder_of_final_name(settings, job, &result.path) else {
+    let Some(folder) = final_folder(settings, job, &result.path, final_kind(job)) else {
         return crate::recovery::publish(paths, job, result);
     };
     match publish_elsewhere(paths, job, &folder, result.clone(), control) {
@@ -115,12 +182,11 @@ pub(super) fn publish_result(
                 folder.display(),
                 error = error
             );
-            let mut published = crate::recovery::publish(paths, job, result)?;
-            published.warning = Some(match published.warning {
+            result.warning = Some(match result.warning {
                 Some(warning) => format!("{warning}; {note}"),
                 None => note,
             });
-            Ok(published)
+            crate::recovery::publish(paths, job, result)
         }
         published => published,
     }
@@ -143,7 +209,7 @@ fn publish_elsewhere(
             ))
     };
     let desired = folder.join(name(&job.path)?);
-    let same_drive = volume_of(&desired) == volume_of(&job.path);
+    let same_drive = volume_of(&desired).is_some_and(|volume| volume_of(&job.path) == Some(volume));
     #[cfg(test)]
     let same_drive = same_drive && !crate::recovery::tests::is_on_another_drive();
     if same_drive {
@@ -365,11 +431,12 @@ impl Actor {
             return self.finish_removals(vec![id.into()], delete_file);
         }
         let settled = self.settle_move(id);
+        if let Ok(Some(leftovers)) = &settled {
+            self.warning = Some(leftovers.clone());
+        }
         self.publish();
         result.map_err(anyhow::Error::msg)?;
-        if let Some(leftovers) = settled? {
-            self.warning = Some(leftovers);
-        }
+        settled?;
         crate::logging::record_job(
             id,
             crate::logging::Event::info("job.folder_changed").outcome(crate::logging::Outcome::Ok),

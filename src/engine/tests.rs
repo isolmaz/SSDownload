@@ -3233,6 +3233,57 @@ fn synchronization_refuses_a_redirect_to_a_non_http_protocol() {
     fs::remove_dir_all(root).unwrap();
 }
 
+#[test]
+fn a_synchronization_from_https_is_led_to_https_only_whatever_bytes_the_address_holds() {
+    let [plain, secure] =
+        ["http", "https"].map(|scheme| Url::parse(&format!("{scheme}://a.test/x")).unwrap());
+    let https = curl_sys::CURLPROTO_HTTPS as std::os::raw::c_long;
+    let http = curl_sys::CURLPROTO_HTTP as std::os::raw::c_long;
+    assert_eq!(redirect_protocols(&secure), https);
+    assert_eq!(redirect_protocols(&plain), http | https);
+
+    let target = |line: &[u8]| redirect_target(&secure, line).map(String::from);
+    assert_eq!(
+        target(b"Location: http://b.test/\xff\r\n").as_deref(),
+        Some("http://b.test/%FF")
+    );
+    assert_eq!(
+        target(b"location: /\xff\r\n").as_deref(),
+        Some("https://a.test/%FF")
+    );
+    assert_eq!(target(b"ETag: \"\xff\"\r\n"), None);
+}
+
+#[test]
+fn a_synchronization_from_http_follows_a_redirect_to_http() {
+    let root = crate::test_http::TempDir::new("sync-redirect");
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut buffer = [0u8; 2048];
+        let _ = std::io::Read::read(&mut stream, &mut buffer);
+        let mut reply = format!("HTTP/1.1 302 Found\r\nLocation: http://{address}/").into_bytes();
+        reply.extend_from_slice(b"\xff\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        std::io::Write::write_all(&mut stream, &reply).unwrap();
+        drop(stream);
+        answer_sync_request(&listener, b"mirror content", || {})
+    });
+    let destination = root.0.join("mirror.bin");
+    let policy = SyncPolicy {
+        id: Uuid::new_v4().to_string(),
+        url: format!("http://{address}/mirror.bin"),
+        destination: destination.clone(),
+        enabled: true,
+        interval_minutes: 60,
+        ..Default::default()
+    };
+    synchronize(&policy).unwrap();
+    let head = server.join().unwrap();
+    assert!(head.starts_with("GET /%FF "), "{head}");
+    assert_eq!(fs::read(&destination).unwrap(), b"mirror content");
+}
+
 /// Serves one request: `Not Modified` when it carries a validator, otherwise `body`.
 /// Returns the base address and a handle that yields the request head.
 fn serve_sync_once(body: &'static [u8]) -> (String, thread::JoinHandle<String>) {
@@ -7727,6 +7778,31 @@ mod holds {
         }
     }
 
+    /// Answers the thread that opens the engine at once, and every other one when `held` is closed.
+    struct FirstForTheOpener {
+        sensors: FakeSensors,
+        opener: thread::ThreadId,
+        held: mpsc::Receiver<()>,
+    }
+
+    impl Sensors for FirstForTheOpener {
+        fn connection_is_metered(&mut self) -> bool {
+            if thread::current().id() != self.opener {
+                let _ = self.held.recv();
+            }
+            self.sensors.connection_is_metered()
+        }
+        fn battery_saver_is_on(&mut self) -> bool {
+            self.sensors.battery_saver_is_on()
+        }
+        fn reach(&mut self) -> Reach {
+            self.sensors.reach()
+        }
+        fn keep_awake(&mut self, wanted: bool) {
+            self.sensors.keep_awake(wanted);
+        }
+    }
+
     #[test]
     fn the_hold_applies_at_startup_before_any_queued_job_starts() {
         let root = std::env::temp_dir().join(format!("ssdownload-hold-{}", Uuid::new_v4()));
@@ -7740,13 +7816,22 @@ mod holds {
 
         let restarted = FakeSensors::default();
         switch(&restarted, false, true);
+        let (go_on, held) = mpsc::channel();
+        let sensors = FirstForTheOpener {
+            sensors: restarted.clone(),
+            opener: thread::current().id(),
+            held,
+        };
         let engine = Engine::open_with(
             AppPaths::new(root.clone()).unwrap(),
-            Box::new(restarted.clone()),
+            Box::new(sensors),
             POLL,
         )
         .unwrap();
-        wait_for_hold(&engine, true);
+        // The engine thread cannot have read the sensors yet.
+        let first = engine.snapshot().hold;
+        drop(go_on);
+        assert!(first.is_active(), "known from the start");
         thread::sleep(SETTLE);
         assert!(server.hits.lock().unwrap().is_empty());
         assert_eq!(job_state(&engine, &id), JobState::Queued);

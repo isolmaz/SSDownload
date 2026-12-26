@@ -1297,6 +1297,12 @@ function frameAddress(url) {
   if (/^blob:/i.test(String(url))) { try { return new URL(url).origin; } catch (_) { return null; } }
   return /^about:(blank|srcdoc)([?#]|$)/i.test(String(url)) ? "inherit" : url;
 }
+// The http(s) address a document stands for, also that of a blob: page.
+function pageAddress(url) { return safeUrl(frameAddress(url))?.href || null; }
+// The address of the document in the frame that was clicked, null when the frame is gone.
+async function clickedPage(tabId, frameId, frameUrl) {
+  return pageAddress(frameUrl) || (await ancestorUrl(tabId, frameId))?.href || null;
+}
 // Firefox has no cookies.getPartitionKey. A frame whose ancestors are all same-site with the
 // top document has no cross-site ancestor. A frame below a document of no known site, or below
 // none of the tab's, may have one: it counts as one, and its partition stays unknown.
@@ -1359,11 +1365,14 @@ async function consentScopes(area) {
   const { sessionScopes } = await invoke(api.storage[area], "get", ["sessionScopes"]);
   return Array.isArray(sessionScopes) ? sessionScopes : [];
 }
-async function grantSessionConsent(tabId, pageUrl) {
-  const site = siteOf(pageUrl);
-  if (!site) throw new Error(t("sessionGrantNeedsPage"));
+// `framePage` is the promise of `clickedPage` when the site is that of the clicked frame.
+async function grantSessionConsent(tabId, pageUrl, framePage = null) {
+  if (!framePage && !siteOf(pageUrl)) throw new Error(t("sessionGrantNeedsPage"));
+  // Firefox takes this for the user's request only before the click's handler has waited for anything.
   const granted = await invoke(api.permissions, "request", { permissions: ["cookies"] });
   if (!granted?.granted && granted !== true) throw new Error(t("cookiePermissionDenied"));
+  const site = siteOf(framePage ? await framePage : pageUrl);
+  if (!site) throw new Error(t("sessionGrantNeedsPage"));
   const storeId = await currentCookieStore(tabId);
   const area = await isIncognito(tabId) ? "session" : "local";
   const others = (await consentScopes(area)).filter(scope => !(scope?.site === site && scope?.storeId === storeId));
@@ -1371,14 +1380,24 @@ async function grantSessionConsent(tabId, pageUrl) {
   logEvent("ext.session.consent", { level: "info", outcome: "ok", detail: "granted" });
   return { site, storeId };
 }
-async function revokeSessionConsent(tabId, pageUrl) {
-  const site = siteOf(pageUrl) || siteOf((await invoke(api.tabs, "get", tabId))?.url);
-  if (!site) throw new Error(t("sessionRevokeNeedsPage"));
+async function forgetConsent(site) {
   for (const area of ["local", "session"]) {
     await invoke(api.storage[area], "set", { sessionScopes: (await consentScopes(area)).filter(scope => scope?.site !== site) });
   }
+}
+async function revokeSessionConsent(tabId, pageUrl, framePage = null) {
+  const page = framePage ? await framePage : null;
+  const sites = [framePage ? siteOf(page) : siteOf(pageUrl) || siteOf((await invoke(api.tabs, "get", tabId))?.url)];
+  if (!sites[0]) throw new Error(t("sessionRevokeNeedsPage"));
+  await forgetConsent(sites[0]);
+  // The consent of the tab's page can cover the links of the frame too.
+  const covering = framePage ? siteOf(await linkConsentPage(tabId, pageUrl, page)) : sites[0];
+  if (covering !== sites[0]) {
+    await forgetConsent(covering);
+    sites.push(covering);
+  }
   logEvent("ext.session.consent", { level: "info", outcome: "ok", detail: "revoked" });
-  return { site };
+  return { site: sites.join(", ") };
 }
 // The consent scopes when the user recorded session consent for `site`, otherwise null; what
 // was allowed in an incognito tab counts only for such a tab (`tabId`).
@@ -1399,6 +1418,17 @@ async function recordedConsent(site, tabId) {
   const scopes = await consentScopes("local");
   if (tabId !== undefined && await isIncognito(tabId)) scopes.push(...await consentScopes("session"));
   return scopes.some(scope => scope?.site === site) ? scopes : null;
+}
+// The page whose consent decides about a link clicked in a frame: the frame's own. For a frame on the
+// site of the tab's page, also on another host of it, the consent of that page is enough.
+async function linkConsentPage(tabId, pageUrl, framePage) {
+  const page = siteOf(pageUrl);
+  if (!page || page === siteOf(framePage) || !await recordedConsent(page, tabId)) return framePage;
+  if (isFirefoxRuntime) return await firefoxSameSite(framePage, page, await currentCookieStore(tabId)) ? pageUrl : framePage;
+  // `sessionMetadata` refuses a browser that names no partition.
+  if (typeof api.cookies?.getPartitionKey !== "function") return pageUrl;
+  const answer = await invoke(api.cookies, "getPartitionKey", { tabId, frameId: 0 });
+  return inSite(framePage, partitionSite(answer?.partitionKey)) ? pageUrl : framePage;
 }
 function cookieKey(cookie) { return JSON.stringify([cookie.name, cookie.domain, cookie.path, cookie.partition_key]); }
 function scopedCookie(cookie, storeId, partitionKey) {
@@ -1425,8 +1455,9 @@ async function sessionMetadata(tabId, item) {
   // headers to be kept (see `publicSource`), is never given one.
   const referer = observed.referer || null;
   // The page's consent decides, which in an embedded player is not the tab's. A source without a page
-  // was asked for by a document without a site, and no consent covers it.
-  const site = siteOf(item.pageUrl);
+  // was asked for by a document without a site, and no consent covers it. A link has its page from
+  // `linkConsentPage`; its cookies are those of a navigation of the tab, whichever frame holds it.
+  const site = siteOf("openedBy" in item ? item.consentPage : item.pageUrl);
   const scopes = site ? await recordedConsent(site, tabId) : null;
   if (!scopes) return { headers, referer };
   const storeId = await currentCookieStore(tabId);
@@ -1575,12 +1606,13 @@ async function sha256(parts) {
 }
 // Direct context-menu submissions keep the existing digest de-duplication so a
 // repeated click cannot queue the same job twice.
-async function contextAdd(tabId, target, kind, pageUrl, label, frameId) {
+async function contextAdd(tabId, target, kind, pageUrl, label, frameId, frameUrl) {
   noteHandoff();
   // A link in a frame is opened by the frame's document, not by the tab's page.
   const frame = frames.get(`${tabId}\n${frameId || 0}`);
   const openedBy = frame ? (frame.opaque ? null : frame.url) : (frameId ? null : pageUrl);
-  const session = await sessionMetadata(tabId, { url: target, pageUrl, openedBy });
+  const consentPage = frameId ? await linkConsentPage(tabId, pageUrl, await clickedPage(tabId, frameId, frameUrl)) : pageUrl;
+  const session = await sessionMetadata(tabId, { url: target, pageUrl, openedBy, consentPage });
   const request = { url: target, kind, headers: session.headers, referer: session.referer, page_url: pageUrl || null, playlist: false,
     container: kind === "video" ? "mp4" : null, filename: kind === "file" ? fileName(label) : baseFilename({ url: target, filename: label }) };
   // A plain file link is an address the user pointed at, not a page handoff: the markup
@@ -1747,12 +1779,14 @@ async function createMenus() {
   }
   // Without the app installed the extension stays out of the context menu entirely.
   if(capabilityState.appMissing!==true) {
-    const consentEntries = (id, title, named) => {
+    // A frame that holds only links lists no media to name its site by.
+    const consentEntries = (id, title, named, framed) => {
       entries.push({id,title:embeddedSites.length && ownSite?named(ownSite):title,contexts:everywhere});
       for (const site of embeddedSites) entries.push({id:`${id}:${site}`,title:named(site),contexts:everywhere});
+      entries.push({id:`${id}:frame`,title:framed,contexts:["frame"]});
     };
-    consentEntries("ssdownload-session-grant", t("menuSessionGrant"), site => t("menuSessionGrantFor", safeUrl(site).host));
-    consentEntries("ssdownload-session-revoke", t("menuSessionRevoke"), site => t("menuSessionRevokeFor", safeUrl(site).host));
+    consentEntries("ssdownload-session-grant", t("menuSessionGrant"), site => t("menuSessionGrantFor", safeUrl(site).host), t("menuSessionGrantFrame"));
+    consentEntries("ssdownload-session-revoke", t("menuSessionRevoke"), site => t("menuSessionRevokeFor", safeUrl(site).host), t("menuSessionRevokeFrame"));
     entries.push({id:"ssdownload-app",title:t("menuOpenApp"),contexts:everywhere});
   }
   for (const entry of entries) {
@@ -1899,10 +1933,11 @@ api.contextMenus.onClicked.addListener((info, tab) => {
   }
   const consent = /^ssdownload-session-(grant|revoke)(?::(.+))?$/.exec(menuId);
   if (consent) {
-    const site = consent[2] || pageUrl || target;
+    const framePage = consent[2] === "frame" ? clickedPage(tabId, frameId, info.frameUrl) : null;
+    const site = framePage ? pageUrl : consent[2] || pageUrl || target;
     const change = consent[1] === "grant"
-      ? grantSessionConsent(tabId, site).then(result => t("sessionGranted", result.site))
-      : revokeSessionConsent(tabId, site).then(result => t("sessionRevoked", result.site));
+      ? grantSessionConsent(tabId, site, framePage).then(result => t("sessionGranted", result.site))
+      : revokeSessionConsent(tabId, site, framePage).then(result => t("sessionRevoked", result.site));
     change.then(message => notifyTab(tabId, message, false, frameId), error => notifyTab(tabId, error.message, true, frameId));
     return;
   }
@@ -1917,12 +1952,12 @@ api.contextMenus.onClicked.addListener((info, tab) => {
   if (menuId === "ssdownload-link") {
     if (!safeUrl(target)) return;
     // A normal file is the only direct submission left; media always opens the picker.
-    runGuarded(tabId, "file", () => contextAdd(tabId, target, "file", pageUrl, null, info.frameId), urlHost(target), frameId).catch(() => {});
+    runGuarded(tabId, "file", () => contextAdd(tabId, target, "file", pageUrl, null, info.frameId, info.frameUrl), urlHost(target), frameId).catch(() => {});
     return;
   }
   if (menuId === "ssdownload-page-links") {
     // The document that was clicked: a frame's own links are the frame's.
-    const documentUrl = safeUrl(frameId ? info.frameUrl : "")?.href || pageUrl;
+    const documentUrl = pageAddress(frameId ? info.frameUrl : "") || pageAddress(pageUrl);
     runGuarded(tabId, "file", () => openPageLinks(tabId, frameId, documentUrl), urlHost(documentUrl), frameId).catch(() => {});
     return;
   }
@@ -2205,14 +2240,14 @@ async function handleContentMessage(message, sender) {
       saveSession();
     }
   }
-  // A frame that reported players or observation capabilities but produced no
-  // usable candidate is recorded once per document for the failure report,
+  // A frame that reported players or signs of one but produced no usable
+  // candidate is recorded once per document for the failure report,
   // without its address: the user has handed nothing over.
   if (Array.isArray(message.players) && sender.tab.incognito !== true) {
     const frameId = sender.frameId || 0;
     const frame = frames.get(`${tabId}\n${frameId}`);
     const key = `${tabId}\n${frameId}\n${frame?.documentId || ""}`;
-    if (frame && !observationLimits.has(key) && (frame.players.length || frame.observationCapabilities)
+    if (frame && !observationLimits.has(key) && (frame.players.length || frame.playerSignals)
       && !videoRecords(tabId).some(video => video.frameId === frameId && video.downloadable === true)) {
       observationLimits.add(key);
       while (observationLimits.size > 200) observationLimits.delete(observationLimits.values().next().value);
@@ -2261,7 +2296,7 @@ async function popupState() {
   const drmCue = tab ? drmCues.get(tab.id) : null;
   const drmNotice = drmCue === "license" ? t("drmCueLicense") : drmCue === "eme" ? t("drmCueEme") : null;
   return { detectionEnabled, host, siteHidden: await siteHidden(tab), media,
-    pageLinks: detectionEnabled && !!host && pageLinksOffered(),
+    pageLinks: detectionEnabled && !!pageAddress(tab?.url) && pageLinksOffered(),
     notice: sessionError || drmNotice,
     capabilityError: capabilityState.status === "ready" ? null : String(capabilityState.error || ""),
     appMissing: capabilityState.status !== "ready" && capabilityState.appMissing === true };
@@ -2283,7 +2318,7 @@ async function handlePopupMessage(message) {
     case "page-links": {
       const tab = await activeTab();
       if (!tab) throw new Error(t("popupNoActiveTab"));
-      await runGuarded(tab.id, "file", () => openPageLinks(tab.id, 0, tab.url), urlHost(tab.url));
+      await runGuarded(tab.id, "file", () => openPageLinks(tab.id, 0, pageAddress(tab.url)), urlHost(tab.url));
       return { ok: true };
     }
     case "open-app": {

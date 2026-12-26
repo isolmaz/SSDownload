@@ -74,8 +74,78 @@ for (const firefox of [false, true]) {
     await h.scan({ frame: 3 });
     assert.deepEqual(named(await addLink(h, "https://cdn.site.example/a.zip")), ["chips", ...ALL].sort());
     assert.deepEqual(named(await addLink(h, "https://media.example/a.zip")), ["lax", "none", "unset"]);
-    const framed = await addLink(h, "https://cdn.site.example/b.zip", { frameId: 3, frameUrl: "https://player.example/embed" });
-    assert.equal(named(framed).includes("strict"), false, "the frame of another site opens the link");
+    await h.click(h.entry("Allow session cookies for this frame's site"), { frameId: 3, frameUrl: EMBED });
+    const framed = await addLink(h, "https://cdn.site.example/b.zip", { frameId: 3, frameUrl: EMBED });
+    assert.deepEqual(named(framed), ["chips", "lax", "none", "unset"], "the frame of another site opens the link");
+  });
+
+  test(`${browser}: a link in another site's frame needs that site's permission, which a click in the frame gives`, async () => {
+    const h = await openEmbedded(firefox, [{ frameId: 3, url: EMBED }, { frameId: 4, parentFrameId: 3, url: "about:srcdoc" }], {});
+    const GRANT = "Allow session cookies for this frame's site", REVOKE = "Remove session permission for this frame's site";
+    const inFrame = [{ frameId: 3, frameUrl: EMBED }, { frameId: 4, frameUrl: "about:srcdoc" }];
+    let files = 0;
+    // The cookies of a link on the page and of one in either document of the other site.
+    const sent = async () => {
+      const jars = [];
+      for (const info of [{}, ...inFrame]) jars.push(named(await addLink(h, `https://player.example/${files += 1}.zip`, info)));
+      return jars;
+    };
+    const some = ["lax", "none", "unset"];
+    assert.ok(h.menuFor({ frame: true, link: true }).includes(GRANT) && h.menuFor({ frame: true }).includes(REVOKE), "the frame lists no media");
+    assert.equal(h.menuFor({ link: true }).includes(GRANT), false);
+
+    await h.click(h.entry("Allow session cookies for this site"), inFrame[0]);
+    assert.deepEqual(await sent(), [some, [], []]);
+    for (const info of inFrame) {
+      await h.click(h.entry(GRANT), info);
+      assert.match(h.notices().at(-1), /^Session cookies for https:\/\/player\.example can be used/);
+      assert.deepEqual(await sent(), [some, some, some]);
+      await h.click(h.entry(REVOKE), info);
+      assert.deepEqual(await sent(), [some, [], []]);
+    }
+    await h.click(h.entry(GRANT), inFrame[0]);
+    await h.click(h.entry("Remove site session permission"));
+    assert.deepEqual(await sent(), [[], some, some], "each site has its own permission");
+  });
+
+  test(`${browser}: a video in another site's frame, taken from the page menu, needs that site's permission`, async () => {
+    const h = await openEmbedded(firefox, [{ frameId: 3, url: EMBED }], { cross_site_partitions: true });
+    const url = "https://player.example/film.mp4";
+    await h.scan({ frame: 3, players: [{ id: "1", title: "Film", urls: [url], active: true }], sources: [{ url, contentType: "video/mp4", playerId: "1" }] });
+    await h.advance(1000);
+    const take = async () => {
+      await h.click(h.entry("Download video with SSDownload"), { frameId: 3, frameUrl: EMBED, srcUrl: url });
+      return named(h.handoffs().at(-1));
+    };
+    await h.click(h.entry("Allow session cookies for site.example"));
+    assert.deepEqual(await take(), []);
+    await h.click(h.entry("Allow session cookies for this frame's site"), { frameId: 3, frameUrl: EMBED });
+    assert.deepEqual(await take(), firefox ? ["framed"] : ["framed", "none"]);
+  });
+
+  test(`${browser}: a link in a frame of the page's own site needs no permission beside the page's`, async () => {
+    const frames = [{ frameId: 2, url: "https://embed.site.example/list" }, { frameId: 3, url: EMBED }, { frameId: 4, parentFrameId: 3, url: "https://www.site.example/list" },
+      { frameId: 5, url: "about:srcdoc" }, { frameId: 6, url: "blob:https://www.site.example/1" }];
+    const h = await openAllowed(firefox, { page: "https://www.site.example/watch", frames });
+    for (const { frameId, url } of frames.filter(frame => frame.frameId !== 3)) {
+      assert.deepEqual(named(await addLink(h, `https://media.example/${frameId}.zip`, { frameId, frameUrl: url })), ["lax", "none", "unset"], url);
+    }
+  });
+
+  test(`${browser}: removing the permission in a frame of the page's own site ends the page's, which covers the frame's links`, async () => {
+    const own = { frameId: 2, url: "https://embed.site.example/list" }, other = { frameId: 3, url: EMBED };
+    const h = await openAllowed(firefox, { page: "https://www.site.example/watch", frames: [own, other] });
+    const REVOKE = "Remove session permission for this frame's site";
+    let files = 0;
+    const sent = async info => named(await addLink(h, `https://media.example/${files += 1}.zip`, info)).length > 0;
+    const inOwn = { frameId: 2, frameUrl: own.url }, inOther = { frameId: 3, frameUrl: other.url };
+
+    await h.click(h.entry(REVOKE), inOther);
+    assert.equal(h.notices().at(-1), "Site session permission for https://player.example was removed.");
+    assert.deepEqual([await sent(), await sent(inOwn)], [true, true], "another site's frame leaves the page its permission");
+    await h.click(h.entry(REVOKE), inOwn);
+    assert.equal(h.notices().at(-1), "Site session permission for https://embed.site.example, https://www.site.example was removed.");
+    assert.deepEqual([await sent(), await sent(inOwn)], [false, false]);
   });
 
   // The page around the frame makes every request of it one to another site, also those to its own site and to the page's.

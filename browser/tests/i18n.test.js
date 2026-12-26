@@ -52,6 +52,7 @@ test("the store locales carry the same keys, placeholders and a description for 
   for (const [language, messages] of locales) {
     assert.ok(messages.extName.message.length <= 75, `the ${language} store name stays within 75 characters`);
     assert.ok(messages.extDescription.message.length <= 132, `the ${language} store summary stays within 132 characters`);
+    if (language !== "en") for (const key of Object.keys(en)) assert.notEqual(messages[key].message, en[key].message, `${language}/${key} is translated`);
   }
 });
 

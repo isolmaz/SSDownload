@@ -523,6 +523,9 @@ fn follow_cover(
     for _ in 0..=COVER_REDIRECTS {
         validate_web_url(&address)?;
         let target = Url::parse(&address)?;
+        if !target.username().is_empty() || target.password().is_some() {
+            bail!("the address of the cover holds a user name or a password");
+        }
         let (status, next, picture) = request(&target)?;
         match status {
             200..=299 => return Ok(picture),
@@ -948,6 +951,32 @@ mod tests {
         });
         assert!(picture.is_err());
         assert_eq!(asked, ["https://images.example/cover"]);
+    }
+
+    /// The source of a page chooses the address, and with it who the app would sign in as.
+    #[test]
+    fn a_cover_is_not_asked_for_with_a_user_name_or_a_password() {
+        let ask = |address: &str, leads_to: Option<&str>| {
+            let mut asked = 0;
+            let picture = follow_cover(address, |_| {
+                asked += 1;
+                Ok(match leads_to.filter(|_| asked == 1) {
+                    Some(next) => (302, Some(next.into()), Vec::new()),
+                    None => (200, None, b"picture".to_vec()),
+                })
+            });
+            (picture.is_ok(), asked)
+        };
+        assert_eq!(ask("https://192.168.1.1/cover", None), (true, 1));
+        for address in [
+            "https://admin:admin@192.168.1.1/cover",
+            "https://admin@192.168.1.1/cover",
+            "https://:admin@192.168.1.1/cover",
+        ] {
+            assert_eq!(ask(address, None), (false, 0), "{address}");
+            let (saved, asked) = ask("https://images.example/cover", Some(address));
+            assert_eq!((saved, asked), (false, 1), "{address}");
+        }
     }
 
     /// A Matroska file that was written without knowing its end has a length only in its streams.

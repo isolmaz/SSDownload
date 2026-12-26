@@ -158,6 +158,27 @@ struct CardUi {
     title: String,
     controls: Vec<Shown>,
     next_id: i32,
+    /// The window owns the state and its last message frees it. `create_card` owns it until the
+    /// window is there: one that Windows refuses does not always get a `WM_DESTROY`.
+    owned: bool,
+    callbacks: usize,
+    destroyed: bool,
+}
+
+/// Keeps the state of a card until the last message it handles returns. The file or the window a
+/// button opens runs messages of its own, and one of them can close the card.
+struct CardCallback(*mut CardUi);
+impl Drop for CardCallback {
+    fn drop(&mut self) {
+        unsafe {
+            let state = &mut *self.0;
+            state.callbacks -= 1;
+            if state.callbacks == 0 && state.destroyed && state.owned {
+                delete_card_fonts(state);
+                drop(Box::from_raw(self.0));
+            }
+        }
+    }
 }
 
 thread_local! {
@@ -303,6 +324,9 @@ unsafe fn create_card(owner: HWND, app: App, kind: CardKind, dpi: u32) -> HWND {
         title: String::new(),
         controls: Vec::new(),
         next_id: FIRST_CONTROL_ID,
+        owned: false,
+        callbacks: 0,
+        destroyed: false,
     }));
     let height = card_height(&*raw);
     let hwnd = CreateWindowExW(
@@ -324,6 +348,7 @@ unsafe fn create_card(owner: HWND, app: App, kind: CardKind, dpi: u32) -> HWND {
         drop(Box::from_raw(raw));
         return null_mut();
     }
+    (*raw).owned = true;
     // Windows 11 rounds the corners; older builds ignore the attribute.
     let corner: u32 = 2;
     DwmSetWindowAttribute(
@@ -1784,6 +1809,8 @@ unsafe extern "system" fn card_proc(
     if raw.is_null() {
         return DefWindowProcW(hwnd, msg, wparam, lparam);
     }
+    (*raw).callbacks += 1;
+    let _callback = CardCallback(raw);
     let card = &mut *raw;
     match msg {
         WM_PAINT => {
@@ -1933,8 +1960,7 @@ unsafe extern "system" fn card_proc(
         WM_DESTROY => {
             CARDS.with(|cards| cards.borrow_mut().retain(|value| *value != hwnd));
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
-            delete_card_fonts(card);
-            drop(Box::from_raw(raw));
+            card.destroyed = true;
             stack_cards();
             0
         }
@@ -2160,6 +2186,104 @@ mod tests {
         msg.message = WM_KEYDOWN;
         msg.wParam = key as usize;
         dialog_message(main, &msg)
+    }
+
+    thread_local! {
+        /// How many card states this thread has freed.
+        static FREED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+        /// The card `close_meanwhile` closes, and how many states were freed right after that.
+        static CLOSING: std::cell::Cell<HWND> = const { std::cell::Cell::new(null_mut()) };
+        static FREED_MEANWHILE: std::cell::Cell<Option<usize>> =
+            const { std::cell::Cell::new(None) };
+    }
+
+    impl Drop for CardUi {
+        fn drop(&mut self) {
+            FREED.set(FREED.get() + 1);
+        }
+    }
+
+    /// Closes a card while the window its button opens is being created.
+    unsafe extern "system" fn close_meanwhile(
+        code: i32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        let card = CLOSING.get();
+        if code == HCBT_CREATEWND as i32 && !card.is_null() {
+            CLOSING.set(null_mut());
+            close_card(card);
+            FREED_MEANWHILE.set(Some(FREED.get()));
+        }
+        CallNextHookEx(null_mut(), code, wparam, lparam)
+    }
+
+    #[test]
+    fn a_card_closed_while_its_button_opens_a_window_keeps_its_state_until_the_button_is_done() {
+        in_each_theme(|_| {
+            with_card(jobs, |card| unsafe {
+                let buttons = card.buttons();
+                let (expand, ..) = buttons.iter().find(|button| button.1 == "Expand").unwrap();
+                CLOSING.set(card.hwnd);
+                let hook = SetWindowsHookExW(
+                    WH_CBT,
+                    Some(close_meanwhile),
+                    null_mut(),
+                    windows_sys::Win32::System::Threading::GetCurrentThreadId(),
+                );
+                assert!(!hook.is_null(), "the new window can be watched");
+                SendMessageW(*expand, BM_CLICK, 0, 0);
+                UnhookWindowsHookEx(hook);
+                assert_eq!(IsWindow(card.hwnd), 0, "the card is closed");
+                assert_eq!(
+                    FREED_MEANWHILE.get(),
+                    Some(0),
+                    "the button still works with the state"
+                );
+                assert_eq!(FREED.get(), 1, "the state is freed once");
+                let class = wide(CLASS_DIALOG);
+                let opened = FindWindowExW(null_mut(), null_mut(), class.as_ptr(), null());
+                assert!(!opened.is_null(), "the download window opens");
+                DestroyWindow(opened);
+            });
+        });
+    }
+
+    thread_local! {
+        /// The message of a new card at which `refuse_card` destroys it.
+        static REFUSED_AT: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    }
+
+    /// Destroys a card while Windows creates it, as a program that watches new windows can.
+    unsafe extern "system" fn refuse_card(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        let sent = &*(lparam as *const CWPSTRUCT);
+        if sent.message == REFUSED_AT.get() && window_class(sent.hwnd) == CLASS_CARD {
+            REFUSED_AT.set(0);
+            DestroyWindow(sent.hwnd);
+        }
+        CallNextHookEx(null_mut(), code, wparam, lparam)
+    }
+
+    #[test]
+    fn a_card_that_windows_refuses_frees_its_state_once() {
+        for message in [WM_NCCREATE, WM_NCCALCSIZE, WM_CREATE, WM_SIZE, WM_MOVE] {
+            with_card(jobs, |card| unsafe {
+                let hook = SetWindowsHookExW(
+                    WH_CALLWNDPROC,
+                    Some(refuse_card),
+                    null_mut(),
+                    windows_sys::Win32::System::Threading::GetCurrentThreadId(),
+                );
+                assert!(!hook.is_null(), "the new card can be watched");
+                REFUSED_AT.set(message);
+                let refused = create_card(null_mut(), card.app.clone(), CardKind::Panel, 96);
+                UnhookWindowsHookEx(hook);
+                assert_eq!(REFUSED_AT.get(), 0, "{message:#x}: the card is destroyed");
+                assert!(refused.is_null(), "{message:#x}: no card is there");
+                assert_eq!(FREED.get(), 1, "{message:#x}");
+                assert_eq!(CARDS.with(|cards| cards.borrow().clone()), [card.hwnd]);
+            });
+        }
     }
 
     #[test]

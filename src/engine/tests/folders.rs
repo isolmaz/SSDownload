@@ -2,7 +2,9 @@
 //! the user changes while it is not running.
 
 use super::*;
-use crate::recovery::tests::{junction, AnotherDrive, OnFat, Share};
+use crate::recovery::tests::{
+    hold_for_a_moment, junction, AnotherDrive, OnFat, Share, WriteProtected,
+};
 use crate::test_http::{Config, Document, Server, TempDir};
 use std::os::windows::fs::OpenOptionsExt;
 
@@ -333,12 +335,275 @@ fn a_file_that_neither_folder_takes_is_published_by_the_next_start() {
     store.save_job(&job).unwrap();
     drop(store);
     let (shown, _) = after_a_start(&app, &job.id);
-    assert_eq!(shown.error, None);
+    let note = shown.error.unwrap();
+    assert!(note.contains(documents.to_str().unwrap()), "{note}");
     assert_eq!(shown.state, JobState::Completed);
     assert_eq!(shown.path, out.join("report.pdf"));
     assert_eq!(names(&out), ["report.pdf"]);
     assert_eq!(names(&documents), [""; 0]);
     assert!(crate::recovery::begun_moves(&app).is_empty());
+}
+
+/// Publishes `report.pdf` from the work folder of `job` as a download that has just ended does.
+fn publish_report(root: &TempDir, job: &Job, rules: Vec<FolderRule>) -> Result<TransferResult> {
+    let result = job.work_dir.as_ref().unwrap().join("report.pdf");
+    let settings = Settings {
+        download_dir: root.0.join("out"),
+        folder_rules: rules,
+        ..Settings::default()
+    };
+    let done = TransferResult {
+        path: result,
+        bytes: 6,
+        warning: None,
+    };
+    publish_result(
+        &paths(root),
+        job,
+        done,
+        &settings,
+        &TransferControl::default(),
+    )
+}
+
+/// A job with the finished file `report.pdf` in its work folder.
+fn job_with_a_report(root: &TempDir) -> (Job, PathBuf) {
+    let (job, _) = job_with_a_work_folder(&root.0, "http://127.0.0.1:9/file.bin".into());
+    crate::recovery::prepare_work(&job).unwrap();
+    let report = job.work_dir.as_ref().unwrap().join("report.pdf");
+    fs::write(&report, b"report").unwrap();
+    (job, report)
+}
+
+#[test]
+fn a_file_that_a_scanner_holds_for_a_moment_reaches_the_folder_of_its_rule() {
+    let root = TempDir::new("rule-held");
+    let documents = root.0.join("documents");
+    let (job, report) = job_with_a_report(&root);
+    let scanner = hold_for_a_moment(&report);
+    let done = publish_report(&root, &job, vec![rule("", &["pdf"], &documents)]).unwrap();
+    scanner.join().unwrap();
+    assert_eq!(done.path, documents.join("report.pdf"));
+    assert_eq!(done.warning, None);
+}
+
+#[test]
+fn a_file_that_a_retry_publishes_outside_the_folder_of_its_rule_has_the_note() {
+    let root = TempDir::new("rule-note-retry");
+    fs::write(root.0.join("blocker"), b"x").unwrap();
+    let documents = root.0.join("blocker").join("documents");
+    let (job, report) = job_with_a_report(&root);
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(&report)
+        .unwrap();
+    publish_report(&root, &job, vec![rule("", &["pdf"], &documents)]).unwrap_err();
+    drop(held);
+
+    let done = crate::recovery::recovered(&paths(&root), &job.id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(done.path, root.0.join("out").join("report.pdf"));
+    let note = done.warning.unwrap();
+    assert!(note.contains(documents.to_str().unwrap()), "{note}");
+}
+
+fn rule_for_type(kind: DownloadKind, destination: &Path) -> FolderRule {
+    FolderRule {
+        id: format!("{kind:?}"),
+        kinds: vec![kind],
+        ..rule("", &[], destination)
+    }
+}
+
+#[test]
+fn a_rule_for_a_type_takes_a_download_whose_type_shows_only_when_it_runs() {
+    let root = TempDir::new("rule-found-type");
+    let server = report_server();
+    let (out, files) = (root.0.join("out"), root.0.join("files"));
+    let engine = open(&root, vec![rule_for_type(DownloadKind::File, &files)]);
+    let place = |directory: Option<PathBuf>| {
+        let automatic = AddRequest {
+            kind: DownloadKind::Auto,
+            directory,
+            ..request(server.url("/file.bin"))
+        };
+        let id = engine.add(automatic).unwrap().remove(0);
+        assert_eq!(shown_job(&engine, &id).path.parent().unwrap(), out);
+        wait_for_state(&engine, &id, JobState::Completed);
+        shown_job(&engine, &id).path
+    };
+    assert_eq!(place(None), files.join("report.pdf"));
+    assert_eq!(place(Some(out.clone())), out.join("report.pdf"));
+    engine.shutdown();
+
+    // The other type, for a file that the media tools left.
+    let videos = root.0.join("videos");
+    let (mut job, _) = job_with_a_report(&root);
+    job.request.kind = DownloadKind::Auto;
+    record_found_kind(&job, true).unwrap();
+    let rules = vec![
+        rule_for_type(DownloadKind::File, &files),
+        rule_for_type(DownloadKind::Video, &videos),
+    ];
+    let done = publish_report(&root, &job, rules).unwrap();
+    assert_eq!(done.path, videos.join("report.pdf"));
+}
+
+/// Runs `job`, whose finished file is in its work folder.
+fn run_finished(root: &TempDir, job: &Job, rules: Vec<FolderRule>) -> TransferResult {
+    let settings = Settings {
+        download_dir: root.0.join("out"),
+        folder_rules: rules,
+        ..Settings::default()
+    };
+    let allocation = ConnectionAllocation {
+        direct: 1,
+        media_fragments: 0,
+        usage_modes: UsageModes::default(),
+    };
+    run_job(
+        &paths(root),
+        job,
+        &|| settings.clone(),
+        &TransferControl::default(),
+        &NetworkGovernor::new(2),
+        allocation,
+        &mut |_| {},
+    )
+    .unwrap_or_else(|error| panic!("{error:#}"))
+}
+
+#[test]
+fn a_finished_file_without_a_record_of_its_type_reaches_the_folder_of_the_type() {
+    let server = report_server();
+    let stream = "http://127.0.0.1:9/live.m3u8".to_owned();
+    let gone = "http://127.0.0.1:9/file.bin".to_owned();
+    for (url, record, folder) in [
+        (server.url("/file.bin"), None, "files"),
+        (server.url("/file.bin"), Some("\"Vid"), "files"),
+        (stream, None, "videos"),
+        (gone, None, "out"),
+    ] {
+        let root = TempDir::new("rule-type-not-recorded");
+        let (mut job, _) = job_with_a_report(&root);
+        job.request.kind = DownloadKind::Auto;
+        job.request.url = url;
+        if let Some(cut_off) = record {
+            let record = job.work_dir.as_ref().unwrap().join("file.bin");
+            fs::write(append_path_suffix(&record, ".ssdownload.kind"), cut_off).unwrap();
+        }
+        let rules = vec![
+            rule_for_type(DownloadKind::File, &root.0.join("files")),
+            rule_for_type(DownloadKind::Video, &root.0.join("videos")),
+        ];
+        let done = run_finished(&root, &job, rules);
+        assert_eq!(done.path, root.0.join(folder).join("report.pdf"));
+        assert_eq!(fs::read(&done.path).unwrap(), b"report");
+    }
+}
+
+#[test]
+fn the_source_is_asked_for_a_type_only_when_the_folder_depends_on_it() {
+    type Change = fn(&mut Job, &mut FolderRule);
+    let cases: [(&str, Change, usize); 6] = [
+        ("a rule for the type", |_, _| {}, 1),
+        ("a playlist", |job, _| job.request.playlist = true, 0),
+        (
+            "a chosen folder",
+            |job, _| job.request.directory = job.path.parent().map(Path::to_path_buf),
+            0,
+        ),
+        (
+            "a rule for another host",
+            |_, rule| rule.host = "example.com".into(),
+            0,
+        ),
+        (
+            "a rule for other names",
+            |_, rule| rule.extensions = vec!["zip".into()],
+            0,
+        ),
+        (
+            "a rule that names the first folder",
+            |job, rule| rule.destination = job.path.parent().unwrap().to_path_buf(),
+            0,
+        ),
+    ];
+    for (case, change, asked) in cases {
+        let server = report_server();
+        let root = TempDir::new("rule-type-asked");
+        let (mut job, _) = job_with_a_report(&root);
+        job.request.kind = DownloadKind::Auto;
+        job.request.url = server.url("/file.bin");
+        let mut rule = rule_for_type(DownloadKind::File, &root.0.join("files"));
+        change(&mut job, &mut rule);
+        run_finished(&root, &job, vec![rule]);
+        assert_eq!(server.requests().len(), asked, "{case}");
+    }
+}
+
+#[test]
+fn the_record_of_a_type_is_replaced_whole() {
+    let root = TempDir::new("rule-type-record");
+    let (job, _) = job_with_a_report(&root);
+    record_found_kind(&job, true).unwrap();
+    let work = job.work_dir.as_ref().unwrap();
+    let record = append_path_suffix(&work.join("file.bin"), ".ssdownload.kind");
+    // Another name of the same file shows whether a write goes into it.
+    let first = root.0.join("first");
+    fs::hard_link(&record, &first).unwrap();
+    record_found_kind(&job, false).unwrap();
+    assert_ne!(fs::read(&record).unwrap(), fs::read(&first).unwrap());
+}
+
+#[test]
+fn a_file_paused_on_its_way_to_the_folder_of_its_type_gets_there_when_it_goes_on() {
+    let root = TempDir::new("rule-found-type-paused");
+    let app = paths(&root);
+    let server = report_server();
+    let files = root.0.join("files");
+    let (mut job, _) = job_with_a_work_folder(&root.0, server.url("/file.bin"));
+    job.request.kind = DownloadKind::Auto;
+    let settings = Settings {
+        download_dir: root.0.join("out"),
+        folder_rules: vec![rule_for_type(DownloadKind::File, &files)],
+        ..Settings::default()
+    };
+    let run = |job: &Job, pause: bool| {
+        let control = TransferControl::default();
+        // The rules are read when the download has ended.
+        let settings = || {
+            if pause {
+                control.pause();
+            }
+            settings.clone()
+        };
+        let allocation = ConnectionAllocation {
+            direct: 1,
+            media_fragments: 0,
+            usage_modes: UsageModes::default(),
+        };
+        run_job(
+            &app,
+            job,
+            &settings,
+            &control,
+            &NetworkGovernor::new(2),
+            allocation,
+            &mut |_| {},
+        )
+    };
+    let _drive = AnotherDrive::new();
+    run(&job, true).unwrap_err();
+    drop(server);
+
+    let mut store = Store::open(&app.database).unwrap();
+    settle_move(&app, &mut store, &mut job).unwrap();
+    let done = run(&job, false).unwrap_or_else(|error| panic!("{error:#}"));
+    assert_eq!(done.path, files.join("report.pdf"));
+    assert_eq!(done.warning, None);
 }
 
 #[test]
@@ -491,6 +756,69 @@ fn a_change_of_folder_that_fails_leaves_the_download_as_it_was() {
     wait_for_state(&engine, &id, JobState::Completed);
     engine.shutdown();
     assert_eq!(names(&out), ["file.bin"]);
+}
+
+/// Keeps everybody from changing anything in a folder while it lives, as a write-protected disk
+/// does.
+struct ReadOnly(PathBuf);
+impl ReadOnly {
+    fn new(folder: &Path) -> Self {
+        Self::icacls(folder, "/deny", "*S-1-1-0:(OI)(CI)(WD,AD,WEA,WA,DE,DC)");
+        Self(folder.to_path_buf())
+    }
+
+    fn icacls(folder: &Path, change: &str, entry: &str) {
+        let made = std::process::Command::new("icacls")
+            .arg(folder)
+            .args([change, entry])
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+    }
+}
+impl Drop for ReadOnly {
+    fn drop(&mut self) {
+        Self::icacls(&self.0, "/remove:d", "*S-1-1-0");
+    }
+}
+
+#[test]
+fn a_download_leaves_a_folder_that_cannot_be_written_and_goes_on_in_another_one() {
+    let root = TempDir::new("change-folder-read-only");
+    let server = slow_server();
+    let engine = open(&root, Vec::new());
+    let id = paused_with_a_part(&engine, &server);
+    let (out, moved) = (root.0.join("out"), root.0.join("moved"));
+    // Waits for the run to end: the job is in this folder already.
+    change_folder(&engine, &id, &out);
+    let old_part = part_of(&shown_job(&engine, &id));
+
+    let read_only = ReadOnly::new(&out);
+    engine.change_folder(vec![id.clone()], &moved).unwrap();
+    let job = shown_job(&engine, &id);
+    assert_eq!(job.path, moved.join("file.bin"));
+    assert_eq!(job.request.directory.as_deref(), Some(moved.as_path()));
+    // What cannot be deleted stays, and the app says so.
+    assert!(old_part.exists());
+    assert!(engine.snapshot().warning.is_some());
+
+    let sent = server.body_bytes_sent();
+    engine.resume(&id).unwrap();
+    wait_for_state(&engine, &id, JobState::Completed);
+    let fetched = server.body_bytes_sent() - sent;
+    engine.shutdown();
+    assert!(fetched < SIZE - 512 * 1024, "{fetched} bytes fetched again");
+    assert_eq!(
+        crate::test_http::file_sha256(&moved.join("file.bin")),
+        crate::test_http::pattern_sha256(1, SIZE)
+    );
+
+    // The next start removes it once the folder can be written again.
+    drop(read_only);
+    after_a_start(&paths(&root), &id);
+    assert_eq!(names(&out), [""; 0]);
+    assert_eq!(names(&moved), ["file.bin"]);
+    assert!(crate::recovery::begun_moves(&paths(&root)).is_empty());
 }
 
 #[test]
@@ -680,15 +1008,22 @@ fn hold_marker(to: &Path, id: &str) -> File {
 
 #[test]
 fn a_change_to_the_same_folder_deletes_nothing_wherever_it_stops() {
-    for (tried, other_share) in [(true, false), (false, false), (true, true), (false, true)] {
+    // Which name of the folder takes no file.
+    let protections = [None, Some("out"), Some("link")];
+    for (tried, other_share, protected) in [true, false].into_iter().flat_map(|tried| {
+        [true, false]
+            .into_iter()
+            .flat_map(move |share| protections.map(|protected| (tried, share, protected)))
+    }) {
         let root = TempDir::new("change-folder-same-crash");
         let link = root.0.join("link");
         fs::create_dir_all(root.0.join("out")).unwrap();
         junction(&link, &root.0.join("out"));
         let _share = other_share.then(|| Share::new(&link));
-        let case = format!("tried {tried}, other share {other_share}");
+        let case = format!("tried {tried}, other share {other_share}, protected {protected:?}");
         let to = link.join("file (1).bin");
         let (app, job, output) = begun_change(&root, &to);
+        let _protected = protected.map(|name| WriteProtected::new(&[&root.0.join(name)]));
         if tried {
             crate::recovery::relocate(&job, &to, &|| false).unwrap_err();
         }

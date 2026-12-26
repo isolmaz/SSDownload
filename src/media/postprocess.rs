@@ -143,9 +143,7 @@ pub(super) fn postprocess_selected_streams(
         fs::remove_file(&staged)?;
     }
     let bytes = fs::metadata(path)?.len();
-    if !selected {
-        require_space(&staged, bytes)?;
-    }
+    require_space(&staged, bytes)?;
     let args = selected_output_args(path, &subtitles, &staged, request, audio_count, additions);
     let timeout = copy_timeout(bytes);
     let muxed = run_capture(&tools.ffmpeg, &args, b"", timeout, control).map_err(|error| {
@@ -177,19 +175,11 @@ pub(super) fn postprocess_selected_streams(
             return Ok(Processed::Output(Err(error)));
         }
     };
-    let backup = parent.join(format!("downloaded-before-selection.{extension}"));
-    if backup.exists() {
-        fs::remove_file(&backup)?;
-    }
-    fs::rename(path, &backup)?;
-    if let Err(error) = fs::rename(&staged, path) {
-        let _ = fs::rename(&backup, path);
-        return Err(error).context(crate::i18n::ui(
-            "Seçilen akış çıktısı çalışma dosyasına alınamadı",
-            "Could not move the selected stream output into the working file",
-        ));
-    }
-    fs::remove_file(backup)?;
+    // In one step: a later start finds the download only under this name.
+    fs::rename(&staged, path).context(crate::i18n::ui(
+        "Seçilen akış çıktısı çalışma dosyasına alınamadı",
+        "Could not move the selected stream output into the working file",
+    ))?;
     for subtitle in subtitles {
         fs::remove_file(subtitle)?;
     }
@@ -795,5 +785,166 @@ mod tests {
         assert!(error.to_string().contains("broken packet"), "{error:#}");
         assert!(!copy.exists());
         assert_eq!(fs::read(&download).unwrap(), b"downloaded");
+    }
+
+    /// Tools that find a video with Turkish sound in every file and copy it. FFmpeg leaves the file
+    /// `started` behind.
+    fn copying_tools(folder: &Path) -> tools::VerifiedTools {
+        let (ffprobe, ffmpeg) = (folder.join("ffprobe.cmd"), folder.join("ffmpeg.cmd"));
+        let probe = serde_json::json!({
+            "streams": [
+                {"codec_type": "video", "codec_name": "h264", "start_time": "0", "duration": "4"},
+                {"codec_type": "audio", "codec_name": "aac", "start_time": "0", "duration": "4",
+                 "tags": {"language": "tur"}, "disposition": {"default": 1}},
+            ],
+            "format": {"format_name": "mov,mp4,m4a,3gp,3g2,mj2", "duration": "4"},
+        });
+        fs::write(folder.join("probe.json"), probe.to_string()).unwrap();
+        fs::write(&ffprobe, "@type \"%~dp0probe.json\"\r\n").unwrap();
+        let copy = "@echo off\r\n>\"%~dp0started\" echo started\r\n\
+                    echo %* | findstr selected-output > nul && \
+                    (>\"%~dp0selected-output.mp4\" echo copy)\r\nexit /b 0\r\n";
+        fs::write(&ffmpeg, copy).unwrap();
+        tools::VerifiedTools::staged("yt-dlp".into(), "deno".into(), ffmpeg, ffprobe)
+    }
+
+    fn label_the_sound(download: &Path, tools: &tools::VerifiedTools) -> Result<Processed> {
+        let request = AddRequest {
+            kind: DownloadKind::Video,
+            audio_language: Some("tr".into()),
+            ..AddRequest::default()
+        };
+        postprocess_selected_streams(
+            download,
+            &request,
+            &MediaInfo::default(),
+            None,
+            tools,
+            &TransferControl::default(),
+            &NetworkGovernor::new(1),
+        )
+    }
+
+    #[test]
+    fn a_copy_that_has_no_room_is_not_started() {
+        use std::os::windows::io::AsRawHandle;
+        const FSCTL_SET_SPARSE: u32 = 0x900c4;
+        let folder = crate::test_http::TempDir::new("tagging-space");
+        let tools = copying_tools(&folder.0);
+        let download = folder.0.join("media.mp4");
+        // Eight tebibytes that take no room.
+        let file = File::create(&download).unwrap();
+        let mut returned = 0;
+        let sparse = unsafe {
+            windows_sys::Win32::System::IO::DeviceIoControl(
+                file.as_raw_handle(),
+                FSCTL_SET_SPARSE,
+                std::ptr::null(),
+                0,
+                std::ptr::null_mut(),
+                0,
+                &mut returned,
+                std::ptr::null_mut(),
+            )
+        };
+        assert_ne!(sparse, 0, "{}", std::io::Error::last_os_error());
+        file.set_len(8 << 40).unwrap();
+        drop(file);
+
+        let error = label_the_sound(&download, &tools).unwrap_err();
+
+        assert!(disk_is_full(&error), "{error:#}");
+        assert!(!folder.0.join("started").exists());
+        assert!(download.exists());
+    }
+
+    /// The names that files get in `folder` while `work` runs, in their order. Windows keeps them
+    /// from the moment the folder is watched.
+    fn names_given(folder: &Path, work: impl FnOnce()) -> Vec<String> {
+        use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+        use windows_sys::Win32::Storage::FileSystem::{
+            ReadDirectoryChangesW, FILE_ACTION_ADDED, FILE_ACTION_RENAMED_NEW_NAME,
+            FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OVERLAPPED, FILE_LIST_DIRECTORY,
+            FILE_NOTIFY_CHANGE_FILE_NAME,
+        };
+        use windows_sys::Win32::System::IO::{GetOverlappedResult, OVERLAPPED};
+        const END: &str = "the end of the watch";
+        let watched = fs::OpenOptions::new()
+            .access_mode(FILE_LIST_DIRECTORY)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED)
+            .open(folder)
+            .unwrap();
+        let mut changes = vec![0u32; 16 << 10];
+        let mut names = Vec::new();
+        let mut work = Some(work);
+        while names.last().is_none_or(|name| name != END) {
+            let mut pending = unsafe { std::mem::zeroed::<OVERLAPPED>() };
+            let mut bytes = 0;
+            let handle = watched.as_raw_handle();
+            let asked = unsafe {
+                ReadDirectoryChangesW(
+                    handle,
+                    changes.as_mut_ptr().cast(),
+                    (changes.len() * 4) as u32,
+                    0,
+                    FILE_NOTIFY_CHANGE_FILE_NAME,
+                    std::ptr::null_mut(),
+                    &mut pending,
+                    None,
+                )
+            };
+            assert_ne!(asked, 0, "{}", std::io::Error::last_os_error());
+            if let Some(work) = work.take() {
+                work();
+                fs::write(folder.join(END), b"").unwrap();
+            }
+            let told = unsafe { GetOverlappedResult(handle, &pending, &mut bytes, 1) };
+            assert!(
+                told != 0 && bytes > 0,
+                "{}",
+                std::io::Error::last_os_error()
+            );
+            // Each change is the distance to the next one, what happened, the length of the name
+            // in bytes, and the name.
+            let mut at = 0;
+            loop {
+                let (next, action) = (changes[at] as usize / 4, changes[at + 1]);
+                let units = changes[at + 3..]
+                    .iter()
+                    .flat_map(|pair| [*pair as u16, (*pair >> 16) as u16]);
+                let name = units.take(changes[at + 2] as usize / 2).collect::<Vec<_>>();
+                if matches!(action, FILE_ACTION_ADDED | FILE_ACTION_RENAMED_NEW_NAME) {
+                    names.push(String::from_utf16(&name).unwrap());
+                }
+                if next == 0 {
+                    break;
+                }
+                at += next;
+            }
+        }
+        names.pop();
+        names
+    }
+
+    /// A start after a crash finds the download only under its own name.
+    #[test]
+    fn the_result_takes_the_place_of_the_download_in_one_step() {
+        let folder = crate::test_http::TempDir::new("tagging-swap");
+        let tools = copying_tools(&folder.0);
+        let download = folder.0.join("media.mp4");
+        fs::write(&download, b"downloaded").unwrap();
+        let mut processed = None;
+
+        let names = names_given(&folder.0, || {
+            processed = Some(label_the_sound(&download, &tools));
+        });
+
+        let processed = processed.unwrap();
+        assert!(
+            matches!(processed, Ok(Processed::Output(Ok(_)))),
+            "{processed:?}"
+        );
+        assert_eq!(fs::read_to_string(&download).unwrap().trim(), "copy");
+        assert_eq!(names, ["started", "selected-output.mp4", "media.mp4"]);
     }
 }
