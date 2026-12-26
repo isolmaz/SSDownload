@@ -96,6 +96,138 @@ test("a film whose record made room for other players is reported again when the
   assert.equal(h.handoffs().at(-1)?.url, MASTER);
 });
 
+// ---- the sources of one player
+
+// `steps` tells what the page does; the tile of the last source is clicked after it. A source that `starts` holds no
+// data yet, one that `plays` does. Every case runs with one player id for all sources and, as content.js reports
+// them, with a new id for each source of the element. Resolves to the address and the suggested name handed over.
+const listOf = name => `https://cdn.example/${name}.m3u8`;
+async function handedOver(steps) {
+  const results = [];
+  for (const renumbered of [false, true]) {
+    const h = await openBrowser({ tabs: [{ id: 7, url: PAGE, title: "" }] });
+    const ids = new Map();
+    let id = "1";
+    const source = (name, title, played = true) => {
+      if (!ids.has(name)) ids.set(name, String(ids.size + 1));
+      if (renumbered) id = ids.get(name);
+      return player({ id, element: "1", title, urls: [`blob:https://site.example/${name}`], played });
+    };
+    const report = (title, ...players) => h.scan({ title, players }).then(() => h.advance(500));
+    await steps({
+      h, source, report,
+      starts: (name, title) => report(title, source(name, title, false)),
+      plays: (name, title) => report(title, source(name, title)),
+      requests: name => h.network({ url: listOf(name), mime: HLS }).then(() => h.advance(500))
+    });
+    await h.tile(id);
+    results.push(h.handoffs().map(({ url, filename }) => [url, filename]));
+  }
+  assert.deepEqual(results[1], results[0], "the ids of the sources make no difference");
+  return results[0];
+}
+async function watch({ starts, plays, requests }, name, title) {
+  await starts(name, title);
+  await requests(name);
+  await plays(name, title);
+}
+
+test("a film keeps its playlist when its player starts over before it held any data", async () => {
+  assert.deepEqual(await handedOver(async page => {
+    await page.starts("a", "Film A");
+    await page.requests("a");
+    await page.starts("a", "Film A");
+    await page.starts("b", "Film A");
+    await page.plays("b", "Film A");
+  }), [[listOf("a"), "Film A"]]);
+});
+
+test("a playlist seen since a player started over comes before the ones it kept", async () => {
+  const startedOver = name => handedOver(async page => {
+    await page.starts("a", "Film");
+    await page.requests("a");
+    await page.h.send({ channel: "ssdownload-content", event: "manifest", pageUrl: PAGE, manifest: { url: listOf("a"), relations: [{ url: listOf("a-high"), role: "variant" }] } });
+    await page.starts("a", "Film");
+    await page.requests(name);
+    await page.starts("b", "Film");
+    await page.h.restart();
+    await page.plays("b", "Film");
+  });
+  assert.deepEqual(await startedOver("b"), [[listOf("b"), "Film"]]);
+  assert.deepEqual(await startedOver("a-high"), [[listOf("a"), "Film"]], "a quality of a kept playlist stays under it");
+});
+
+for (const title of ["Film A", "Film B"]) test(`the next film in a player is offered with its own playlist under ${title === "Film A" ? "the same" : "another"} title`, async () => {
+  assert.deepEqual(await handedOver(async page => { await watch(page, "a", "Film A"); await watch(page, "b", title); }), [[listOf("b"), title]]);
+});
+
+for (const [when, steps, title] of [
+  ["under the same title", async page => { await watch(page, "a", "Film A"); await page.starts("b", "Film A"); }, "Film A"],
+  ["under another title", async page => { await watch(page, "a", "Film A"); await page.starts("b", "Film B"); }, "Film B"],
+  ["under another title after one that held no data", async page => { await page.starts("a", "Film A"); await page.requests("a"); await page.starts("a", "Film A"); await page.starts("b", "Film B"); }, "Film B"],
+  // An element whose source was taken away reports it once more, without data.
+  ["after one that was taken away", async page => { await watch(page, "a", "Film A"); await page.starts("a", "Film A"); await page.h.restart(); await page.starts("a", "Film A"); await page.starts("b", "Film A"); }, "Film A"]
+]) test(`the next film in a player is offered as its page when no playlist of its own was seen, ${when}`, async () => {
+  assert.deepEqual(await handedOver(steps), [[PAGE, title]]);
+});
+
+test("a film at another address does not get the playlist of one that held no data", async () => {
+  assert.deepEqual(await handedOver(async page => {
+    await page.starts("a", "Film");
+    await page.requests("a");
+    await page.starts("a", "Film");
+    await page.h.sameDocument("https://site.example/films/2");
+    await page.starts("b", "Film");
+  }), [["https://site.example/films/2", "Film"]]);
+});
+
+for (const [how, ...titles] of [["counts its viewers", "Live, 12 watching", "Live, 15 watching"], ["gets its title late", "", "Film A"], ["has a title that names nothing", "video", "video"]]) {
+  test(`a live stream that ${how} keeps the playlist it goes on requesting through a new source`, async () => {
+    assert.deepEqual((await handedOver(async page => {
+      await watch(page, "a", titles[0]);
+      await page.plays("a", titles[1]);
+      await page.requests("a");
+      await page.starts("b", titles[1]);
+      await page.requests("a");
+      await page.plays("b", titles[1]);
+    })).map(([url]) => url), [listOf("a")]);
+  });
+}
+
+test("an advertisement in the film's player under the film's title lends it no playlist", async () => {
+  const film = page => watch(page, "a", "Film A"), advertisement = page => watch(page, "ad", "Film A");
+  assert.deepEqual(await handedOver(async page => { await advertisement(page); await film(page); }), [[listOf("a"), "Film A"]], "before the film");
+  const back = again => handedOver(async page => {
+    await film(page);
+    await advertisement(page);
+    await page.starts("b", "Film A");
+    if (again) await page.requests("a");
+    await page.plays("b", "Film A");
+  });
+  assert.deepEqual(await back(true), [[listOf("a"), "Film A"]], "the film goes on and requests its playlist again");
+  assert.deepEqual(await back(false), [[PAGE, "Film A"]], "the film goes on without a request");
+});
+
+test("beside a second player a new source ends what was seen before, for both", async () => {
+  const beside = (name, fields) => player({ id: `other-${name}`, element: "9", title: "Films", urls: [`blob:https://site.example/other-${name}`], played: true, ...fields });
+  const next = async page => {
+    await page.report("Films", beside("one"), page.source("a", "Films"));
+    await page.requests("a");
+    await page.report("Films", beside("one"), page.source("a", "Films"));
+  };
+  assert.deepEqual(await handedOver(async page => {
+    await next(page);
+    await page.report("Films", beside("one"), page.source("b", "Films"));
+    await page.report("Films", beside("one", { active: false, concealed: true }), page.source("b", "Films"));
+  }), [[PAGE, "Films"]], "the playlist can be either player's");
+  assert.deepEqual(await handedOver(async page => {
+    await next(page);
+    await page.report("Films", beside("two"), page.source("a", "Films"));
+    await page.requests("a");
+    await page.report("Films", page.source("a", "Films"));
+  }), [[listOf("a"), "Films"]], "the player that stays requests its playlist again");
+});
+
 // ---- what the lists offer
 
 test("audio played without an element in the page is offered in the popup and the picker entry", async () => {

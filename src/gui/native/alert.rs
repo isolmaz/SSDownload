@@ -566,6 +566,8 @@ unsafe fn alert_dpi_changed(ui: &mut AlertUi, dpi: u32, suggested: &RECT) {
         SWP_NOZORDER | SWP_NOACTIVATE,
     );
     alert_layout(ui);
+    // The command bar is painted at the bottom of the client area, so its place follows the height.
+    InvalidateRect(ui.hwnd, null(), 1);
 }
 
 pub(super) unsafe extern "system" fn alert_proc(
@@ -643,10 +645,11 @@ pub(super) unsafe extern "system" fn alert_proc(
                 let dc = BeginPaint(hwnd, &mut paint);
                 paint_alert(ui, dc, &rect);
                 EndPaint(hwnd, &paint);
+                0
             } else {
                 paint_alert(ui, wparam as HDC, &rect);
+                LRESULT::from(msg == WM_ERASEBKGND)
             }
-            0
         }
         WM_CTLCOLORSTATIC | WM_CTLCOLORBTN | WM_CTLCOLOREDIT if ui.modern => {
             let palette = main_palette(hwnd);

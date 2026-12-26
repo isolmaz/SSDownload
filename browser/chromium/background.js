@@ -552,7 +552,8 @@ function videoRecords(tabId) {
     const inFrameDocument=item=>item.frameId===frame.frameId && (item.documentId?item.documentId===frame.documentId:item.pageUrl?item.pageUrl===frame.url:item.lastSeen>=frame.since);
     const directByPlayer=new Map(frame.players.map(p=>[p,roots.filter(item=>item.downloadable && inFrameDocument(item) && [...descendants(item)].some(u=>p.urls.includes(u)))]));
     const assigned=new Set([...directByPlayer.values()].flat());
-    const manifests=roots.filter(item=>inFrameDocument(item) && ["hls","dash"].includes(item.kind) && item.lastSeen>=frame.since && !assigned.has(item));
+    const observed=roots.filter(item=>inFrameDocument(item) && ["hls","dash"].includes(item.kind) && item.lastSeen>=frame.since && !assigned.has(item));
+    const newer=observed.filter(item=>item.lastSeen>=frame.startedOver), manifests=newer.length?newer:observed;
     // Concealed media that is not playing (a seek-bar preview) is no player the user watches:
     // it neither offers a candidate nor makes the page's one blob player ambiguous.
     const shown=frame.players.filter(p=>!p.concealed || p.active);
@@ -793,14 +794,16 @@ if (api.webRequest.onBeforeSendHeaders) {
     const key=`${details.tabId}\n${details.requestId}`;
     const previous=requestContexts.get(key);
     const context={requestId:String(details.requestId||""),url:details.url,frameId:details.frameId,tabId:details.tabId,
-      documentId:details.documentId||previous?.documentId||null,documentUrl:safeUrl(details.documentUrl || details.initiator)?.href||previous?.documentUrl||null,
+      type:details.type||previous?.type||null,
+      documentId:details.documentId||previous?.documentId||null,parentDocumentId:details.parentDocumentId||previous?.parentDocumentId||null,
+      documentUrl:safeUrl(details.documentUrl || details.initiator)?.href||previous?.documentUrl||null,
       observedAt:Date.now(),role:requestRole(details),redirects:previous?.redirects||[],headerObservation:"observed",
       headers:safeRequestHeaders(details.requestHeaders)};
     requestContexts.delete(key);requestContexts.set(key,context);
     while (requestContexts.size > 1000) requestContexts.delete(requestContexts.keys().next().value);
     saveSession();
   };
-  observe(capture, ["media","xmlhttprequest","other"]);
+  observe(capture, ["media","xmlhttprequest","other","sub_frame"]);
   observe(details => {
     const site = (details.requestHeaders || []).find(header => header.name.toLowerCase() === "sec-fetch-site")?.value;
     navigationSites.set(details.tabId, { requestId: details.requestId, site });
@@ -815,7 +818,7 @@ if(api.webRequest.onBeforeRedirect) api.webRequest.onBeforeRedirect.addListener(
   context.redirects=[...(context.redirects||[]),{url:details.url,status:details.statusCode}].slice(-10);
   context.url=details.redirectUrl;context.observedAt=Date.now();context.role=requestRole({...details,url:details.redirectUrl});
   saveSession();
-},{urls:["http://*/*","https://*/*"],types:["media","xmlhttprequest","other"]});
+},{urls:["http://*/*","https://*/*"],types:["media","xmlhttprequest","other","sub_frame"]});
 
 // A text/plain (or extensionless) manifest is identified only after the player
 // consumes its body. Join the earlier request by exact URL AND document context.
@@ -900,6 +903,15 @@ function sameDocumentContext(item,context) {
   if(item.documentId || context.documentId) return !!item.documentId && item.documentId===context.documentId;
   return !!item.pageUrl && item.pageUrl===context.documentUrl;
 }
+function matchesSubFrameContext(tabId,item,context) {
+  if(context.type!=="sub_frame" || context.tabId!==tabId || context.url!==item.url || item.kind!=="page") return false;
+  if(Number.isInteger(item.frameId) && item.frameId>0 && item.url===item.pageUrl) return context.frameId===item.frameId;
+  if(String(item.videoId||"").includes(":embed:")) {
+    if(item.documentId && (context.parentDocumentId===item.documentId || context.documentId===item.documentId)) return true;
+    return !!item.pageUrl && context.documentUrl===item.pageUrl;
+  }
+  return false;
+}
 function publicSource(tabId,item) {
   const roles=relationRoles(tabId,item);
   const chain=[];
@@ -912,10 +924,16 @@ function publicSource(tabId,item) {
       responseStatus:Number.isInteger(context.status)?context.status:null});
   };
   if(item.requestContext) add({...item.requestContext,headers:item.requestHeaders||{},status:item.networkStatus},"root",item.requestHeaders,true);
+  let latestSubFrame=null;
   for(const context of requestContexts.values()) {
+    if(context.type==="sub_frame") {
+      if(matchesSubFrameContext(tabId,item,context) && (!latestSubFrame || Number(context.observedAt||0)>=Number(latestSubFrame.observedAt||0))) latestSubFrame=context;
+      continue;
+    }
     const role=context.url===item.url?"root":roles.get(context.url);
     if(role) add(context,role,context.headers);
   }
+  if(latestSubFrame) add(latestSubFrame,"root",latestSubFrame.headers,true);
   chain.sort((a,b)=>Number(a.role!=="root")-Number(b.role!=="root") || a.observedAt-b.observedAt);
   while(chain.length>64 || JSON.stringify(chain).length>65536) chain.pop();
   let own=chain.find(value=>value.role==="root" && value.url===item.url);
@@ -1538,7 +1556,8 @@ async function sessionMetadata(tabId, item) {
 // page names this video only when the frame is the one frame of the tab that holds a player, an
 // embed or a player signal: with another one, the desktop could take that one for the video the
 // user acted on. The embed a document lists for this very frame is the frame itself and does not
-// count, and neither does the signal of a document that lists it or of the top document.
+// count, and neither does the signal of a document that lists it or of the top document. Suspected
+// advertisements, previews and players that cannot be downloaded name no video the user acted on.
 async function topPageUrl(tabId, item) {
   if (!Number.isInteger(item.frameId) || item.frameId === 0) return null;
   const frameHref = safeUrl(item.pageUrl)?.href;
@@ -1547,6 +1566,7 @@ async function topPageUrl(tabId, item) {
   const listsFrame = record => isEmbed(record) && frameHref && safeUrl(record.url)?.href === frameHref;
   const listing = new Set(records.filter(listsFrame).map(record => record.frameId));
   const elsewhere = records.some(record => record.frameId !== item.frameId && !listsFrame(record)
+    && record.suspectedAd !== true && record.preview !== true && record.downloadable === true
     && (record.playerId != null || record.unassociated || isEmbed(record) || (record.frameId !== 0 && !listing.has(record.frameId))));
   if (elsewhere) return null;
   try {
@@ -2048,7 +2068,7 @@ async function handleContentMessage(message, sender) {
       });
       const signals=Array.isArray(p.adSignals)?[...new Set(p.adSignals.filter(value=>allowedAdSignals.has(value)))]:Array.from({length:Math.min(3,Number(p.adSignals)||0)},(_,index)=>`legacy-${index}`);
       const duration=Number(p.duration);
-      return {id,title:String(p.title || sender.tab.title || t("videoTitleFallback")).slice(0,180),
+      return {id,element:String(p.element || id).slice(0,100),title:String(p.title || sender.tab.title || t("videoTitleFallback")).slice(0,180),
         urls:(p.urls || []).filter(u => typeof u === "string" && u.length <= 16384 && (u.startsWith("blob:") || !!safeUrl(u))).slice(0,20), poster:safeUrl(p.poster)?.href || null,
         explicitTitle:p.explicitTitle === true, titleSource:p.titleSource==="element"?"element":"page", visible:p.visible!==false, concealed:p.concealed===true, played:p.played===true,
         active:p.active === true, adSignals:signals.slice(0,6),tracks,duration:Number.isFinite(duration)&&duration>=0&&duration<=604800?duration:null,
@@ -2058,11 +2078,23 @@ async function handleContentMessage(message, sender) {
     const otherDocument = previous && (previous.documentId !== documentId || (!documentId && previous.url !== frameUrl));
     // The same document at another address goes on with the film it plays unless a player changed as well.
     const moved = previous && !otherDocument && previous.url !== frameUrl;
-    const replaced = previous && previous.players.some(old=>old.urls.length && !players.some(p=>p.id===old.id && (!p.urls.length || p.urls.some(u=>old.urls.includes(u)))));
+    const movedAt = otherDocument ? undefined : previous?.movedAt;
+    const sameSource = (old, p) => p.id===old.id && (!p.urls.length || p.urls.some(u=>old.urls.includes(u)));
+    // Whether the source ever held data: a player that is torn down reports it once more, without any.
+    for (const p of players) p.loaded = p.played || !!previous?.players.some(old => old.loaded && sameSource(old, p));
+    // In an unchanged document at an unchanged address, a player that recreates its MediaSource before it held any data
+    // is still starting its film, so the manifests stay. Any later change of the source can be another film.
+    const startsOver = (old, p) => !otherDocument && !moved && movedAt === undefined && !old.loaded
+      && p.element === old.element && p.title === old.title
+      && old.urls.every(u => u.startsWith("blob:"))
+      && p.urls.length > 0 && p.urls.every(u => u.startsWith("blob:"));
+    const replaced = previous && previous.players.some(old=>old.urls.length && !players.some(p=>sameSource(old, p) || startsOver(old, p)));
     // What was observed before this belongs to the film that is gone: the new one began when the page changed
     // its address, or else after the last report that still showed the old one.
-    const movedAt = otherDocument ? undefined : previous?.movedAt;
     const since = otherDocument || replaced ? movedAt ?? previous.updatedAt : previous?.since || 0;
+    // What a player that started over kept is only a fallback for what was seen from this time on.
+    const startedOver = otherDocument || replaced ? undefined
+      : previous?.players.some(old=>old.urls.length && !players.some(p=>sameSource(old, p))) ? previous.updatedAt : previous?.startedOver;
     if (otherDocument || replaced) {
       const values = mediaByTab.get(tabId);
       if (values) for (const [key,item] of values) if (item.frameId === frameId && (otherDocument
@@ -2096,7 +2128,7 @@ async function handleContentMessage(message, sender) {
       pageTitle:String(message.pageTitle||"").slice(0,180), tabTitle:String(sender.tab.title||"").slice(0,180), tabHost:urlHost(sender.tab.url)||"", siteNames,
       observationCapabilities:(!otherDocument ? previous?.observationCapabilities : null)
         || (pending?.documentId === documentId ? pending.capabilities : null),
-      since, updatedAt:Date.now()});
+      since, startedOver, updatedAt:Date.now()});
     pendingCapabilities.delete(key);
     evictOldestFrames();
   }

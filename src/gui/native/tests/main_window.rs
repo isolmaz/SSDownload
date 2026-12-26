@@ -12,6 +12,7 @@ use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetActiveWindow, SetActiveWindow};
 
 mod browser_ask;
+mod details;
 mod page_links;
 mod painting;
 

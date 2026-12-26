@@ -870,11 +870,10 @@ struct Task {
 
 /// A refusal keeps this share of a host's paced rate.
 const PACE_CUT: f64 = 0.9;
-/// Requests per second a paced rate gains with each admitted request, so that it grows by this
-/// share every second at any rate, and by this share more for every `PACE_SPEEDUP` since the
-/// host's last refusal.
-const PACE_GROWTH: f64 = 0.02;
-const PACE_SPEEDUP: Duration = Duration::from_secs(5);
+/// Share of its current rate a paced host gains per second while requests are admitted cleanly,
+/// accelerating linearly once `PACE_SPEEDUP` has passed since the host's last refusal.
+const PACE_GROWTH: f64 = 0.01;
+const PACE_SPEEDUP: Duration = Duration::from_secs(10);
 
 /// How the requests to one host are spaced, for every stream together. A host that never answers
 /// 429 or 503 gets them as fast as the per-host bound allows. From its first such answer on they
@@ -884,11 +883,13 @@ const PACE_SPEEDUP: Duration = Duration::from_secs(5);
 /// the requests then under way that it admits after that answer, and every later refusal of a
 /// request sent after the last reaction cuts the rate to `PACE_CUT` of itself; the requests
 /// already under way at a reaction answer for the rate it replaced, so a burst of refusals cuts
-/// once. An admitted request raises the rate while the pace holds requests back. When the host
-/// admits none of the requests sent after the last reaction and refuses two of them, the wait
-/// before the next request also doubles each time, up to `MAX_BACKOFF`, and until the host admits
-/// one again (the lockout) a `Retry-After` holds every request to it. The host is that of the
-/// segment's own address: a refusal from a redirect target paces the host that redirected.
+/// once. Admitted requests raise the rate in proportion to elapsed time while the pace holds
+/// requests back, avoiding overshoot across large bursts. When the host admits none of the
+/// requests sent after the last reaction and refuses two of them, the wait before the next request
+/// also doubles each time, up to `MAX_BACKOFF`, and until the host admits one again (the lockout)
+/// a `Retry-After` holds every request to it and caps the rate to the window capacity observed
+/// across that hold. The host is that of the segment's own address: a refusal from a redirect
+/// target paces the host that redirected.
 struct Pace {
     /// Requests per second, from the host's first 429 or 503 on; never below one per
     /// `MAX_BACKOFF`.
@@ -905,6 +906,12 @@ struct Pace {
     reacted: Option<Instant>,
     admitted_since: usize,
     refused_since: usize,
+    /// When the paced rate was last updated on an admitted request, bounding growth by elapsed time.
+    last_growth: Option<Instant>,
+    /// Start of the current admission window and how many requests were admitted in it, reset once
+    /// the host admits again after a lockout.
+    window_start: Option<Instant>,
+    window_admitted: usize,
     /// Reactions in a row that found nothing admitted since the one before.
     lockout: u32,
     /// Until when the lockout's waits and `Retry-After`s hold every request to the host: a wait
@@ -924,6 +931,9 @@ impl Pace {
             reacted: None,
             admitted_since: 0,
             refused_since: 0,
+            last_growth: None,
+            window_start: None,
+            window_admitted: 0,
             lockout: 0,
             held: now,
         }
@@ -931,6 +941,7 @@ impl Pace {
 
     fn start(&mut self, now: Instant) {
         self.first.get_or_insert(now);
+        self.window_start.get_or_insert(now);
         if let Some(rate) = self.rate {
             let interval = Duration::from_secs_f64(1.0 / rate);
             let slot = self
@@ -948,7 +959,26 @@ impl Pace {
     fn admit(&mut self, sent: Instant, now: Instant) {
         let fresh = self.answers_for_rate(sent);
         self.admitted_since += usize::from(fresh);
+        let was_locked_out = self.lockout > 0;
         self.lockout = 0;
+        if was_locked_out {
+            if let (Some(rate), Some(start)) = (&mut self.rate, self.window_start) {
+                if self.window_admitted > 0 {
+                    let span = now
+                        .saturating_duration_since(start)
+                        .as_secs_f64()
+                        .max(0.001);
+                    let cap = (PACE_CUT * self.window_admitted as f64 / span)
+                        .max(1.0 / MAX_BACKOFF.as_secs_f64());
+                    *rate = rate.min(cap);
+                }
+            }
+            self.window_start = Some(sent);
+            self.window_admitted = 1;
+        } else {
+            self.window_start.get_or_insert(sent);
+            self.window_admitted += 1;
+        }
         let (Some(rate), Some(reacted)) = (&mut self.rate, self.reacted) else {
             self.admitted += 1;
             return;
@@ -958,9 +988,16 @@ impl Pace {
             *rate = rate.max(PACE_CUT * self.admitted as f64 / elapsed);
         }
         if self.next_start > now {
-            let quiet = now.saturating_duration_since(reacted).as_secs_f64();
-            *rate += PACE_GROWTH * (1.0 + quiet / PACE_SPEEDUP.as_secs_f64());
+            let prev = self.last_growth.unwrap_or(reacted);
+            let dt = now.saturating_duration_since(prev).as_secs_f64();
+            if dt > 0.0 {
+                let quiet = now.saturating_duration_since(reacted).as_secs_f64();
+                let speedup = PACE_SPEEDUP.as_secs_f64();
+                let boost = 1.0 + (quiet - speedup).max(0.0) / speedup;
+                *rate += (*rate).max(1.0) * PACE_GROWTH * dt * boost;
+            }
         }
+        self.last_growth = Some(now);
     }
 
     fn refuse(&mut self, sent: Instant, retry_after: Option<Duration>, now: Instant) {
@@ -989,7 +1026,19 @@ impl Pace {
             }
         }
         if let Some(delay) = retry_after.filter(|_| self.lockout > 0) {
-            self.hold(now + delay.min(MAX_SEGMENT_RETRY_AFTER));
+            let until = now + delay.min(MAX_SEGMENT_RETRY_AFTER);
+            self.hold(until);
+            if let (Some(rate), Some(start)) = (&mut self.rate, self.window_start) {
+                if self.window_admitted > 0 {
+                    let span = until
+                        .saturating_duration_since(start)
+                        .as_secs_f64()
+                        .max(0.001);
+                    let cap = (PACE_CUT * self.window_admitted as f64 / span)
+                        .max(1.0 / MAX_BACKOFF.as_secs_f64());
+                    *rate = rate.min(cap);
+                }
+            }
         }
     }
 
@@ -1002,7 +1051,12 @@ impl Pace {
     fn react(&mut self, rate: f64, now: Instant) -> f64 {
         let rate = rate.max(1.0 / MAX_BACKOFF.as_secs_f64());
         self.rate = Some(rate);
-        (self.reacted, self.admitted_since, self.refused_since) = (Some(now), 0, 0);
+        (
+            self.reacted,
+            self.admitted_since,
+            self.refused_since,
+            self.last_growth,
+        ) = (Some(now), 0, 0, Some(now));
         self.estimate = None;
         rate
     }
@@ -2468,7 +2522,8 @@ mod tests {
         // refusal from the first burst still leaves the rate, and a refusal of a request sent
         // after the cut cuts again.
         pace.admit(at(1020), at(1060));
-        let grown = PACE_CUT * 21.0 + PACE_GROWTH * (1.0 + 0.06 / PACE_SPEEDUP.as_secs_f64());
+        let base = PACE_CUT * 21.0;
+        let grown = base + base * PACE_GROWTH * 0.045;
         assert_rate(pace.rate, grown);
         pace.refuse(at(990), None, at(1065));
         assert_rate(pace.rate, grown);
@@ -3131,6 +3186,31 @@ mod tests {
         let capacity = 10.0 + 20.0 * served.span;
         assert!(served.admitted as f64 >= 0.6 * capacity, "{served:?}");
         assert!(served.refused * 2 <= served.admitted, "{served:?}");
+    }
+
+    #[test]
+    fn a_host_with_a_fixed_window_rate_limit_converges_without_oscillating_into_lockouts() {
+        for retry_after in [true, false] {
+            let limit = crate::test_http::RequestLimit {
+                kind: crate::test_http::Limit::FixedWindow {
+                    requests: 100,
+                    window: Duration::from_secs(10),
+                },
+                status: 429,
+                retry_after,
+            };
+            let served = simulate_limited(&limit, 500);
+            // 100 requests per 10s = 10 req/s sustained; 500 segments take at least 40s.
+            let capacity = 100.0 + 10.0 * served.span;
+            assert!(
+                served.admitted as f64 >= 0.7 * capacity,
+                "retry_after={retry_after} {served:?}"
+            );
+            assert!(
+                served.refused <= 35,
+                "retry_after={retry_after} too many refusals: {served:?}"
+            );
+        }
     }
 
     // On a real server the share of its capacity a download uses also depends on how fast this

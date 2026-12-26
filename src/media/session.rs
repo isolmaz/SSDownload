@@ -16,6 +16,41 @@ impl Drop for SensitiveInputs {
     }
 }
 impl SensitiveInputs {
+    /// Keeps the cookies in the jar out of logs and errors. A run writes those the site set back
+    /// into it, so this comes after each run and before its output is used.
+    pub(super) fn redact_jar(&mut self) {
+        let Some(Ok(jar)) = self.cookie_jar.as_ref().map(fs::read_to_string) else {
+            return;
+        };
+        for value in jar.lines().filter_map(|line| line.split('\t').nth(6)) {
+            if value.len() >= 4 && !self.redactions.iter().any(|known| known == value) {
+                self.redactions.push(value.to_owned());
+            }
+        }
+    }
+
+    /// Makes the inputs fit a run with `--impersonate`. Without the observed `User-Agent` the
+    /// tool sends the one that belongs to the connection of the client it impersonates. The
+    /// cookie jar stays the same file, with what the site set in it.
+    pub(super) fn impersonate(&mut self) {
+        let mut config = Vec::with_capacity(self.config.len());
+        let mut lines = self.config.split_inclusive(|byte| *byte == b'\n');
+        while let Some(line) = lines.next() {
+            if line != b"--add-headers\n" {
+                config.extend_from_slice(line);
+                continue;
+            }
+            let header = lines.next().unwrap_or_default();
+            let name = header.split(|byte| *byte == b':').next();
+            if !name.is_some_and(|name| name.eq_ignore_ascii_case(b"\"user-agent")) {
+                config.extend_from_slice(line);
+                config.extend_from_slice(header);
+            }
+        }
+        self.config.fill(0);
+        self.config = config;
+    }
+
     pub(super) fn create(
         url: &str,
         headers: &std::collections::BTreeMap<String, String>,
@@ -407,6 +442,50 @@ pub(super) fn validate_web_url(value: &str) -> Result<()> {
     }
     Ok(())
 }
+/// How the tool's `random_user_agent` starts: the browser it names where neither the app nor the
+/// site's extractor gives one. The version behind it is picked anew in every run.
+const TOOL_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 \
+                               (KHTML, like Gecko) Chrome/";
+
+/// Leaves the browser an analysis was made with out of the document a run loads, because the tool
+/// sends a loaded `User-Agent` in place of the one of the client it impersonates. One that an
+/// extractor chose for its site stays.
+pub(super) fn forget_analysis_browser(
+    info_path: &Path,
+    observed: &std::collections::BTreeMap<String, String>,
+) -> Result<()> {
+    fn forget(document: &mut Value, browser: &dyn Fn(&str) -> bool) {
+        match document {
+            Value::Object(fields) => {
+                if let Some(Value::Object(headers)) = fields.get_mut("http_headers") {
+                    headers.retain(|name, value| {
+                        !name.eq_ignore_ascii_case("user-agent")
+                            || !value.as_str().is_some_and(browser)
+                    });
+                }
+                for field in fields.values_mut() {
+                    forget(field, browser);
+                }
+            }
+            Value::Array(items) => {
+                for item in items {
+                    forget(item, browser);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut document = serde_json::from_slice(&fs::read(info_path)?)?;
+    forget(&mut document, &|agent| {
+        agent.starts_with(TOOL_USER_AGENT)
+            || observed
+                .iter()
+                .any(|(name, value)| name.eq_ignore_ascii_case("user-agent") && value == agent)
+    });
+    fs::write(info_path, serde_json::to_vec(&document)?)?;
+    Ok(())
+}
+
 pub(super) fn config_quote(value: &str) -> String {
     format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
 }
