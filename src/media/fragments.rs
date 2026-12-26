@@ -104,23 +104,23 @@ fn appended_until(
     reached
 }
 
-/// Whether `part` breaks off inside the fragment in `file`, 1 to `short` bytes before its end. A
-/// fragment that is not encrypted has the same bytes in both. Those of an encrypted one are not
-/// found in the `.part`, which holds them decrypted.
-fn ends_inside(part: &Path, file: &Path, short: u64) -> std::io::Result<bool> {
+/// Whether the first `length` bytes of `part` break off inside the fragment in `file`, 1 to `short`
+/// bytes before its end. A fragment that is not encrypted has the same bytes in both. Those of an
+/// encrypted one are not found in the `.part`, which holds them decrypted. The tool can have
+/// appended more to the `.part` since its length was read.
+fn ends_inside(part: &Path, length: u64, file: &Path, short: u64) -> std::io::Result<bool> {
     const COMPARED: u64 = 4096;
     if short == 0 {
         return Ok(false);
     }
-    let tail = |path: &Path, bytes: u64| {
+    let before = |path: &Path, end: u64, bytes: u64| {
         let mut file = fs::File::open(path)?;
-        let start = file.metadata()?.len().saturating_sub(bytes);
-        file.seek(SeekFrom::Start(start))?;
-        let mut tail = Vec::new();
-        file.read_to_end(&mut tail).map(|_| tail)
+        file.seek(SeekFrom::Start(end.saturating_sub(bytes)))?;
+        let mut before = vec![0; end.min(bytes) as usize];
+        file.read_exact(&mut before).map(|()| before)
     };
-    let written = tail(part, COMPARED)?;
-    let fragment = tail(file, COMPARED + short)?;
+    let written = before(part, length, COMPARED)?;
+    let fragment = before(file, fs::metadata(file)?.len(), COMPARED + short)?;
     Ok((1..=short as usize).any(|missing| {
         let begun = &fragment[..fragment.len().saturating_sub(missing)];
         let compared = begun.len().min(written.len());
@@ -261,7 +261,8 @@ impl FragmentRecord {
             let whole = |reached: &Appended| {
                 let counted = files.range(start.index + 1..=reached.index);
                 let bytes = start.bytes + counted.map(|(_, size)| size).sum::<u64>();
-                let broken_off = ends_inside(&part, &file_of(&reached.index), bytes - length);
+                let last = file_of(&reached.index);
+                let broken_off = ends_inside(&part, length, &last, bytes - length);
                 broken_off.is_ok_and(|broken_off| !broken_off)
             };
             if let Some(reached) = reached.filter(whole) {
@@ -458,6 +459,23 @@ mod tests {
             }
             false => (bytes.clone(), bytes),
         }
+    }
+
+    /// The tool appends the end of the fragment, or the next one, after the length was read.
+    #[test]
+    fn what_is_appended_after_the_length_was_read_does_not_make_a_fragment_whole() {
+        let folder = TempDir::new("fragments");
+        let [part, file] =
+            ["media.mp4.part", "media.mp4.part-Frag2"].map(|name| folder.0.join(name));
+        let encrypted = fragment(1, true).1;
+        let (plain, next) = (fragment(2, false).1, fragment(3, false).1);
+        fs::write(&file, &plain).unwrap();
+        fs::write(&part, [&encrypted[..], &plain, &next].concat()).unwrap();
+        let whole = (encrypted.len() + plain.len()) as u64;
+
+        // The first fragment is a byte shorter than its file.
+        assert!(ends_inside(&part, whole - 5, &file, 6).unwrap());
+        assert!(!ends_inside(&part, whole, &file, 1).unwrap());
     }
 
     /// A source of several streams, or a stream whose playlist leaves out the key in the middle, is
