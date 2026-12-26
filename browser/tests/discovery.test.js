@@ -142,6 +142,21 @@ test("a film keeps its playlist when its player starts over before it held any d
   }), [[listOf("a"), "Film A"]]);
 });
 
+test("a playlist seen since a player started over comes before the ones it kept", async () => {
+  const startedOver = name => handedOver(async page => {
+    await page.starts("a", "Film");
+    await page.requests("a");
+    await page.h.send({ channel: "ssdownload-content", event: "manifest", pageUrl: PAGE, manifest: { url: listOf("a"), relations: [{ url: listOf("a-high"), role: "variant" }] } });
+    await page.starts("a", "Film");
+    await page.requests(name);
+    await page.starts("b", "Film");
+    await page.h.restart();
+    await page.plays("b", "Film");
+  });
+  assert.deepEqual(await startedOver("b"), [[listOf("b"), "Film"]]);
+  assert.deepEqual(await startedOver("a-high"), [[listOf("a"), "Film"]], "a quality of a kept playlist stays under it");
+});
+
 for (const title of ["Film A", "Film B"]) test(`the next film in a player is offered with its own playlist under ${title === "Film A" ? "the same" : "another"} title`, async () => {
   assert.deepEqual(await handedOver(async page => { await watch(page, "a", "Film A"); await watch(page, "b", title); }), [[listOf("b"), title]]);
 });

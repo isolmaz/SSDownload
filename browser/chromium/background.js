@@ -552,7 +552,8 @@ function videoRecords(tabId) {
     const inFrameDocument=item=>item.frameId===frame.frameId && (item.documentId?item.documentId===frame.documentId:item.pageUrl?item.pageUrl===frame.url:item.lastSeen>=frame.since);
     const directByPlayer=new Map(frame.players.map(p=>[p,roots.filter(item=>item.downloadable && inFrameDocument(item) && [...descendants(item)].some(u=>p.urls.includes(u)))]));
     const assigned=new Set([...directByPlayer.values()].flat());
-    const manifests=roots.filter(item=>inFrameDocument(item) && ["hls","dash"].includes(item.kind) && item.lastSeen>=frame.since && !assigned.has(item));
+    const observed=roots.filter(item=>inFrameDocument(item) && ["hls","dash"].includes(item.kind) && item.lastSeen>=frame.since && !assigned.has(item));
+    const newer=observed.filter(item=>item.lastSeen>=frame.startedOver), manifests=newer.length?newer:observed;
     // Concealed media that is not playing (a seek-bar preview) is no player the user watches:
     // it neither offers a candidate nor makes the page's one blob player ambiguous.
     const shown=frame.players.filter(p=>!p.concealed || p.active);
@@ -2091,6 +2092,9 @@ async function handleContentMessage(message, sender) {
     // What was observed before this belongs to the film that is gone: the new one began when the page changed
     // its address, or else after the last report that still showed the old one.
     const since = otherDocument || replaced ? movedAt ?? previous.updatedAt : previous?.since || 0;
+    // What a player that started over kept is only a fallback for what was seen from this time on.
+    const startedOver = otherDocument || replaced ? undefined
+      : previous?.players.some(old=>old.urls.length && !players.some(p=>sameSource(old, p))) ? previous.updatedAt : previous?.startedOver;
     if (otherDocument || replaced) {
       const values = mediaByTab.get(tabId);
       if (values) for (const [key,item] of values) if (item.frameId === frameId && (otherDocument
@@ -2124,7 +2128,7 @@ async function handleContentMessage(message, sender) {
       pageTitle:String(message.pageTitle||"").slice(0,180), tabTitle:String(sender.tab.title||"").slice(0,180), tabHost:urlHost(sender.tab.url)||"", siteNames,
       observationCapabilities:(!otherDocument ? previous?.observationCapabilities : null)
         || (pending?.documentId === documentId ? pending.capabilities : null),
-      since, updatedAt:Date.now()});
+      since, startedOver, updatedAt:Date.now()});
     pendingCapabilities.delete(key);
     evictOldestFrames();
   }
