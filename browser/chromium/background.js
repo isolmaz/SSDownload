@@ -1663,7 +1663,7 @@ async function mediaRequest(tabId, item, session, kind, pageHtml) {
   if (pageHtml) request.page_html = pageHtml;
   const jar = new Map((session.session_cookies || []).map(cookie => [cookieKey(cookie), cookie]));
   const identity = item.candidateId || item.videoId;
-  if (identity) request.source_identity = { video_id: identity, frame_id: item.frameId || 0, document_id: item.documentId || null, page_url: item.pageUrl || null };
+  if (identity) request.source_identity = { video_id: identity, frame_id: item.frameId || 0, document_id: item.documentId || null, page_url: item.pageUrl || "" };
   const tracks = (item.tracks || []).filter(track => ["subtitles", "captions"].includes(track.kind) && safeUrl(track.url) && track.language);
   for (const track of tracks) {
     const context = item.requestChain?.find(entry => entry.url === track.url);
