@@ -4293,6 +4293,20 @@ test("same-document blob URL swap preserves freshly captured manifests instead o
   assert.equal(state.videos[0].kind, "hls");
 });
 
+test("a listed source of a frame that never reported its page is handed over with an address the app can read", async () => {
+  const h = backgroundHarness({ tabUrl: "https://clips.example/watch/7" });
+  const stream = "https://media.example/live/master.m3u8";
+  await h.events.headers.listeners[0]({ tabId: 7, frameId: 3, statusCode: 200, url: stream, responseHeaders: [{ name: "content-type", value: "application/vnd.apple.mpegurl" }] });
+  const { media } = await popupState(h);
+  assert.equal(media.length, 1);
+  const reply = await new Promise(resolve => h.events.message.listeners.at(-1)({ channel: "ssdownload-popup", command: "open-media", id: media[0].id },
+    { id: "test-extension", url: "chrome-extension://test-extension/popup.html" }, resolve));
+  assert.equal(reply.error, undefined);
+  const { request } = h.nativeRequests.find(sent => sent?.action?.type === "browser_media").action;
+  assert.equal(request.url, stream);
+  assert.equal(request.source_identity.page_url, "", "the app's source identity takes a text, never null");
+});
+
 test("top_page_url ignores suspected ads, muted previews and non-downloadable records in other frames", async () => {
   const top = "https://clips.example/watch/7";
   // A suspected ad in the top document does not suppress top_page_url for the embedded player.
