@@ -26,7 +26,7 @@ const EXTENSION_PLACEHOLDERS: [&str; 21] = [
     "Wideo",
     "Osadzony odtwarzacz",
     "Відео",
-    "Вбудований плеєр",
+    "Вбудований програвач",
 ];
 
 /// The name the picker's field starts from: the name the request carries, or the analysed
