@@ -577,7 +577,7 @@ LangString DESC_SEC_CORE ${LANG_SIMPCHINESE} "应用程序、浏览器扩展、�
 LangString DESC_SEC_CORE ${LANG_INDONESIAN} "Aplikasi, ekstensi browser, pintasan Menu Mulai, dan pendaftaran Native Messaging."
 LangString DESC_SEC_CORE ${LANG_ROMANIAN} "Aplicația, extensiile de browser, comenzile rapide din meniul Start și înregistrarea Native Messaging."
 LangString DESC_SEC_CORE ${LANG_POLISH} "Aplikacja, rozszerzenia przeglądarki, skróty w menu Start i rejestracja Native Messaging."
-LangString DESC_SEC_CORE ${LANG_UKRAINIAN} "Додаток, розширення для браузерів, ярлики в меню «Пуск» і реєстрація Native Messaging."
+LangString DESC_SEC_CORE ${LANG_UKRAINIAN} "Застосунок, розширення для браузерів, ярлики в меню «Пуск» і реєстрація Native Messaging."
 LangString DESC_SEC_AUTOSTART ${LANG_TURKISH} "SSDownload uygulamasını oturum açıldığında arka planda başlatır."
 LangString DESC_SEC_AUTOSTART ${LANG_ENGLISH} "Starts SSDownload in the background when you sign in."
 LangString DESC_SEC_AUTOSTART ${LANG_ARABIC} "يبدأ SSDownload في الخلفية عند تسجيل الدخول."
