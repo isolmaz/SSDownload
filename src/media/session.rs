@@ -16,6 +16,41 @@ impl Drop for SensitiveInputs {
     }
 }
 impl SensitiveInputs {
+    /// Keeps the cookies in the jar out of logs and errors. A run writes those the site set back
+    /// into it, so this comes after each run and before its output is used.
+    pub(super) fn redact_jar(&mut self) {
+        let Some(Ok(jar)) = self.cookie_jar.as_ref().map(fs::read_to_string) else {
+            return;
+        };
+        for value in jar.lines().filter_map(|line| line.split('\t').nth(6)) {
+            if value.len() >= 4 && !self.redactions.iter().any(|known| known == value) {
+                self.redactions.push(value.to_owned());
+            }
+        }
+    }
+
+    /// Makes the inputs fit a run with `--impersonate`. Without the observed `User-Agent` the
+    /// tool sends the one that belongs to the connection of the client it impersonates. The
+    /// cookie jar stays the same file, with what the site set in it.
+    pub(super) fn impersonate(&mut self) {
+        let mut config = Vec::with_capacity(self.config.len());
+        let mut lines = self.config.split_inclusive(|byte| *byte == b'\n');
+        while let Some(line) = lines.next() {
+            if line != b"--add-headers\n" {
+                config.extend_from_slice(line);
+                continue;
+            }
+            let header = lines.next().unwrap_or_default();
+            let name = header.split(|byte| *byte == b':').next();
+            if !name.is_some_and(|name| name.eq_ignore_ascii_case(b"\"user-agent")) {
+                config.extend_from_slice(line);
+                config.extend_from_slice(header);
+            }
+        }
+        self.config.fill(0);
+        self.config = config;
+    }
+
     pub(super) fn create(
         url: &str,
         headers: &std::collections::BTreeMap<String, String>,
@@ -87,7 +122,7 @@ impl SensitiveInputs {
 }
 
 /// The page a request's cookies were observed on. Source context, never an HTTP Referer: it
-/// only names the top-level site a partitioned cookie was collected under.
+/// only authorizes the partitioned cookies that were collected with it.
 pub(super) fn page_context(value: &str) -> Result<Url> {
     if value.bytes().any(|b| matches!(b, 0 | b'\r' | b'\n')) {
         bail!(crate::i18n::ui(
@@ -127,14 +162,14 @@ pub(super) fn validate_scoped_cookies(
         .map(page_context)
         .transpose()?;
     let mut store: Option<Option<&str>> = None;
-    let mut partition: Option<&str> = None;
+    let mut partition: Option<(&str, bool)> = None;
     let mut netscape_identities = std::collections::BTreeMap::new();
-    for cookie in cookies {
-        if cookie.name.is_empty()
-            || cookie
-                .name
-                .bytes()
-                .any(|byte| byte <= b' ' || matches!(byte, b';' | b',' | b'=' | 0x7f))
+    // A cookie without a name is sent nowhere and says nothing of the others.
+    for cookie in cookies.iter().filter(|cookie| !cookie.name.is_empty()) {
+        if cookie
+            .name
+            .bytes()
+            .any(|byte| byte <= b' ' || matches!(byte, b';' | b',' | b'=' | 0x7f))
             || cookie
                 .value
                 .bytes()
@@ -191,7 +226,8 @@ pub(super) fn validate_scoped_cookies(
 
         let partition_key = cookie.partition_key.as_deref();
         if let Some(key) = partition_key {
-            if partition.is_some_and(|previous| previous != key) {
+            let own = (key, cookie.partition_cross_site);
+            if partition.is_some_and(|previous| previous != own) {
                 bail!(crate::i18n::ui(
                     "Bir medya isteğinde farklı partition çerezleri birleştirilemez",
                     "Cookies from different partitions cannot be combined in one media request"
@@ -220,18 +256,20 @@ pub(super) fn validate_scoped_cookies(
             ))?;
             let top_host = top.host_str().unwrap_or_default();
             let page_host = page.host_str().unwrap_or_default();
-            if top.scheme() != page.scheme()
-                || !(page_host.eq_ignore_ascii_case(top_host)
-                    || page_host
-                        .to_ascii_lowercase()
-                        .ends_with(&format!(".{}", top_host.to_ascii_lowercase())))
+            // A frame with a cross-site ancestor can be a page of any site.
+            if !cookie.partition_cross_site
+                && (top.scheme() != page.scheme()
+                    || !(page_host.eq_ignore_ascii_case(top_host)
+                        || page_host
+                            .to_ascii_lowercase()
+                            .ends_with(&format!(".{}", top_host.to_ascii_lowercase()))))
             {
                 bail!(crate::i18n::ui(
                     "Çerez partition anahtarı kaynak sayfa bağlamıyla eşleşmiyor",
                     "The cookie partition key does not match the source page context"
                 ));
             }
-            partition = Some(key);
+            partition = Some(own);
         }
 
         let identity = (domain, cookie.path.as_str(), cookie.name.as_str());
@@ -245,7 +283,12 @@ pub(super) fn validate_scoped_cookies(
     Ok(())
 }
 
+/// Whether `cookie` is sent to `target`. One without a name never is: neither the media tool nor
+/// its cookie file can carry it.
 pub(crate) fn scoped_cookie_applies(cookie: &ScopedCookie, target: &Url) -> bool {
+    if cookie.name.is_empty() {
+        return false;
+    }
     if cookie.secure && target.scheme() != "https" {
         return false;
     }
@@ -322,6 +365,12 @@ pub(super) fn write_cookie_jar<'a>(
         .open(&guard.0)?;
     writeln!(file, "# Netscape HTTP Cookie File")?;
     for cookie in cookies {
+        if cookie.name.is_empty() {
+            crate::logging::record(
+                crate::logging::Event::warn("media.nameless_cookie").host(cookie.domain.clone()),
+            );
+            continue;
+        }
         let domain = cookie.domain.trim_start_matches('.').to_ascii_lowercase();
         let domain = if cookie.host_only {
             domain
@@ -393,6 +442,50 @@ pub(super) fn validate_web_url(value: &str) -> Result<()> {
     }
     Ok(())
 }
+/// How the tool's `random_user_agent` starts: the browser it names where neither the app nor the
+/// site's extractor gives one. The version behind it is picked anew in every run.
+const TOOL_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 \
+                               (KHTML, like Gecko) Chrome/";
+
+/// Leaves the browser an analysis was made with out of the document a run loads, because the tool
+/// sends a loaded `User-Agent` in place of the one of the client it impersonates. One that an
+/// extractor chose for its site stays.
+pub(super) fn forget_analysis_browser(
+    info_path: &Path,
+    observed: &std::collections::BTreeMap<String, String>,
+) -> Result<()> {
+    fn forget(document: &mut Value, browser: &dyn Fn(&str) -> bool) {
+        match document {
+            Value::Object(fields) => {
+                if let Some(Value::Object(headers)) = fields.get_mut("http_headers") {
+                    headers.retain(|name, value| {
+                        !name.eq_ignore_ascii_case("user-agent")
+                            || !value.as_str().is_some_and(browser)
+                    });
+                }
+                for field in fields.values_mut() {
+                    forget(field, browser);
+                }
+            }
+            Value::Array(items) => {
+                for item in items {
+                    forget(item, browser);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut document = serde_json::from_slice(&fs::read(info_path)?)?;
+    forget(&mut document, &|agent| {
+        agent.starts_with(TOOL_USER_AGENT)
+            || observed
+                .iter()
+                .any(|(name, value)| name.eq_ignore_ascii_case("user-agent") && value == agent)
+    });
+    fs::write(info_path, serde_json::to_vec(&document)?)?;
+    Ok(())
+}
+
 pub(super) fn config_quote(value: &str) -> String {
     format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
 }

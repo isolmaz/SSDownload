@@ -252,6 +252,10 @@ CODES = [
      "Medya aracı indirmeyi tamamlayamadı",
      "The media tool could not finish the download",
      "yt-dlp stopped while downloading the selected streams, for a reason that no other code names; its last error line follows the code and the whole output is in the log. The job retries it by itself only when that line shows a status or a connection failure that a retry can clear."),
+    ("MED-018", "media", "validation", "error", "settings", False,
+     "Playlist için öğeye özel biçim/ses/harici altyazı seçimi kullanılamaz",
+     "Per-item format/audio/external subtitle selection cannot be used for a playlist",
+     "A playlist request names a format id, an audio format id, audio tracks or external subtitles, which belong to one entry; the request is refused instead of asking every entry for them."),
     # --- tools ---------------------------------------------------------------------
     ("TOL-001", "tools", "source", "error", "settings", True,
      "Gerekli medya bileşenleri kurulu değil",

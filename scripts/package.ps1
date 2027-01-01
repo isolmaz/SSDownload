@@ -3,6 +3,7 @@ param(
     [ValidatePattern('^(\d+\.\d+\.\d+)?$')]
     [string] $Version = '',
     [switch] $Offline,
+    [switch] $AllowDirty,             # a test build of uncommitted source; prepare-release.ps1 refuses it
     [string] $OutputDirectory = '',   # artifacts/<version>/app by default
     [string] $Toolchain = "",
     [string] $CertificateThumbprint = "",
@@ -14,7 +15,9 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
+. (Join-Path $PSScriptRoot 'release-common.ps1')
 $ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$SourceCommit = if ($AllowDirty) { '' } else { Get-CleanCommit $ProjectRoot }
 $CargoText = Get-Content -LiteralPath (Join-Path $ProjectRoot 'Cargo.toml') -Raw
 $CargoVersion = [regex]::Match($CargoText, '(?m)^version = "(\d+\.\d+\.\d+)"').Groups[1].Value
 if (-not $CargoVersion) { throw 'Cargo.toml version is missing' }
@@ -51,7 +54,8 @@ $ZipPath = Join-Path $Dist "$PackageName.zip"
 $SetupPath = Join-Path $Dist "SSDownload-$Version-Setup.exe"
 $ChecksumPath = Join-Path $Dist 'SHA256SUMS'
 $SymbolsPath = Join-Path $Dist "SSDownload-$Version-symbols.zip"
-foreach ($ExistingOutput in @($PackageRoot, $ZipPath, $SetupPath, $ChecksumPath, $SymbolsPath)) {
+$CommitPath = Join-Path $Dist 'SOURCE-COMMIT'
+foreach ($ExistingOutput in @($PackageRoot, $ZipPath, $SetupPath, $ChecksumPath, $SymbolsPath, $CommitPath)) {
     if (Test-Path -LiteralPath $ExistingOutput) { throw "Output already exists; choose a fresh -OutputDirectory: $ExistingOutput" }
 }
 $ExePath = Join-Path $TargetRoot "$Target\release\ssdownload.exe"
@@ -109,10 +113,11 @@ try {
     New-Item -ItemType Directory -Path (Join-Path $PackageRoot 'browser') | Out-Null
     Copy-Item -LiteralPath (Join-Path $BrowserPath 'chromium') -Destination (Join-Path $PackageRoot 'browser\chromium') -Recurse
     Copy-Item -LiteralPath (Join-Path $BrowserPath 'firefox') -Destination (Join-Path $PackageRoot 'browser\firefox') -Recurse
-    foreach ($Doc in @('README.md', 'PRIVACY.md')) {
+    & python (Join-Path $PSScriptRoot 'third-party-notices.py') --check
+    if ($LASTEXITCODE) { throw 'The third-party notices do not match the locked crates' }
+    foreach ($Doc in @('README.md', 'PRIVACY.md', 'LICENSE.txt', 'THIRD-PARTY-NOTICES.txt')) {
         Copy-Item -LiteralPath (Join-Path $ProjectRoot $Doc) -Destination $PackageRoot
     }
-    Copy-Item -LiteralPath (Join-Path $ProjectRoot 'LICENSE.txt') -Destination $PackageRoot
     Copy-Item -LiteralPath (Join-Path $ProjectRoot 'assets\app.ico') -Destination $PackageRoot
     Copy-Item -LiteralPath (Join-Path $ProjectRoot 'packaging\register-native-host.cmd') -Destination $PackageRoot
     Copy-Item -LiteralPath (Join-Path $ProjectRoot 'packaging\unregister-native-host.cmd') -Destination $PackageRoot
@@ -187,6 +192,7 @@ try {
         "$hash  $([System.IO.Path]::GetFileName($artifact))"
     }
     [System.IO.File]::WriteAllText($ChecksumPath, ($hashLines -join "`n") + "`n", [System.Text.Encoding]::ASCII)
+    if ($SourceCommit) { [System.IO.File]::WriteAllText($CommitPath, "$SourceCommit`n", [System.Text.Encoding]::ASCII) }
 
     Write-Host "Created release artifacts (signed: $Signing):"
     Write-Host "  $ZipPath"

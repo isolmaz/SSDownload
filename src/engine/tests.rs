@@ -1,6 +1,10 @@
 use super::*;
 use std::fs;
 
+mod folders;
+mod program;
+mod resilience;
+
 static LIVE_JOBS: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 
 /// Stands in for the media analysis, which marks a live source on the job's control.
@@ -11,6 +15,22 @@ fn mark_as_live_recording(id: &str) {
 pub(super) fn pretends_live(id: &str) -> bool {
     LIVE_JOBS.lock().unwrap().contains(id)
 }
+
+/// Whether each start of a job that pretends to be live was to finish its recording.
+static LIVE_STARTS: Mutex<Vec<(String, bool)>> = Mutex::new(Vec::new());
+
+pub(super) fn note_start(id: &str, finishing: bool) {
+    LIVE_STARTS.lock().unwrap().push((id.to_owned(), finishing));
+}
+
+fn live_starts(id: &str) -> Vec<bool> {
+    let starts = LIVE_STARTS.lock().unwrap();
+    let of_job = starts.iter().filter(|(job, _)| job == id);
+    of_job.map(|(_, finishing)| *finishing).collect()
+}
+
+const NEVER_MATCHING_CHECKSUM: &str =
+    "0000000000000000000000000000000000000000000000000000000000000000";
 
 #[test]
 fn the_warning_about_orphaned_permits_is_worded_for_one_and_for_several() {
@@ -244,6 +264,9 @@ fn refresh_keeps_player_profile_and_exact_track_selection() {
     refreshed.source_identity.as_mut().unwrap().frame_id = 12;
     refreshed.session_cookies[0].store_id = Some("profile-2".into());
     assert!(!refresh_identity_matches(&previous, &refreshed));
+    refreshed.session_cookies = previous.session_cookies.clone();
+    refreshed.session_cookies[0].partition_cross_site = true;
+    assert!(!refresh_identity_matches(&previous, &refreshed));
 
     let mut without_cookies = previous.clone();
     without_cookies.session_cookies.clear();
@@ -302,6 +325,54 @@ fn a_refresh_keeps_the_pages_the_job_was_handed_off_from() {
         next.top_page_url, None,
         "a job handed off without a top page keeps none"
     );
+}
+
+/// The setting stands in for a choice the request leaves open, once: a job that is resumed or
+/// refreshed after the setting changed gives the file it was added for.
+#[test]
+fn a_job_keeps_the_choice_of_tags_it_was_added_with() {
+    let root = std::env::temp_dir().join(format!("ssdownload-engine-tags-{}", Uuid::new_v4()));
+    let engine = Engine::open(AppPaths::new(root.clone()).unwrap()).unwrap();
+    let embed_by_default = |embed_tags| {
+        let mut settings = engine.snapshot().settings.clone();
+        settings.embed_tags = embed_tags;
+        engine.update_settings(settings).unwrap();
+    };
+    let request = |name: &str, embed_tags| AddRequest {
+        request_id: Some(name.into()),
+        directory: Some(root.join("out")),
+        start_at: Some(4_000_000_000),
+        embed_tags,
+        ..refresh_request("https://media.example.test/film.mp4".into())
+    };
+    let add = |name: &str, embed_tags| engine.add(request(name, embed_tags)).unwrap().remove(0);
+
+    let plain = add("plain", None);
+    embed_by_default(true);
+    let followed = add("followed", None);
+    let refused = add("refused", Some(false));
+    // A request that is sent again finds its job whatever the setting says by now.
+    assert_eq!(add("plain", None), plain);
+    embed_by_default(false);
+    assert_eq!(add("followed", None), followed);
+    let asked = add("asked", Some(true));
+
+    assert!(engine.add(request("refused", Some(true))).is_err());
+    let jobs = engine.snapshot().jobs;
+    let embeds = |id: &String| {
+        let job = jobs.iter().find(|job| job.id == *id).unwrap();
+        job.request.embed_tags == Some(true)
+    };
+    assert_eq!(
+        [&plain, &followed, &refused, &asked].map(embeds),
+        [false, true, false, true]
+    );
+    let followed = jobs.iter().find(|job| job.id == followed).unwrap();
+    let mut refreshed = refresh_request("https://media.example.test/film.mp4?new".into());
+    preserve_refresh_contract(&followed.request, &mut refreshed);
+    assert_eq!(refreshed.embed_tags, Some(true));
+    engine.shutdown();
+    fs::remove_dir_all(root).unwrap();
 }
 
 fn refresh_request(url: String) -> AddRequest {
@@ -622,13 +693,15 @@ fn folder_rule_subdomains_require_a_label_boundary() {
     assert!(matching_folder(
         std::slice::from_ref(&rule),
         &Url::parse("https://cdn.example.com/file").unwrap(),
-        DownloadKind::File
+        DownloadKind::File,
+        None
     )
     .is_some());
     assert!(matching_folder(
         &[rule],
         &Url::parse("https://fakeexample.com/file").unwrap(),
-        DownloadKind::File
+        DownloadKind::File,
+        None
     )
     .is_none());
 }
@@ -2889,7 +2962,7 @@ fn a_job_whose_destination_folder_was_deleted_recreates_it_before_starting() {
     let error = run_job(
         &paths,
         &job,
-        &output,
+        &Settings::default,
         &TransferControl::default(),
         &NetworkGovernor::new(2),
         allocation,
@@ -2963,7 +3036,7 @@ fn a_finished_file_left_in_the_work_folder_is_published_instead_of_downloaded_ag
     let done = run_job(
         &paths,
         &job,
-        &output,
+        &Settings::default,
         &TransferControl::default(),
         &NetworkGovernor::new(2),
         allocation,
@@ -2986,6 +3059,92 @@ fn a_finished_file_left_in_the_work_folder_is_published_instead_of_downloaded_ag
         )
     );
     fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn an_auto_job_whose_file_is_whole_on_disk_is_finished_when_its_link_has_died() {
+    let size = 3 * 1024 * 1024 + 5;
+    let server = crate::test_http::Server::start(crate::test_http::Config {
+        size,
+        ..crate::test_http::Config::default()
+    });
+    let root = crate::test_http::TempDir::new("engine-dead-link");
+    let paths = AppPaths::new(root.0.clone()).unwrap();
+    let (mut job, output) = job_with_a_work_folder(&root.0, server.url("/file.bin"));
+    job.request.kind = DownloadKind::Auto;
+    let attempt = |control: &TransferControl, progress: &mut dyn FnMut(TransferProgress)| {
+        let allocation = ConnectionAllocation {
+            direct: 1,
+            media_fragments: 1,
+            usage_modes: UsageModes::default(),
+        };
+        let network = NetworkGovernor::new(2);
+        run_job(
+            &paths,
+            &job,
+            &Settings::default,
+            control,
+            &network,
+            allocation,
+            progress,
+        )
+    };
+    // The last byte is in when the first attempt is paused, and the file is not published yet.
+    let control = TransferControl::default();
+    attempt(&control, &mut |progress| {
+        if progress.downloaded == size {
+            control.pause();
+        }
+    })
+    .unwrap_err();
+    assert!(!output.exists());
+    drop(server);
+
+    let done = attempt(&TransferControl::default(), &mut |_| {})
+        .unwrap_or_else(|error| panic!("{error:#}"));
+    assert_eq!(done.path, output);
+    assert_eq!(
+        crate::test_http::file_sha256(&output),
+        crate::test_http::pattern_sha256(1, size)
+    );
+}
+
+#[test]
+fn a_job_whose_unfinished_file_has_its_space_already_is_not_held_for_lack_of_it() {
+    // A volume without sparse files gives the unfinished file all of its size when it is
+    // created. Here 2 GiB are allocated, and the job fits only when those are counted.
+    const GIB: u64 = 1024 * 1024 * 1024;
+    // The job is asked for and refused, so that it does not fill the disk.
+    let server = crate::test_http::Server::start(crate::test_http::Config {
+        documents: vec![crate::test_http::Document {
+            path: "/file.bin".into(),
+            status: 404,
+            headers: Vec::new(),
+            body: Vec::new(),
+            unframed: false,
+        }],
+        ..crate::test_http::Config::default()
+    });
+    let root = crate::test_http::TempDir::new("engine-allocated-part");
+    let paths = AppPaths::new(root.0.clone()).unwrap();
+    let (mut job, _) = job_with_a_work_folder(&root.0, server.url("/file.bin"));
+    let unfinished = crate::recovery::prepare_work(&job).unwrap();
+    fs::File::create(append_path_suffix(&unfinished, ".ssdownload.part"))
+        .unwrap()
+        .set_len(2 * GIB)
+        .unwrap();
+    job.total = Some(free_space(&job.path).unwrap() + GIB);
+    let mut store = Store::open(&paths.database).unwrap();
+    store.save_job(&job).unwrap();
+    drop(store);
+
+    let engine = Engine::open(paths).unwrap();
+    wait_until("the job to start or to be held", || {
+        !server.log().is_empty() || job_state(&engine, &job.id) == JobState::Paused
+    });
+    let held = job_state(&engine, &job.id) == JobState::Paused;
+    engine.shutdown();
+    assert!(!held, "the job was held for the space its own file has");
 }
 
 #[test]
@@ -3013,7 +3172,7 @@ fn the_archive_of_a_restarted_browser_transfer_is_not_published_as_the_file() {
     let done = run_job(
         &paths,
         &job,
-        &output,
+        &Settings::default,
         &TransferControl::default(),
         &NetworkGovernor::new(2),
         allocation,
@@ -3025,6 +3184,14 @@ fn the_archive_of_a_restarted_browser_transfer_is_not_published_as_the_file() {
     assert!(!server.hits.lock().unwrap().is_empty());
     assert!(archive.join("streams").join("1.bin").exists());
     fs::remove_dir_all(root).unwrap();
+}
+
+fn synchronize(policy: &SyncPolicy) -> Result<SyncOutcome> {
+    perform_synchronization(
+        policy,
+        &NetworkGovernor::new(4),
+        &TransferControl::default(),
+    )
 }
 
 #[test]
@@ -3051,7 +3218,7 @@ fn synchronization_refuses_a_redirect_to_a_non_http_protocol() {
         interval_minutes: 60,
         ..Default::default()
     };
-    let error = perform_synchronization(&policy, &NetworkGovernor::new(4))
+    let error = synchronize(&policy)
         .err()
         .expect("the ftp redirect must be refused");
     server.join().unwrap();
@@ -3066,37 +3233,143 @@ fn synchronization_refuses_a_redirect_to_a_non_http_protocol() {
     fs::remove_dir_all(root).unwrap();
 }
 
+#[test]
+fn a_synchronization_from_https_is_led_to_https_only_whatever_bytes_the_address_holds() {
+    let [plain, secure] =
+        ["http", "https"].map(|scheme| Url::parse(&format!("{scheme}://a.test/x")).unwrap());
+    let https = curl_sys::CURLPROTO_HTTPS as std::os::raw::c_long;
+    let http = curl_sys::CURLPROTO_HTTP as std::os::raw::c_long;
+    assert_eq!(redirect_protocols(&secure), https);
+    assert_eq!(redirect_protocols(&plain), http | https);
+
+    let target = |line: &[u8]| redirect_target(&secure, line).map(String::from);
+    assert_eq!(
+        target(b"Location: http://b.test/\xff\r\n").as_deref(),
+        Some("http://b.test/%FF")
+    );
+    assert_eq!(
+        target(b"location: /\xff\r\n").as_deref(),
+        Some("https://a.test/%FF")
+    );
+    assert_eq!(target(b"ETag: \"\xff\"\r\n"), None);
+}
+
+#[test]
+fn a_synchronization_from_http_follows_a_redirect_to_http() {
+    let root = crate::test_http::TempDir::new("sync-redirect");
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut buffer = [0u8; 2048];
+        let _ = std::io::Read::read(&mut stream, &mut buffer);
+        let mut reply = format!("HTTP/1.1 302 Found\r\nLocation: http://{address}/").into_bytes();
+        reply.extend_from_slice(b"\xff\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        std::io::Write::write_all(&mut stream, &reply).unwrap();
+        drop(stream);
+        answer_sync_request(&listener, b"mirror content", || {})
+    });
+    let destination = root.0.join("mirror.bin");
+    let policy = SyncPolicy {
+        id: Uuid::new_v4().to_string(),
+        url: format!("http://{address}/mirror.bin"),
+        destination: destination.clone(),
+        enabled: true,
+        interval_minutes: 60,
+        ..Default::default()
+    };
+    synchronize(&policy).unwrap();
+    let head = server.join().unwrap();
+    assert!(head.starts_with("GET /%FF "), "{head}");
+    assert_eq!(fs::read(&destination).unwrap(), b"mirror content");
+}
+
 /// Serves one request: `Not Modified` when it carries a validator, otherwise `body`.
 /// Returns the base address and a handle that yields the request head.
 fn serve_sync_once(body: &'static [u8]) -> (String, thread::JoinHandle<String>) {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
-    let server = thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        let mut head = Vec::new();
-        let mut buffer = [0u8; 1024];
-        while !head.windows(4).any(|window| window == b"\r\n\r\n") {
-            let count = std::io::Read::read(&mut stream, &mut buffer).unwrap();
-            assert!(count > 0, "the client closed before sending its request");
-            head.extend_from_slice(&buffer[..count]);
-        }
-        let head = String::from_utf8(head).unwrap();
-        let lower = head.to_ascii_lowercase();
-        let reply = if lower.contains("if-none-match:") || lower.contains("if-modified-since:") {
-            b"HTTP/1.1 304 Not Modified\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n".to_vec()
-        } else {
-            let mut reply = format!(
-                "HTTP/1.1 200 OK\r\nETag: \"v1\"\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                body.len()
-            )
-            .into_bytes();
-            reply.extend_from_slice(body);
-            reply
-        };
-        std::io::Write::write_all(&mut stream, &reply).unwrap();
-        head
-    });
+    let server = thread::spawn(move || answer_sync_request(&listener, body, || {}));
     (format!("http://{address}"), server)
+}
+
+fn answer_sync_request(
+    listener: &std::net::TcpListener,
+    body: &[u8],
+    before_reply: impl FnOnce(),
+) -> String {
+    let (mut stream, _) = listener.accept().unwrap();
+    let mut head = Vec::new();
+    let mut buffer = [0u8; 1024];
+    while !head.windows(4).any(|window| window == b"\r\n\r\n") {
+        let count = std::io::Read::read(&mut stream, &mut buffer).unwrap();
+        assert!(count > 0, "the client closed before sending its request");
+        head.extend_from_slice(&buffer[..count]);
+    }
+    let head = String::from_utf8(head).unwrap();
+    before_reply();
+    let lower = head.to_ascii_lowercase();
+    let reply = if lower.contains("if-none-match:") || lower.contains("if-modified-since:") {
+        b"HTTP/1.1 304 Not Modified\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n".to_vec()
+    } else {
+        let mut reply = format!(
+            "HTTP/1.1 200 OK\r\nETag: \"v1\"\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        )
+        .into_bytes();
+        reply.extend_from_slice(body);
+        reply
+    };
+    std::io::Write::write_all(&mut stream, &reply).unwrap();
+    head
+}
+
+#[test]
+fn a_synchronization_run_that_ends_after_its_target_was_edited_vouches_for_nothing_new() {
+    let root = std::env::temp_dir().join(format!("ssdownload-engine-sync-{}", Uuid::new_v4()));
+    let engine = Engine::open(AppPaths::new(root.clone()).unwrap()).unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/mirror.bin", listener.local_addr().unwrap());
+    let (started_tx, started_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel::<()>();
+    let server = thread::spawn(move || {
+        answer_sync_request(&listener, b"mirror content", || {
+            started_tx.send(()).unwrap();
+            release_rx.recv().unwrap();
+        });
+        answer_sync_request(&listener, b"mirror content", || {})
+    });
+    let id = Uuid::new_v4().to_string();
+    let mut settings = engine.snapshot().settings;
+    settings.synchronization_policies.push(SyncPolicy {
+        id: id.clone(),
+        url,
+        destination: root.join("first.bin"),
+        interval_minutes: 60,
+        overwrite: true,
+        ..Default::default()
+    });
+    engine.update_settings(settings).unwrap();
+    engine.run_synchronization(id.clone()).unwrap();
+    started_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+
+    let second = root.join("second.bin");
+    fs::write(&second, b"other content").unwrap();
+    let mut settings = engine.snapshot().settings;
+    settings.synchronization_policies[0].destination = second.clone();
+    engine.update_settings(settings).unwrap();
+    release_tx.send(()).unwrap();
+
+    wait_until("the first run to end", || {
+        engine.run_synchronization(id.clone()).is_ok()
+    });
+    let head = server.join().unwrap().to_ascii_lowercase();
+    assert!(!head.contains("if-none-match"), "{head}");
+    wait_until("the new target to be synchronized", || {
+        fs::read(&second).unwrap() == b"mirror content"
+    });
+    engine.shutdown();
+    fs::remove_dir_all(root).unwrap();
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
@@ -3120,7 +3393,7 @@ fn synchronization_restores_a_deleted_destination_instead_of_trusting_the_valida
         content_sha256: Some(sha256_hex(b"mirror content")),
         ..Default::default()
     };
-    let outcome = perform_synchronization(&policy, &NetworkGovernor::new(4)).unwrap();
+    let outcome = synchronize(&policy).unwrap();
     let head = server.join().unwrap().to_ascii_lowercase();
     assert!(!head.contains("if-none-match"), "{head}");
     assert!(!head.contains("if-modified-since"), "{head}");
@@ -3149,7 +3422,7 @@ fn synchronization_still_sends_validators_while_the_destination_exists() {
         content_sha256: Some(sha256_hex(b"mirror content")),
         ..Default::default()
     };
-    let outcome = perform_synchronization(&policy, &NetworkGovernor::new(4)).unwrap();
+    let outcome = synchronize(&policy).unwrap();
     let head = server.join().unwrap().to_ascii_lowercase();
     assert!(head.contains("if-none-match: \"v1\""), "{head}");
     assert!(!outcome.changed);
@@ -3176,7 +3449,7 @@ fn synchronization_keeps_a_good_file_when_the_server_answers_with_an_empty_body(
         content_sha256: Some(sha256_hex(b"good content")),
         ..Default::default()
     };
-    perform_synchronization(&policy, &NetworkGovernor::new(4))
+    synchronize(&policy)
         .err()
         .expect("an empty body must not replace a good file");
     server.join().unwrap();
@@ -3203,7 +3476,7 @@ fn synchronization_keeps_a_good_file_from_an_empty_body_when_no_digest_is_stored
         content_sha256: None,
         ..Default::default()
     };
-    perform_synchronization(&policy, &NetworkGovernor::new(4))
+    synchronize(&policy)
         .err()
         .expect("an empty body must not replace a good file");
     server.join().unwrap();
@@ -3229,7 +3502,7 @@ fn synchronization_restores_a_deleted_destination_from_an_empty_body() {
         content_sha256: Some(sha256_hex(b"good content")),
         ..Default::default()
     };
-    let outcome = perform_synchronization(&policy, &NetworkGovernor::new(4)).unwrap();
+    let outcome = synchronize(&policy).unwrap();
     server.join().unwrap();
     assert!(outcome.changed);
     assert_eq!(fs::read(root.join("mirror.bin")).unwrap(), b"");
@@ -3252,10 +3525,79 @@ fn synchronization_accepts_an_empty_body_when_the_file_was_empty_before() {
         content_sha256: Some(sha256_hex(b"")),
         ..Default::default()
     };
-    let outcome = perform_synchronization(&policy, &NetworkGovernor::new(4)).unwrap();
+    let outcome = synchronize(&policy).unwrap();
     server.join().unwrap();
     assert!(!outcome.changed);
     fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn synchronization_without_overwrite_keeps_a_target_that_appears_during_the_run() {
+    let root = std::env::temp_dir().join(format!("ssdownload-engine-sync-{}", Uuid::new_v4()));
+    fs::create_dir_all(&root).unwrap();
+    let destination = root.join("mirror.bin");
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/mirror.bin", listener.local_addr().unwrap());
+    let server = {
+        let destination = destination.clone();
+        thread::spawn(move || {
+            answer_sync_request(&listener, b"mirror content", || {
+                fs::write(&destination, b"made meanwhile").unwrap()
+            })
+        })
+    };
+    let policy = SyncPolicy {
+        id: Uuid::new_v4().to_string(),
+        url,
+        destination: destination.clone(),
+        enabled: true,
+        interval_minutes: 60,
+        ..Default::default()
+    };
+    let outcome = synchronize(&policy).unwrap();
+    server.join().unwrap();
+    assert!(outcome.changed);
+    assert_eq!(fs::read(&destination).unwrap(), b"made meanwhile");
+    let version = root.join(format!("mirror.{}.bin", sha256_hex(b"mirror content")));
+    assert_eq!(fs::read(version).unwrap(), b"mirror content");
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_file_result_matches_a_checksum_written_with_a_space_after_its_algorithm() {
+    let root = std::env::temp_dir().join(format!("ssdownload-engine-checksum-{}", Uuid::new_v4()));
+    fs::create_dir_all(&root).unwrap();
+    let path = root.join("result.bin");
+    fs::write(&path, b"verified content").unwrap();
+    let checksum = format!("sha256: {}", sha256_hex(b"verified content"));
+    assert_eq!(verify_file_result(&path, Some(&checksum)).unwrap(), 16);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_login_in_a_proxy_address_that_is_not_in_use_is_neither_kept_nor_shown() {
+    let root = crate::test_http::TempDir::new("proxy-address-login");
+    let paths = AppPaths::new(root.0.clone()).unwrap();
+    Engine::open(paths.clone()).unwrap().shutdown();
+    let mut store = Store::open(&paths.database).unwrap();
+    let mut stored = store.load_settings().unwrap().unwrap();
+    stored.proxy.url = "http://me:p@ss/word@proxy.example:8080".into();
+    store.save_settings(&stored).unwrap();
+    drop(store);
+
+    let engine = Engine::open(paths.clone()).unwrap();
+    let mut settings = engine.snapshot().settings;
+    assert_eq!(settings.proxy.url, "http://proxy.example:8080");
+    settings.proxy.url = "me:secret@other.example:8080".into();
+    engine.update_settings(settings.clone()).unwrap();
+    assert_eq!(engine.snapshot().settings.proxy.url, "other.example:8080");
+    settings.proxy.mode = "manual".into();
+    settings.proxy.url = "http://me:secret@other.example:8080".into();
+    assert!(engine.update_settings(settings).is_err());
+    engine.shutdown();
+    let mut store = Store::open(&paths.database).unwrap();
+    let saved = store.load_settings().unwrap().unwrap();
+    assert_eq!(saved.proxy.url, "other.example:8080");
 }
 
 #[test]
@@ -3633,6 +3975,33 @@ fn renaming_a_completed_file_replaces_bidirectional_controls() {
     fs::remove_dir_all(root).unwrap();
     assert_eq!(renamed.file_name().unwrap(), "_txt.exe");
     assert_eq!(on_disk, ["_txt.exe"]);
+}
+
+#[test]
+fn renaming_a_completed_file_to_a_name_taken_meanwhile_keeps_both_files() {
+    let root = std::env::temp_dir().join(format!("ssdownload-engine-rename-{}", Uuid::new_v4()));
+    let server = FileServer::start(vec![("/plain.bin".into(), vec![3; 2048], false)]);
+    let engine = Engine::open(AppPaths::new(root.clone()).unwrap()).unwrap();
+    let id = engine
+        .add(file_request(server.url("/plain.bin"), &root.join("out")))
+        .unwrap()
+        .remove(0);
+    wait_until("the download", || {
+        job_state(&engine, &id) == JobState::Completed
+    });
+    let downloaded = job_of(&engine, &id).path;
+    let taken = downloaded.with_file_name("taken.bin");
+    fs::write(&taken, b"made meanwhile").unwrap();
+
+    assert!(engine.rename(&id, "taken.bin").is_err());
+
+    let path = job_of(&engine, &id).path;
+    engine.shutdown();
+    let contents = (fs::read(&downloaded).unwrap(), fs::read(&taken).unwrap());
+    fs::remove_dir_all(root).unwrap();
+    assert_eq!(path, downloaded);
+    assert_eq!(contents.0, vec![3; 2048]);
+    assert_eq!(contents.1, b"made meanwhile");
 }
 
 /// The job log is read by people who do not share the interface language: its words are English
@@ -4424,6 +4793,36 @@ fn a_completed_job_shows_all_its_bytes_as_one_range() {
 }
 
 #[test]
+fn a_job_that_failed_and_kept_nothing_shows_no_ranges() {
+    let server = crate::test_http::Server::start(crate::test_http::Config {
+        size: 4 * 1024 * 1024,
+        throttle: Some(1024 * 1024),
+        ..crate::test_http::Config::default()
+    });
+    let root = crate::test_http::TempDir::new("ranges-kept-nothing");
+    let engine = Engine::open(AppPaths::new(root.0.clone()).unwrap()).unwrap();
+    let id = engine
+        .add(AddRequest {
+            checksum: Some(NEVER_MATCHING_CHECKSUM.to_owned()),
+            ..file_request(server.url("/ranges.bin"), &root.0.join("out"))
+        })
+        .unwrap()
+        .remove(0);
+    wait_until("the ranges of the running download", || {
+        let job = job_of(&engine, &id);
+        job.ranges.is_some_and(|ranges| !ranges.is_empty()) && job.resumable == Some(true)
+    });
+    wait_until("the failure", || {
+        job_state(&engine, &id) == JobState::Failed
+    });
+    let failed = job_of(&engine, &id);
+    assert_eq!(failed.downloaded, 0);
+    assert_eq!(failed.ranges, None);
+    assert_eq!(failed.resumable, None);
+    engine.shutdown();
+}
+
+#[test]
 fn a_completed_job_read_back_at_start_shows_all_its_bytes_as_one_range() {
     let root = std::env::temp_dir().join(format!("ssdownload-engine-ranges-{}", Uuid::new_v4()));
     let paths = AppPaths::new(root.clone()).unwrap();
@@ -4529,8 +4928,8 @@ fn a_media_run_that_starts_again_counts_only_the_bytes_beyond_where_the_last_run
 
 #[test]
 fn every_run_of_a_live_recording_counts_in_full() {
-    // A stopped live recording cannot continue its file, so the run that resumes it records new
-    // content. The reports stand in for yt-dlp's, which start every run of a recording at zero.
+    // Every run of a live recording records new content. The reports stand in for those of a live
+    // entry of a playlist, which begin at zero in every run.
     let root = std::env::temp_dir().join(format!("ssdownload-engine-quota-{}", Uuid::new_v4()));
     let server = FileServer::start(vec![("/live.bin".into(), vec![4; 4096], true)]);
     let engine = Engine::open(AppPaths::new(root.clone()).unwrap()).unwrap();
@@ -4559,6 +4958,213 @@ fn every_run_of_a_live_recording_counts_in_full() {
     });
 
     assert_eq!(consumed_quota_bytes(&engine, &queue), 800_000);
+    engine.shutdown();
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// The recording is a file of a server here, which does not know of a finish.
+#[test]
+fn a_recording_is_finished_from_every_state_that_leaves_it_unfinished() {
+    let root = std::env::temp_dir().join(format!("ssdownload-engine-finish-{}", Uuid::new_v4()));
+    let server = FileServer::start(vec![("/live.bin".into(), vec![4; 4096], true)]);
+    let engine = Engine::open(AppPaths::new(root.clone()).unwrap()).unwrap();
+    let add = |path: &str| {
+        let request = AddRequest {
+            page_url: Some("https://example.test/watch/live".into()),
+            start_at: Some(Utc::now().timestamp() + 3600),
+            ..file_request(server.url(path), &root.join("out"))
+        };
+        let id = engine.add(request).unwrap().remove(0);
+        assert!(engine.finish_recording(&id).is_err(), "it recorded nothing");
+        mark_as_live_recording(&id);
+        engine.start_now(&id).unwrap();
+        id
+    };
+    let runs = |path: &str| {
+        let hits = server.hits.lock().unwrap();
+        hits.iter().filter(|hit| *hit == path).count()
+    };
+    let wait_for = |id: &str, state: JobState, starts: &[bool]| {
+        wait_until("the job to end its run", || {
+            live_starts(id) == starts && job_state(&engine, id) == state
+        });
+    };
+
+    let failed = add("/missing.bin");
+    wait_for(&failed, JobState::Failed, &[false]);
+    engine.finish_recording(&failed).unwrap();
+    wait_for(&failed, JobState::Failed, &[false, true]);
+    // A refresh was begun and not completed.
+    engine.begin_source_refresh(&failed).unwrap();
+    engine.finish_recording(&failed).unwrap();
+    wait_for(&failed, JobState::Failed, &[false, true, true]);
+    engine.resume(&failed).unwrap();
+    wait_for(&failed, JobState::Failed, &[false, true, true, false]);
+
+    let paused = add("/live.bin");
+    wait_until("the recording to run", || runs("/live.bin") > 0);
+    report_downloaded(&engine, &paused, &[1000]);
+    engine.pause(&paused).unwrap();
+    wait_for(&paused, JobState::Paused, &[false]);
+    engine.finish_recording(&paused).unwrap();
+    server.release();
+    wait_for(&paused, JobState::Completed, &[false, true]);
+    assert!(engine.finish_recording(&paused).is_err(), "it is complete");
+
+    engine.shutdown();
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// The kind of this job was left to the app, which asks the address for it.
+#[test]
+fn a_recording_is_finished_without_asking_its_address_what_it_is() {
+    let root = std::env::temp_dir().join(format!("ssdownload-engine-auto-{}", Uuid::new_v4()));
+    let server = FileServer::start(vec![("/channel".into(), vec![4; 4096], true)]);
+    let engine = Engine::open(AppPaths::new(root.clone()).unwrap()).unwrap();
+    let id = engine
+        .add(AddRequest {
+            kind: DownloadKind::Auto,
+            start_at: Some(Utc::now().timestamp() + 3600),
+            ..file_request(server.url("/channel"), &root.join("out"))
+        })
+        .unwrap()
+        .remove(0);
+    mark_as_live_recording(&id);
+    let asked = || server.hits.lock().unwrap().len();
+    engine.start_now(&id).unwrap();
+    wait_until("the recording to run", || asked() > 0);
+    report_downloaded(&engine, &id, &[1000]);
+    engine.pause(&id).unwrap();
+    let before = asked();
+
+    engine.finish_recording(&id).unwrap();
+    server.release();
+    // There are no media tools here.
+    wait_until("the job to end its run", || {
+        live_starts(&id) == [false, true] && job_state(&engine, &id) == JobState::Failed
+    });
+
+    assert_eq!(asked(), before);
+    engine.shutdown();
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn closing_the_app_does_not_complete_a_playlist_that_is_being_analysed() {
+    let ends = |playlist: bool, state: JobState| {
+        let request = AddRequest {
+            playlist,
+            ..Default::default()
+        };
+        ends_with_the_app(&request, state)
+    };
+    assert!(!ends(true, JobState::Connecting));
+    assert!(ends(true, JobState::Downloading));
+    // A recording of its own has no items to come.
+    assert!(ends(false, JobState::Connecting));
+    assert!(ends(false, JobState::Downloading));
+}
+
+#[test]
+fn a_recording_or_a_playlist_is_not_replaced_by_a_file_of_the_browser() {
+    let set_ups: [fn(&mut Job); 2] = [
+        |job| {
+            job.browser_transfer_authorized = true;
+            job.live = true;
+        },
+        |job| {
+            job.browser_transfer_authorized = true;
+            job.request.kind = DownloadKind::Video;
+            job.request.playlist = true;
+        },
+    ];
+    for (index, set_up) in set_ups.into_iter().enumerate() {
+        let name = format!("browser-kept-{index}");
+        let url = format!("https://example.test/{name}.bin");
+        let (root, paths, id) = browser_quota_job(&name, url, set_up);
+        let engine = Engine::open(paths).unwrap();
+        let started_at = process_started_at(unsafe {
+            windows_sys::Win32::System::Threading::GetCurrentProcess()
+        })
+        .unwrap();
+        for restart in [false, true] {
+            let refused = engine
+                .begin_browser_transfer(&id, std::process::id(), started_at, restart)
+                .unwrap_err();
+            assert!(
+                format!("{refused:#}").contains("SSD-TRF-014"),
+                "{refused:#}"
+            );
+        }
+        assert_eq!(job_state(&engine, &id), JobState::Paused);
+        engine.shutdown();
+        fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[test]
+fn the_error_of_a_job_that_holds_a_recording_names_the_way_to_it() {
+    let message = |live: bool, kept: u64| {
+        let control = TransferControl::default();
+        if live {
+            control.mark_live();
+        }
+        control.set_retained(0, kept);
+        let request = AddRequest {
+            url: "https://example.test/live".into(),
+            ..AddRequest::default()
+        };
+        attempt_failure(&request, anyhow!("the page is gone"), &control).message
+    };
+    let way = "Canlı kaydı bitir ve kaydet";
+    assert!(message(true, 5).contains(way) && message(true, 5).contains("the page is gone"));
+    assert!(!message(true, 0).contains(way));
+    assert!(!message(false, 5).contains(way));
+}
+
+#[test]
+fn a_restart_with_a_refreshed_source_leaves_a_recording_in_the_work_folder() {
+    let root = std::env::temp_dir().join(format!("ssdownload-engine-kept-{}", Uuid::new_v4()));
+    let engine = Engine::open(AppPaths::new(root.clone()).unwrap()).unwrap();
+    let page = "https://example.test/watch/live";
+    let id = engine
+        .add(AddRequest {
+            kind: DownloadKind::Video,
+            page_url: Some(page.into()),
+            start_at: Some(Utc::now().timestamp() + 3600),
+            ..file_request("https://example.test/live.m3u8".into(), &root.join("out"))
+        })
+        .unwrap()
+        .remove(0);
+    let job = job_of(&engine, &id);
+    let folder = job.work_dir.clone().unwrap();
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join(".job"), &id).unwrap();
+    let output = folder.join(job.path.file_name().unwrap());
+    let owner = crate::output::identity(&output).unwrap();
+    let work = folder.join(".ssdownload-work").join(&owner);
+    fs::create_dir_all(&work).unwrap();
+    for (name, content) in [
+        (".owner", owner.as_str()),
+        (".request", "the request before"),
+        (".live", "{\"entries\":[\"\"]}"),
+        ("media.mp4.part", "recorded"),
+    ] {
+        fs::write(work.join(name), content).unwrap();
+    }
+
+    let ticket = engine.begin_source_refresh(&id).unwrap();
+    let mut request = (*ticket.request).clone();
+    request.url = "https://example.test/renewed.m3u8".into();
+    engine
+        .complete_source_refresh(&id, &ticket.token, request, true)
+        .unwrap();
+
+    let job = job_of(&engine, &id);
+    assert_eq!(job.state, JobState::Scheduled, "{:?}", job.error);
+    assert_eq!(job.request.url, "https://example.test/renewed.m3u8");
+    let recording = fs::read_to_string(work.join("media.mp4.part")).unwrap();
+    assert_eq!(recording, "recorded");
     engine.shutdown();
     fs::remove_dir_all(root).unwrap();
 }
@@ -4857,6 +5463,114 @@ fn moving_a_finished_job_into_its_own_queue_keeps_that_queue_s_shutdown() {
         || engine.snapshot().completion_countdown.is_some(),
     );
     engine.cancel_completion_action(queue.id).unwrap();
+    engine.shutdown();
+    fs::remove_dir_all(root).unwrap();
+}
+
+fn notify_when_the_default_queue_finishes(engine: &Engine) -> String {
+    let queue = engine.snapshot().settings.queues[0].clone();
+    engine
+        .update_queue_policy(QueuePolicy {
+            completion: CompletionAction::Notify,
+            ..queue.clone()
+        })
+        .unwrap();
+    queue.id
+}
+
+fn notified_finish(engine: &Engine, queue_id: &str) -> bool {
+    engine
+        .snapshot()
+        .completion_events
+        .iter()
+        .any(|event| event.queue_id == queue_id)
+}
+
+fn waiting_request(directory: &Path) -> AddRequest {
+    AddRequest {
+        start_at: Some(Utc::now().timestamp() + 3600),
+        ..file_request("https://waiting.example/file.bin".into(), directory)
+    }
+}
+
+#[test]
+fn clearing_completed_jobs_keeps_the_notice_of_a_queue_that_still_runs_a_job() {
+    let root =
+        std::env::temp_dir().join(format!("ssdownload-engine-clear-armed-{}", Uuid::new_v4()));
+    let server = FileServer::start(vec![
+        ("/fast.bin".into(), vec![1; 4096], false),
+        ("/slow.bin".into(), vec![2; 4096], true),
+    ]);
+    let engine = Engine::open(AppPaths::new(root.clone()).unwrap()).unwrap();
+    let queue = notify_when_the_default_queue_finishes(&engine);
+    let out = root.join("out");
+    let fast = engine
+        .add(file_request(server.url("/fast.bin"), &out))
+        .unwrap()
+        .remove(0);
+    let slow = engine
+        .add(file_request(server.url("/slow.bin"), &out))
+        .unwrap()
+        .remove(0);
+    wait_until("the fast job", || {
+        job_state(&engine, &fast) == JobState::Completed
+    });
+
+    engine.clear_completed().unwrap();
+    server.release();
+    wait_until("the slow job", || {
+        job_state(&engine, &slow) == JobState::Completed
+    });
+    assert!(notified_finish(&engine, &queue));
+    engine.shutdown();
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn removing_a_job_keeps_the_notice_of_a_queue_that_still_runs_a_job() {
+    let root =
+        std::env::temp_dir().join(format!("ssdownload-engine-remove-armed-{}", Uuid::new_v4()));
+    let server = FileServer::start(vec![("/slow.bin".into(), vec![2; 4096], true)]);
+    let engine = Engine::open(AppPaths::new(root.clone()).unwrap()).unwrap();
+    let queue = notify_when_the_default_queue_finishes(&engine);
+    let out = root.join("out");
+    let slow = engine
+        .add(file_request(server.url("/slow.bin"), &out))
+        .unwrap()
+        .remove(0);
+    let waiting = engine.add(waiting_request(&out)).unwrap().remove(0);
+
+    engine.remove(&waiting, false).unwrap();
+    server.release();
+    wait_until("the slow job", || {
+        job_state(&engine, &slow) == JobState::Completed
+    });
+    assert!(notified_finish(&engine, &queue));
+    engine.shutdown();
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn moving_a_job_away_keeps_the_notice_of_a_queue_that_still_runs_a_job() {
+    let root =
+        std::env::temp_dir().join(format!("ssdownload-engine-move-armed-{}", Uuid::new_v4()));
+    let server = FileServer::start(vec![("/slow.bin".into(), vec![2; 4096], true)]);
+    let engine = Engine::open(AppPaths::new(root.clone()).unwrap()).unwrap();
+    let queue = notify_when_the_default_queue_finishes(&engine);
+    let other = engine.create_queue("Other".into()).unwrap();
+    let out = root.join("out");
+    let slow = engine
+        .add(file_request(server.url("/slow.bin"), &out))
+        .unwrap()
+        .remove(0);
+    let waiting = engine.add(waiting_request(&out)).unwrap().remove(0);
+
+    engine.move_to_queue(vec![waiting], other).unwrap();
+    server.release();
+    wait_until("the slow job", || {
+        job_state(&engine, &slow) == JobState::Completed
+    });
+    assert!(notified_finish(&engine, &queue));
     engine.shutdown();
     fs::remove_dir_all(root).unwrap();
 }
@@ -5332,8 +6046,10 @@ mod retry_budget {
             "{:?}",
             job.error
         );
-        // Each attempt sends the HEAD probe and gives up on its answer.
-        assert_eq!(server.log().len(), 3);
+        // Each attempt gives up on the answers to its HEAD probe and to the ranged GET that
+        // follows a refused HEAD.
+        assert_eq!(attempts_made(&server), 3);
+        assert_eq!(server.log().len(), 2 * 3);
         engine.shutdown();
     }
 
@@ -5832,7 +6548,12 @@ mod retry_budget {
         let root = TempDir::new("retry-checksum");
         let limit = 1u8;
         let engine = engine_with_retry_limit(&root.0, limit);
-        let id = add_download(&engine, &server, &root.0.join("out"), Some(&"0".repeat(64)));
+        let id = add_download(
+            &engine,
+            &server,
+            &root.0.join("out"),
+            Some(NEVER_MATCHING_CHECKSUM),
+        );
 
         let job = finished_job(&engine, &id);
         assert_eq!(job.state, JobState::Failed);
@@ -5866,13 +6587,17 @@ mod retry_budget {
         // The reports are those of the app's HLS downloader: a failed attempt has reported its
         // stored segments and the part of a segment still coming, and the next attempt starts
         // from the stored segments. The server holds every answer back for two seconds, so each
-        // attempt waits while its reports go in, and answers the first attempt's probe with 500.
+        // attempt waits while its reports go in, and answers the first attempt's probe, a HEAD and
+        // a GET, with 500.
         let server = Server::start(Config {
             size: 64 * 1024,
-            scripted: vec![Scripted {
-                status: 500,
-                retry_after: None,
-            }],
+            scripted: vec![
+                Scripted {
+                    status: 500,
+                    retry_after: None,
+                };
+                2
+            ],
             latency: Some(Duration::from_secs(2)),
             ..Config::default()
         });
@@ -5920,7 +6645,12 @@ mod retry_budget {
         let root = TempDir::new("retry-quota-again");
         let engine = engine_with_retry_limit(&root.0, 1);
         let queue = give_the_default_queue_a_quota(&engine);
-        let id = add_download(&engine, &server, &root.0.join("out"), Some(&"0".repeat(64)));
+        let id = add_download(
+            &engine,
+            &server,
+            &root.0.join("out"),
+            Some(NEVER_MATCHING_CHECKSUM),
+        );
         assert_eq!(finished_job(&engine, &id).state, JobState::Failed);
         assert_eq!(consumed_quota_bytes(&engine, &queue), size);
 
@@ -6219,19 +6949,21 @@ mod retry_budget {
         engine.shutdown();
     }
 
-    /// A job whose first pass met a digest it did not match and whose second pass was refused:
-    /// the server answers the second `HEAD` with 404. `differ` makes the next pass serve other
-    /// bytes than the first; otherwise the bytes stay the same and only the digest is stale.
+    /// A job whose first pass met a digest it did not match and whose second pass met an outage:
+    /// the server answers its `HEAD` and the `GET` that follows with 500, and the job may not
+    /// retry by itself. `differ` makes the next pass serve other bytes than the first; otherwise
+    /// the bytes stay the same and only the digest is stale.
     fn failed_in_its_second_pass(root: &TempDir, differ: bool) -> (Engine, Server, Job) {
         let size = MIB;
         let server = Server::start(Config {
             size,
             extra_headers: vec![repr_digest_header(3, size)],
             switch_version_at_head: differ.then_some(2),
-            head_statuses: vec![None, Some(404)],
+            // The first pass sends a HEAD and a GET.
+            statuses: vec![(2, 500), (3, 500)],
             ..Config::default()
         });
-        let engine = engine_with_retry_limit(&root.0, 20);
+        let engine = engine_with_retry_limit(&root.0, 0);
         let id = add_download(&engine, &server, &root.0.join("out"), None);
         let job = finished_job(&engine, &id);
         assert_eq!(job.state, JobState::Failed, "{:?}", job.error);
@@ -6243,13 +6975,12 @@ mod retry_budget {
             "{:?}",
             job.error
         );
-        // The re-download was granted and recorded before the first bytes were discarded, and
-        // the failed pass left nothing else.
+        // The re-download is recorded as used, and the first copy stays until the bytes of the
+        // second one arrive.
         let kept = kept_in(&job);
-        assert!(
-            kept.iter().all(|name| name.ends_with(".digest-retry")) && kept.len() == 1,
-            "{kept:?}"
-        );
+        for suffix in [".digest-retry", ".ssdownload.part"] {
+            assert!(kept.iter().any(|name| name.ends_with(suffix)), "{kept:?}");
+        }
         assert_eq!(server.body_bytes_sent(), size);
         (engine, server, job)
     }
@@ -6325,17 +7056,20 @@ mod retry_budget {
 
     #[test]
     fn a_progressing_attempt_without_throttling_gives_the_connections_back_to_the_next_attempt() {
-        // Four connections are configured. The HEAD of the first attempt is answered 500, which
-        // halves the cap to two. The second attempt downloads the first half and loses the
-        // second one three times: it kept bytes and met no 429 or 503, so the cap is restored
+        // Four connections are configured. The first attempt's probe, a HEAD and a GET, is answered
+        // 500, which halves the cap to two. The second attempt downloads the first half and loses
+        // the second one three times: it kept bytes and met no 429 or 503, so the cap is restored
         // and the third attempt splits what is left over four connections instead of two.
         let size = 16 * MIB;
         let server = Server::start(Config {
             size,
-            scripted: vec![Scripted {
-                status: 500,
-                retry_after: None,
-            }],
+            scripted: vec![
+                Scripted {
+                    status: 500,
+                    retry_after: None,
+                };
+                2
+            ],
             cut_body: Some(CutBody {
                 after_bytes: 256 * 1024,
                 responses: 3,
@@ -6436,6 +7170,7 @@ mod retry_budget {
 
 mod holds {
     use super::*;
+    use std::sync::atomic::AtomicUsize;
 
     const POLL: Duration = Duration::from_millis(20);
     /// Several scheduler passes (one every 150 ms).
@@ -6543,6 +7278,171 @@ mod holds {
             engine.shutdown();
             fs::remove_dir_all(root).unwrap();
         }
+    }
+
+    #[test]
+    fn a_download_without_a_connection_to_its_server_waits_for_it_and_keeps_its_retries() {
+        let root = std::env::temp_dir().join(format!("ssdownload-hold-{}", Uuid::new_v4()));
+        let server = FileServer::start(vec![("/near.bin".into(), vec![5; 4096], false)]);
+        let sensors = FakeSensors::default();
+        sensors.disconnected.store(true, Ordering::Release);
+        let engine = open(&root, &sensors);
+        let mut settings = engine.snapshot().settings;
+        settings.retry_limit = 0;
+        engine.update_settings(settings).unwrap();
+        // Windows refuses a connection to the unspecified address, without asking a network.
+        let far = file_request("http://0.0.0.0:9/far.bin".into(), &root.join("out"));
+        let far = engine.add(far).unwrap().remove(0);
+        wait_until("the download to wait for the connection", || {
+            engine.snapshot().hold.offline
+        });
+        let near = add(&engine, &server, "/near.bin", &root.join("out"));
+        wait_until("the download from this computer to finish", || {
+            job_state(&engine, &near) == JobState::Completed
+        });
+        let waiting = job(&engine, &far);
+        assert_eq!((waiting.state, waiting.attempts), (JobState::Queued, 0));
+        assert_eq!(waiting.error, None);
+        assert_eq!(
+            Some(waiting.phase.as_str()),
+            engine.snapshot().hold.notice()
+        );
+
+        // With the connection back the server is tried again, and its refusal is one of the server.
+        sensors.disconnected.store(false, Ordering::Release);
+        wait_until("the server to refuse the download", || {
+            job_state(&engine, &far) == JobState::Failed
+        });
+        assert!(!engine.snapshot().hold.offline);
+        engine.shutdown();
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    fn is_awake(sensors: &FakeSensors) -> bool {
+        sensors.awake.load(Ordering::Acquire)
+    }
+
+    #[test]
+    fn a_new_outage_keeps_the_computer_awake_however_long_ago_the_last_one_began() {
+        let root = std::env::temp_dir().join(format!("ssdownload-hold-{}", Uuid::new_v4()));
+        let sensors = FakeSensors::default();
+        sensors.disconnected.store(true, Ordering::Release);
+        let engine = open(&root, &sensors);
+        // Windows refuses a connection to the unspecified address, without asking a network.
+        let fail = |name: &str| {
+            let far = file_request(format!("http://0.0.0.0:9/{name}"), &root.join("out"));
+            let id = engine.add(far).unwrap().remove(0);
+            wait_until("the download to wait for the connection", || {
+                engine.snapshot().hold.offline
+            });
+            wait_until("the computer to be kept awake", || is_awake(&sensors));
+            id
+        };
+        let first = fail("first.bin");
+        engine.pause(&first).unwrap();
+        wait_until("nothing to be waited for", || {
+            sensors.pass(Duration::from_secs(3600));
+            !engine.snapshot().hold.offline && !is_awake(&sensors)
+        });
+        fail("second.bin");
+        engine.shutdown();
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// What the server below does with a request: it closes the connection without an answer, says
+    /// nothing, or sends a file.
+    const CLOSES: usize = 0;
+    const HANGS: usize = 1;
+    const SENDS: usize = 2;
+
+    fn answer_as_told(mut stream: std::net::TcpStream, answer: &AtomicUsize) {
+        let mut head = Vec::new();
+        let mut byte = [0];
+        while !head.ends_with(b"\r\n\r\n") {
+            match stream.read(&mut byte) {
+                Ok(1) => head.push(byte[0]),
+                _ => return,
+            }
+        }
+        while answer.load(Ordering::Acquire) == HANGS {
+            thread::sleep(Duration::from_millis(5));
+        }
+        if answer.load(Ordering::Acquire) == CLOSES {
+            return;
+        }
+        let header = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n\
+                      Content-Length: 67108864\r\nConnection: close\r\n\r\n";
+        let mut sent = stream.write_all(header.as_bytes());
+        while sent.is_ok() && !head.starts_with(b"HEAD ") && answer.load(Ordering::Acquire) == SENDS
+        {
+            sent = stream.write_all(&[7; 16 * 1024]);
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn the_computer_may_sleep_during_a_long_outage_until_a_server_sends_something() {
+        let root = std::env::temp_dir().join(format!("ssdownload-hold-{}", Uuid::new_v4()));
+        let sensors = FakeSensors::default();
+        // Windows sees no connection to the server, which can be wrong.
+        sensors.cut_off.store(true, Ordering::Release);
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let far = format!("http://{}/far.bin", listener.local_addr().unwrap());
+        let (answer, asked) = (
+            Arc::new(AtomicUsize::new(CLOSES)),
+            Arc::new(AtomicUsize::new(0)),
+        );
+        {
+            let (answer, asked) = (answer.clone(), asked.clone());
+            thread::spawn(move || {
+                for stream in listener.incoming().map_while(std::io::Result::ok) {
+                    asked.fetch_add(1, Ordering::AcqRel);
+                    let answer = answer.clone();
+                    thread::spawn(move || answer_as_told(stream, &answer));
+                }
+            });
+        }
+        let engine = open(&root, &sensors);
+        let far = file_request(far, &root.join("out"));
+        let id = engine.add(far).unwrap().remove(0);
+        let wait_for_a_failure = || {
+            wait_until("the download to wait for the connection", || {
+                engine.snapshot().hold.offline
+            });
+        };
+        let may_sleep = || {
+            wait_until("the computer to be let sleep", || !is_awake(&sensors));
+            thread::sleep(SETTLE);
+            assert!(!is_awake(&sensors));
+        };
+        wait_for_a_failure();
+        wait_until("the computer to be kept awake", || is_awake(&sensors));
+
+        // Neither the attempt under way nor the wait after it keeps the computer awake, and an
+        // attempt that takes longer than the time between two is no new beginning.
+        let before = asked.load(Ordering::Acquire);
+        answer.store(HANGS, Ordering::Release);
+        sensors.pass(Duration::from_secs(16 * 60));
+        wait_until("the next attempt", || {
+            asked.load(Ordering::Acquire) > before
+        });
+        may_sleep();
+        assert!(job_state(&engine, &id).is_active());
+        sensors.pass(Duration::from_secs(5 * 60));
+        answer.store(CLOSES, Ordering::Release);
+        wait_for_a_failure();
+        may_sleep();
+
+        answer.store(SENDS, Ordering::Release);
+        sensors.pass(Duration::from_secs(2 * 60));
+        wait_until(
+            "a download that receives something to keep it awake",
+            || is_awake(&sensors),
+        );
+        assert!(job_state(&engine, &id).is_active());
+        answer.store(CLOSES, Ordering::Release);
+        engine.shutdown();
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -6878,6 +7778,31 @@ mod holds {
         }
     }
 
+    /// Answers the thread that opens the engine at once, and every other one when `held` is closed.
+    struct FirstForTheOpener {
+        sensors: FakeSensors,
+        opener: thread::ThreadId,
+        held: mpsc::Receiver<()>,
+    }
+
+    impl Sensors for FirstForTheOpener {
+        fn connection_is_metered(&mut self) -> bool {
+            if thread::current().id() != self.opener {
+                let _ = self.held.recv();
+            }
+            self.sensors.connection_is_metered()
+        }
+        fn battery_saver_is_on(&mut self) -> bool {
+            self.sensors.battery_saver_is_on()
+        }
+        fn reach(&mut self) -> Reach {
+            self.sensors.reach()
+        }
+        fn keep_awake(&mut self, wanted: bool) {
+            self.sensors.keep_awake(wanted);
+        }
+    }
+
     #[test]
     fn the_hold_applies_at_startup_before_any_queued_job_starts() {
         let root = std::env::temp_dir().join(format!("ssdownload-hold-{}", Uuid::new_v4()));
@@ -6891,13 +7816,22 @@ mod holds {
 
         let restarted = FakeSensors::default();
         switch(&restarted, false, true);
+        let (go_on, held) = mpsc::channel();
+        let sensors = FirstForTheOpener {
+            sensors: restarted.clone(),
+            opener: thread::current().id(),
+            held,
+        };
         let engine = Engine::open_with(
             AppPaths::new(root.clone()).unwrap(),
-            Box::new(restarted.clone()),
+            Box::new(sensors),
             POLL,
         )
         .unwrap();
-        wait_for_hold(&engine, true);
+        // The engine thread cannot have read the sensors yet.
+        let first = engine.snapshot().hold;
+        drop(go_on);
+        assert!(first.is_active(), "known from the start");
         thread::sleep(SETTLE);
         assert!(server.hits.lock().unwrap().is_empty());
         assert_eq!(job_state(&engine, &id), JobState::Queued);

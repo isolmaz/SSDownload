@@ -1,6 +1,6 @@
 use crate::model::{
-    AddRequest, DownloadKind, FolderRule, QueuePolicy, Settings, SiteCrawlerPolicy, SyncPolicy,
-    DEFAULT_QUEUE_ID,
+    AddRequest, DownloadKind, FolderRule, PageLinks, QueuePolicy, Settings, SiteCrawlerPolicy,
+    SyncPolicy, DEFAULT_QUEUE_ID,
 };
 use anyhow::{bail, Context, Result};
 use chrono::Timelike;
@@ -70,10 +70,10 @@ pub(crate) fn validate_new_job(settings: &Settings, request: &AddRequest) -> Res
         let kind = match request.kind {
             DownloadKind::Auto => crate::i18n::ui("otomatik dosya/video", "automatic file/video"),
             DownloadKind::File => crate::i18n::ui("dosya", "file"),
-            DownloadKind::Video => "video",
+            DownloadKind::Video => crate::i18n::ui("video", "video"),
             DownloadKind::Audio => crate::i18n::ui("ses", "audio"),
         };
-        bail!("{}", crate::i18n::ui_format!("{kind} indirmeleri kullanım amacınızda kapalı. Ayarlar > Kullanım amacı bölümünden etkinleştirin.", "{kind} downloads are disabled for your usage purpose. Enable them in Settings > Usage purpose.", kind = kind));
+        bail!("{}", crate::i18n::ui_format!("{kind} indirmeleri kullanım amacınızda kapalı. Ayarlar > Kullanım amacı bölümünden etkinleştirin.", "{kind} downloads are disabled for your usage mode. Enable them in Settings > Usage mode.", kind = kind));
     }
     if request.audio_format_id.is_some() && !request.audio_tracks.is_empty() {
         bail!(
@@ -118,6 +118,10 @@ pub(crate) fn validate_new_job(settings: &Settings, request: &AddRequest) -> Res
     Ok(())
 }
 
+fn blank_or_control(character: char) -> bool {
+    character.is_whitespace() || character.is_control()
+}
+
 /// Bounds every field of a relayed extension event so the log cannot be used as a channel for
 /// URLs, credentials or unbounded text.
 pub fn validate_relay_events(events: &[crate::model::RelayEvent]) -> Result<()> {
@@ -143,10 +147,10 @@ pub fn validate_relay_events(events: &[crate::model::RelayEvent]) -> Result<()> 
             }
         }
         if let Some(host) = &event.host {
-            let host = host.trim();
             if host.is_empty()
                 || host.len() > 190
-                || host.contains(['/', '\\', ':', '@', '?', '#', ' '])
+                || host.contains(['/', '\\', ':', '@', '?', '#'])
+                || host.contains(blank_or_control)
                 || host.contains("..")
             {
                 bail!(
@@ -159,7 +163,7 @@ pub fn validate_relay_events(events: &[crate::model::RelayEvent]) -> Result<()> 
             }
         }
         if let Some(job) = &event.job {
-            if job.len() > 64 || job.contains(['\r', '\n']) {
+            if job.len() > 64 || job.contains(blank_or_control) {
                 bail!(
                     "{}",
                     crate::i18n::ui("Geçersiz iş kimliği", "Invalid job ID")
@@ -184,6 +188,86 @@ pub fn validate_relay_events(events: &[crate::model::RelayEvent]) -> Result<()> 
                     crate::i18n::ui("Geçersiz olay sonucu", "Invalid event outcome")
                 );
             }
+        }
+    }
+    Ok(())
+}
+
+/// Most links one page may hand over; the extension sends no more.
+pub(crate) const MAX_PAGE_LINKS: usize = 2000;
+/// Longest link text in bytes: the extension's 200 UTF-16 units take at most three each.
+const MAX_LINK_LABEL: usize = 600;
+pub(crate) fn validate_page_links(page: &PageLinks) -> Result<()> {
+    validate_url(&page.page_url, true)?;
+    if page.links.is_empty()
+        || page.links.len() > MAX_PAGE_LINKS
+        || page
+            .links
+            .iter()
+            .any(|link| link.label.len() > MAX_LINK_LABEL)
+    {
+        bail!(
+            "{}",
+            crate::i18n::ui(
+                "Sayfanın bağlantı listesi boş veya çok büyük.",
+                "The page's list of links is empty or too large."
+            )
+        );
+    }
+    for link in &page.links {
+        validate_url(&link.url, false)?;
+        crate::transfer::validate_source_url(&link.url)?;
+    }
+    Ok(())
+}
+
+/// Most entries each list of the browser takeover may hold; the extension reads no more.
+const MAX_TAKEOVER_ENTRIES: usize = 256;
+fn validate_takeover_count(entries: &[String]) -> Result<()> {
+    if entries.len() > MAX_TAKEOVER_ENTRIES {
+        bail!(
+            "{}",
+            crate::i18n::ui(
+                "Listede en fazla 256 öğe olabilir.",
+                "A list can hold at most 256 entries."
+            )
+        );
+    }
+    Ok(())
+}
+/// The extension reads the last ending of a file name, so a type holds no dot.
+pub(crate) fn validate_takeover_extensions(extensions: &[String]) -> Result<()> {
+    validate_takeover_count(extensions)?;
+    let valid = |extension: &String| {
+        (1..=8).contains(&extension.len())
+            && extension.bytes().all(|byte| byte.is_ascii_alphanumeric())
+    };
+    if extensions.is_empty() || !extensions.iter().all(valid) {
+        bail!(
+            "{}",
+            crate::i18n::ui(
+                "En az bir dosya türü girin; her tür noktasız 1–8 harf veya rakamdır (örn. zip).",
+                "Enter at least one file type; each is 1–8 letters or digits without a dot (e.g. zip)."
+            )
+        );
+    }
+    Ok(())
+}
+pub(crate) fn validate_takeover_hosts(hosts: &[String]) -> Result<()> {
+    validate_takeover_count(hosts)?;
+    for host in hosts {
+        if host.len() > 253
+            || host.contains('*')
+            || crate::network::canonical_host_name(host).is_none()
+        {
+            bail!(
+                "{}",
+                crate::i18n::ui_format!(
+                    "\"{0}\" bir site adı değil. Yalnız sunucu adını girin (örn. example.com).",
+                    "\"{0}\" is not a site name. Enter only the host name (e.g. example.com).",
+                    host
+                )
+            );
         }
     }
     Ok(())
@@ -297,6 +381,9 @@ pub(crate) fn validate_settings(settings: &Settings) -> Result<()> {
         }
     }
     validate_transfer_options(settings)?;
+    validate_file_program(settings)?;
+    validate_takeover_extensions(&settings.takeover_extensions)?;
+    validate_takeover_hosts(&settings.takeover_excluded_hosts)?;
     if settings.folder_rules.len() > 256 {
         bail!(
             "{}",
@@ -503,8 +590,52 @@ pub(crate) fn validate_queue(queue: &QueuePolicy) -> Result<()> {
     Ok(())
 }
 
+/// The extensions in a list the user types: `zip, .7z; *.tar.gz` holds `zip`, `7z` and `tar.gz`.
+pub(crate) fn file_extensions(text: &str) -> Vec<String> {
+    let mut extensions = Vec::new();
+    for part in text.split(|c: char| c.is_whitespace() || matches!(c, ',' | ';')) {
+        let extension = part.trim_start_matches(['*', '.']).to_lowercase();
+        if !extension.is_empty() && !extensions.contains(&extension) {
+            extensions.push(extension);
+        }
+    }
+    extensions
+}
+
+/// The program that is started for each finished file runs without a shell, which a batch file
+/// needs.
+fn validate_file_program(settings: &Settings) -> Result<()> {
+    let program = &settings.file_program;
+    if !program.as_os_str().is_empty()
+        && (!program.is_absolute()
+            || program
+                .extension()
+                .is_none_or(|extension| !extension.eq_ignore_ascii_case("exe")))
+    {
+        bail!(
+            "{}",
+            crate::i18n::ui(
+                "Biten dosyalar için tam yoluyla bir .exe programı seçin.",
+                "Choose a .exe program with its full path for finished files."
+            )
+        );
+    }
+    let arguments = &settings.file_program_arguments;
+    if arguments.len() > 4096 || arguments.contains('\0') {
+        bail!(
+            "{}",
+            crate::i18n::ui(
+                "Bitiş programı argümanı geçersiz.",
+                "Invalid completion program argument."
+            )
+        );
+    }
+    Ok(())
+}
+
 fn validate_folder_rule(rule: &FolderRule) -> Result<()> {
-    if !valid_id(&rule.id) || rule.host.trim().is_empty() || rule.host.len() > 253 {
+    let any_host = rule.host.trim().is_empty();
+    if !valid_id(&rule.id) || rule.host.len() > 253 {
         bail!(
             "{}",
             crate::i18n::ui(
@@ -513,22 +644,32 @@ fn validate_folder_rule(rule: &FolderRule) -> Result<()> {
             )
         );
     }
-    let host = rule.host.trim().trim_end_matches('.');
-    let parsed = url::Url::parse(&format!("https://{host}")).context(crate::i18n::ui(
-        "Klasör kuralı host adı geçersiz",
-        "Invalid folder rule host name",
-    ))?;
-    if parsed.host_str().is_none()
-        || !parsed
-            .host_str()
-            .is_some_and(|parsed| parsed.eq_ignore_ascii_case(host))
-        || !parsed.username().is_empty()
-        || parsed.password().is_some()
-        || parsed.port().is_some()
-        || parsed.path() != "/"
-        || parsed.query().is_some()
-        || parsed.fragment().is_some()
+    if any_host && rule.extensions.is_empty() && rule.kinds.is_empty() {
+        bail!(
+            "{}",
+            crate::i18n::ui(
+                "Klasör kuralı için bir host, dosya türü veya indirme türü girin.",
+                "Enter a host, file types or a download type for the folder rule."
+            )
+        );
+    }
+    if rule.extensions.len() > 64
+        || rule.extensions.iter().any(|extension| {
+            extension.len() > 32
+                || extension
+                    .split('.')
+                    .any(|part| part.is_empty() || !part.chars().all(char::is_alphanumeric))
+        })
     {
+        bail!(
+            "{}",
+            crate::i18n::ui(
+                "Dosya türlerini zip, pdf, tar.gz gibi uzantılarla yazın (en fazla 64).",
+                "Write the file types as extensions such as zip, pdf, tar.gz (at most 64)."
+            )
+        );
+    }
+    if !any_host && crate::network::canonical_host_name(&rule.host).is_none() {
         bail!(
             "{}",
             crate::i18n::ui(
@@ -818,6 +959,8 @@ pub(crate) fn validate_proxy(proxy: &crate::model::ProxySettings) -> Result<()> 
 
 /// Upper bound of addresses one batch pattern may produce.
 pub(crate) const MAX_BATCH_URLS: usize = 1000;
+/// Upper bound of ranges in one batch address: each is one level of recursion.
+const MAX_BATCH_RANGES: usize = 8;
 
 /// Expands the first `[start-end]` range of a batch address, recursively, into the
 /// addresses it names: numeric ranges keep the start's zero padding (`[001-120]`), letter
@@ -826,6 +969,19 @@ pub(crate) fn expand_batch_pattern(value: &str) -> Result<Option<Vec<String>>> {
     let Some((prefix, range, suffix)) = find_batch_range(value) else {
         return Ok(None);
     };
+    let mut further = std::iter::successors(find_batch_range(suffix), |&(_, _, rest)| {
+        find_batch_range(rest)
+    });
+    if further.nth(MAX_BATCH_RANGES - 1).is_some() {
+        bail!(
+            "{}",
+            crate::i18n::ui_format!(
+                "Bir toplu indirme deseni en fazla {limit} aralık içerebilir. Dosya adına ait köşeli parantezleri %5B ve %5D olarak yazın.",
+                "A batch pattern can hold at most {limit} ranges. Write square brackets that belong to a file name as %5B and %5D.",
+                limit = MAX_BATCH_RANGES
+            )
+        );
+    }
     let (start, end) = range.split_once('-').expect("checked by find_batch_range");
     let items: Vec<String> =
         if let (Ok(first), Ok(last)) = (start.parse::<u64>(), end.parse::<u64>()) {
@@ -937,14 +1093,54 @@ mod tests {
 
     #[test]
     fn relay_event_host_must_be_a_bare_host_name() {
-        for host in ["https://site.example/x", "site.example:443"] {
+        let padded = format!("{}a.example", " ".repeat(300));
+        for host in [
+            "https://site.example/x",
+            "site.example:443",
+            "a.example\nx",
+            "a.example\t",
+            "a\0b",
+            padded.as_str(),
+        ] {
             let mut event = relay("relay.capture.observed");
             event.host = Some(host.into());
-            assert!(validate_relay_events(&[event]).is_err(), "{host}");
+            assert!(validate_relay_events(&[event]).is_err(), "{host:?}");
         }
         let mut bare = relay("relay.capture.observed");
         bare.host = Some("site.example".into());
         assert!(validate_relay_events(&[bare]).is_ok());
+    }
+
+    #[test]
+    fn relay_event_job_is_one_printable_word() {
+        for job in ["job\n1", "job\t1", "job\u{0}1", "1 | failed"] {
+            let mut event = relay("relay.capture.observed");
+            event.job = Some(job.into());
+            assert!(validate_relay_events(&[event]).is_err(), "{job:?}");
+        }
+    }
+
+    #[test]
+    fn a_disabled_kind_is_named_in_the_language_of_the_message() {
+        let mut settings = Settings::default();
+        settings.usage_modes.video = false;
+        let request = AddRequest {
+            kind: DownloadKind::Video,
+            ..AddRequest::default()
+        };
+        for (language, kind) in [
+            ("de", "Video"),
+            ("pl", "wideo"),
+            ("zh", "视频"),
+            ("en", "video"),
+        ] {
+            let error = crate::i18n::with_language(language, || {
+                validate_new_job(&settings, &request)
+                    .unwrap_err()
+                    .to_string()
+            });
+            assert!(error.contains(kind), "{language}: {error}");
+        }
     }
 
     #[test]
@@ -999,6 +1195,145 @@ mod tests {
         assert_eq!(expand_batch_pattern("https://[::1]/x").unwrap(), None);
     }
 
+    #[test]
+    fn a_batch_address_holds_at_most_eight_ranges() {
+        let address = |ranges: usize| format!("https://a.example/{}.bin", "[1-1]".repeat(ranges));
+        assert_eq!(
+            expand_batch_pattern(&address(8)).unwrap().unwrap(),
+            ["https://a.example/11111111.bin"]
+        );
+        assert!(expand_batch_pattern(&address(9)).is_err());
+    }
+
+    #[test]
+    fn a_folder_rule_takes_a_host_name_in_any_spelling_and_nothing_else() {
+        let accepted = |host: &str| {
+            validate_folder_rule(&FolderRule {
+                id: "rule-1".into(),
+                host: host.into(),
+                destination: r"C:\Downloads".into(),
+                ..Default::default()
+            })
+            .is_ok()
+        };
+        for host in [
+            "files.example",
+            " Files.Example. ",
+            "bücher.example",
+            "BÜCHER.example",
+            "xn--bcher-kva.example",
+            "192.168.1.10",
+            "[::1]",
+        ] {
+            assert!(accepted(host), "{host}");
+        }
+        for host in [
+            "",
+            ".",
+            "a b",
+            "https://files.example",
+            "files.example/a",
+            "files.example:8080",
+            "user@files.example",
+            "files.example?a",
+            "files.example#a",
+        ] {
+            assert!(!accepted(host), "{host}");
+        }
+    }
+
+    #[test]
+    fn a_folder_rule_without_a_host_needs_file_types_or_a_download_type() {
+        let accepted = |kinds: &[DownloadKind], extensions: &[&str]| {
+            validate_folder_rule(&FolderRule {
+                id: "rule-1".into(),
+                kinds: kinds.to_vec(),
+                extensions: extensions.iter().map(|part| part.to_string()).collect(),
+                destination: r"C:\Downloads".into(),
+                ..Default::default()
+            })
+            .is_ok()
+        };
+        assert!(accepted(&[], &["zip", "7Z", "tar.gz"]));
+        assert!(accepted(&[DownloadKind::Audio], &[]));
+        assert!(!accepted(&[], &[]));
+        for extension in ["", ".zip", "zip.", "*.zip", "a b", r"zip\..", "zip/a"] {
+            assert!(!accepted(&[], &[extension]), "{extension}");
+        }
+    }
+
+    #[test]
+    fn typed_file_types_are_read_in_any_usual_spelling() {
+        assert_eq!(
+            file_extensions(" zip, .PDF;*.tar.gz\t7z zip ,"),
+            ["zip", "pdf", "tar.gz", "7z"]
+        );
+        assert!(file_extensions(" , ").is_empty());
+    }
+
+    #[test]
+    fn the_program_for_finished_files_is_an_exe_with_its_full_path_or_none() {
+        let accepted = |program: &str, arguments: &str| {
+            validate_file_program(&Settings {
+                file_program: program.into(),
+                file_program_arguments: arguments.into(),
+                ..Settings::default()
+            })
+            .is_ok()
+        };
+        assert!(accepted("", "{file}"));
+        assert!(accepted(r"C:\Tools\scan.EXE", "-quick {file}"));
+        for program in [
+            "scan.exe",
+            r"C:\Tools\scan.bat",
+            r"C:\Tools\scan.cmd",
+            r"C:\Tools",
+        ] {
+            assert!(!accepted(program, "{file}"), "{program}");
+        }
+        assert!(!accepted(r"C:\Tools\scan.exe", "a\0b"));
+        assert!(!accepted(r"C:\Tools\scan.exe", &"a".repeat(4097)));
+    }
+
+    #[test]
+    fn a_folder_rule_places_the_downloads_of_its_host_in_any_spelling() {
+        let root =
+            std::env::temp_dir().join(format!("ssdownload-folder-rule-{}", uuid::Uuid::new_v4()));
+        let paths = crate::paths::AppPaths::new(root.clone()).unwrap();
+        let engine = crate::engine::Engine::open(paths.clone()).unwrap();
+        let destination = root.join("books");
+        let mut settings = engine.snapshot().settings;
+        settings.folder_rules = vec![FolderRule {
+            id: "rule-1".into(),
+            host: "Bücher.example.".into(),
+            include_subdomains: true,
+            destination: destination.clone(),
+            enabled: true,
+            ..Default::default()
+        }];
+        engine.update_settings(settings).unwrap();
+        for url in [
+            "https://xn--bcher-kva.example/a.bin",
+            "https://cdn.bücher.example/b.bin",
+        ] {
+            let request = AddRequest {
+                url: url.into(),
+                start_at: Some(chrono::Utc::now().timestamp() + 3600),
+                ..Default::default()
+            };
+            engine.add(request).unwrap();
+        }
+        engine.shutdown();
+        let mut store = crate::store::Store::open(&paths.database).unwrap();
+        let jobs = store.load_jobs().unwrap();
+        drop(store);
+        assert_eq!(jobs.len(), 2);
+        for job in &jobs {
+            assert_eq!(job.path.parent(), Some(destination.as_path()));
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     fn settings_with_logins(hosts: &[&str]) -> Settings {
         Settings {
             site_logins: hosts
@@ -1012,6 +1347,39 @@ mod tests {
                 .collect(),
             ..Settings::default()
         }
+    }
+
+    #[test]
+    fn the_takeover_lists_hold_plain_file_types_and_host_names() {
+        let accepted = |types: &[&str], hosts: &[&str]| {
+            let owned = |list: &[&str]| list.iter().map(|entry| (*entry).to_owned()).collect();
+            validate_settings(&Settings {
+                download_dir: std::env::temp_dir(),
+                takeover_extensions: owned(types),
+                takeover_excluded_hosts: owned(hosts),
+                ..Settings::default()
+            })
+            .is_ok()
+        };
+        assert!(accepted(&["zip", "7z", "torrent"], &[]));
+        assert!(accepted(
+            &["zip"],
+            &["bank.example", "b\u{fc}cher.example", "192.0.2.1", "[::1]"]
+        ));
+        assert!(!accepted(&[], &[]), "a takeover of nothing is switched off");
+        for wrong in ["", ".zip", "tar.gz", "zip zip", "ninechars", "\u{fc}"] {
+            assert!(!accepted(&["zip", wrong], &[]), "{wrong:?}");
+        }
+        for wrong in [
+            "",
+            "https://bank.example",
+            "bank.example/a",
+            "*.bank.example",
+            "a b",
+        ] {
+            assert!(!accepted(&["zip"], &[wrong]), "{wrong:?}");
+        }
+        assert!(!accepted(&["zip"], &["bank.example"; 257]));
     }
 
     #[test]

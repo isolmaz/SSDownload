@@ -1,0 +1,10 @@
+{
+  "extName": {
+    "message": "SSDownload – завантажувач відео",
+    "description": "Store name and the name on the extensions page (at most 75 characters)."
+  },
+  "extDescription": {
+    "message": "Завантаження відео у Windows: вибір якості, відновлення завантажень і запис трансляцій. Потрібен безкоштовний застосунок SSDownload.",
+    "description": "Store summary and the description on the extensions page (at most 132 characters)."
+  }
+}

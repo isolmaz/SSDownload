@@ -12,17 +12,15 @@ fn wide(path: &Path) -> Vec<u16> {
 }
 
 pub(crate) fn identity(path: &Path) -> Result<String> {
-    let parent = path
-        .parent()
-        .context(crate::i18n::ui(
-            "Çıktı klasörü bulunamadı",
-            "The output folder was not found",
-        ))?
-        .canonicalize()?;
-    let full = parent.join(path.file_name().context(crate::i18n::ui(
+    let parent = path.parent().context(crate::i18n::ui(
+        "Çıktı klasörü bulunamadı",
+        "The output folder was not found",
+    ))?;
+    let name = path.file_name().context(crate::i18n::ui(
         "Dosya adı eksik",
         "The file name is missing",
-    ))?);
+    ))?;
+    let full = crate::winpath::resolved(parent)?.join(name);
     Ok(hex::encode(Sha256::digest(
         full.to_string_lossy().to_lowercase().as_bytes(),
     )))
@@ -346,6 +344,21 @@ mod tests {
         );
     }
 
+    /// `\\.\pipe\` is a folder that Windows opens but has no final path for: the query fails with
+    /// `ERROR_INVALID_FUNCTION`, as it does on a RAM disk the mount manager does not know.
+    #[test]
+    fn an_output_in_a_folder_without_a_final_path_can_be_locked() {
+        let output = Path::new(r"\\.\pipe\ssdownload-output-test.bin");
+        let lock = OutputLock::acquire(output).unwrap();
+        let taken_twice = std::thread::spawn(move || OutputLock::acquire(output).is_ok());
+        assert!(!taken_twice.join().unwrap());
+        drop(lock);
+        assert!(OutputLock::acquire(output).is_ok());
+
+        let missing = TestDirectory::new().0.join("missing").join("file.bin");
+        assert!(OutputLock::acquire(&missing).is_err());
+    }
+
     #[test]
     fn space_checks_and_publication_work_beyond_max_path() {
         let directory = TestDirectory::new();
@@ -362,5 +375,10 @@ mod tests {
         require_space(&desired, 7).unwrap();
         let published = publish(&source, &desired).unwrap();
         assert_eq!(std::fs::read(&published).unwrap(), b"payload");
+
+        std::fs::write(&source, b"typed").unwrap();
+        let typed = deep.to_string_lossy().replace('\\', "/") + "/typed.bin";
+        publish(&source, Path::new(&typed)).unwrap();
+        assert_eq!(std::fs::read(deep.join("typed.bin")).unwrap(), b"typed");
     }
 }

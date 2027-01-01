@@ -3,9 +3,9 @@
 # every release.
 #
 # Steps: cargo fmt --check, Clippy with warnings as errors, the Rust tests, the
-# translation catalog check (Python), the yt-dlp plugin tests (uv), the
-# browser-extension tests (Node.js), the Firefox add-on sync and lint checks, and,
-# when installed, cargo audit. A step that
+# translation catalog and third-party notices checks (Python), the yt-dlp plugin
+# tests (uv), the browser-extension tests (Node.js), the Firefox add-on sync and
+# lint checks, the tests of the release checks and, when installed, cargo audit. A step that
 # cannot run is reported as skipped, never as passed.
 #
 # Usage:
@@ -51,11 +51,14 @@ try {
     try { $pythonVersion = (& python --version 2>$null | Select-Object -First 1) } catch { $pythonVersion = $null }
     if ($pythonVersion -match '^Python 3\.') {
         Invoke-Step 'translation catalogs' { python scripts/i18n.py check }
+        Invoke-Step 'third-party notices' { python scripts/third-party-notices.py --check }
     } else {
-        $skipped += 'translation catalogs (Python 3 is not installed)'
+        $skipped += 'translation catalogs and third-party notices (Python 3 is not installed)'
     }
     if (Test-Command 'uv') {
-        Invoke-Step 'yt-dlp plugin tests' { uv run --no-project --with yt-dlp==2026.10.26 python src/media/yt_dlp_plugin/test_instagram_story_fallback.py }
+        foreach ($test in Get-ChildItem -LiteralPath (Join-Path $ProjectRoot 'src\media\yt_dlp_plugin') -Filter 'test_*.py') {
+            Invoke-Step "yt-dlp plugin tests: $($test.BaseName)" { uv run --no-project --with yt-dlp==2026.10.26 python $test.FullName }
+        }
     } else {
         $skipped += 'yt-dlp plugin tests (uv is not installed)'
     }
@@ -74,6 +77,9 @@ try {
         Invoke-Step 'Firefox add-on lint' { npx --yes web-ext@10.8.0 lint --source-dir browser/firefox --output text }
     } else {
         $skipped += 'Firefox add-on lint (npx is not installed)'
+    }
+    Invoke-Step 'release checks' {
+        powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-release-common.ps1
     }
     $auditVersion = $null
     try { $auditVersion = (& cargo audit --version 2>$null | Select-Object -First 1) } catch { $auditVersion = $null }

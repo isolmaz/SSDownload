@@ -7,7 +7,7 @@
 use crate::paths::AppPaths;
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Count {
@@ -41,6 +41,12 @@ const TOP: usize = 10;
 
 /// Reads the session log files and aggregates the last `hours` of activity.
 pub fn summary(paths: &AppPaths, hours: i64) -> Result<Summary> {
+    summarize(paths, hours, None)
+}
+
+/// `summary`, without what `may_leave` keeps out of a package about the `sites` when they are
+/// given.
+fn summarize(paths: &AppPaths, hours: i64, sites: Option<&BTreeSet<String>>) -> Result<Summary> {
     let logs = paths.base_dir.join("logs");
     let cutoff = chrono::Local::now() - chrono::Duration::hours(hours);
     let mut summary = Summary {
@@ -50,6 +56,11 @@ pub fn summary(paths: &AppPaths, hours: i64) -> Result<Summary> {
     let mut codes: BTreeMap<String, u64> = BTreeMap::new();
     let mut hosts: BTreeMap<String, u64> = BTreeMap::new();
     let mut events: BTreeMap<String, u64> = BTreeMap::new();
+    // A file is named after the local day it was written on, which a change of the time zone
+    // moves by one at most.
+    let first_day = (cutoff - chrono::Duration::days(1))
+        .format("%Y%m%d")
+        .to_string();
     let mut files = Vec::new();
     if logs.is_dir() {
         for entry in std::fs::read_dir(&logs).context(crate::i18n::ui(
@@ -58,7 +69,7 @@ pub fn summary(paths: &AppPaths, hours: i64) -> Result<Summary> {
         ))? {
             let entry = entry?;
             let name = entry.file_name().to_string_lossy().into_owned();
-            if name.starts_with("events-") && name.ends_with(".jsonl") {
+            if part_of_log(&name, EVENT_LOG).is_some_and(|(day, _)| day >= first_day.as_str()) {
                 files.push(entry.path());
             }
         }
@@ -86,6 +97,9 @@ pub fn summary(paths: &AppPaths, hours: i64) -> Result<Summary> {
                 continue;
             };
             if stamp.with_timezone(&chrono::Local) < cutoff {
+                continue;
+            }
+            if sites.is_some_and(|sites| !event_may_leave(&value, sites)) {
                 continue;
             }
             summary.events += 1;
@@ -127,6 +141,46 @@ pub fn summary(paths: &AppPaths, hours: i64) -> Result<Summary> {
     Ok(summary)
 }
 
+/// The names of the two session logs: what stands before the day and after the rotation index.
+const EVENT_LOG: (&str, &str) = ("events-", ".jsonl");
+const TEXT_LOG: (&str, &str) = ("ssdownload-", ".log");
+
+/// The day (`YYYYMMDD`) and the rotation index of a file of `log`: 0 for the file that is written
+/// to, then 1 for the newest archive.
+fn part_of_log<'a>(name: &'a str, log: (&str, &str)) -> Option<(&'a str, usize)> {
+    let part = name.strip_prefix(log.0)?.strip_suffix(log.1)?;
+    match part.split_once('.') {
+        Some((day, index)) => Some((day, index.parse().ok()?)),
+        None => Some((part, 0)),
+    }
+}
+
+/// Whether an event may enter a package about downloads from `sites`. The browser extension
+/// reports the site of a page, so its events that name another one and no job stay behind.
+fn may_leave(event: &str, host: Option<&str>, job: Option<&str>, sites: &BTreeSet<String>) -> bool {
+    !event.starts_with("ext.") || job.is_some() || host.is_none_or(|host| sites.contains(host))
+}
+
+fn event_may_leave(event: &serde_json::Value, sites: &BTreeSet<String>) -> bool {
+    let field = |name: &str| event.get(name).and_then(|value| value.as_str());
+    may_leave(
+        field("event").unwrap_or_default(),
+        field("host"),
+        field("job"),
+        sites,
+    )
+}
+
+/// `event_may_leave` for a line of the text log: `<time> <level> <channel> | <event> | <fields>`.
+fn line_may_leave(line: &str, sites: &BTreeSet<String>) -> bool {
+    let mut fields = line.split(" | ").skip(1);
+    let event = fields.next().unwrap_or_default();
+    let host = fields.find_map(|field| field.strip_prefix("site="));
+    // The job stands right behind the site; the detail after them can hold a text of a page.
+    let job = fields.next().and_then(|field| field.strip_prefix("job="));
+    may_leave(event, host, job, sites)
+}
+
 fn top(values: BTreeMap<String, u64>) -> Vec<Count> {
     let mut counts: Vec<Count> = values
         .into_iter()
@@ -157,9 +211,15 @@ pub struct Package {
 /// `SSDownload-teshis-<version>-<stamp>/` and the same entries into `…-<stamp>.zip`.
 ///
 /// The files are copies, so the evidence cannot change while the package is read; there is no
-/// delete step and a second package in the same minute gets a `-2` suffix.
-pub fn package(paths: &AppPaths, jobs: &[serde_json::Value], hours: i64) -> Result<Package> {
-    let entries = collect_entries(paths, jobs, hours)?;
+/// delete step and a second package in the same minute gets a `-2` suffix. `sites` are the hosts
+/// the downloads are about (see `may_leave`).
+pub fn package(
+    paths: &AppPaths,
+    jobs: &[serde_json::Value],
+    sites: &BTreeSet<String>,
+    hours: i64,
+) -> Result<Package> {
+    let entries = collect_entries(paths, jobs, sites, hours)?;
     write_package(paths, "SSDownload-teshis", entries)
 }
 
@@ -170,7 +230,8 @@ pub fn package(paths: &AppPaths, jobs: &[serde_json::Value], hours: i64) -> Resu
 pub struct ReportContext {
     /// Stable registry code the failure was classified with, when it has one.
     pub code: Option<String>,
-    /// The user-facing failure text exactly as the window showed it.
+    /// The user-facing failure text as the window showed it. Stored without the credentials and
+    /// the query of the addresses in it.
     pub message: String,
     pub job_id: Option<String>,
     pub job_name: Option<String>,
@@ -218,7 +279,9 @@ pub(crate) fn fetch_page_markup(
     if !matches!(parsed.scheme(), "http" | "https") || parsed.host().is_none() {
         return None;
     }
-    let mut easy = network.wildcard_easy(&Default::default()).ok()?;
+    let mut easy = network
+        .wildcard_easy(parsed.as_str(), &Default::default())
+        .ok()?;
     restrict_to_http(&mut easy).ok()?;
     easy.url(parsed.as_str()).ok()?;
     easy.useragent(crate::tools::USER_AGENT).ok()?;
@@ -231,24 +294,21 @@ pub(crate) fn fetch_page_markup(
     easy.ssl_verify_peer(true).ok()?;
     easy.ssl_verify_host(true).ok()?;
     let mut body: Vec<u8> = Vec::new();
-    let mut too_large = false;
-    {
+    let read = {
         let mut transfer = easy.transfer();
         transfer
             .write_function(|chunk| {
-                if body.len().saturating_add(chunk.len()) > PAGE_FETCH_LIMIT {
-                    too_large = true;
-                    return Ok(0);
-                }
-                body.extend_from_slice(chunk);
-                Ok(chunk.len())
+                let kept = chunk.len().min(PAGE_FETCH_LIMIT - body.len());
+                body.extend_from_slice(&chunk[..kept]);
+                Ok(kept)
             })
             .ok()?;
-        transfer.perform().ok()?;
-    }
-    if too_large {
-        // The head of the page is still the useful part: keep what was read.
-        body.truncate(PAGE_FETCH_LIMIT);
+        transfer.perform()
+    };
+    // At the limit the short count above ends the transfer with an error; the head of the page is
+    // the useful part.
+    if read.is_err() && body.len() < PAGE_FETCH_LIMIT {
+        return None;
     }
     let status = easy.response_code().ok()?;
     let text = String::from_utf8_lossy(&body);
@@ -383,10 +443,11 @@ fn find_ignore_ascii_case(haystack: &str, needle: &str, from: usize) -> Option<u
 pub fn report(
     paths: &AppPaths,
     jobs: &[serde_json::Value],
+    sites: &BTreeSet<String>,
     hours: i64,
     context: &ReportContext,
 ) -> Result<Package> {
-    let mut entries = collect_entries(paths, jobs, hours)?;
+    let mut entries = collect_entries(paths, jobs, sites, hours)?;
     let markup_bytes = context.page_html.as_ref().map(|html| html.len());
     let rendered_html = context.page_html.as_deref().map(render_page_markup);
     entries.push((
@@ -395,7 +456,8 @@ pub fn report(
             "version": env!("CARGO_PKG_VERSION"),
             "reported_at": chrono::Local::now().to_rfc3339(),
             "code": context.code,
-            "message": context.message,
+            // Cut to its length only once the folder is gone, or half of the name can stay.
+            "message": crate::logging::sanitize(&without_user_folder(&context.message, &user_folders())),
             "job_id": context.job_id,
             "job_name": context.job_name,
             "site_url": context.site_url,
@@ -420,11 +482,26 @@ pub fn report(
     write_package(paths, "SSDownload-hata", entries)
 }
 
+/// Files of each session log, and job timelines, that a package holds at most.
+const LOG_FILES: usize = 4;
+const JOB_TIMELINES: usize = 50;
+
+/// The names of the files in `folder`; none when it cannot be read.
+fn file_names(folder: &std::path::Path) -> impl Iterator<Item = String> {
+    std::fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+        .filter_map(|entry| entry.file_name().into_string().ok())
+}
+
 /// The shared payload: job metadata, the session summary, the system block and
 /// the newest logs and job timelines.
 fn collect_entries(
     paths: &AppPaths,
     jobs: &[serde_json::Value],
+    sites: &BTreeSet<String>,
     hours: i64,
 ) -> Result<Vec<(String, Vec<u8>)>> {
     let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
@@ -434,7 +511,7 @@ fn collect_entries(
     ));
     entries.push((
         "session.json".to_owned(),
-        serde_json::to_vec_pretty(&summary(paths, hours)?)?,
+        serde_json::to_vec_pretty(&summarize(paths, hours, Some(sites))?)?,
     ));
     entries.push((
         "system.json".to_owned(),
@@ -445,69 +522,223 @@ fn collect_entries(
             "dropped_events": crate::logging::dropped_events(),
         }))?,
     ));
+    // Only the newest files enter the package, so a long history cannot push the interesting days
+    // out: of each session log by the day and the rotation index in the name, of the job
+    // timelines, whose names tell no order, by the modification time.
     let logs = paths.base_dir.join("logs");
-    if logs.is_dir() {
-        // Only the newest entries of each directory enter the package, so a long history
-        // cannot push the interesting days out. Session logs are day-named and chronological
-        // by name; job timelines are named `job-<uuid>.jsonl`, whose order is arbitrary, so
-        // their recency has to come from the modification time, read once per file and
-        // compared at full resolution (several timelines can share one second).
-        for (dir, prefix, keep, by_time) in [
-            (logs.clone(), "logs/", 4usize, false),
-            (logs.join("jobs"), "logs/jobs/", 50usize, true),
-        ] {
-            let Ok(listing) = std::fs::read_dir(&dir) else {
+    for log in [EVENT_LOG, TEXT_LOG] {
+        let mut parts: Vec<(String, usize, String)> = file_names(&logs)
+            .filter_map(|name| {
+                let (day, index) = part_of_log(&name, log)?;
+                Some((day.to_owned(), index, name))
+            })
+            .collect();
+        parts.sort_unstable_by(|left, right| right.0.cmp(&left.0).then(left.1.cmp(&right.1)));
+        for (_, _, name) in parts.into_iter().take(LOG_FILES) {
+            let Ok(bytes) = std::fs::read(logs.join(&name)) else {
                 continue;
             };
-            // One vector carries the selection key and the path, so nothing is rebuilt and
-            // each entry's metadata is read once; that read filters out anything that is not
-            // a file in both directories, while only the directory whose recency decides the
-            // selection asks it for the modification time. A file whose modification time
-            // cannot be read carries no key and sorts last, which keeps the previous
-            // best-effort behaviour (an entry whose metadata cannot be read at all is
-            // filtered out, as before).
-            let mut files: Vec<(Option<std::time::SystemTime>, std::path::PathBuf)> = listing
-                .flatten()
-                .filter_map(|entry| {
-                    let path = entry.path();
-                    let meta = std::fs::metadata(&path).ok()?;
-                    if !meta.is_file() {
-                        return None;
-                    }
-                    let modified = if by_time { meta.modified().ok() } else { None };
-                    Some((modified, path))
-                })
-                .collect();
-            // Both orders are total: the paths are unique within a directory and the
-            // recency order breaks its ties with the path, so an unstable sort is enough
-            // and avoids the stable sort's temporary allocation.
-            if by_time {
-                files.sort_unstable_by(|left, right| {
-                    right.0.cmp(&left.0).then_with(|| right.1.cmp(&left.1))
-                });
-            } else {
-                files.sort_unstable_by(|left, right| right.1.cmp(&left.1));
-            }
-            for (_, path) in files.iter().take(keep) {
-                if let (Some(name), Ok(bytes)) = (
-                    path.file_name().and_then(|name| name.to_str()),
-                    std::fs::read(path),
-                ) {
-                    entries.push((format!("{prefix}{name}"), bytes));
+            let mut kept = String::with_capacity(bytes.len());
+            for line in String::from_utf8_lossy(&bytes).lines() {
+                let leaves = if log == EVENT_LOG {
+                    serde_json::from_str(line).is_ok_and(|event| event_may_leave(&event, sites))
+                } else {
+                    line_may_leave(line, sites)
+                };
+                if leaves {
+                    kept.push_str(line);
+                    kept.push('\n');
                 }
             }
+            entries.push((format!("logs/{name}"), kept.into_bytes()));
+        }
+    }
+    let timelines = logs.join("jobs");
+    // A file whose modification time cannot be read sorts last; the name settles equal times.
+    let mut recent: Vec<(Option<std::time::SystemTime>, String)> = file_names(&timelines)
+        .map(|name| {
+            let modified =
+                std::fs::metadata(timelines.join(&name)).and_then(|meta| meta.modified());
+            (modified.ok(), name)
+        })
+        .collect();
+    recent.sort_unstable_by(|left, right| right.cmp(left));
+    for (_, name) in recent.into_iter().take(JOB_TIMELINES) {
+        if let Ok(bytes) = std::fs::read(timelines.join(&name)) {
+            entries.push((format!("logs/jobs/{name}"), bytes));
         }
     }
 
     Ok(entries)
 }
 
-/// Writes one folder plus the same contents as a ZIP under a shared stem.
+/// The names of the user's own folder in Windows: the full one and, for an account name that is
+/// longer than 8 letters or has a blank, the short (8.3) one, which `%TEMP%` has.
+fn user_folders() -> Vec<String> {
+    let full = std::env::var("USERPROFILE").unwrap_or_default();
+    let short = short_form(&full);
+    let mut folders = vec![full];
+    folders.extend(short);
+    folders.retain(|folder| !folder.is_empty());
+    folders
+}
+
+/// The short (8.3) form of the path of an existing `folder`, `None` when it has no other one.
+fn short_form(folder: &str) -> Option<String> {
+    let path: Vec<u16> = folder.encode_utf16().chain(Some(0)).collect();
+    let mut short = vec![0u16; path.len().max(260)];
+    let length = unsafe {
+        windows_sys::Win32::Storage::FileSystem::GetShortPathNameW(
+            path.as_ptr(),
+            short.as_mut_ptr(),
+            short.len() as u32,
+        )
+    };
+    let short = String::from_utf16_lossy(short.get(..length as usize)?);
+    (!short.is_empty() && !short.eq_ignore_ascii_case(folder)).then_some(short)
+}
+
+/// `text` with each of `folders`, the names of the user's own one in Windows, written as
+/// `%USERPROFILE%`, because they are made of the name of the account.
+fn without_user_folder(text: &str, folders: &[impl AsRef<str>]) -> String {
+    let mut hidden = String::with_capacity(text.len());
+    let mut from = 0;
+    let mut last = None;
+    for (at, letter) in text.char_indices() {
+        let before = last.replace(letter);
+        // `after_letter` passes over a run of these at once, so no letter of the run finds what
+        // its first one did not.
+        let in_run = before == Some(letter) && matches!(letter, '\\' | COMBINING_DOT);
+        if at < from || in_run {
+            continue;
+        }
+        let after_slash = matches!(before, Some('/' | '\\'));
+        let found = folders
+            .iter()
+            .find_map(|folder| after_folder(&text[at..], folder.as_ref(), after_slash));
+        if let Some(rest) = found {
+            hidden.push_str(&text[from..at]);
+            hidden.push_str("%USERPROFILE%");
+            from = text.len() - rest.len();
+        }
+    }
+    hidden.push_str(&text[from..]);
+    hidden
+}
+
+/// The dot that full case mapping leaves behind the `i` of an `İ`.
+const COMBINING_DOT: char = '\u{307}';
+
+/// What follows `folder` in a `text` that starts with it, in any case and however often it is
+/// escaped: each round doubles the backslashes, so any number of slashes parts two names, and
+/// those before the name of a server are not part of the match. `after_slash`, behind a slash, the
+/// drive can be without its colon: Git Bash writes `/c/Users` and WSL `/mnt/c/Users`.
+fn after_folder<'a>(text: &'a str, folder: &str, after_slash: bool) -> Option<&'a str> {
+    let mut rest = text;
+    let letters = folder.trim_start_matches('\\').chars();
+    for wanted in letters.filter(|letter| *letter != COMBINING_DOT) {
+        if wanted != '\\' {
+            rest = match after_letter(rest, wanted) {
+                None if wanted == ':' && after_slash => rest,
+                found => found?,
+            };
+            continue;
+        }
+        let slash = |text: &'a str| after_letter(text, '\\').or_else(|| after_letter(text, '/'));
+        rest = slash(rest)?;
+        while let Some(next) = slash(rest) {
+            rest = next;
+        }
+    }
+    Some(rest)
+}
+
+/// What follows `wanted` in a `text` that starts with it: as it is, percent-encoded or as an
+/// escape of Python or JSON.
+fn after_letter(text: &str, wanted: char) -> Option<&str> {
+    let text = text.trim_start_matches(COMBINING_DOT);
+    let first = text.chars().next()?;
+    if same_letter(first, wanted) {
+        return Some(&text[first.len_utf8()..]);
+    }
+    let (letter, rest) = match first {
+        '%' => percent_encoded(text)?,
+        '\\' | 'x' | 'u' | 'U' => escaped(text)?,
+        _ => return None,
+    };
+    same_letter(letter, wanted).then_some(rest)
+}
+
+fn same_letter(left: char, right: char) -> bool {
+    if left.is_ascii() && right.is_ascii() {
+        return left.eq_ignore_ascii_case(&right);
+    }
+    // `ı` meets `I` only in upper case.
+    let folded = |letter: char| {
+        letter
+            .to_lowercase()
+            .flat_map(char::to_uppercase)
+            .filter(|part| *part != COMBINING_DOT)
+    };
+    folded(left).eq(folded(right))
+}
+
+/// The letter whose UTF-8 bytes `text` starts with as `%C4%B1`, and what follows it.
+fn percent_encoded(text: &str) -> Option<(char, &str)> {
+    let mut bytes = [0u8; 4];
+    let mut rest = text;
+    for length in 1..=bytes.len() {
+        let mut code;
+        (code, rest) = hex_number(rest.strip_prefix('%')?, 2)?;
+        // `%25` is the percent sign of the round of encoding before.
+        while let Some((inner, next)) = hex_number(rest, 2).filter(|_| code == 0x25) {
+            (code, rest) = (inner, next);
+        }
+        bytes[length - 1] = code as u8;
+        if let Ok(letter) = std::str::from_utf8(&bytes[..length]) {
+            return Some((letter.chars().next()?, rest));
+        }
+    }
+    None
+}
+
+/// The letter `text` starts with as `\xfc`, `\u0131`, `\U00000131` or, for one above U+FFFF in JSON,
+/// `\ud83d\ude00`, and what follows it. The slashes before a name can have taken the backslash.
+fn escaped(text: &str) -> Option<(char, &str)> {
+    let code = text.trim_start_matches('\\');
+    let digits = match code.chars().next()? {
+        'x' => 2,
+        'u' => 4,
+        'U' => 8,
+        _ => return None,
+    };
+    let (code, rest) = hex_number(&code[1..], digits)?;
+    if let Some(letter) = char::from_u32(code) {
+        return Some((letter, rest));
+    }
+    let low = rest.trim_start_matches('\\').strip_prefix('u')?;
+    let (low, rest) = hex_number(low, 4)?;
+    let halves = [u16::try_from(code).ok()?, low as u16];
+    let letter = char::decode_utf16(halves).next()?.ok()?;
+    Some((letter, rest))
+}
+
+fn hex_number(text: &str, digits: usize) -> Option<(u32, &str)> {
+    let (number, rest) = text.split_at_checked(digits)?;
+    Some((u32::from_str_radix(number, 16).ok()?, rest))
+}
+
+/// Writes one folder plus the same contents as a ZIP under a shared stem. The files can be handed
+/// on, so none names the Windows account in a path.
 fn write_package(
     paths: &AppPaths,
     prefix: &str,
-    entries: Vec<(String, Vec<u8>)>,
+    mut entries: Vec<(String, Vec<u8>)>,
 ) -> Result<Package> {
+    let folders = user_folders();
+    for (_, bytes) in &mut entries {
+        *bytes = without_user_folder(&String::from_utf8_lossy(bytes), &folders).into_bytes();
+    }
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M").to_string();
     let stem = format!("{prefix}-{}-{stamp}", env!("CARGO_PKG_VERSION"));
     let (folder, zip_path) = free_names(&paths.base_dir, &stem);
@@ -591,6 +822,7 @@ mod tests {
         let written = report(
             &paths,
             &[serde_json::json!({"error_code": "SSD-MED-015"})],
+            &BTreeSet::new(),
             24,
             &context,
         )
@@ -658,6 +890,7 @@ mod tests {
         let bare = report(
             &paths,
             &[],
+            &BTreeSet::new(),
             24,
             &ReportContext {
                 message: "Analiz başarısız".into(),
@@ -687,7 +920,13 @@ mod tests {
         std::fs::write(jobs.join("job-abc.jsonl"), "{\"event\":\"job.stage\"}\n").unwrap();
 
         let paths = AppPaths::new(base.clone()).unwrap();
-        let written = package(&paths, &[serde_json::json!({"error_code": null})], 24).unwrap();
+        let written = package(
+            &paths,
+            &[serde_json::json!({"error_code": null})],
+            &BTreeSet::new(),
+            24,
+        )
+        .unwrap();
 
         let name = written
             .folder
@@ -737,7 +976,7 @@ mod tests {
         }
 
         // A second package in the same minute never overwrites the first one.
-        let second = package(&paths, &[], 24).unwrap();
+        let second = package(&paths, &[], &BTreeSet::new(), 24).unwrap();
         assert_ne!(second.folder, written.folder);
 
         std::fs::remove_dir_all(&base).ok();
@@ -773,7 +1012,8 @@ mod tests {
                 stamp(60 * 30)
             ),
         ];
-        std::fs::write(logs.join("events-20260101.jsonl"), lines.join("\n")).unwrap();
+        let file = format!("events-{}.jsonl", now.format("%Y%m%d"));
+        std::fs::write(logs.join(file), lines.join("\n")).unwrap();
 
         let summary = summary(&AppPaths::new(base.clone()).unwrap(), 24).unwrap();
         assert_eq!(summary.events, 3, "{summary:?}");
@@ -823,7 +1063,7 @@ mod tests {
         }
 
         let paths = AppPaths::new(base.clone()).unwrap();
-        let written = package(&paths, &[], 24).unwrap();
+        let written = package(&paths, &[], &BTreeSet::new(), 24).unwrap();
         assert!(
             written.folder.join("logs/jobs/job-0000.jsonl").is_file(),
             "the newest timeline must be in the package"
@@ -853,7 +1093,7 @@ mod tests {
                 .set_modified(stamp)
                 .unwrap();
         }
-        let second = package(&paths, &[], 24).unwrap();
+        let second = package(&paths, &[], &BTreeSet::new(), 24).unwrap();
         assert!(
             second.folder.join("logs/jobs/job-9000.jsonl").is_file(),
             "sub-second recency picks the newest timeline of a one-second burst"
@@ -890,7 +1130,8 @@ mod tests {
             ),
             format!("{{\"ts\":\"{expected_last}\",\"event\":\"job.done\",\"outcome\":\"ok\"}}"),
         ];
-        std::fs::write(logs.join("events-probe.jsonl"), lines.join("\n")).unwrap();
+        let file = format!("events-{}.jsonl", now.format("%Y%m%d"));
+        std::fs::write(logs.join(file), lines.join("\n")).unwrap();
 
         let summary = summary(&AppPaths::new(base.clone()).unwrap(), 24).unwrap();
         assert_eq!(summary.events, 2, "{summary:?}");
@@ -918,7 +1159,7 @@ mod tests {
         let address = listener.local_addr().unwrap();
         let server = std::thread::spawn(move || {
             let mut served = 0;
-            while served < 2 {
+            while served < 3 {
                 let Ok((mut stream, _)) = listener.accept() else {
                     return;
                 };
@@ -935,10 +1176,14 @@ mod tests {
                     (
                         "200 OK",
                         "<html><head><style>body{color:red}</style></head><body>oynatıcı\
-                         <script src=\"tracker.js\"></script><!-- gizli -->son</body></html>",
+                         <script src=\"tracker.js\"></script><!-- gizli -->son</body></html>"
+                            .to_owned(),
                     )
+                } else if request.starts_with("GET /large") {
+                    let rest = "x".repeat(2 * PAGE_FETCH_LIMIT);
+                    ("200 OK", format!("<html>baş{rest}"))
                 } else {
-                    ("404 Not Found", "yok")
+                    ("404 Not Found", "yok".to_owned())
                 };
                 let _ = write!(
                     stream,
@@ -969,6 +1214,10 @@ mod tests {
         let missing = fetch_page_markup(&governor, &format!("{base}/missing")).expect("gövde");
         assert_eq!(missing.status, 404);
         assert_eq!(missing.html, "yok");
+        // The head of a page that is larger than what is read.
+        let large = fetch_page_markup(&governor, &format!("{base}/large")).expect("sayfanın başı");
+        assert_eq!(large.status, 200);
+        assert!(large.html.starts_with("<html>başx"));
         assert!(fetch_page_markup(&governor, "file:///C:/gizli.html").is_none());
         assert!(fetch_page_markup(&governor, "ftp://127.0.0.1/gizli.html").is_none());
         server.join().unwrap();
@@ -984,5 +1233,334 @@ mod tests {
         assert!(bounded.is_char_boundary(bounded.len()));
         // Markup that fits is carried verbatim.
         assert_eq!(bounded_markup("<p>kısa</p>"), "<p>kısa</p>");
+    }
+
+    #[test]
+    fn the_package_holds_the_newest_logs_of_both_kinds() {
+        let base = std::env::temp_dir().join(format!("ssdownload-kinds-{}", uuid::Uuid::new_v4()));
+        let logs = base.join("logs");
+        std::fs::create_dir_all(&logs).unwrap();
+        // Five days, and the last one was rotated: its archive with the lowest number is the
+        // newest.
+        let days = (22..=26).map(|day| format!("202612{day}"));
+        let archives = (1..=4).map(|index| format!("20261226.{index}"));
+        for part in days.chain(archives) {
+            std::fs::write(logs.join(format!("events-{part}.jsonl")), "{}\n").unwrap();
+            std::fs::write(logs.join(format!("ssdownload-{part}.log")), "line\n").unwrap();
+        }
+
+        let paths = AppPaths::new(base.clone()).unwrap();
+        let written = package(&paths, &[], &BTreeSet::new(), 24).unwrap();
+        let holds = |name: &str| written.folder.join("logs").join(name).is_file();
+        for name in [
+            "events-20261226.jsonl",
+            "events-20261226.1.jsonl",
+            "ssdownload-20261226.log",
+            "ssdownload-20261226.1.log",
+        ] {
+            assert!(holds(name), "{name} is missing");
+        }
+        for name in ["events-20261222.jsonl", "ssdownload-20261222.log"] {
+            assert!(!holds(name), "{name} is older than what fits");
+        }
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn a_package_writes_the_users_folder_without_the_name_of_the_account() {
+        let user = std::env::var("USERPROFILE").unwrap();
+        let base = std::env::temp_dir().join(format!("ssdownload-user-{}", uuid::Uuid::new_v4()));
+        let logs = base.join("logs");
+        std::fs::create_dir_all(logs.join("jobs")).unwrap();
+        let path = format!(r"{}\Downloads\film.mp4", user.to_ascii_uppercase());
+        // yt-dlp names a file it cannot write to as Python shows the path.
+        let shown_by_python = format!("'{}'", path.replace('\\', r"\\"));
+        let event = serde_json::json!({"event": "shell.open", "detail": format!("path={path}")});
+        let failure = serde_json::json!({"event": "job.fail", "detail": shown_by_python});
+        let short = short_form(&user).unwrap_or_else(|| user.clone());
+        let temporary = serde_json::json!({"event": "job.fail", "detail": format!(r"{short}\x")});
+        let events = format!("{event}\n{failure}\n{temporary}\n");
+        for (name, text) in [
+            ("events-20261226.jsonl", events.clone()),
+            (
+                "ssdownload-20261226.log",
+                format!("line | shell.open | path={path}\nline | job.fail | {shown_by_python}\n"),
+            ),
+            ("jobs/job-a.jsonl", events),
+        ] {
+            std::fs::write(logs.join(name), text).unwrap();
+        }
+        let paths = AppPaths::new(base.clone()).unwrap();
+        let context = ReportContext {
+            message: format!(
+                "file:///{}/film.mp4 {path} {shown_by_python}",
+                user.replace('\\', "/")
+            ),
+            ..Default::default()
+        };
+        let written = report(&paths, &[], &BTreeSet::new(), 24, &context).unwrap();
+        let archive = std::fs::File::open(&written.zip).unwrap();
+        let mut archive = zip::ZipArchive::new(archive).unwrap();
+        let bare = |text: &str| text.replace(['\\', '/'], "").to_lowercase();
+        for index in 0..archive.len() {
+            let mut file = archive.by_index(index).unwrap();
+            let mut text = String::new();
+            std::io::Read::read_to_string(&mut file, &mut text).unwrap();
+            for folder in [&user, &short] {
+                assert!(!bare(&text).contains(&bare(folder)), "{text}");
+            }
+        }
+        for (name, shown) in [
+            (
+                "logs/events-20261226.jsonl",
+                r"%USERPROFILE%\\Downloads\\film.mp4",
+            ),
+            (
+                "logs/ssdownload-20261226.log",
+                r"%USERPROFILE%\Downloads\film.mp4",
+            ),
+            (
+                "logs/jobs/job-a.jsonl",
+                r"%USERPROFILE%\\Downloads\\film.mp4",
+            ),
+            ("hata.json", "file:///%USERPROFILE%/film.mp4 %USERPROFILE%"),
+        ] {
+            let text = std::fs::read_to_string(written.folder.join(name)).unwrap();
+            assert!(text.contains(shown), "{name}: {text}");
+        }
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn the_users_folder_is_found_in_every_spelling() {
+        let hidden = |text: &str| without_user_folder(text, &[r"C:\Users\Işık"]);
+        assert_eq!(hidden(r"path=c:\users\IŞIK\x"), r"path=%USERPROFILE%\x");
+        for backslashes in 1..=9 {
+            let slash = "\\".repeat(backslashes);
+            assert_eq!(
+                hidden(&format!(
+                    "İ '{0}'",
+                    ["C:", "Users", "Işık", "x"].join(&slash)
+                )),
+                format!("İ '%USERPROFILE%{slash}x'")
+            );
+        }
+        for folder in [
+            "C:/Users/Işık",
+            "c:/users/işik",
+            "C:/Users/I%C5%9F%C4%B1k",
+            "c%3a%5cusers%5ci%c5%9e%49k",
+            "C%253A%255CUsers%255CI%25C5%259F%25C4%25B1k",
+            r"C:\\Users\\I\u015f\u0131k",
+            r"C:\\\\Users\\\\I\\U0000015F\\u0131k",
+            r"C:\/Users\/Işık",
+        ] {
+            assert_eq!(hidden(&format!("a {folder}/b")), "a %USERPROFILE%/b");
+        }
+        // Git Bash and WSL write the drive as a folder.
+        for (path, shown) in [
+            ("/c/Users/Işık/b", "/%USERPROFILE%/b"),
+            ("/mnt/c/users/işik/b", "/mnt/%USERPROFILE%/b"),
+            (r"\/c\/Users\/I\u015f\u0131k\/b", r"\/%USERPROFILE%\/b"),
+        ] {
+            assert_eq!(hidden(path), shown);
+        }
+        for other in [
+            r"C:\Users\Isik",
+            r"C:\Users",
+            "C:UsersIşık",
+            "%",
+            "%C5",
+            r"C:\Users\I\u01",
+            "/cUsers/Işık",
+            "/music/Users/Işık",
+        ] {
+            assert_eq!(hidden(other), other);
+        }
+        assert_eq!(
+            without_user_folder(
+                r"C:\\Users\\Ay\ud83d\uDE00\\x C:\\Users\\Ay\ud83d",
+                &[r"C:\Users\Ay😀"]
+            ),
+            r"%USERPROFILE%\\x C:\\Users\\Ay\ud83d"
+        );
+        assert_eq!(
+            without_user_folder(
+                r"\\home.example\Işık\x file://home.example/I%C5%9F%C4%B1k/x",
+                &[r"\\home.example\Işık"]
+            ),
+            r"\\%USERPROFILE%\x file://%USERPROFILE%/x"
+        );
+
+        // The small and the capital letter take a different number of bytes.
+        let hidden = |text: &str| without_user_folder(text, &[r"C:\Users\İsmail"]);
+        for name in ["İsmail", "ismail", "i\u{307}smail", "İSMAİL", "%C4%B0smail"] {
+            assert_eq!(
+                hidden(&format!(r"İİ C:\Users\{name}\İ")),
+                r"İİ %USERPROFILE%\İ"
+            );
+        }
+        assert_eq!(
+            without_user_folder(
+                r"\\Users\\\xfcnal\\x D:\\Users\\\xfcnal\\x",
+                &[r"D:\Users\Ünal"]
+            ),
+            r"\\Users\\\xfcnal\\x %USERPROFILE%\\x"
+        );
+    }
+
+    /// A page's markup in the package can hold any run of letters. Where every letter of a run has
+    /// the rest of it read again, one of these takes minutes instead of a second.
+    #[test]
+    fn a_long_run_of_one_spelling_is_read_once() {
+        for unit in [
+            "\\",
+            "/",
+            "\u{307}",
+            "%5c",
+            "%25",
+            r"\x5c",
+            r"\u005c",
+            r"\ud83d",
+            "/c",
+            "\\\u{307}",
+        ] {
+            let (sender, done) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let folders = [r"C:\Users\İsmail", r"\\home.example\İsmail"];
+                let hidden = |text: &str| without_user_folder(text, &folders);
+                let run = unit.repeat(128 * 1024 / unit.len());
+                let unchanged = ["", "C", "C:", "/c"].iter().all(|start| {
+                    let text = format!("{start}{run}");
+                    hidden(&text) == text
+                });
+                let found = hidden(&format!(r"{run} C:\Users\İsmail\x"));
+                let _ = sender.send(unchanged && found == format!(r"{run} %USERPROFILE%\x"));
+            });
+            let right = done.recv_timeout(std::time::Duration::from_secs(60));
+            assert_eq!(right, Ok(true), "{unit}");
+        }
+    }
+
+    #[test]
+    fn a_message_that_is_cut_inside_the_users_folder_keeps_nothing_of_the_name() {
+        let base = std::env::temp_dir().join(format!("ssdownload-cut-{}", uuid::Uuid::new_v4()));
+        let paths = AppPaths::new(base.clone()).unwrap();
+        let user = std::env::var("USERPROFILE").unwrap();
+        // The message ends one letter before the end of the name.
+        let mut name = user.clone();
+        name.pop();
+        let context = ReportContext {
+            message: format!(
+                "{} {user}\\film.mp4",
+                "+".repeat(4095 - name.chars().count())
+            ),
+            ..Default::default()
+        };
+        let written = report(&paths, &[], &BTreeSet::new(), 24, &context).unwrap();
+        let text = std::fs::read_to_string(written.folder.join("hata.json")).unwrap();
+        assert!(text.contains("%USER"), "{text}");
+        assert!(!text.contains(&name.replace('\\', r"\\")), "{text}");
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn the_short_form_of_the_users_folder_is_hidden_as_the_full_one() {
+        let folders = [r"C:\Users\İsmail Can", r"C:\Users\ISMAIL~1"];
+        let hidden = |text: &str| without_user_folder(text, &folders);
+        for folder in [
+            r"C:\Users\İsmail Can",
+            r"C:\Users\ISMAIL~1",
+            r"c:\\\\users\\\\ismail~1",
+            "C:/Users/ISMAIL~1",
+            "c%3A%5Cusers%5CISMAIL%7E1",
+        ] {
+            assert_eq!(
+                hidden(&format!(r"a {folder}\AppData\x")),
+                r"a %USERPROFILE%\AppData\x"
+            );
+        }
+        for other in [
+            r"ISMAIL~1\x",
+            r"D:\Users\ISMAIL~1\x",
+            r"C:\Users\OTHER~1\x",
+            r"C:\PROGRA~1\x",
+        ] {
+            assert_eq!(hidden(other), other);
+        }
+    }
+
+    /// A disk without short names has none for any folder.
+    #[test]
+    fn the_short_form_names_the_same_folder_or_there_is_none() {
+        let base = std::env::temp_dir().join(format!("ssdownload short {}", uuid::Uuid::new_v4()));
+        let folder = base.to_str().unwrap();
+        assert_eq!(short_form(folder), None, "the folder does not exist");
+        std::fs::create_dir_all(&base).unwrap();
+        if let Some(short) = short_form(folder) {
+            assert_ne!(short, folder);
+            assert_eq!(
+                std::fs::canonicalize(short).unwrap(),
+                base.canonicalize().unwrap()
+            );
+        }
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn a_failure_report_names_no_login_and_no_token_of_an_address() {
+        let base = std::env::temp_dir().join(format!("ssdownload-login-{}", uuid::Uuid::new_v4()));
+        let paths = AppPaths::new(base.clone()).unwrap();
+        let context = ReportContext {
+            message: "ERROR: url=https://u:pw@cdn.example/a?sig=SECRET refused".into(),
+            ..Default::default()
+        };
+        let written = report(&paths, &[], &BTreeSet::new(), 24, &context).unwrap();
+        let text = std::fs::read_to_string(written.folder.join("hata.json")).unwrap();
+        assert!(text.contains("cdn.example/a"), "{text}");
+        assert!(!text.contains("pw@") && !text.contains("SECRET"), "{text}");
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    /// The detail of an event can hold a text of a page, such as the language of a subtitle.
+    #[test]
+    fn only_the_job_field_of_a_text_line_names_a_job() {
+        let sites = BTreeSet::from(["files.example".to_owned()]);
+        let line = |fields: &str| {
+            line_may_leave(
+                &format!("2026-12-26 10:00:00 INFO  app | ext.submit | ok | {fields}"),
+                &sites,
+            )
+        };
+        assert!(line("site=files.example | mp4"));
+        assert!(line("site=cdn.example | job=1 | mp4"));
+        assert!(line("job=1 | mp4"));
+        assert!(!line("site=visited.example | mp4"));
+        assert!(!line("site=visited.example | mp4 subtitle=en | job=1"));
+    }
+
+    #[test]
+    fn the_summary_reads_only_the_days_its_window_covers() {
+        let base = std::env::temp_dir().join(format!("ssdownload-days-{}", uuid::Uuid::new_v4()));
+        let logs = base.join("logs");
+        std::fs::create_dir_all(&logs).unwrap();
+        let now = chrono::Local::now();
+        for age in [0, 10] {
+            let written_at = now - chrono::Duration::days(age);
+            std::fs::write(
+                logs.join(format!("events-{}.jsonl", written_at.format("%Y%m%d"))),
+                format!(
+                    "{{\"ts\":\"{}\",\"event\":\"job.done\"}}\n",
+                    written_at.to_rfc3339()
+                ),
+            )
+            .unwrap();
+        }
+        let paths = AppPaths::new(base.clone()).unwrap();
+        let day = summary(&paths, 24).unwrap();
+        assert_eq!((day.files, day.events), (1, 1));
+        let month = summary(&paths, 24 * 30).unwrap();
+        assert_eq!((month.files, month.events), (2, 2));
+        std::fs::remove_dir_all(&base).ok();
     }
 }

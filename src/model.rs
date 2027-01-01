@@ -25,6 +25,14 @@ pub const ONBOARDING_VERSION: u32 = 1;
 /// Generation of the default settings values a stored profile has been brought to.
 const DEFAULTS_VERSION: u32 = 1;
 pub const DEFAULT_QUEUE_ID: &str = "default";
+/// The file types the extension hands over unless the user lists others. The extension has the
+/// same list for an app that sends none (`TAKEOVER_EXTENSIONS` in `background.js`).
+pub const TAKEOVER_EXTENSIONS: &[&str] = &[
+    "7z", "aac", "apk", "avi", "bin", "bz2", "cab", "deb", "dmg", "doc", "docx", "epub", "exe",
+    "flac", "gz", "img", "iso", "jar", "m4a", "mkv", "mov", "mp3", "mp4", "msi", "msix", "ogg",
+    "pdf", "pkg", "ppt", "pptx", "rar", "rpm", "tar", "tgz", "torrent", "wav", "webm", "xls",
+    "xlsx", "xz", "zip", "zst",
+];
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
@@ -135,6 +143,10 @@ pub struct ScopedCookie {
     pub expires: Option<f64>,
     pub store_id: Option<String>,
     pub partition_key: Option<String>,
+    /// The partition is that of a frame with a cross-site ancestor below the site in
+    /// `partition_key`, another one than the site's own.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub partition_cross_site: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -176,6 +188,10 @@ pub struct ExternalSubtitle {
 #[serde(default)]
 pub struct AddRequest {
     pub url: String,
+    /// The address whose redirects led the browser to `url` before it handed the download over.
+    /// `url` can expire; this one leads to a fresh one. Left out of the record while absent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub original_url: Option<String>,
     pub kind: DownloadKind,
     pub filename: Option<String>,
     pub directory: Option<PathBuf>,
@@ -198,7 +214,7 @@ pub struct AddRequest {
     /// browser transfer, the ticket of a source refresh) and neither the log nor the
     /// events dialog shows it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub page_html: Option<String>,
+    pub page_html: Option<Arc<str>>,
     pub source_identity: Option<SourceIdentity>,
     pub format_id: Option<String>,
     pub video_format_id: Option<String>,
@@ -223,6 +239,10 @@ pub struct AddRequest {
     /// yt-dlp `--playlist-items` selection (`1-10,15`), for playlist requests.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub playlist_items: Option<String>,
+    /// The name the user gave the download while its source was refreshed. The work files keep
+    /// the job's name; the finished file gets this one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub publish_as: Option<String>,
     /// Per-job speed limit in KiB/s; `None` or `0` follows the global limit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speed_limit_kib: Option<u64>,
@@ -231,6 +251,11 @@ pub struct AddRequest {
     /// starts. Left out of the record while false, so earlier jobs keep their fingerprint.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub live_from_start: bool,
+    /// Writes the source's title, artist, album, date, page address, cover and chapters into the
+    /// finished audio or video file. `None` in a new request follows `Settings::embed_tags`, in a
+    /// job it means no.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub embed_tags: Option<bool>,
 }
 impl AddRequest {
     /// Whether the download starts as soon as it is added: it has no start time
@@ -267,8 +292,9 @@ impl AddRequest {
     pub(crate) fn idempotency_view(&self) -> Self {
         let mut view = self.clone();
         view.forget_session();
-        // A per-job speed limit is adjusted after submission and is not an option.
+        // A per-job speed limit and a new name are given after submission and are no options.
         view.speed_limit_kib = None;
+        view.publish_as = None;
         view
     }
 }
@@ -277,6 +303,7 @@ impl Default for AddRequest {
     fn default() -> Self {
         Self {
             url: String::new(),
+            original_url: None,
             kind: DownloadKind::Auto,
             filename: None,
             directory: None,
@@ -309,8 +336,10 @@ impl Default for AddRequest {
             start_at: None,
             speed_limit_kib: None,
             playlist_items: None,
+            publish_as: None,
             full_verification: false,
             live_from_start: false,
+            embed_tags: None,
         }
     }
 }
@@ -434,7 +463,7 @@ pub struct Job {
     pub updated_at: i64,
     /// Attempts in a row since the last progress, that attempt included: 1 after a retryable
     /// failure that kept new bytes, one more for each such failure that kept nothing. A manual
-    /// resume and a source refresh start the count again at 0.
+    /// resume, "Start now" and a source refresh start the count again at 0.
     pub attempts: u32,
     #[serde(default)]
     pub work_dir: Option<PathBuf>,
@@ -449,7 +478,7 @@ pub struct Job {
     /// Queue order: a higher value starts first; equal values keep creation order.
     #[serde(default)]
     pub priority: i64,
-    /// Started at the next scheduling pass regardless of the concurrency limits.
+    /// Started at the next scheduling pass regardless of windows, quotas and concurrency limits.
     #[serde(default)]
     pub force_start: bool,
     /// The desktop opens the file once this job completes.
@@ -565,9 +594,25 @@ pub struct FolderRule {
     pub include_subdomains: bool,
     /// Empty means every kind.
     pub kinds: Vec<DownloadKind>,
+    /// File name extensions without their first dot, such as `zip` or `tar.gz`; empty means every
+    /// file.
+    pub extensions: Vec<String>,
     pub destination: PathBuf,
     pub priority: i32,
     pub enabled: bool,
+}
+impl FolderRule {
+    /// Whether the rule takes a file called `name`, `None` while the name is unknown.
+    pub(crate) fn takes_name(&self, name: Option<&str>) -> bool {
+        if self.extensions.is_empty() {
+            return true;
+        }
+        let name = name.unwrap_or_default().to_lowercase();
+        self.extensions.iter().any(|extension| {
+            name.strip_suffix(&extension.to_lowercase())
+                .is_some_and(|stem| stem.len() > 1 && stem.ends_with('.'))
+        })
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -682,6 +727,18 @@ pub struct Settings {
     pub completion_sound: bool,
     /// The extension hands ordinary browser downloads over to SSDownload.
     pub browser_takeover: bool,
+    /// The file types it hands over, without the dot.
+    pub takeover_extensions: Vec<String>,
+    /// Host names, each with its subdomains, whose downloads stay in the browser.
+    pub takeover_excluded_hosts: Vec<String>,
+    /// A browser download that would start now opens the New download window instead.
+    pub ask_browser_downloads: bool,
+    /// The program started for each finished file; empty: none.
+    pub file_program: PathBuf,
+    /// The arguments of `file_program` as on a command line; `{file}` is the path of the file.
+    pub file_program_arguments: String,
+    /// Finished audio and video files get the source's tags, cover and chapters.
+    pub embed_tags: bool,
     /// Completed jobs older than this many days leave the list (files stay); 0 = never.
     pub history_days: u32,
     /// Double-click on a completed row: `open` the file or show it in its `folder`.
@@ -708,6 +765,9 @@ pub struct Settings {
     pub hidden_columns: Vec<String>,
     /// Main list sort: column key and ascending; None keeps the queue order.
     pub list_sort: Option<(String, bool)>,
+    /// Main list column widths in 96-dpi pixels, in the order name, state, progress, speed,
+    /// remaining, location; 0 or a missing entry keeps the default.
+    pub column_widths: Vec<i32>,
 }
 
 /// Remembered media selection for one host. With `auto`, a handoff from this host
@@ -739,6 +799,20 @@ impl Default for ProxySettings {
             url: String::new(),
             username: String::new(),
             password: String::new(),
+        }
+    }
+}
+impl ProxySettings {
+    /// Takes a user name and password out of an address that is not in use: it is saved and shown
+    /// unencrypted. The manual mode refuses such an address. Returns whether there was one.
+    pub(crate) fn drop_login_in_unused_address(&mut self) -> bool {
+        let start = self.url.find("://").map_or(0, |scheme| scheme + 3);
+        match self.url[start..].rfind('@') {
+            Some(at) if self.mode != "manual" => {
+                self.url.replace_range(start..=start + at, "");
+                true
+            }
+            _ => false,
         }
     }
 }
@@ -805,6 +879,15 @@ impl Default for Settings {
             keep_awake: true,
             completion_sound: true,
             browser_takeover: false,
+            ask_browser_downloads: false,
+            file_program: PathBuf::new(),
+            file_program_arguments: "{file}".into(),
+            takeover_extensions: TAKEOVER_EXTENSIONS
+                .iter()
+                .map(|extension| (*extension).to_owned())
+                .collect(),
+            takeover_excluded_hosts: Vec::new(),
+            embed_tags: false,
             history_days: 0,
             double_click: "open".into(),
             completion_card: true,
@@ -818,6 +901,7 @@ impl Default for Settings {
             details_height: None,
             hidden_columns: Vec::new(),
             list_sort: None,
+            column_widths: Vec::new(),
         }
     }
 }
@@ -852,13 +936,41 @@ impl Settings {
         }
     }
 
+    /// Empties every password, for a copy that leaves the process.
+    pub fn clear_passwords(&mut self) {
+        self.proxy.password.clear();
+        for login in &mut self.site_logins {
+            login.password.clear();
+        }
+    }
+
+    /// Fills each empty password from `saved` when it belongs to the same address and user name:
+    /// another proxy, host or account never gets one that was saved for this one.
+    pub fn keep_passwords(&mut self, saved: &Settings) {
+        let (proxy, known) = (&mut self.proxy, &saved.proxy);
+        if proxy.password.is_empty() && proxy.url == known.url && proxy.username == known.username {
+            proxy.password.clone_from(&known.password);
+        }
+        for login in &mut self.site_logins {
+            let known = saved.site_logins.iter().find(|known| {
+                known.username == login.username
+                    && crate::proxy::same_host(&known.host, &login.host)
+            });
+            if let Some(known) = known.filter(|_| login.password.is_empty()) {
+                login.password.clone_from(&known.password);
+            }
+        }
+    }
+
     /// The settings of a profile that has none stored yet: the defaults, in the Windows display
-    /// language and following Windows' light or dark mode. `Default` stays Turkish and light, so
-    /// a stored value that predates `ui_language` or `color_mode` reads as it always did.
+    /// language, following Windows' light or dark mode and without the global Ctrl+Shift+D, which
+    /// browsers use themselves. `Default` stays Turkish, light and with the key, so a stored value
+    /// that predates `ui_language`, `color_mode` or `global_hotkey` reads as it always did.
     pub(crate) fn first_run() -> Self {
         Self {
             ui_language: crate::i18n::system_language().into(),
             color_mode: ColorMode::System.as_str().into(),
+            global_hotkey: false,
             ..Self::default()
         }
     }
@@ -882,16 +994,21 @@ impl Settings {
     }
 }
 
-/// The guards that hold the queue right now: a guard counts only while its setting is on and
-/// Windows reports its condition. While any holds, no download starts and running ones wait,
-/// except a live recording, which cannot continue once it is stopped.
+/// What holds the queue right now: a guard counts only while its setting is on and Windows reports
+/// its condition. While a guard holds, no download starts and running ones wait, except a live
+/// recording, which would miss what the stream shows meanwhile.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hold {
     pub metered: bool,
     pub battery_saver: bool,
+    /// Windows reports no connection to the servers of some downloads. Only those wait, and none
+    /// of their retries is used up.
+    #[serde(default)]
+    pub offline: bool,
 }
 
 impl Hold {
+    /// Whether a guard holds the whole queue.
     pub fn is_active(self) -> bool {
         self.metered || self.battery_saver
     }
@@ -899,7 +1016,12 @@ impl Hold {
     /// Why downloads are waiting, for the status line and the phase of a held job.
     pub fn notice(self) -> Option<&'static str> {
         match (self.metered, self.battery_saver) {
-            (false, false) => None,
+            (false, false) => self.offline.then(|| {
+                crate::i18n::ui(
+                    "Bağlantı yok: indirmeler bağlantının geri gelmesini bekliyor",
+                    "No connection: downloads are waiting for it to come back",
+                )
+            }),
             (true, false) => Some(crate::i18n::ui(
                 "Ölçülü bağlantı: indirmeler bekletiliyor",
                 "Metered connection: downloads are on hold",
@@ -926,6 +1048,9 @@ pub struct EngineSnapshot {
     pub completion_countdown: Option<CompletionCountdown>,
     #[serde(default)]
     pub completion_events: Vec<CompletionEvent>,
+    /// "Shut down when done" is on (`Action::SetShutdownWhenDone`).
+    #[serde(default)]
+    pub shutdown_when_done: bool,
     #[serde(default)]
     pub hold: Hold,
 }
@@ -955,10 +1080,22 @@ pub struct Capabilities {
     /// Whether the extension hands ordinary browser downloads over to the desktop.
     #[serde(default)]
     pub browser_takeover: bool,
+    /// The file types the takeover covers, in lower case, and the hosts it leaves out, in their
+    /// canonical ASCII form. Absent from an app that predates them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub takeover_extensions: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub takeover_excluded_hosts: Option<Vec<String>>,
     /// The app answers `add_status`, so the extension can keep its own copy of a download until
     /// the app has received the file. Absent from an app that predates the action.
     #[serde(default)]
     pub add_status: bool,
+    /// The app takes `page_links`. Absent from an app that predates the action.
+    #[serde(default)]
+    pub page_links: bool,
+    /// The app knows `ScopedCookie::partition_cross_site`. Absent from an app that predates it.
+    #[serde(default)]
+    pub cross_site_partitions: bool,
     /// Number of completed jobs in the queue; the extension badges an increase.
     #[serde(default)]
     pub completed_jobs: u64,
@@ -977,13 +1114,21 @@ pub struct SourceRefreshSummary {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CompletionCountdown {
+    /// The queue whose completion action this is; empty for "Shut down when done". It names the
+    /// countdown in `Action::CancelCompletionAction` either way.
     pub queue_id: String,
+    /// When the action starts by the clock of the computer; `remaining_seconds` is what counts.
     pub deadline: i64,
+    #[serde(default)]
+    pub remaining_seconds: u32,
     pub action: CompletionAction,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CompletionEvent {
+    /// Goes up by one with each event of a session, starting at 1.
+    #[serde(default)]
+    pub id: u64,
     pub queue_id: String,
     pub occurred_at: i64,
     pub message: String,
@@ -1021,6 +1166,24 @@ pub struct SiteCrawlResult {
     pub expires_at: i64,
 }
 
+/// The links of a page that the user asked the browser extension for.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PageLinks {
+    pub page_url: String,
+    pub links: Vec<PageLink>,
+    /// The page has more links than the extension hands over.
+    #[serde(default)]
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PageLink {
+    pub url: String,
+    /// The text the page gives the link; empty when it has none.
+    #[serde(default)]
+    pub label: String,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MediaFormat {
@@ -1056,6 +1219,9 @@ pub struct MediaInfo {
     /// both are empty when the source does not declare them.
     pub declared_video_durations: Vec<f64>,
     pub declared_audio_durations: Vec<f64>,
+    /// How many seconds the declared lengths may be off because the playlists list whole seconds;
+    /// 0 where they list fractions.
+    pub declared_rounding: f64,
     pub thumbnail: Option<String>,
     pub formats: Vec<MediaFormat>,
     pub subtitles: Vec<String>,
@@ -1125,11 +1291,14 @@ pub struct TransferResult {
 pub struct TransferControl {
     state: Arc<AtomicU8>,
     speed_limit: Arc<AtomicU64>,
-    /// The transfer records a live stream, set by the media download for the engine.
+    /// The transfer records a live stream, set by the media download for the engine. Set from the
+    /// start for a job whose last run recorded one.
     live: Arc<AtomicBool>,
     /// End a live recording now and keep what was recorded. Kept apart from the stop state,
     /// which would also stop the verification that runs on the kept file.
     finish: Arc<AtomicBool>,
+    /// The user asked for that end, and not the app that closes.
+    finish_by_user: Arc<AtomicBool>,
     /// The transfer discarded the bytes it had retained and started over.
     restarted: Arc<AtomicBool>,
     /// The bytes the attempt retained when it began and when it ended, when both are known.
@@ -1169,6 +1338,10 @@ impl TransferControl {
     pub fn mark_live(&self) {
         self.live.store(true, Ordering::Release);
     }
+    /// The source of a job that has recorded a live stream is not live any more.
+    pub fn unmark_live(&self) {
+        self.live.store(false, Ordering::Release);
+    }
     pub fn is_live(&self) -> bool {
         self.live.load(Ordering::Acquire)
     }
@@ -1177,6 +1350,13 @@ impl TransferControl {
     }
     pub fn finish_requested(&self) -> bool {
         self.finish.load(Ordering::Acquire)
+    }
+    pub fn finish_recording_for_user(&self) {
+        self.finish_by_user.store(true, Ordering::Release);
+        self.finish_recording();
+    }
+    pub fn finish_requested_by_user(&self) -> bool {
+        self.finish_by_user.load(Ordering::Acquire)
     }
     pub fn mark_restarted(&self) {
         self.restarted.store(true, Ordering::Release);
@@ -1213,15 +1393,21 @@ mod tests {
 
     #[test]
     fn each_hold_has_its_own_reason_and_none_without_a_hold() {
-        let notice = |metered, battery_saver| {
+        let notice = |metered, battery_saver, offline| {
             super::Hold {
                 metered,
                 battery_saver,
+                offline,
             }
             .notice()
         };
-        assert_eq!(notice(false, false), None);
-        let reasons = [notice(true, false), notice(false, true), notice(true, true)];
+        assert_eq!(notice(false, false, false), None);
+        let reasons = [
+            notice(true, false, false),
+            notice(false, true, false),
+            notice(true, true, false),
+            notice(false, false, true),
+        ];
         for (index, reason) in reasons.iter().enumerate() {
             assert!(reason.is_some_and(|text| !text.is_empty()));
             assert!(
@@ -1261,6 +1447,21 @@ mod tests {
             ..settings
         };
         crate::validation::validate_settings(&valid).unwrap();
+    }
+
+    /// The extension falls back to its own list with an app that sends none, so the default has
+    /// to be that list, also in a profile that was saved without one.
+    #[test]
+    fn the_default_takeover_types_are_the_ones_built_into_the_extension() {
+        let script = include_str!("../browser/chromium/background.js");
+        let (_, list) = script
+            .split_once("const TAKEOVER_EXTENSIONS = new Set(")
+            .unwrap();
+        let (list, _) = list.split_once(')').unwrap();
+        let built_in: Vec<String> = serde_json::from_str(list).unwrap();
+        let old: super::Settings = serde_json::from_str(r#"{"browser_takeover":true}"#).unwrap();
+        assert_eq!(old.takeover_extensions, built_in);
+        assert!(old.takeover_excluded_hosts.is_empty());
     }
 
     #[test]
@@ -1651,6 +1852,9 @@ pub struct AppSnapshot {
     pub completion_countdown: Option<CompletionCountdown>,
     #[serde(default)]
     pub completion_events: Vec<CompletionEvent>,
+    /// "Shut down when done" is on (`Action::SetShutdownWhenDone`).
+    #[serde(default)]
+    pub shutdown_when_done: bool,
     #[serde(default)]
     pub hold: Hold,
     pub media: Option<MediaInfo>,
@@ -1727,6 +1931,19 @@ pub enum Action {
         id: String,
         delete_file: bool,
     },
+    /// Pauses the listed jobs with one save, leaving out those that cannot be paused.
+    PauseJobs {
+        ids: Vec<String>,
+    },
+    /// Resumes the listed jobs with one save, leaving out those that cannot be resumed.
+    ResumeJobs {
+        ids: Vec<String>,
+    },
+    /// Removes the listed jobs with one save, and with `delete_file` their files.
+    RemoveJobs {
+        ids: Vec<String>,
+        delete_file: bool,
+    },
     PauseAll,
     ResumeAll,
     /// Moves the listed jobs to the top (`top`) or the bottom of the queue order.
@@ -1756,6 +1973,12 @@ pub enum Action {
     Rename {
         id: String,
         name: String,
+    },
+    /// Moves the listed downloads, none of them running or complete, to another folder with what
+    /// they have downloaded.
+    ChangeFolder {
+        ids: Vec<String>,
+        folder: PathBuf,
     },
     /// Retries every failed job.
     RetryFailed,
@@ -1795,8 +2018,13 @@ pub enum Action {
     UpdateQueuePolicy {
         queue: QueuePolicy,
     },
+    /// Cancels the countdown of `CompletionCountdown::queue_id` and what waits behind it.
     CancelCompletionAction {
         queue_id: String,
+    },
+    /// Shuts the computer down once, after every download in the list has completed.
+    SetShutdownWhenDone {
+        enabled: bool,
     },
     RunSynchronization {
         id: String,
@@ -1809,6 +2037,10 @@ pub enum Action {
         candidate_ids: Vec<String>,
         queue_id: Option<String>,
         directory: Option<PathBuf>,
+    },
+    /// The extension's list of a page's links: the desktop shows it for the user to choose from.
+    PageLinks {
+        request: PageLinks,
     },
     BrowserTransfer {
         command: crate::browser_transfer::Command,
@@ -1846,6 +2078,9 @@ pub enum Action {
     StatusPage {
         offset: usize,
         limit: usize,
+        /// Only these jobs; empty for the whole list.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        ids: Vec<String>,
     },
     OpenFolder {
         id: Option<String>,
@@ -1914,6 +2149,7 @@ pub struct CommandResult {
 pub struct AddJobStatus {
     pub request_id: String,
     pub found: bool,
+    /// None for an unknown id, and while a New download window asks the user about the request.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<JobState>,
     /// File bytes have arrived. `Job::downloaded` only counts bytes that a transfer wrote after
@@ -1939,6 +2175,11 @@ impl AddJobStatus {
                 error_code: None,
             };
         };
+        Self::of_job(job, request_id)
+    }
+
+    /// The status of `job` as the answer to `request_id`, whichever id it carries itself.
+    pub fn of_job(job: &Job, request_id: &str) -> Self {
         let failed = matches!(job.state, JobState::Failed | JobState::AwaitingSource);
         Self {
             request_id: request_id.to_owned(),

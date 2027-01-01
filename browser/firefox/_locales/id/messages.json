@@ -1,0 +1,10 @@
+{
+  "extName": {
+    "message": "SSDownload – Pengunduh Video & Manajer Unduhan",
+    "description": "Store name and the name on the extensions page (at most 75 characters)."
+  },
+  "extDescription": {
+    "message": "Pengelola unduhan untuk Windows: unduh video, audio, dan berkas, pilih kualitas, lanjutkan. Memerlukan aplikasi SSDownload gratis.",
+    "description": "Store summary and the description on the extensions page (at most 132 characters)."
+  }
+}

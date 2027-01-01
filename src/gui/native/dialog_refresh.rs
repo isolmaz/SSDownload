@@ -22,23 +22,42 @@ pub(super) fn failed_pages_note(pages: u32, last_failure: &str) -> String {
     }
 }
 
+/// The main window has the dialogs follow a saved mode. The first-run wizard can be open before
+/// there is a main window, while the command line saves one.
+unsafe fn follow_saved_color_mode(dlg: &DialogUi, settings: &Settings) {
+    let dark = settings_dark(settings);
+    if dark != scheme_dark(dlg.hwnd) {
+        apply_dialog_scheme(dlg, dark);
+    }
+}
+
 pub(super) unsafe fn dialog_timer(dlg: &mut DialogUi) {
     let snapshot = dlg.app.snapshot();
+    follow_saved_color_mode(dlg, &snapshot.settings);
+    let (hwnd, error) = (dlg.hwnd, dlg.error);
+    let adding = match &mut dlg.adding {
+        Some(adding) => {
+            adding.show(hwnd, error);
+            true
+        }
+        None => false,
+    };
     let dlg_ptr = dlg as *mut DialogUi;
     match &mut (*dlg_ptr).kind {
-        // Only the wizard that opens before the main window runs this timer.
-        DialogKind::Wizard(_) if snapshot.quit_requested => {
+        // The first page runs this timer only when it opens before the main window.
+        DialogKind::Wizard(_) | DialogKind::WizardTools(_) if snapshot.quit_requested => {
             DestroyWindow(dlg.hwnd);
             return;
         }
+        DialogKind::WizardTools(f) => refresh_wizard_tools(dlg, f, &snapshot),
         DialogKind::Queues(f) => refresh_completion_countdown(dlg.hwnd, f, &snapshot),
-        DialogKind::Crawler(f) => {
-            if let Some(receiver) = &f.pending {
+        DialogKind::Crawler(f) if !adding => {
+            if let Some((_, receiver)) = &f.pending {
                 let received = receiver.try_recv();
                 match received {
                     Ok(result) => {
                         f.pending = None;
-                        EnableWindow(GetDlgItem(dlg.hwnd, C_SCAN), 1);
+                        enable_control(GetDlgItem(dlg.hwnd, C_SCAN), true);
                         match result {
                             Ok(result) => {
                                 SendMessageW(f.list, LB_RESETCONTENT, 0, 0);
@@ -61,9 +80,9 @@ pub(super) unsafe fn dialog_timer(dlg: &mut DialogUi) {
                                     result.last_failure.as_deref().unwrap_or_default(),
                                 );
                                 set_text(dlg.error,&crate::i18n::ui_format!("{0} sayfa, {1} aday, {2} bayt tarandı{truncated_note}{failed_note}; yalnız seçilen adaylar eklenir.", "Scanned {0} pages, {1} candidates, {2} bytes{truncated_note}{failed_note}; only the selected candidates are added.", result.pages_scanned, result.candidates.len(), result.bytes_scanned, failed_note = failed_note, truncated_note = truncated_note));
-                                EnableWindow(
+                                enable_control(
                                     GetDlgItem(dlg.hwnd, C_ADD),
-                                    (!result.candidates.is_empty()) as BOOL,
+                                    !result.candidates.is_empty(),
                                 );
                                 f.result = Some(result);
                             }
@@ -72,7 +91,7 @@ pub(super) unsafe fn dialog_timer(dlg: &mut DialogUi) {
                     }
                     Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                         f.pending = None;
-                        EnableWindow(GetDlgItem(dlg.hwnd, C_SCAN), 1);
+                        enable_control(GetDlgItem(dlg.hwnd, C_SCAN), true);
                         set_dialog_error(
                             dlg.hwnd,
                             dlg.error,
@@ -93,16 +112,17 @@ pub(super) unsafe fn dialog_timer(dlg: &mut DialogUi) {
                 snapshot.tool_progress.as_ref(),
                 &dlg.app.paths().tools_dir,
             );
-            if let Some(p) = &snapshot.tool_progress {
-                let percent = p
-                    .total
-                    .filter(|t| *t > 0)
-                    .map(|t| (p.downloaded.saturating_mul(100) / t).min(100))
-                    .unwrap_or(0);
-                SendMessageW(f.progress, PBM_SETPOS, percent as usize, 0);
-            } else {
-                // Nothing runs, so the bar is empty, not full.
-                SendMessageW(f.progress, PBM_SETPOS, 0, 0);
+            let percent = snapshot
+                .tool_progress
+                .as_ref()
+                .and_then(|p| {
+                    p.total
+                        .filter(|t| *t > 0)
+                        .map(|t| (p.downloaded.saturating_mul(100) / t).min(100) as usize)
+                })
+                .unwrap_or(0);
+            if SendMessageW(f.progress, PBM_GETPOS, 0, 0) as usize != percent {
+                SendMessageW(f.progress, PBM_SETPOS, percent, 0);
             }
             if body != f.last_render {
                 set_text(f.status, &body);
@@ -112,19 +132,23 @@ pub(super) unsafe fn dialog_timer(dlg: &mut DialogUi) {
                 }
                 f.last_render = body;
             }
-            EnableWindow(f.install, (!snapshot.installing_tools) as BOOL);
-            EnableWindow(f.update, (!snapshot.installing_tools) as BOOL);
-            set_text(
-                dlg.error,
-                if snapshot.installing_tools {
-                    crate::i18n::ui(
-                        "Araç işlemi arka planda sürüyor; pencereyi açık bırakmanız gerekmez.",
-                        "The tool operation is running in the background; you can leave this window open or close it.",
-                    )
-                } else {
-                    ""
-                },
-            );
+            enable_control(f.install, !snapshot.installing_tools);
+            enable_control(f.update, !snapshot.installing_tools);
+            // Only this line's own text is taken back: an error stays until the next action.
+            if snapshot.installing_tools != f.installing {
+                f.installing = snapshot.installing_tools;
+                set_text(
+                    dlg.error,
+                    if f.installing {
+                        crate::i18n::ui(
+                            "Araç işlemi arka planda sürüyor; pencereyi açık bırakmanız gerekmez.",
+                            "The tool operation is running in the background; you can leave this window open or close it.",
+                        )
+                    } else {
+                        ""
+                    },
+                );
+            }
         }
         DialogKind::Media(f) => {
             if snapshot.inspect_generation != f.inspect_generation {
@@ -135,7 +159,10 @@ pub(super) unsafe fn dialog_timer(dlg: &mut DialogUi) {
                 DestroyWindow(dlg.hwnd);
                 return;
             }
-            refresh_media(dlg, f, &snapshot);
+            // The selection holds still while its download is added.
+            if !adding {
+                refresh_media(dlg, f, &snapshot);
+            }
         }
         DialogKind::Progress(f) => {
             refresh_job_view(dlg.hwnd, dlg.error, f, &snapshot, &dlg.app.paths().base_dir)
@@ -156,6 +183,49 @@ pub(super) unsafe fn dialog_timer(dlg: &mut DialogUi) {
         }
     }
 }
+/// Whether the bar of a job in `state` is red.
+fn bar_stopped(state: JobState) -> bool {
+    matches!(state, JobState::Failed | JobState::Cancelled)
+}
+
+/// Shows `position` on a progress bar in the colour of `state`; `None` is work without a size,
+/// for which the bar moves.
+pub(super) unsafe fn show_bar(bar: HWND, position: Option<usize>, state: Option<JobState>) {
+    let moving = position.is_none();
+    let style = GetWindowLongW(bar, GWL_STYLE) as u32;
+    if (style & PBS_MARQUEE != 0) != moving {
+        let style = if moving {
+            style | PBS_MARQUEE
+        } else {
+            style & !PBS_MARQUEE
+        };
+        SetWindowLongW(bar, GWL_STYLE, style as i32);
+        SendMessageW(
+            bar,
+            PBM_SETMARQUEE,
+            moving as usize,
+            SWEEP_FRAME_MS as isize,
+        );
+    }
+    if let Some(position) = position {
+        if SendMessageW(bar, PBM_GETPOS, 0, 0) as usize != position {
+            SendMessageW(bar, PBM_SETPOS, position, 0);
+        }
+    }
+    if modern() {
+        set_progress_state(bar, state);
+    } else {
+        let bar_state = if state.is_some_and(bar_stopped) {
+            PBST_ERROR
+        } else {
+            PBST_NORMAL
+        };
+        if SendMessageW(bar, PBM_GETSTATE, 0, 0) as u32 != bar_state {
+            SendMessageW(bar, PBM_SETSTATE, bar_state as usize, 0);
+        }
+    }
+}
+
 /// The job this window is showing: the entry at the selected row of the exact
 /// ids its handoff queued, in the engine's own order. Never a list position of
 /// the main window and never the newest job.
@@ -187,10 +257,10 @@ pub(super) unsafe fn refresh_job_view(
                 "No download is attached to this window.",
             ),
         );
-        EnableWindow(f.action, 0);
-        EnableWindow(f.cancel, 0);
-        EnableWindow(f.open_file, 0);
-        EnableWindow(f.open_folder, 0);
+        enable_control(f.action, false);
+        enable_control(f.cancel, false);
+        enable_control(f.open_file, false);
+        enable_control(f.open_folder, false);
         return;
     }
     if f.selected >= f.ids.len() {
@@ -213,6 +283,7 @@ pub(super) unsafe fn refresh_job_view(
             },
         }
     }
+    let waiting = completed + failed + cancelled + missing < f.ids.len();
     // One line for the whole handoff, so several queued items are never
     // summarised as whichever one happened to be first.
     let mut summary = String::new();
@@ -242,18 +313,26 @@ pub(super) unsafe fn refresh_job_view(
             }
         }
     }
-    set_text(f.summary, &summary);
+    // Whether what the window shows needs another height: a text takes another number of lines, or
+    // the details open.
+    let mut refit = false;
+    let mut write = |label: HWND, value: &str| {
+        if text(label) != value {
+            let before = text_height(label);
+            set_text(label, value);
+            refit |= text_height(label) != before;
+        }
+    };
+    write(f.summary, &summary);
     let title = job_view_title(snapshot, &f.ids);
     if text(hwnd) != title {
         set_text(hwnd, &title);
     }
     let shown = job_view_job(snapshot, f);
-    set_text(f.source, &shown.map(job_source).unwrap_or_default());
+    write(f.source, &shown.map(job_source).unwrap_or_default());
     let facts = shown.map(job_facts).unwrap_or_default();
     for (value, fact) in f.facts.iter().zip(&facts) {
-        if text(*value) != *fact {
-            set_text(*value, fact);
-        }
+        write(*value, fact);
     }
     let segments = shown.map(segment_view).unwrap_or_default();
     if segments != f.segments {
@@ -263,7 +342,8 @@ pub(super) unsafe fn refresh_job_view(
     // A failure shows its reason, which only the details hold, once.
     let failed = shown.is_some_and(|job| job.state == JobState::Failed);
     if failed && !f.failure_shown && !f.details {
-        toggle_job_details(hwnd, f);
+        switch_job_details(f);
+        refit = true;
     }
     f.failure_shown = failed;
 
@@ -300,7 +380,10 @@ pub(super) unsafe fn refresh_job_view(
                 detail.push_str(&crate::i18n::ui_format!(
                     "Hata: {message}\r\n",
                     "Error: {message}\r\n",
-                    message = without_component_names(message, &job_own_text(job, profile))
+                    message = without_component_names(
+                        &failure_text(job, message),
+                        &job_own_text(job, profile)
+                    )
                 ));
             }
             if job.state == JobState::Completed {
@@ -349,61 +432,36 @@ pub(super) unsafe fn refresh_job_view(
         f.action_label = action_label.to_string();
         relayout = true;
     }
-    // The work after the download has no size: a full bar would look finished, so the bar
-    // moves instead.
-    let style = GetWindowLongW(f.progress, GWL_STYLE) as u32;
-    if (style & PBS_MARQUEE != 0) != processing {
-        let style = if processing {
-            style | PBS_MARQUEE
-        } else {
-            style & !PBS_MARQUEE
-        };
-        SetWindowLongW(f.progress, GWL_STYLE, style as i32);
-        SendMessageW(
-            f.progress,
-            PBM_SETMARQUEE,
-            processing as usize,
-            SWEEP_FRAME_MS as isize,
-        );
-    }
-    // A failed or cancelled job's bar is red and full, as in the main list.
-    let stopped = job_view_job(snapshot, f)
-        .is_some_and(|job| matches!(job.state, JobState::Failed | JobState::Cancelled));
-    if !processing {
-        SendMessageW(
-            f.progress,
-            PBM_SETPOS,
-            if stopped { 1000 } else { percent },
-            0,
-        );
-    }
-    if modern() {
-        set_progress_state(f.progress, job_view_job(snapshot, f).map(|job| job.state));
+    // A failed or cancelled job's bar is full, as in the main list. The work after the download
+    // has no size: a full bar would look finished, so the bar moves instead.
+    let state = job_view_job(snapshot, f).map(|job| job.state);
+    let position = if state.is_some_and(bar_stopped) {
+        1000
     } else {
-        SendMessageW(
-            f.progress,
-            PBM_SETSTATE,
-            if stopped { PBST_ERROR } else { PBST_NORMAL } as usize,
-            0,
-        );
-    }
-    EnableWindow(f.action, can_control as BOOL);
-    EnableWindow(f.cancel, can_cancel as BOOL);
-    EnableWindow(f.open_file, can_open as BOOL);
-    EnableWindow(f.open_folder, can_open as BOOL);
+        percent
+    };
+    show_bar(f.progress, (!processing).then_some(position), state);
+    enable_control(f.action, can_control);
+    enable_control(f.cancel, can_cancel);
+    enable_control(f.open_file, can_open);
+    enable_control(f.open_folder, can_open);
     // A failure is the only thing worth reporting, so the button is invisible -
     // not merely disabled - for every other state of the watched job.
     let reportable = job_view_job(snapshot, f)
         .is_some_and(|job| job.state == JobState::Failed || job.error.is_some());
     let was_shown = GetWindowLongPtrW(f.report, GWL_STYLE) as u32 & WS_VISIBLE != 0;
-    ShowWindow(f.report, if reportable { SW_SHOW } else { SW_HIDE });
-    EnableWindow(f.report, reportable as BOOL);
+    show_control(f.report, reportable);
+    enable_control(f.report, reportable);
     if reportable != was_shown {
         relayout = true;
     }
-    if relayout {
+    if relayout || refit {
         let dlg = dialog_state(hwnd);
         if !dlg.is_null() {
+            if refit {
+                refit_job_view(&mut *dlg);
+            }
+            // The window can have its height already, or no room for more.
             layout_dialog(&*dlg);
         }
     }
@@ -430,34 +488,38 @@ pub(super) unsafe fn refresh_job_view(
             }
         }
         if rows != f.rendered_rows {
-            SendMessageW(f.list, LB_RESETCONTENT, 0, 0);
-            for line in rows.split("\r\n").filter(|line| !line.is_empty()) {
-                let value = wide(line);
-                SendMessageW(f.list, LB_ADDSTRING, 0, value.as_ptr() as isize);
-            }
+            let top = SendMessageW(f.list, LB_GETTOPINDEX, 0, 0);
+            fill_list(
+                f.list,
+                rows.split("\r\n").filter(|line| !line.is_empty()),
+                f.selected as isize,
+                top,
+            );
             f.rendered_rows = rows;
         }
-        SendMessageW(f.list, LB_SETCURSEL, f.selected, 0);
     }
 
-    // One raise per job that reached its own completion, the first time that
-    // state is seen: the same finished state is rendered on every tick, so
-    // nothing here may turn a re-render into a new completion, and a window the
-    // user closed is gone rather than resurrected.
-    let mut finished = false;
-    for index in 0..f.ids.len() {
-        if snapshot
-            .jobs
-            .iter()
-            .any(|job| job.id == f.ids[index] && job.state == JobState::Completed)
-            && f.raised.insert(f.ids[index].clone())
-        {
-            finished = true;
-        }
+    // One notice, when the last item this window still waited for is done. The user may be
+    // typing in another program or another window of the app, so the window asks for attention
+    // and leaves the foreground alone.
+    if f.waiting && !waiting && completed > 0 {
+        ask_for_attention(hwnd);
     }
-    if finished {
-        activate_window(hwnd);
+    f.waiting = waiting;
+}
+
+/// Flashes the title bar and the taskbar button of `hwnd` until it comes to the front.
+unsafe fn ask_for_attention(hwnd: HWND) {
+    if GetForegroundWindow() == hwnd {
+        return;
     }
+    FlashWindowEx(&FLASHWINFO {
+        cbSize: size_of::<FLASHWINFO>() as u32,
+        hwnd,
+        dwFlags: FLASHW_ALL | FLASHW_TIMERNOFG,
+        uCount: 0,
+        dwTimeout: 0,
+    });
 }
 pub(super) fn media_stream_present(codec: Option<&str>) -> bool {
     codec.is_some_and(|value| value != "none" && value != "unknown")
@@ -489,7 +551,7 @@ pub(super) unsafe fn refresh_media(dlg: &DialogUi, f: &mut MediaFields, snapshot
         // the picker leaves the failed state.
         f.report_error = None;
     }
-    EnableWindow(GetDlgItem(dlg.hwnd, M_REPORT), failed as BOOL);
+    enable_control(GetDlgItem(dlg.hwnd, M_REPORT), failed);
     if snapshot.inspecting {
         set_text(
             f.summary,
@@ -510,7 +572,7 @@ pub(super) unsafe fn refresh_media(dlg: &DialogUi, f: &mut MediaFields, snapshot
             ),
             true,
         );
-        EnableWindow(GetDlgItem(dlg.hwnd, M_QUEUE), 0);
+        enable_control(GetDlgItem(dlg.hwnd, M_QUEUE), false);
     } else if let Some(info) = snapshot.media.as_ref() {
         // Filled once, from the analysis of the generation this dialog
         // was created for; the enable below also requires that state.
@@ -527,7 +589,7 @@ pub(super) unsafe fn refresh_media(dlg: &DialogUi, f: &mut MediaFields, snapshot
                 .kind_values
                 .iter()
                 .any(|(kind, _)| *kind == DownloadKind::Audio);
-            EnableWindow(GetDlgItem(dlg.hwnd, M_MP3), audio_allowed as BOOL);
+            enable_control(GetDlgItem(dlg.hwnd, M_MP3), audio_allowed);
             if !f.thumbnail_requested {
                 f.thumbnail_requested = true;
                 if let Some(url) = info.thumbnail.clone() {
@@ -537,16 +599,11 @@ pub(super) unsafe fn refresh_media(dlg: &DialogUi, f: &mut MediaFields, snapshot
             fit_media_picker(dlg);
             layout_dialog(dlg);
             if shown {
-                SendMessageW(dlg.hwnd, WM_SETREDRAW, 1, 0);
-                RedrawWindow(
-                    dlg.hwnd,
-                    null(),
-                    null_mut(),
-                    RDW_ERASE | RDW_FRAME | RDW_INVALIDATE | RDW_ALLCHILDREN,
-                );
+                paint_again(dlg.hwnd);
             }
-            if f.auto_queue {
-                // "Bir daha sorma": the remembered choice goes straight to the queue.
+            // "Bir daha sorma": the remembered choice goes straight to the queue, unless this
+            // video cannot be saved in its container.
+            if f.auto_queue && !f.mkv_for_mp4 {
                 PostMessageW(dlg.hwnd, WM_COMMAND, M_QUEUE as usize, 0);
             }
         }
@@ -584,7 +641,7 @@ pub(super) unsafe fn refresh_media(dlg: &DialogUi, f: &mut MediaFields, snapshot
             false,
         );
         f.video_formats.clear();
-        EnableWindow(GetDlgItem(dlg.hwnd, M_QUEUE), 0);
+        enable_control(GetDlgItem(dlg.hwnd, M_QUEUE), false);
         // A failed report keeps its own text on the line until the
         // picker leaves this state; the inspection error would
         // otherwise overwrite it on the next tick.
@@ -612,7 +669,7 @@ unsafe fn show_preparing(dlg: &DialogUi, f: &MediaFields, title: &str, detail: &
     }
     set_text(f.prep_title, title);
     set_text(f.prep_detail, detail);
-    ShowWindow(f.prep_bar, if moving { SW_SHOW } else { SW_HIDE });
+    show_control(f.prep_bar, moving);
     SendMessageW(
         f.prep_bar,
         PBM_SETMARQUEE,
@@ -636,7 +693,7 @@ pub(super) unsafe fn hold_media_form(hwnd: HWND, error: HWND, f: &mut MediaField
     let mut child = GetWindow(hwnd, GW_CHILD);
     while !child.is_null() {
         if !kept.contains(&child) && GetWindowLongW(child, GWL_STYLE) as u32 & WS_VISIBLE != 0 {
-            ShowWindow(child, SW_HIDE);
+            show_control(child, false);
             f.held.push(child);
         }
         child = GetWindow(child, GW_HWNDNEXT);
@@ -650,10 +707,10 @@ pub(super) unsafe fn show_media_form(f: &mut MediaFields) {
     }
     SendMessageW(f.prep_bar, PBM_SETMARQUEE, 0, 0);
     for control in [f.prep_title, f.prep_detail, f.prep_bar] {
-        ShowWindow(control, SW_HIDE);
+        show_control(control, false);
     }
     for control in f.held.drain(..) {
-        ShowWindow(control, SW_SHOW);
+        show_control(control, true);
     }
 }
 
@@ -699,7 +756,8 @@ pub(super) fn media_renew_jobs(snapshot: &AppSnapshot) -> Vec<(String, String)> 
         .collect()
 }
 
-pub(super) fn media_format_label(format: &MediaFormat) -> String {
+/// The quality list's text of `format`; `mkv_only` when MP4 cannot hold a download of it.
+pub(super) fn media_format_label(format: &MediaFormat, mkv_only: bool) -> String {
     let dimensions = match (format.width, format.height) {
         (Some(width), Some(height)) => format!("{width}×{height}"),
         (_, Some(height)) => format!("{height}p"),
@@ -725,9 +783,14 @@ pub(super) fn media_format_label(format: &MediaFormat) -> String {
         .filesize
         .map(|value| format!(" · {}", size_text(value, format.size_estimated)))
         .unwrap_or_default();
+    let container = if mkv_only {
+        crate::i18n::ui(" · yalnız MKV", " · MKV only")
+    } else {
+        ""
+    };
     format!(
-        "{} - {} · {}{}{}{}{}",
-        format.id, dimensions, format.extension, fps, codec, range, size
+        "{} - {} · {}{}{}{}{}{}",
+        format.id, dimensions, format.extension, container, fps, codec, range, size
     )
 }
 
@@ -772,6 +835,86 @@ pub(super) fn selected_media_size(
     Some((total, estimated))
 }
 
+fn choose_quality(request: &mut AddRequest, format: Option<&MediaFormat>) {
+    request.video_format_id = format.map(|format| format.id.clone());
+    request.exact_height = format.and_then(|format| format.height);
+    request.max_height = request.exact_height;
+}
+
+/// A playlist takes the height bound and the audio language for every item; item-specific format
+/// and track ids do not apply across items.
+fn drop_item_choices(request: &mut AddRequest) {
+    request.playlist = true;
+    request.video_format_id = None;
+    request.exact_height = None;
+    request.audio_format_id = None;
+    request.audio_tracks.clear();
+    request.external_subtitles.clear();
+}
+
+/// Shows the container the selected streams go into: MKV where MP4 is chosen and cannot hold
+/// them, and MP4 again once it can. The file name's extension follows, and the size line says
+/// why MKV took the place of MP4.
+pub(super) unsafe fn fit_media_output(f: &mut MediaFields) {
+    let shown = f
+        .kind_values
+        .get(combo_index(f.kind).max(0) as usize)
+        .and_then(|(_, container)| container.clone());
+    let mp4_chosen = match shown.as_deref() {
+        Some("mkv") => f.mkv_for_mp4,
+        container => container == Some("mp4"),
+    };
+    let replaced = f.mkv_for_mp4;
+    f.mkv_for_mp4 = mp4_chosen && {
+        let mut request = chosen_streams(f, DownloadKind::Video, Some("mp4".into()));
+        if check(f.playlist) || !text(f.playlist_items).trim().is_empty() {
+            drop_item_choices(&mut request);
+        }
+        crate::media::needs_mkv(&request, &f.info)
+    };
+    let container = match shown.as_deref() {
+        _ if f.mkv_for_mp4 => Some("mkv"),
+        _ if mp4_chosen => Some("mp4"),
+        container => container,
+    };
+    if container != shown.as_deref() {
+        let index = f
+            .kind_values
+            .iter()
+            .position(|(_, value)| value.as_deref() == container);
+        if let Some(index) = index {
+            combo_select(f.kind, index as i32);
+        }
+    }
+    if let Some(container) = container {
+        let name = text(f.name);
+        let renamed = f
+            .kind_values
+            .iter()
+            .filter_map(|(_, other)| other.as_deref())
+            .filter(|other| *other != container)
+            .find_map(|other| {
+                let stem = name.len().checked_sub(other.len() + 1)?;
+                name.get(stem..)?
+                    .eq_ignore_ascii_case(&format!(".{other}"))
+                    .then(|| format!("{}.{container}", &name[..stem]))
+            });
+        if let Some(renamed) = renamed {
+            set_text(f.name, &renamed);
+        }
+    }
+    refresh_media_size(f);
+    if f.mkv_for_mp4 && !replaced {
+        // The size line never has the focus, so a screen reader has to be told of it.
+        NotifyWinEvent(
+            EVENT_SYSTEM_ALERT,
+            f.size,
+            OBJID_CLIENT,
+            CHILDID_SELF as i32,
+        );
+    }
+}
+
 /// `f.base` with the output kind, the quality and the audio tracks chosen in the picker.
 unsafe fn chosen_streams(
     f: &MediaFields,
@@ -793,9 +936,7 @@ unsafe fn chosen_streams(
             .video_formats
             .get(combo_index(f.format).max(0) as usize)
             .and_then(|format| format.as_ref());
-        request.video_format_id = selected_format.map(|format| format.id.clone());
-        request.exact_height = selected_format.and_then(|format| format.height);
-        request.max_height = request.exact_height;
+        choose_quality(&mut request, selected_format);
         request.container = container;
     }
     let mut audio: Vec<AudioSelection> = selected_list_indexes(f.audio_tracks)
@@ -833,19 +974,23 @@ pub(super) unsafe fn refresh_media_size(f: &MediaFields) {
     let size = total
         .map(|(bytes, estimated)| size_text(bytes, estimated))
         .unwrap_or_else(|| crate::i18n::ui("bilinmiyor", "unknown").into());
-    set_text(
-        f.size,
-        &crate::i18n::ui_format!("Toplam boyut: {size}", "Total size: {size}", size = size),
-    );
+    let mut line =
+        crate::i18n::ui_format!("Toplam boyut: {size}", "Total size: {size}", size = size);
+    if f.mkv_for_mp4 {
+        line.push_str(crate::i18n::ui(
+            " · MKV olarak kaydedilir: MP4 bu seçimi tutamaz",
+            " · Saved as MKV: MP4 cannot hold this selection",
+        ));
+    }
+    set_text(f.size, &line);
 }
 
 pub(super) unsafe fn refresh_external_subtitle_list(f: &MediaFields) {
     SendMessageW(f.external_list, LB_RESETCONTENT, 0, 0);
     for subtitle in &f.external_values {
         let label = format!(
-            "{} · {} · {}{}",
+            "{} · {}{}",
             subtitle.language,
-            subtitle.kind.to_ascii_uppercase(),
             if subtitle.label.trim().is_empty() {
                 &subtitle.url
             } else {
@@ -897,6 +1042,15 @@ pub(super) fn subtitle_default_index(tracks: &[SubtitleTrack], is_live: bool) ->
                 .position(|track| track.language.ends_with("-orig"))
         })
         .or_else(|| (!tracks.is_empty()).then_some(0))
+}
+
+/// The embedded subtitle the picker selects by itself. A download takes embedded or external
+/// subtitles, so there is none beside the ones the page handed over or the user added.
+pub(super) fn own_subtitle_default(f: &MediaFields) -> Option<usize> {
+    if f.subtitle_none || !f.base.subtitle_tracks.is_empty() || !f.external_values.is_empty() {
+        return None;
+    }
+    subtitle_default_index(&f.subtitle_values, f.info.is_live)
 }
 
 /// Explicit session choices take precedence over automatic preselection.
@@ -1067,8 +1221,16 @@ pub(super) unsafe fn populate_media(
                 .unwrap_or(std::cmp::Ordering::Equal)
         })
     });
+    let mut row = AddRequest {
+        url: f.base.url.clone(),
+        kind: DownloadKind::Video,
+        container: Some("mp4".into()),
+        ..AddRequest::default()
+    };
     for format in formats {
-        combo_add(f.format, &media_format_label(&format));
+        choose_quality(&mut row, Some(&format));
+        let mkv_only = crate::media::needs_mkv(&row, info);
+        combo_add(f.format, &media_format_label(&format, mkv_only));
         f.video_formats.push(Some(format));
     }
     // A remembered height never preselects a quality the chosen container cannot hold.
@@ -1162,7 +1324,7 @@ pub(super) unsafe fn populate_media(
         }
         f.audio_values.push(selection);
     }
-    refresh_media_size(f);
+    fit_media_output(f);
 
     SendMessageW(f.subtitles, LB_RESETCONTENT, 0, 0);
     f.subtitle_values = if info.subtitle_tracks.is_empty() {
@@ -1176,7 +1338,7 @@ pub(super) unsafe fn populate_media(
     } else {
         info.subtitle_tracks.clone()
     };
-    let default_subtitle = subtitle_default_index(&f.subtitle_values, info.is_live);
+    let default_subtitle = own_subtitle_default(f);
     for (index, subtitle) in f.subtitle_values.iter().enumerate() {
         let value = wide(&format!(
             "{} - {}",
@@ -1202,8 +1364,8 @@ pub(super) unsafe fn populate_media(
             && (value.video_codec.as_deref() != Some("none")
                 || value.audio_codec.as_deref() != Some("none"))
     });
-    EnableWindow(GetDlgItem(hwnd, M_QUEUE), has_downloadable as BOOL);
-    EnableWindow(f.playlist, 1);
+    enable_control(GetDlgItem(hwnd, M_QUEUE), has_downloadable);
+    enable_control(f.playlist, true);
 }
 pub(super) unsafe fn update_media_queue_enabled(
     hwnd: HWND,
@@ -1227,21 +1389,16 @@ pub(super) unsafe fn update_media_queue_enabled(
     let enabled = ready
         && downloadable
         && kind.is_some_and(|kind| mode_allows_new_job(snapshot.settings.usage_modes, kind));
-    EnableWindow(GetDlgItem(hwnd, M_QUEUE), enabled as BOOL);
+    enable_control(GetDlgItem(hwnd, M_QUEUE), enabled);
 }
-/// Queues the selection this picker shows.
-///
-/// `Some(job_ids)` carries the exact ids the engine returned for this request,
-/// in its own order: a playlist hands back one entry per item, and the caller
-/// tracks those, never a list position or the newest job. `None` means nothing
-/// was queued - the selection stays on screen with the reason in the error
-/// line - and the window is left alone on every one of those paths.
-pub(super) unsafe fn queue_media(
+/// The download the selection this picker shows asks for. `None` means it is not
+/// a valid one: the selection stays on screen with the reason in the error line.
+pub(super) unsafe fn media_request(
     hwnd: HWND,
     error: HWND,
-    app: App,
+    app: &App,
     f: &MediaFields,
-) -> Option<Vec<String>> {
+) -> Option<AddRequest> {
     let Some((kind, container)) = f
         .kind_values
         .get(combo_index(f.kind).max(0) as usize)
@@ -1304,20 +1461,6 @@ pub(super) unsafe fn queue_media(
             request.subtitle_tracks = selected_subtitles;
         }
         request.external_subtitles = f.external_values.clone();
-        if (!request.subtitle_tracks.is_empty() || !request.subtitle_languages.is_empty())
-            && !request.external_subtitles.is_empty()
-        {
-            set_dialog_error(
-                hwnd,
-                error,
-                crate::i18n::ui(
-                    "Yerleşik ve harici altyazılar aynı istekte karıştırılamaz.",
-                    "Embedded and external subtitles cannot be mixed in one request.",
-                ),
-                f.subtitles,
-            );
-            return None;
-        }
     } else {
         request.audio_format = match combo_index(f.audio) {
             1 => Some("mp3".into()),
@@ -1328,6 +1471,7 @@ pub(super) unsafe fn queue_media(
         };
     }
     request.full_verification = check(f.full_verification);
+    request.embed_tags = Some(check(f.embed_tags));
     request.playlist = check(f.playlist);
     let items = text(f.playlist_items).trim().replace(' ', "");
     if items.is_empty() {
@@ -1353,15 +1497,41 @@ pub(super) unsafe fn queue_media(
         request.playlist_items = Some(items);
     }
     if request.playlist {
-        // A playlist takes the height bound and the audio language for every item;
-        // item-specific format and track ids do not apply across items.
-        request.video_format_id = None;
-        request.exact_height = None;
-        request.audio_format_id = None;
-        request.audio_tracks.clear();
-        request.external_subtitles.clear();
+        drop_item_choices(&mut request);
     }
-    remember_site_choice(&app, f, &request);
+    if (!request.subtitle_tracks.is_empty() || !request.subtitle_languages.is_empty())
+        && !request.external_subtitles.is_empty()
+    {
+        set_dialog_error(
+            hwnd,
+            error,
+            crate::i18n::ui(
+                "Yerleşik altyazı seçimini temizleyin veya harici altyazıları kaldırın; ikisi birlikte indirilemez.",
+                "Clear the embedded subtitles or remove the external ones; one download cannot take both.",
+            ),
+            f.subtitles,
+        );
+        return None;
+    }
+    let quality_with_sound = request.video_format_id.as_ref().is_some_and(|id| {
+        f.info
+            .formats
+            .iter()
+            .any(|format| format.id == *id && media_stream_present(format.audio_codec.as_deref()))
+    });
+    if quality_with_sound && (request.audio_format_id.is_some() || !request.audio_tracks.is_empty())
+    {
+        set_dialog_error(
+            hwnd,
+            error,
+            crate::i18n::ui(
+                "Ayrı ses parçaları yalnız ses içermeyen bir görüntü biçimiyle birleştirilebilir",
+                "Separate audio tracks can only be merged with a video format that has no audio",
+            ),
+            f.audio_tracks,
+        );
+        return None;
+    }
     request.request_id = Some(
         f.base
             .request_id
@@ -1389,63 +1559,59 @@ pub(super) unsafe fn queue_media(
             }
         }
     }
-    let preference = if request.kind == DownloadKind::Video {
-        Some((
-            request.container.clone().unwrap_or_else(|| "mp4".into()),
-            f.video_formats
-                .get(combo_index(f.format).max(0) as usize)
-                .and_then(|format| format.as_ref())
-                .and_then(|format| format.height),
-        ))
-    } else {
-        None
-    };
-    let video_request = request.kind == DownloadKind::Video;
-    let subtitles_chosen = !request.subtitle_tracks.is_empty()
+    Some(request)
+}
+
+/// Keeps what the picker chose for `request`, once that download is in the queue: the site's
+/// remembered choice, no subtitles for the session, and the container and quality of the last
+/// video.
+pub(super) unsafe fn keep_media_choice(
+    hwnd: HWND,
+    app: &App,
+    f: &MediaFields,
+    request: &AddRequest,
+) {
+    remember_site_choice(app, f, request);
+    if request.kind != DownloadKind::Video {
+        return;
+    }
+    // "Altyazı yok" sticks for the session once the user turned down a subtitle that the picker
+    // preselects or the page handed over. A page's subtitle that a playlist leaves out is still
+    // on the list.
+    let offered = !f.base.external_subtitles.is_empty()
+        || subtitle_default_index(&f.subtitle_values, f.info.is_live).is_some();
+    if !request.subtitle_tracks.is_empty()
         || !request.subtitle_languages.is_empty()
-        || !request.external_subtitles.is_empty();
-    // The result carries the exact job ids the engine created, so the window
-    // that takes this selection over follows those jobs and no others.
-    match app.dispatch_result(Action::Add { request }) {
-        Ok(result) => {
-            if video_request {
-                // "Altyazı yok" sticks for the session, exactly like the popup.
-                app.set_subtitle_none(!subtitles_chosen);
-            }
-            if let Some((container, height)) = preference {
-                let mut settings = app.snapshot().settings.clone();
-                settings.last_video_container = container;
-                settings.last_video_height = height;
-                // Quiet: the "Settings saved." line would replace the
-                // "download added" confirmation the status bar shows.
-                if let Err(error) = app.update_settings_quiet(settings) {
-                    message(
-                        hwnd,
-                        &crate::i18n::ui_format!(
-                            "İndirme eklendi; tercihler kaydedilemedi: {error}",
-                            "The download was added; preferences could not be saved: {error}",
-                            error = error
-                        ),
-                        crate::i18n::ui("Video tercihi", "Video preferences"),
-                        MB_OK | MB_ICONINFORMATION,
-                    );
-                }
-            }
-            Some(result.job_ids)
-        }
-        Err(e) => {
-            set_dialog_error(
-                hwnd,
-                error,
-                &crate::i18n::ui_format!(
-                    "Medya kuyruğa eklenemedi: {e:#}",
-                    "The media could not be queued: {e:#}",
-                    e = e
-                ),
-                null_mut(),
-            );
-            None
-        }
+        || !request.external_subtitles.is_empty()
+    {
+        app.set_subtitle_none(false);
+    } else if offered && f.external_values.is_empty() {
+        app.set_subtitle_none(true);
+    }
+    let mut settings = app.snapshot().settings;
+    // MKV that took the place of MP4 for this one video is not a choice for the next one.
+    settings.last_video_container = match &request.container {
+        Some(container) if !f.mkv_for_mp4 => container.clone(),
+        _ => "mp4".into(),
+    };
+    settings.last_video_height = f
+        .video_formats
+        .get(combo_index(f.format).max(0) as usize)
+        .and_then(|format| format.as_ref())
+        .and_then(|format| format.height);
+    // Quiet: the "Settings saved." line would replace the
+    // "download added" confirmation the status bar shows.
+    if let Err(error) = app.update_settings_quiet(settings) {
+        message(
+            hwnd,
+            &crate::i18n::ui_format!(
+                "İndirme eklendi; tercihler kaydedilemedi: {error}",
+                "The download was added; preferences could not be saved: {error}",
+                error = error
+            ),
+            crate::i18n::ui("Video tercihi", "Video preferences"),
+            MB_OK | MB_ICONINFORMATION,
+        );
     }
 }
 
@@ -1482,9 +1648,9 @@ pub(super) unsafe fn refresh_media_renew_jobs(f: &mut MediaFields, snapshot: &Ap
         }
     }
     let ready = !f.renew_ids.is_empty();
-    EnableWindow(f.renew_job, ready as BOOL);
-    EnableWindow(f.renew_restart, ready as BOOL);
-    EnableWindow(GetDlgItem(GetParent(f.renew_job), M_RENEW), ready as BOOL);
+    enable_control(f.renew_job, ready);
+    enable_control(f.renew_restart, ready);
+    enable_control(GetDlgItem(GetParent(f.renew_job), M_RENEW), ready);
 }
 
 /// Rebinds the selected awaiting-source job to this handoff.
@@ -1606,7 +1772,11 @@ unsafe fn remember_site_choice(app: &App, f: &MediaFields, request: &AddRequest)
             .push(crate::model::SiteMediaDefault {
                 host: f.host.clone(),
                 height: request.exact_height,
-                container: request.container.clone().unwrap_or_default(),
+                container: match &request.container {
+                    // MKV took the place of MP4 for this one video only.
+                    Some(_) if f.mkv_for_mp4 => "mp4".into(),
+                    container => container.clone().unwrap_or_default(),
+                },
                 audio_only: request.kind == DownloadKind::Audio,
                 auto: true,
             });
@@ -1928,11 +2098,16 @@ pub(super) fn segment_view(job: &Job) -> SegmentView {
     }
 }
 
-/// Shows or hides the job view's status text and fits the window to it.
-pub(super) unsafe fn toggle_job_details(hwnd: HWND, f: &mut ProgressFields) {
+/// Shows or hides the job view's status text.
+unsafe fn switch_job_details(f: &mut ProgressFields) {
     f.details = !f.details;
     set_text(f.details_button, details_label(f.details));
-    ShowWindow(f.status, if f.details { SW_SHOW } else { SW_HIDE });
+    show_control(f.status, f.details);
+}
+
+/// Shows or hides the job view's status text and fits the window to it.
+pub(super) unsafe fn toggle_job_details(hwnd: HWND, f: &mut ProgressFields) {
+    switch_job_details(f);
     let dlg = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut DialogUi;
     if !dlg.is_null() {
         fit_job_view(&mut *dlg);
@@ -1986,8 +2161,11 @@ mod tests {
             Some((100, true))
         );
         assert_eq!(selected_media_size(None, &[&hls_rendition]), None);
-        assert_eq!(size_text(2 * 1024 * 1024 * 1024, true), "≈ 2.0 GB");
-        assert_eq!(size_text(1536, false), "1.5 KB");
+        crate::i18n::with_language("en", || {
+            assert_eq!(size_text(2 * 1024 * 1024 * 1024, true), "≈ 2.0 GB");
+            assert_eq!(size_text(1536, false), "1.5 KB");
+        });
+        crate::i18n::with_language("de", || assert_eq!(size_text(1536, false), "1,5 KB"));
     }
 
     #[test]

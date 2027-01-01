@@ -24,6 +24,7 @@ mod test_http;
 pub mod tools;
 pub mod transfer;
 pub mod update;
+mod upkeep;
 
 mod process;
 

@@ -5,8 +5,10 @@
 // test guards the manifest, the shared files and the promise-only `browser`
 // namespace the background scripts load under.
 const assert = require("node:assert/strict");
+const { spawnSync } = require("node:child_process");
 const { webcrypto } = require("node:crypto");
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
@@ -57,7 +59,12 @@ test("Firefox manifest declares the Firefox MV3 bundle", () => {
   // tabs.sendMessage documentId, which Firefox supports from 153.
   assert.ok(Number.parseFloat(gecko.strict_min_version) >= 153,
     `gecko.strict_min_version must be at least 153.0, got ${gecko.strict_min_version}`);
-  assert.deepEqual(gecko.data_collection_permissions?.required, ["none"]);
+  // What the app receives counts as sent, and nothing the extension does works without it. Log
+  // lines are technical data, which Mozilla allows only as something the user can refuse.
+  assert.deepEqual(gecko.data_collection_permissions, {
+    required: ["browsingActivity", "websiteContent", "websiteActivity"],
+    optional: ["technicalAndInteraction"]
+  });
 
   // Firefox loads the scripts the Chromium service worker imports, in the same order.
   const worker = fs.readFileSync(path.join(chromiumDir, chromiumBackground.service_worker), "utf8");
@@ -110,6 +117,32 @@ test("Firefox shared files are byte-identical to the Chromium copies", () => {
   for (const name of chromiumFiles) {
     assert.ok(fs.readFileSync(path.join(firefoxDir, name)).equals(fs.readFileSync(path.join(chromiumDir, name))),
       `Firefox copy drifted from Chromium: ${name}`);
+  }
+});
+
+// The packaging script needs Windows PowerShell and, for the sync check, Python.
+const canPackage = process.platform === "win32" && /^Python 3\./.test(spawnSync("python", ["--version"], { encoding: "utf8" }).stdout ?? "");
+// PowerShell 7 hands its own module path to its children, where Windows PowerShell finds modules it cannot load.
+const windowsPowerShellEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toLowerCase() !== "psmodulepath"));
+test("a stale Firefox copy is not packaged", { skip: !canPackage }, () => {
+  const copy = fs.mkdtempSync(path.join(os.tmpdir(), "ssdownload-package-"));
+  try {
+    fs.mkdirSync(path.join(copy, "scripts"));
+    for (const name of ["Cargo.toml", "scripts/package-firefox.ps1", "scripts/sync-firefox-extension.py"]) fs.copyFileSync(path.join(repoRoot, name), path.join(copy, name));
+    fs.cpSync(path.join(repoRoot, "browser"), path.join(copy, "browser"), { recursive: true });
+    const run = () => spawnSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(copy, "scripts", "package-firefox.ps1"), "-OutputDirectory", "out"], { encoding: "utf8", env: windowsPowerShellEnv });
+    const packages = () => fs.existsSync(path.join(copy, "out")) ? fs.readdirSync(path.join(copy, "out")) : [];
+
+    fs.appendFileSync(path.join(copy, "browser", "chromium", "popup.js"), "// changed\n");
+    assert.notEqual(run().status, 0);
+    assert.deepEqual(packages(), []);
+
+    fs.copyFileSync(path.join(copy, "browser", "chromium", "popup.js"), path.join(copy, "browser", "firefox", "popup.js"));
+    const packed = run();
+    assert.equal(packed.status, 0, packed.stderr);
+    assert.equal(packages().length, 1);
+  } finally {
+    fs.rmSync(copy, { recursive: true, force: true });
   }
 });
 
@@ -347,7 +380,7 @@ test("Firefox popup reads the worker reply through the promise API", async () =>
     Object,
     Array,
     String,
-    setTimeout,
+    setTimeout: () => 0,
     clearTimeout
   });
   vm.runInContext(

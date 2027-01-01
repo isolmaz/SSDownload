@@ -1,21 +1,25 @@
 //! Small bottom-right cards: one download's mini view, the panel of running
-//! downloads and the completion card with its open actions. Cards stack above the
-//! taskbar, follow the colour scheme (the system colours in high contrast) and can
-//! be pinned on top. What a card offers to press is a push button of the card whose
-//! face the card draws, so the keyboard and screen readers reach it like any other.
+//! downloads, the completion card with its open actions, the countdown to a
+//! shutdown or a program and the update of the app. Cards stack above the taskbar, follow the colour scheme
+//! (the system colours in high contrast) and can be pinned on top. What a card offers
+//! to press is a push button of the card whose face the card draws, so the keyboard
+//! and screen readers reach it like any other.
 //! The Modern theme draws the same cards as flyouts.
 
 use super::*;
+use crate::model::CompletionCountdown;
+use crate::update::UpdateView;
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetCapture, ReleaseCapture, SetActiveWindow, SetCapture,
 };
 
 pub(super) const CLASS_CARD: &str = "SSDownload.Card";
-const TIMER_CARD: usize = 7;
+pub(super) const TIMER_CARD: usize = 7;
 /// A completion card leaves by itself after this long unless the user is working in it.
 const DONE_LIFETIME: Duration = Duration::from_secs(12);
 const CARD_WIDTH: i32 = 340;
+const PAD: i32 = 14;
 const HEADER: i32 = 34;
 const ROW: i32 = 54;
 const FOOTER: i32 = 40;
@@ -30,6 +34,9 @@ const MODERN_HEADER: i32 = 48;
 const MODERN_ROW: i32 = 66;
 const MODERN_FOOTER: i32 = 48;
 const MODERN_TARGET: i32 = 32;
+/// The space above each explanation under the rows, and below the last one.
+const NOTE_GAP: i32 = 6;
+const NOTE_END: i32 = 12;
 
 fn card_width(modern: bool) -> i32 {
     if modern {
@@ -52,6 +59,44 @@ pub(super) enum CardKind {
     Panel,
     /// One completed download.
     Done(String),
+    /// The time until the computer shuts down or a program starts, and the button that stops it.
+    /// It stays on top and shows whatever the main window does, and the taskbar and Alt+Tab
+    /// reach it.
+    Countdown,
+    /// The update of the app: its download, then the choice when to install it. It stays on top and
+    /// is reached like the countdown, and closing it changes nothing about the update.
+    Update(UpdateCard),
+}
+
+/// What the card of an update shows.
+#[derive(Clone, PartialEq)]
+pub(super) struct UpdateCard {
+    view: UpdateView,
+    /// The running downloads that go on after a restart.
+    running: usize,
+}
+
+impl UpdateCard {
+    /// The update of `app` now; `None` when there is nothing to show.
+    fn of(app: &App) -> Option<Self> {
+        let view = app.updates().view()?;
+        // A download that a page of the browser carries stops with the app.
+        let running = app
+            .snapshot()
+            .jobs
+            .iter()
+            .filter(|job| job.state.is_active() && !job.browser_transfer_authorized)
+            .count();
+        Some(Self { view, running })
+    }
+
+    /// The step the update is at, while it is on its way.
+    fn progress(&self) -> Option<&UpdateProgress> {
+        match &self.view {
+            UpdateView::Download(progress) | UpdateView::Restart(progress) => Some(progress),
+            UpdateView::Ready(_) => None,
+        }
+    }
 }
 
 #[derive(Clone, PartialEq)]
@@ -63,6 +108,8 @@ enum CardAction {
     Expand,
     Pin,
     Close,
+    CancelCountdown,
+    RestartNow,
 }
 
 /// What the face of a control shows.
@@ -109,6 +156,10 @@ struct Colours {
     face_text: u32,
     /// The glyphs that mark something on: a held pin, pause and resume.
     mark: u32,
+    /// The bars of a completed, a paused and a failed download.
+    done: u32,
+    paused: u32,
+    failed: u32,
     contrast: bool,
     /// Modern's palette; `None` in Classic.
     modern: Option<CardColours>,
@@ -147,6 +198,27 @@ struct CardUi {
     title: String,
     controls: Vec<Shown>,
     next_id: i32,
+    /// The window owns the state and its last message frees it. `create_card` owns it until the
+    /// window is there: one that Windows refuses does not always get a `WM_DESTROY`.
+    owned: bool,
+    callbacks: usize,
+    destroyed: bool,
+}
+
+/// Keeps the state of a card until the last message it handles returns. The file or the window a
+/// button opens runs messages of its own, and one of them can close the card.
+struct CardCallback(*mut CardUi);
+impl Drop for CardCallback {
+    fn drop(&mut self) {
+        unsafe {
+            let state = &mut *self.0;
+            state.callbacks -= 1;
+            if state.callbacks == 0 && state.destroyed && state.owned {
+                delete_card_fonts(state);
+                drop(Box::from_raw(self.0));
+            }
+        }
+    }
 }
 
 thread_local! {
@@ -176,7 +248,7 @@ pub(super) unsafe fn register_card_class(instance: HINSTANCE, icon: HICON) -> bo
 /// shows that download's completion itself, so it stands in for its completion card.
 fn shows(open: &CardKind, kind: &CardKind) -> bool {
     match (open, kind) {
-        (CardKind::Panel, CardKind::Panel) => true,
+        (CardKind::Panel, CardKind::Panel) | (CardKind::Update(_), CardKind::Update(_)) => true,
         (CardKind::Jobs(a), CardKind::Jobs(b)) => a == b,
         (CardKind::Done(a), CardKind::Done(b)) => a == b,
         (CardKind::Jobs(jobs), CardKind::Done(job)) => {
@@ -187,8 +259,8 @@ fn shows(open: &CardKind, kind: &CardKind) -> bool {
 }
 
 /// Opens a card; a card that already shows the same downloads is raised instead of
-/// duplicated.
-pub(super) unsafe fn open_card(owner: HWND, app: App, kind: CardKind) {
+/// duplicated. Null when the window cannot be created.
+pub(super) unsafe fn open_card(owner: HWND, app: App, kind: CardKind) -> HWND {
     let existing = CARDS.with(|cards| cards.borrow().clone());
     for hwnd in existing {
         let raw = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut CardUi;
@@ -197,18 +269,138 @@ pub(super) unsafe fn open_card(owner: HWND, app: App, kind: CardKind) {
         }
         if shows(&(*raw).kind, &kind) {
             (*raw).opened = Instant::now();
-            ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            if matches!(kind, CardKind::Update(_)) {
+                (*raw).kind = kind;
+                stack_cards();
+                describe(&*raw);
+            }
+            SetWindowPos(
+                hwnd,
+                HWND_TOP,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            );
             InvalidateRect(hwnd, null(), 1);
-            return;
+            if needs_telling(&(*raw).kind) {
+                announce(hwnd);
+            }
+            return hwnd;
         }
     }
-    create_card(owner, app, kind, primary_dpi());
+    let announced = needs_telling(&kind);
+    let hwnd = create_card(owner, app, kind, primary_dpi());
+    if announced && !hwnd.is_null() {
+        announce(hwnd);
+    }
+    hwnd
+}
+
+/// Whether nobody asked for the card, so a screen reader has to be told of it.
+fn needs_telling(kind: &CardKind) -> bool {
+    match kind {
+        CardKind::Done(_) => true,
+        CardKind::Update(update) => matches!(update.view, UpdateView::Ready(_)),
+        _ => false,
+    }
+}
+
+/// Shows the update of the app on its card, without activating it; null when there is none.
+pub(super) unsafe fn show_update(app: &App) -> HWND {
+    match UpdateCard::of(app) {
+        Some(update) => open_card(null_mut(), app.clone(), CardKind::Update(update)),
+        None => null_mut(),
+    }
+}
+
+/// Activates a card the user asked for, with the keyboard on its first button.
+pub(super) unsafe fn activate_card(hwnd: HWND) {
+    // The painting creates the buttons.
+    UpdateWindow(hwnd);
+    activate(hwnd);
+    let first = GetWindow(hwnd, GW_CHILD);
+    if !first.is_null() {
+        SetFocus(first);
+    }
+}
+
+/// Closes every card, for an app whose windows are gone.
+pub(super) unsafe fn close_cards() {
+    for hwnd in CARDS.with(|cards| cards.borrow().clone()) {
+        close_card(hwnd);
+    }
+}
+
+/// Gives screen readers the explanations a card paints under its rows.
+unsafe fn describe(card: &CardUi) {
+    let notes = card_notes(&card.kind);
+    if !notes.is_empty() {
+        set_accessible_description(card.hwnd, &notes.join(" "));
+    }
+}
+
+/// Has screen readers read a card out as an alert.
+unsafe fn announce(hwnd: HWND) {
+    set_alert_role(hwnd);
+    // The painting gives the window the text the alert is read out with.
+    UpdateWindow(hwnd);
+    NotifyWinEvent(EVENT_SYSTEM_ALERT, hwnd, OBJID_CLIENT, CHILDID_SELF as i32);
+}
+
+#[cfg(test)]
+thread_local! {
+    /// What Windows says of notices in a test, whatever runs on the computer meanwhile.
+    pub(super) static NOTIFICATION_STATE: std::cell::Cell<QUERY_USER_NOTIFICATION_STATE> =
+        const { std::cell::Cell::new(QUNS_ACCEPTS_NOTIFICATIONS) };
+}
+
+/// Whether Windows wants no notices on the screen now: a full-screen program or a presentation
+/// runs, or it is quiet time.
+pub(super) unsafe fn notices_held() -> bool {
+    let mut state = QUNS_ACCEPTS_NOTIFICATIONS;
+    SHQueryUserNotificationState(&mut state);
+    #[cfg(test)]
+    {
+        state = NOTIFICATION_STATE.get();
+    }
+    matches!(
+        state,
+        QUNS_BUSY | QUNS_RUNNING_D3D_FULL_SCREEN | QUNS_PRESENTATION_MODE | QUNS_QUIET_TIME
+    )
+}
+
+/// Shows the countdown to a completion action, in one card for as long as it runs. The program
+/// the user works in keeps the keyboard; screen readers read the card out as an alert.
+pub(super) unsafe fn show_countdown(owner: HWND, app: &App) {
+    let open = CARDS.with(|cards| {
+        cards.borrow().iter().any(|&hwnd| {
+            let raw = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const CardUi;
+            !raw.is_null() && matches!((*raw).kind, CardKind::Countdown)
+        })
+    });
+    if open {
+        return;
+    }
+    let hwnd = create_card(owner, app.clone(), CardKind::Countdown, primary_dpi());
+    if !hwnd.is_null() {
+        announce(hwnd);
+    }
 }
 
 /// Creates a card for `dpi` and shows it without activating it; null when the window
 /// cannot be created.
 unsafe fn create_card(owner: HWND, app: App, kind: CardKind, dpi: u32) -> HWND {
-    let pinned = matches!(kind, CardKind::Done(_));
+    let pinned = matches!(
+        kind,
+        CardKind::Done(_) | CardKind::Countdown | CardKind::Update(_)
+    );
+    let reach = if matches!(kind, CardKind::Countdown | CardKind::Update(_)) {
+        WS_EX_APPWINDOW
+    } else {
+        WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
+    };
     let (font, bold, small) = card_fonts(dpi);
     let raw = Box::into_raw(Box::new(CardUi {
         app,
@@ -226,10 +418,13 @@ unsafe fn create_card(owner: HWND, app: App, kind: CardKind, dpi: u32) -> HWND {
         title: String::new(),
         controls: Vec::new(),
         next_id: FIRST_CONTROL_ID,
+        owned: false,
+        callbacks: 0,
+        destroyed: false,
     }));
     let height = card_height(&*raw);
     let hwnd = CreateWindowExW(
-        WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | if pinned { WS_EX_TOPMOST } else { 0 },
+        reach | if pinned { WS_EX_TOPMOST } else { 0 },
         wide(CLASS_CARD).as_ptr(),
         wide("SSDownload").as_ptr(),
         WS_POPUP | WS_CLIPCHILDREN,
@@ -247,6 +442,7 @@ unsafe fn create_card(owner: HWND, app: App, kind: CardKind, dpi: u32) -> HWND {
         drop(Box::from_raw(raw));
         return null_mut();
     }
+    (*raw).owned = true;
     // Windows 11 rounds the corners; older builds ignore the attribute.
     let corner: u32 = 2;
     DwmSetWindowAttribute(
@@ -256,6 +452,7 @@ unsafe fn create_card(owner: HWND, app: App, kind: CardKind, dpi: u32) -> HWND {
         size_of::<u32>() as u32,
     );
     CARDS.with(|cards| cards.borrow_mut().push(hwnd));
+    describe(&*raw);
     trim_done_cards(hwnd);
     stack_cards();
     ShowWindow(hwnd, SW_SHOWNOACTIVATE);
@@ -317,12 +514,18 @@ fn card_jobs<'a>(kind: &CardKind, snapshot: &'a AppSnapshot) -> Vec<&'a Job> {
             .filter_map(|id| snapshot.jobs.iter().find(|job| &job.id == id))
             .collect(),
         CardKind::Done(id) => snapshot.jobs.iter().filter(|job| &job.id == id).collect(),
-        CardKind::Panel => snapshot
-            .jobs
-            .iter()
-            .filter(|job| in_panel(job))
-            .take(PANEL_ROWS)
-            .collect(),
+        CardKind::Panel => {
+            let mut jobs: Vec<&Job> = snapshot.jobs.iter().filter(|job| in_panel(job)).collect();
+            // What runs comes first, then what waits for its turn.
+            jobs.sort_by_key(|job| match job.state {
+                JobState::Paused => 2,
+                JobState::Queued => 1,
+                _ => 0,
+            });
+            jobs.truncate(PANEL_ROWS);
+            jobs
+        }
+        CardKind::Countdown | CardKind::Update(_) => Vec::new(),
     }
 }
 
@@ -339,13 +542,92 @@ fn in_panel(job: &Job) -> bool {
 }
 
 unsafe fn card_height(card: &CardUi) -> i32 {
-    let snapshot = card.app.snapshot();
-    let rows = card_jobs(&card.kind, &snapshot).len().max(1) as i32;
-    if modern() {
-        modern_height(rows, card.dpi)
+    let rows = match &card.kind {
+        CardKind::Countdown => 0,
+        CardKind::Update(update) => update.progress().is_some() as i32,
+        _ => card_jobs(&card.kind, &card.app.snapshot()).len().max(1) as i32,
+    };
+    let (height, width, footer) = if modern() {
+        let width = MODERN_WIDTH - 2 * MODERN_PAD;
+        (modern_height(rows, card.dpi), width, MODERN_FOOTER)
     } else {
-        scale(HEADER + ROW * rows + FOOTER, card.dpi)
+        let height = scale(HEADER + ROW * rows + FOOTER, card.dpi);
+        (height, CARD_WIDTH - 2 * PAD, FOOTER)
+    };
+    height
+        + explained_height(
+            &card.kind,
+            card.font,
+            scale(width, card.dpi),
+            footer,
+            card.dpi,
+        )
+}
+
+/// What the explanations of a card add to its height: they stand in lines of `width`, and a card
+/// without buttons ends below them instead of with a `footer`.
+unsafe fn explained_height(kind: &CardKind, font: HFONT, width: i32, footer: i32, dpi: u32) -> i32 {
+    let CardKind::Update(update) = kind else {
+        return 0;
+    };
+    let dc = GetDC(null_mut());
+    let notes: i32 = card_notes(kind)
+        .iter()
+        .map(|note| note_height(dc, font, note, width) + scale(NOTE_GAP, dpi))
+        .sum();
+    ReleaseDC(null_mut(), dc);
+    let end = notes + scale(NOTE_END, dpi);
+    match update.view {
+        UpdateView::Ready(_) => end,
+        _ => end - scale(footer, dpi),
     }
+}
+
+unsafe fn note_height(dc: HDC, font: HFONT, note: &str, width: i32) -> i32 {
+    let mut text: Vec<u16> = note.encode_utf16().collect();
+    let mut area = RECT {
+        right: width,
+        ..zeroed()
+    };
+    let previous = SelectObject(dc, font as HGDIOBJ);
+    draw_text(dc, &mut text, &mut area, CARD_TEXT_FORMAT | DT_CALCRECT);
+    SelectObject(dc, previous);
+    area.bottom
+}
+
+/// Draws the explanations of a card one below the other from `top` on; returns where they end.
+unsafe fn paint_notes(
+    dc: HDC,
+    kind: &CardKind,
+    font: HFONT,
+    colour: u32,
+    (left, right): (i32, i32),
+    top: i32,
+    dpi: u32,
+) -> i32 {
+    let notes = card_notes(kind);
+    if notes.is_empty() {
+        return top;
+    }
+    let mut y = top;
+    let previous = SelectObject(dc, font as HGDIOBJ);
+    SetTextColor(dc, colour);
+    SetBkMode(dc, TRANSPARENT as i32);
+    for note in notes {
+        y += scale(NOTE_GAP, dpi);
+        let height = note_height(dc, font, &note, right - left);
+        let mut area = RECT {
+            left,
+            top: y,
+            right,
+            bottom: y + height,
+        };
+        let mut text: Vec<u16> = note.encode_utf16().collect();
+        draw_text(dc, &mut text, &mut area, CARD_TEXT_FORMAT);
+        y += height;
+    }
+    SelectObject(dc, previous);
+    y + scale(NOTE_END, dpi)
 }
 
 /// A burst of finished downloads would stack cards past the top of the screen,
@@ -428,6 +710,9 @@ unsafe fn colours(dark: bool, contrast: bool) -> Colours {
             face: GetSysColor(COLOR_BTNFACE),
             face_text: GetSysColor(COLOR_BTNTEXT),
             mark: text,
+            done: GetSysColor(COLOR_HIGHLIGHT),
+            paused: text,
+            failed: text,
             contrast,
             modern,
         };
@@ -436,6 +721,11 @@ unsafe fn colours(dark: bool, contrast: bool) -> Colours {
         (0x1e1c1c, 0xf7f5f5, 0xa6a1a1, 0x3c3a3a, 0xff9729, 0x3a3838)
     } else {
         (0xffffff, 0x1f1d1d, 0x736e6e, 0xeae5e5, 0xe37100, 0xe0dddd)
+    };
+    let (done, paused, failed) = if dark {
+        (0x59c734, 0x938e8e, 0x303bff)
+    } else {
+        (0x3d8a24, 0x736e6e, 0x1500d7)
     };
     Colours {
         surface,
@@ -447,27 +737,19 @@ unsafe fn colours(dark: bool, contrast: bool) -> Colours {
         face: track,
         face_text: text,
         mark: accent,
+        done,
+        paused,
+        failed,
         contrast,
         modern,
     }
 }
 
 fn state_colour(job: &Job, colours: &Colours) -> u32 {
-    let stopped = matches!(
-        job.state,
-        JobState::Paused | JobState::AwaitingSource | JobState::Failed | JobState::Cancelled
-    );
-    if colours.contrast {
-        return if stopped {
-            colours.text
-        } else {
-            colours.accent
-        };
-    }
     match job.state {
-        JobState::Completed => 0x59c734,
-        JobState::Failed | JobState::Cancelled => 0x303bff,
-        JobState::Paused | JobState::AwaitingSource => 0x938e8e,
+        JobState::Completed => colours.done,
+        JobState::Failed | JobState::Cancelled => colours.failed,
+        JobState::Paused | JobState::AwaitingSource => colours.paused,
         _ => colours.accent,
     }
 }
@@ -478,10 +760,9 @@ unsafe fn text_at(dc: HDC, font: HFONT, colour: u32, text: &str, rect: RECT, fla
     SetBkMode(dc, TRANSPARENT as i32);
     let mut buffer: Vec<u16> = text.encode_utf16().collect();
     let mut area = rect;
-    DrawTextW(
+    draw_text(
         dc,
-        buffer.as_mut_ptr(),
-        buffer.len() as i32,
+        &mut buffer,
         &mut area,
         // A one-character glyph is never shortened to an ellipsis.
         flags
@@ -580,6 +861,91 @@ fn card_title(kind: &CardKind, snapshot: &AppSnapshot) -> String {
             crate::i18n::ui_format!("İndirmeler ({total})", "Downloads ({total})", total = total)
         }
         CardKind::Jobs(_) => "SSDownload".to_string(),
+        CardKind::Countdown => snapshot
+            .completion_countdown
+            .as_ref()
+            .map(countdown_title)
+            .unwrap_or_default(),
+        CardKind::Update(update) => match &update.view {
+            UpdateView::Download(progress) | UpdateView::Restart(progress) => {
+                update_title(&progress.version)
+            }
+            UpdateView::Ready(version) => update_ready_title(version),
+        },
+    }
+}
+
+/// What a countdown leads to and when. The time stands before a program, whose name can be cut.
+fn countdown_title(countdown: &CompletionCountdown) -> String {
+    let left = countdown.remaining_seconds;
+    let time = format!("{}:{:02}", left / 60, left % 60);
+    match &countdown.action {
+        CompletionAction::ShutdownComputer { .. } => crate::i18n::ui_format!(
+            "SSDownload bilgisayarı kapatıyor: {time}",
+            "SSDownload shuts down the computer in {time}",
+            time = time
+        ),
+        CompletionAction::RunProgram { program, .. } => crate::i18n::ui_format!(
+            "{time} sonra başlatılacak: {program}",
+            "Starting in {time}: {program}",
+            time = time,
+            program = program
+                .file_name()
+                .unwrap_or(program.as_os_str())
+                .to_string_lossy()
+        ),
+        CompletionAction::None | CompletionAction::Notify => String::new(),
+    }
+}
+
+/// The explanations under the rows of a card, each on lines of its own.
+fn card_notes(kind: &CardKind) -> Vec<String> {
+    let CardKind::Update(update) = kind else {
+        return Vec::new();
+    };
+    match update.view {
+        UpdateView::Download(_) => vec![crate::i18n::ui(
+            "Bu pencereyi kapatırsanız indirme sürer.",
+            "The download continues if you close this window.",
+        )
+        .to_string()],
+        UpdateView::Restart(_) => vec![crate::i18n::ui(
+            "SSDownload kapanır, güncellemeyi kurar ve yeniden açılır.",
+            "SSDownload closes, installs the update and opens again.",
+        )
+        .to_string()],
+        UpdateView::Ready(_) => {
+            let mut notes = vec![update_ready_text().to_string()];
+            if update.running > 0 {
+                notes.push(crate::i18n::ui_format!(
+                    "Süren indirmeler: {count}. Yeniden başlatmadan sonra devam ederler.",
+                    "Running downloads: {count}. They continue after the restart.",
+                    count = update.running
+                ));
+            }
+            notes.push(
+                crate::i18n::ui(
+                    "Daha sonra derseniz SSDownload'dan çıktığınızda kurulur ve uygulama kapalı kalır.",
+                    "If you choose Later, it is installed when you exit SSDownload, which then stays closed.",
+                )
+                .to_string(),
+            );
+            notes
+        }
+    }
+}
+
+/// The line under the bar of an update: how much is there of how much.
+fn update_detail(progress: &UpdateProgress) -> String {
+    match (progress.percent(), progress.total) {
+        (Some(percent), Some(total)) => format!(
+            "{} · {} / {}",
+            percent_text(percent),
+            format_bytes(progress.downloaded),
+            format_bytes(total)
+        ),
+        _ if progress.downloaded > 0 => format_bytes(progress.downloaded),
+        _ => String::new(),
     }
 }
 
@@ -649,19 +1015,46 @@ fn card_buttons(kind: &CardKind, jobs: &[&Job]) -> Vec<(String, CardAction)> {
                 )],
             }
         }
+        CardKind::Countdown => vec![(
+            crate::i18n::ui("İptal", "Cancel").to_string(),
+            CardAction::CancelCountdown,
+        )],
+        CardKind::Update(update) => match update.view {
+            UpdateView::Ready(_) => vec![
+                (
+                    crate::i18n::ui("Şimdi yeniden başlat", "Restart now").to_string(),
+                    CardAction::RestartNow,
+                ),
+                // The update waits whether the card is there or not.
+                (
+                    crate::i18n::ui("Daha sonra", "Later").to_string(),
+                    CardAction::Close,
+                ),
+            ],
+            _ => Vec::new(),
+        },
     }
 }
 
 /// The glyph buttons at the end of a card's header, rightmost first: what each shows, does
-/// and is called, and whether it marks something on (a held pin).
-fn header_glyphs(done: bool, held: bool) -> Vec<(Glyph, CardAction, bool, String)> {
+/// and is called, and whether it marks something on (a held pin). A countdown has none: its
+/// text needs the width, and it is left by cancelling. An update that waits is left by its Later
+/// button, and one on its way can only be closed.
+fn header_glyphs(kind: &CardKind, held: bool) -> Vec<(Glyph, CardAction, bool, String)> {
+    let close = (
+        Glyph::Close,
+        CardAction::Close,
+        false,
+        crate::i18n::ui("Kapat", "Close").to_string(),
+    );
+    match kind {
+        CardKind::Countdown => return Vec::new(),
+        CardKind::Update(update) if update.progress().is_some() => return vec![close],
+        CardKind::Update(_) => return Vec::new(),
+        _ => {}
+    }
     let mut glyphs = vec![
-        (
-            Glyph::Close,
-            CardAction::Close,
-            false,
-            crate::i18n::ui("Kapat", "Close").to_string(),
-        ),
+        close,
         (
             if held { Glyph::Pinned } else { Glyph::Pin },
             CardAction::Pin,
@@ -674,7 +1067,7 @@ fn header_glyphs(done: bool, held: bool) -> Vec<(Glyph, CardAction, bool, String
             .to_string(),
         ),
     ];
-    if !done {
+    if !matches!(kind, CardKind::Done(_)) {
         glyphs.push((
             Glyph::Expand,
             CardAction::Expand,
@@ -796,6 +1189,9 @@ unsafe fn paint_modern(dc: HDC, client: RECT, card: &ModernCard) -> Vec<Control>
     let jobs = card_jobs(card.kind, card.snapshot);
     let done = matches!(card.kind, CardKind::Done(_));
 
+    // These cards list no downloads.
+    let bare = matches!(card.kind, CardKind::Countdown | CardKind::Update(_));
+
     // The header: a completion's mark, the title and the buttons at the end.
     let mut left = pad;
     if done {
@@ -824,7 +1220,7 @@ unsafe fn paint_modern(dc: HDC, client: RECT, card: &ModernCard) -> Vec<Control>
         left = pad + size + s(8);
     }
     let mut right = client.right - s(8);
-    for (glyph, action, marked, name) in header_glyphs(done, card.held) {
+    for (glyph, action, marked, name) in header_glyphs(card.kind, card.held) {
         let rect = RECT {
             left: right - target,
             top: s(8),
@@ -844,7 +1240,7 @@ unsafe fn paint_modern(dc: HDC, client: RECT, card: &ModernCard) -> Vec<Control>
     let title = RECT {
         left,
         top: s(8),
-        right: right - s(4),
+        right: right - if controls.is_empty() { 0 } else { s(4) },
         bottom: s(8) + target,
     };
     text_at(
@@ -858,7 +1254,7 @@ unsafe fn paint_modern(dc: HDC, client: RECT, card: &ModernCard) -> Vec<Control>
 
     // One row for each download.
     let mut y = s(MODERN_HEADER);
-    if jobs.is_empty() {
+    if jobs.is_empty() && !bare {
         let message = RECT {
             left: pad,
             top: y,
@@ -907,59 +1303,60 @@ unsafe fn paint_modern(dc: HDC, client: RECT, card: &ModernCard) -> Vec<Control>
                 look: Look::Glyph(glyph, true),
             });
         }
-        // A 1 px track with a 3 px rounded fill on it, as the list's bar.
-        let line = s(1).max(1);
-        let thickness = s(3).max(3);
-        let middle = y + s(32);
-        fill_colour(
-            dc,
-            &RECT {
-                left: pad,
-                top: middle - line / 2,
-                right: pad + width,
-                bottom: middle - line / 2 + line,
-            },
-            palette.strong_stroke,
-        );
-        let (start, end) = if job.state == JobState::Processing {
+        let filled = if job.state == JobState::Processing {
             processing_sweep(sweep_clock(), width)
         } else {
             let fraction = progress_fraction(job.state, job.downloaded, job.total).unwrap_or(0.0);
             (0, (width as f64 * fraction).round() as i32)
         };
-        if end > start {
-            round_rect(
-                dc,
-                &RECT {
-                    left: pad + start,
-                    top: middle - thickness / 2,
-                    right: pad + end,
-                    bottom: middle - thickness / 2 + thickness,
-                },
-                thickness / 2,
-                state_fill(&palette, job.state),
-                None,
-            );
-        }
-        let colour = detail_colour(&palette, job.state);
-        let detail = RECT {
-            left: pad,
-            top: y + s(38),
-            right: client.right - pad,
-            bottom: y + s(54),
-        };
-        text_at(
+        paint_modern_bar(
             dc,
-            card.small,
-            colour,
-            &card_detail(job),
-            detail,
-            DT_LEFT | DT_VCENTER,
+            card,
+            (pad, y, width),
+            filled,
+            state_fill(&palette, job.state),
+            (&card_detail(job), detail_colour(&palette, job.state)),
         );
         y += s(MODERN_ROW);
     }
+    if let CardKind::Update(update) = card.kind {
+        if let Some(progress) = update.progress() {
+            let name = RECT {
+                left: pad,
+                top: y,
+                right: client.right - pad,
+                bottom: y + s(24),
+            };
+            text_at(
+                dc,
+                card.strong,
+                palette.text,
+                &progress.message,
+                name,
+                DT_LEFT | DT_VCENTER,
+            );
+            paint_modern_bar(
+                dc,
+                card,
+                (pad, y, width),
+                update_bar(progress, width),
+                state_fill(&palette, JobState::Downloading),
+                (&update_detail(progress), palette.secondary),
+            );
+            y += s(MODERN_ROW);
+        }
+    }
+    y = paint_notes(
+        dc,
+        card.kind,
+        card.body,
+        palette.secondary,
+        (pad, client.right - pad),
+        y,
+        d,
+    );
 
-    // The footer: the actions, the one that opens the file in the accent colour. A
+    // The footer: the actions, the primary one in the accent colour. A
     // button's window reaches its focus ring past the face.
     let ring = s(FOCUS_MARGIN);
     let mut x = pad;
@@ -984,8 +1381,68 @@ unsafe fn paint_modern(dc: HDC, client: RECT, card: &ModernCard) -> Vec<Control>
     controls
 }
 
+/// Paints the bar of a Modern card's row at (`left`, `top`), `width` wide and filled from and to the
+/// offsets `filled`, and the line under it.
+unsafe fn paint_modern_bar(
+    dc: HDC,
+    card: &ModernCard,
+    (left, top, width): (i32, i32, i32),
+    (start, end): (i32, i32),
+    fill: u32,
+    (detail, colour): (&str, u32),
+) {
+    let s = |value: i32| scale(value, card.dpi);
+    // A 1 px track with a 3 px rounded fill on it, as the list's bar.
+    let line = s(1).max(1);
+    let thickness = s(3).max(3);
+    let middle = top + s(32);
+    fill_colour(
+        dc,
+        &RECT {
+            left,
+            top: middle - line / 2,
+            right: left + width,
+            bottom: middle - line / 2 + line,
+        },
+        card.colours.palette.strong_stroke,
+    );
+    if end > start {
+        round_rect(
+            dc,
+            &RECT {
+                left: left + start,
+                top: middle - thickness / 2,
+                right: left + end,
+                bottom: middle - thickness / 2 + thickness,
+            },
+            thickness / 2,
+            fill,
+            None,
+        );
+    }
+    let area = RECT {
+        left,
+        top: top + s(38),
+        right: left + width,
+        bottom: top + s(54),
+    };
+    text_at(dc, card.small, colour, detail, area, DT_LEFT | DT_VCENTER);
+}
+
+/// From where to where the bar of an update is filled in a track of `width`: its share, or the
+/// moving part of work whose end is not known.
+fn update_bar(progress: &UpdateProgress, width: i32) -> (i32, i32) {
+    match progress.total {
+        Some(total) if total > 0 => {
+            let fraction = (progress.downloaded as f64 / total as f64).min(1.0);
+            (0, (width as f64 * fraction).round() as i32)
+        }
+        _ => processing_sweep(sweep_clock(), width),
+    }
+}
+
 /// Paints the face of one of a Modern card's buttons into `area` of `dc`: a glyph on the
-/// plate the pointer earns, or a footer button, the one that opens the file in the accent
+/// plate the pointer earns, or a footer button, the primary one in the accent
 /// colour.
 unsafe fn paint_modern_control(
     dc: HDC,
@@ -1038,7 +1495,10 @@ unsafe fn paint_modern_control(
                 &characters,
                 None,
                 ButtonState {
-                    primary: matches!(control.action, CardAction::OpenFile(_)),
+                    primary: matches!(
+                        control.action,
+                        CardAction::OpenFile(_) | CardAction::RestartNow
+                    ),
                     disabled: false,
                     pressed: face.pressed && face.hot,
                     hot: face.hot,
@@ -1087,13 +1547,28 @@ unsafe fn paint_card(card: &CardUi, dc: HDC, snapshot: &AppSnapshot, colours: &C
     FrameRect(dc, &client, frame);
     DeleteObject(frame as HGDIOBJ);
     let mut controls = Vec::new();
-    let pad = scale(14, d);
+    let pad = scale(PAD, d);
     let jobs = card_jobs(&card.kind, snapshot);
     let title = card_title(&card.kind, snapshot);
+    // These cards list no downloads.
+    let bare = matches!(card.kind, CardKind::Countdown | CardKind::Update(_));
+    // A completion card is always on top; its pin means "stay until closed".
+    let held = if matches!(card.kind, CardKind::Done(_)) {
+        card.keep
+    } else {
+        card.pinned
+    };
+    let glyphs = header_glyphs(&card.kind, held);
     let header = RECT {
         left: pad,
         top: 0,
-        right: client.right - pad - scale(72, d),
+        right: client.right
+            - pad
+            - match glyphs.len() {
+                0 => 0,
+                1 => scale(24, d),
+                _ => scale(72, d),
+            },
         bottom: scale(HEADER, d),
     };
     text_at(
@@ -1107,13 +1582,6 @@ unsafe fn paint_card(card: &CardUi, dc: HDC, snapshot: &AppSnapshot, colours: &C
     // Header glyphs: close, pin and expand (job and panel cards), right to left.
     let glyph = scale(24, d);
     let mut x = client.right - pad + scale(6, d) - glyph;
-    // A completion card is always on top; its pin means "stay until closed".
-    let held = if matches!(card.kind, CardKind::Done(_)) {
-        card.keep
-    } else {
-        card.pinned
-    };
-    let glyphs = header_glyphs(matches!(card.kind, CardKind::Done(_)), held);
     for (symbol, action, marked, name) in glyphs {
         controls.push(Control {
             rect: RECT {
@@ -1131,7 +1599,8 @@ unsafe fn paint_card(card: &CardUi, dc: HDC, snapshot: &AppSnapshot, colours: &C
     // The controls are listed in reading order, which is the order Tab visits them in.
     controls.reverse();
     let mut y = scale(HEADER, d);
-    if jobs.is_empty() {
+    let width = client.right - 2 * pad;
+    if jobs.is_empty() && !bare {
         let rect = RECT {
             left: pad,
             top: y,
@@ -1177,62 +1646,72 @@ unsafe fn paint_card(card: &CardUi, dc: HDC, snapshot: &AppSnapshot, colours: &C
                 look: Look::Glyph(glyph, true),
             });
         }
-        let bar = RECT {
-            left: pad,
-            top: y + scale(28, d),
-            right: client.right - pad,
-            bottom: y + scale(32, d),
-        };
-        fill(dc, bar, colours.track);
-        if colours.contrast {
-            // The track is the window's colour; the outline keeps the bar visible.
-            let outline = CreateSolidBrush(colours.line);
-            FrameRect(dc, &bar, outline);
-            DeleteObject(outline as HGDIOBJ);
-        }
         let filled = if job.state == JobState::Processing {
-            let (start, end) = processing_sweep(sweep_clock(), bar.right - bar.left);
-            RECT {
-                left: bar.left + start,
-                right: bar.left + end,
-                ..bar
-            }
+            processing_sweep(sweep_clock(), width)
         } else {
             let fraction = match (job.state, job.total) {
                 (JobState::Completed, _) => 1.0,
                 (_, Some(total)) if total > 0 => (job.downloaded as f64 / total as f64).min(1.0),
                 _ => 0.0,
             };
-            RECT {
-                right: bar.left + ((bar.right - bar.left) as f64 * fraction) as i32,
-                ..bar
-            }
+            (0, (width as f64 * fraction) as i32)
         };
-        fill(dc, filled, state_colour(job, colours));
-        let detail = card_detail(job);
-        let detail_rect = RECT {
-            left: pad,
-            top: y + scale(34, d),
-            right: client.right - pad,
-            bottom: y + scale(50, d),
-        };
-        text_at(
+        paint_classic_bar(
+            card,
             dc,
-            card.font,
-            colours.muted,
-            &detail,
-            detail_rect,
-            DT_LEFT | DT_VCENTER,
+            colours,
+            (pad, y, width),
+            filled,
+            state_colour(job, colours),
+            &card_detail(job),
         );
         y += scale(ROW, d);
     }
+    if let CardKind::Update(update) = &card.kind {
+        if let Some(progress) = update.progress() {
+            let name = RECT {
+                left: pad,
+                top: y + scale(6, d),
+                right: client.right - pad,
+                bottom: y + scale(24, d),
+            };
+            text_at(
+                dc,
+                card.bold,
+                colours.text,
+                &progress.message,
+                name,
+                DT_LEFT | DT_VCENTER,
+            );
+            paint_classic_bar(
+                card,
+                dc,
+                colours,
+                (pad, y, width),
+                update_bar(progress, width),
+                colours.accent,
+                &update_detail(progress),
+            );
+            y += scale(ROW, d);
+        }
+    }
+    y = paint_notes(
+        dc,
+        &card.kind,
+        card.font,
+        colours.muted,
+        (pad, client.right - pad),
+        y,
+        d,
+    );
     // Footer actions.
     let footer_top = y + scale(4, d);
     let button_h = scale(28, d);
     let buttons = card_buttons(&card.kind, &jobs);
     let mut bx = pad;
+    let previous = SelectObject(dc, card.font as HGDIOBJ);
     for (label, action) in buttons {
-        let width = scale(14, d) + scale(7, d) * label.chars().count() as i32;
+        let width = label_width(dc, &label) + scale(20, d);
         let rect = RECT {
             left: bx,
             top: footer_top,
@@ -1247,7 +1726,55 @@ unsafe fn paint_card(card: &CardUi, dc: HDC, snapshot: &AppSnapshot, colours: &C
             look: Look::Label(label),
         });
     }
+    SelectObject(dc, previous);
     Painted { title, controls }
+}
+
+/// Paints the bar of a Classic card's row at (`left`, `top`), `width` wide and filled from and to the
+/// offsets `filled`, and the line under it.
+unsafe fn paint_classic_bar(
+    card: &CardUi,
+    dc: HDC,
+    colours: &Colours,
+    (left, top, width): (i32, i32, i32),
+    (start, end): (i32, i32),
+    colour: u32,
+    detail: &str,
+) {
+    let s = |value: i32| scale(value, card.dpi);
+    let bar = RECT {
+        left,
+        top: top + s(28),
+        right: left + width,
+        bottom: top + s(32),
+    };
+    fill(dc, bar, colours.track);
+    if colours.contrast {
+        // The track is the window's colour; the outline keeps the bar visible.
+        let outline = CreateSolidBrush(colours.line);
+        FrameRect(dc, &bar, outline);
+        DeleteObject(outline as HGDIOBJ);
+    }
+    let filled = RECT {
+        left: left + start,
+        right: left + end,
+        ..bar
+    };
+    fill(dc, filled, colour);
+    let area = RECT {
+        left,
+        top: top + s(34),
+        right: left + width,
+        bottom: top + s(50),
+    };
+    text_at(
+        dc,
+        card.font,
+        colours.muted,
+        detail,
+        area,
+        DT_LEFT | DT_VCENTER,
+    );
 }
 
 /// Draws one control on the face of its push button, when the button asks to be painted.
@@ -1388,7 +1915,8 @@ unsafe fn sync_controls(card: &mut CardUi, painted: Painted, colours: Colours) {
                         rect.top,
                         width,
                         height,
-                        SWP_NOACTIVATE,
+                        // Without its pixels: an earlier button of the list can stand on them.
+                        SWP_NOACTIVATE | SWP_NOCOPYBITS,
                     );
                 }
                 if restyle || shown.control.look != control.look {
@@ -1578,6 +2106,23 @@ unsafe fn close_card(hwnd: HWND) {
 unsafe fn run_action(card: &mut CardUi, action: CardAction) {
     match action {
         CardAction::Close => close_card(card.hwnd),
+        CardAction::RestartNow => {
+            crate::update::restart_now(card.app.clone());
+            refresh_update(card);
+        }
+        CardAction::CancelCountdown => {
+            let stopped = match card.app.snapshot().completion_countdown {
+                Some(CompletionCountdown { queue_id, .. }) => card
+                    .app
+                    .dispatch(Action::CancelCompletionAction { queue_id })
+                    .is_ok(),
+                None => true,
+            };
+            // A countdown that still runs keeps its card.
+            if stopped {
+                close_card(card.hwnd);
+            }
+        }
         CardAction::Pin => {
             if matches!(card.kind, CardKind::Done(_)) {
                 // Already on top; the pin only decides whether it stays.
@@ -1629,6 +2174,22 @@ unsafe fn run_action(card: &mut CardUi, action: CardAction) {
     }
 }
 
+/// Has the card of an update show what the update does now; false when that is nothing.
+unsafe fn refresh_update(card: &mut CardUi) -> bool {
+    let CardKind::Update(shown) = &mut card.kind else {
+        return true;
+    };
+    let Some(now) = UpdateCard::of(&card.app) else {
+        return false;
+    };
+    if *shown != now {
+        *shown = now;
+        describe(card);
+        InvalidateRect(card.hwnd, null(), 0);
+    }
+    true
+}
+
 unsafe extern "system" fn card_proc(
     hwnd: HWND,
     msg: u32,
@@ -1645,6 +2206,8 @@ unsafe extern "system" fn card_proc(
     if raw.is_null() {
         return DefWindowProcW(hwnd, msg, wparam, lparam);
     }
+    (*raw).callbacks += 1;
+    let _callback = CardCallback(raw);
     let card = &mut *raw;
     match msg {
         WM_PAINT => {
@@ -1689,7 +2252,7 @@ unsafe extern "system" fn card_proc(
             let id = loword(wparam) as i32;
             if id == IDCANCEL {
                 // The dialog manager reports Escape this way.
-                close_card(hwnd);
+                SendMessageW(hwnd, WM_CLOSE, 0, 0);
             } else if let Some(action) = card
                 .controls
                 .iter()
@@ -1709,16 +2272,49 @@ unsafe extern "system" fn card_proc(
                 None => 0,
             }
         }
-        // WS_EX_NOACTIVATE keeps a click from activating the card, so a click on the card
-        // itself does it: whoever clicks there wants to work in it, and keys reach it only
+        // Closing the countdown would leave it running unseen.
+        WM_CLOSE => {
+            let action = match card.kind {
+                CardKind::Countdown => CardAction::CancelCountdown,
+                _ => CardAction::Close,
+            };
+            run_action(card, action);
+            0
+        }
+        // Alt+Tab and the taskbar activate these cards. The keyboard is on the button that
+        // changes nothing then: Cancel, Close or Later.
+        WM_SETFOCUS if matches!(card.kind, CardKind::Countdown | CardKind::Update(_)) => {
+            if let Some(button) = card.controls.last() {
+                SetFocus(button.hwnd);
+            }
+            0
+        }
+        // A click does not activate the card by itself, so a click on the card outside its
+        // buttons does it: whoever clicks there wants to work in it, and keys reach it only
         // then. The buttons never activate it, and a card never activates itself when it
         // appears.
+        WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,
         WM_LBUTTONDOWN => {
             activate(hwnd);
             0
         }
         WM_DPICHANGED => {
             card_dpi_changed(card, loword(wparam) as u32);
+            0
+        }
+        // The cards stand on the edges of the work area.
+        WM_DISPLAYCHANGE => {
+            stack_cards();
+            0
+        }
+        WM_SETTINGCHANGE if wparam == SPI_SETWORKAREA as usize => {
+            stack_cards();
+            0
+        }
+        WM_SETTINGCHANGE => {
+            read_windows_colours();
+            InvalidateRect(hwnd, null(), 0);
+            UpdateWindow(hwnd);
             0
         }
         WM_TIMER if wparam == TIMER_CARD => {
@@ -1730,9 +2326,13 @@ unsafe extern "system" fn card_proc(
             let expired = matches!(card.kind, CardKind::Done(_))
                 && !card.keep
                 && card.opened.elapsed() >= DONE_LIFETIME;
-            if expired
-                || (matches!(card.kind, CardKind::Jobs(_) | CardKind::Done(_)) && jobs.is_empty())
-            {
+            let over = match card.kind {
+                CardKind::Jobs(_) | CardKind::Done(_) => jobs.is_empty(),
+                CardKind::Countdown => snapshot.completion_countdown.is_none(),
+                CardKind::Update(_) => !refresh_update(card),
+                CardKind::Panel => false,
+            };
+            if expired || over {
                 close_card(hwnd);
                 return 0;
             }
@@ -1744,7 +2344,12 @@ unsafe extern "system" fn card_proc(
             }
             InvalidateRect(hwnd, null(), 0);
             // A processing job's bar moves, so the card repaints often while one is shown.
-            let processing = jobs.iter().any(|job| job.state == JobState::Processing);
+            let processing = match &card.kind {
+                CardKind::Update(update) => {
+                    update.progress().is_some_and(|step| step.total.is_none())
+                }
+                _ => jobs.iter().any(|job| job.state == JobState::Processing),
+            };
             SetTimer(
                 hwnd,
                 TIMER_CARD,
@@ -1765,8 +2370,7 @@ unsafe extern "system" fn card_proc(
         WM_DESTROY => {
             CARDS.with(|cards| cards.borrow_mut().retain(|value| *value != hwnd));
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
-            delete_card_fonts(card);
-            drop(Box::from_raw(raw));
+            card.destroyed = true;
             stack_cards();
             0
         }
@@ -1992,6 +2596,104 @@ mod tests {
         msg.message = WM_KEYDOWN;
         msg.wParam = key as usize;
         dialog_message(main, &msg)
+    }
+
+    thread_local! {
+        /// How many card states this thread has freed.
+        static FREED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+        /// The card `close_meanwhile` closes, and how many states were freed right after that.
+        static CLOSING: std::cell::Cell<HWND> = const { std::cell::Cell::new(null_mut()) };
+        static FREED_MEANWHILE: std::cell::Cell<Option<usize>> =
+            const { std::cell::Cell::new(None) };
+    }
+
+    impl Drop for CardUi {
+        fn drop(&mut self) {
+            FREED.set(FREED.get() + 1);
+        }
+    }
+
+    /// Closes a card while the window its button opens is being created.
+    unsafe extern "system" fn close_meanwhile(
+        code: i32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        let card = CLOSING.get();
+        if code == HCBT_CREATEWND as i32 && !card.is_null() {
+            CLOSING.set(null_mut());
+            close_card(card);
+            FREED_MEANWHILE.set(Some(FREED.get()));
+        }
+        CallNextHookEx(null_mut(), code, wparam, lparam)
+    }
+
+    #[test]
+    fn a_card_closed_while_its_button_opens_a_window_keeps_its_state_until_the_button_is_done() {
+        in_each_theme(|_| {
+            with_card(jobs, |card| unsafe {
+                let buttons = card.buttons();
+                let (expand, ..) = buttons.iter().find(|button| button.1 == "Expand").unwrap();
+                CLOSING.set(card.hwnd);
+                let hook = SetWindowsHookExW(
+                    WH_CBT,
+                    Some(close_meanwhile),
+                    null_mut(),
+                    windows_sys::Win32::System::Threading::GetCurrentThreadId(),
+                );
+                assert!(!hook.is_null(), "the new window can be watched");
+                SendMessageW(*expand, BM_CLICK, 0, 0);
+                UnhookWindowsHookEx(hook);
+                assert_eq!(IsWindow(card.hwnd), 0, "the card is closed");
+                assert_eq!(
+                    FREED_MEANWHILE.get(),
+                    Some(0),
+                    "the button still works with the state"
+                );
+                assert_eq!(FREED.get(), 1, "the state is freed once");
+                let class = wide(CLASS_DIALOG);
+                let opened = FindWindowExW(null_mut(), null_mut(), class.as_ptr(), null());
+                assert!(!opened.is_null(), "the download window opens");
+                DestroyWindow(opened);
+            });
+        });
+    }
+
+    thread_local! {
+        /// The message of a new card at which `refuse_card` destroys it.
+        static REFUSED_AT: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    }
+
+    /// Destroys a card while Windows creates it, as a program that watches new windows can.
+    unsafe extern "system" fn refuse_card(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        let sent = &*(lparam as *const CWPSTRUCT);
+        if sent.message == REFUSED_AT.get() && window_class(sent.hwnd) == CLASS_CARD {
+            REFUSED_AT.set(0);
+            DestroyWindow(sent.hwnd);
+        }
+        CallNextHookEx(null_mut(), code, wparam, lparam)
+    }
+
+    #[test]
+    fn a_card_that_windows_refuses_frees_its_state_once() {
+        for message in [WM_NCCREATE, WM_NCCALCSIZE, WM_CREATE, WM_SIZE, WM_MOVE] {
+            with_card(jobs, |card| unsafe {
+                let hook = SetWindowsHookExW(
+                    WH_CALLWNDPROC,
+                    Some(refuse_card),
+                    null_mut(),
+                    windows_sys::Win32::System::Threading::GetCurrentThreadId(),
+                );
+                assert!(!hook.is_null(), "the new card can be watched");
+                REFUSED_AT.set(message);
+                let refused = create_card(null_mut(), card.app.clone(), CardKind::Panel, 96);
+                UnhookWindowsHookEx(hook);
+                assert_eq!(REFUSED_AT.get(), 0, "{message:#x}: the card is destroyed");
+                assert!(refused.is_null(), "{message:#x}: no card is there");
+                assert_eq!(FREED.get(), 1, "{message:#x}");
+                assert_eq!(CARDS.with(|cards| cards.borrow().clone()), [card.hwnd]);
+            });
+        }
     }
 
     #[test]
@@ -2326,6 +3028,57 @@ mod tests {
     }
 
     #[test]
+    fn a_button_of_a_card_that_takes_the_place_of_another_shows_its_own_picture() {
+        in_each_theme(|_| {
+            with_card(jobs, |card| unsafe {
+                let sync = |rows: [(&str, Glyph); 2]| {
+                    let controls = (0..)
+                        .zip(rows)
+                        .map(|(row, (name, glyph))| Control {
+                            rect: RECT {
+                                left: 200,
+                                top: 40 + 24 * row,
+                                right: 230,
+                                bottom: 64 + 24 * row,
+                            },
+                            action: CardAction::Toggle(name.to_owned()),
+                            name: name.to_owned(),
+                            look: Look::Glyph(glyph, false),
+                        })
+                        .collect();
+                    let painted = Painted {
+                        title: "title".to_owned(),
+                        controls,
+                    };
+                    sync_controls(&mut *card.card(), painted, colours(false, false));
+                };
+                let pictures = || {
+                    let buttons = card.buttons().into_iter();
+                    buttons
+                        .map(|(button, _, _)| {
+                            UpdateWindow(button);
+                            let dc = GetDC(button);
+                            let pixels: Vec<u32> = (0..24 * 30)
+                                .map(|at| GetPixel(dc, at % 30, at / 30))
+                                .collect();
+                            ReleaseDC(button, dc);
+                            pixels
+                        })
+                        .collect::<Vec<_>>()
+                };
+                let (paused, running) = (("a", Glyph::Play), ("b", Glyph::Pause));
+                sync([paused, running]);
+                let before = pictures();
+                assert_ne!(before[0], before[1], "the buttons can be told apart");
+                sync([running, paused]);
+                let after = pictures();
+                assert!(after[0] == before[1], "the button that moved up");
+                assert!(after[1] == before[0], "the button that moved down");
+            });
+        });
+    }
+
+    #[test]
     fn the_footer_of_an_empty_panel_stands_below_its_text() {
         in_each_theme(|in_modern| {
             with_card(
@@ -2413,7 +3166,7 @@ mod tests {
 
     #[test]
     fn a_mirrored_card_mirrors_its_controls() {
-        in_each_theme(|in_modern| {
+        in_each_theme(|_| {
             let places = |card: &Fixture| unsafe {
                 let mut frame: RECT = zeroed();
                 GetWindowRect(card.hwnd, &mut frame);
@@ -2427,9 +3180,9 @@ mod tests {
                     .collect();
                 (frame.right - frame.left, places)
             };
-            // A Modern button is as wide as its label, so the card it is compared to
-            // reads the same language.
-            let plain = with_card_in(if in_modern { "ar" } else { "en" }, jobs, 96, false, places);
+            // A button is as wide as its label, so the card it is compared to reads the same
+            // language.
+            let plain = with_card_in("ar", jobs, 96, false, places);
             let mirrored = with_card_in("ar", jobs, 96, true, places);
             let width = plain.0;
             assert_eq!(width, mirrored.0, "the card is as wide as before");
@@ -2758,20 +3511,39 @@ mod tests {
         (pointer, press): Pointer,
     ) -> Shot {
         unsafe {
-            let snapshot = snapshot_of(jobs);
-            let rows = card_jobs(kind, &snapshot).len().max(1) as i32;
-            let (width, height) = (scale(MODERN_WIDTH, dpi), modern_height(rows, dpi));
-            let client = RECT {
-                left: 0,
-                top: 0,
-                right: width,
-                bottom: height,
+            let mut snapshot = snapshot_of(jobs);
+            let rows = if matches!(kind, CardKind::Countdown) {
+                snapshot.completion_countdown = Some(CompletionCountdown {
+                    queue_id: String::new(),
+                    deadline: 0,
+                    remaining_seconds: 60,
+                    action: CompletionAction::ShutdownComputer {
+                        countdown_seconds: 60,
+                    },
+                });
+                0
+            } else if let CardKind::Update(update) = kind {
+                update.progress().is_some() as i32
+            } else {
+                card_jobs(kind, &snapshot).len().max(1) as i32
             };
             let fonts = [
                 ramp_font(dpi, BODY_PX, false),
                 ramp_font_weight(dpi, BODY_PX, false, FW_SEMIBOLD as i32),
                 ramp_font(dpi, CAPTION_PX, true),
             ];
+            let text_width = scale(MODERN_WIDTH - 2 * MODERN_PAD, dpi);
+            let explained = explained_height(kind, fonts[0], text_width, MODERN_FOOTER, dpi);
+            let (width, height) = (
+                scale(MODERN_WIDTH, dpi),
+                modern_height(rows, dpi) + explained,
+            );
+            let client = RECT {
+                left: 0,
+                top: 0,
+                right: width,
+                bottom: height,
+            };
             let mut controls = Vec::new();
             let pixels = on_white_rect(width, height, |dc| {
                 controls = paint_modern(
@@ -2829,7 +3601,43 @@ mod tests {
             CardAction::Expand => "expand",
             CardAction::Pin => "pin",
             CardAction::Close => "close",
+            CardAction::CancelCountdown => "cancel",
+            CardAction::RestartNow => "restart",
         }
+    }
+
+    /// The card of an update that is a third there.
+    fn update_on_its_way() -> CardKind {
+        CardKind::Update(UpdateCard {
+            view: UpdateView::Download(UpdateProgress {
+                version: "10.20.30".into(),
+                message: crate::i18n::ui("Güncelleme indiriliyor", "Downloading the update").into(),
+                downloaded: 111 << 20,
+                total: Some(333 << 20),
+            }),
+            running: 0,
+        })
+    }
+
+    /// The card of an update that is about to be installed.
+    fn update_restarts(message: &str) -> CardKind {
+        CardKind::Update(UpdateCard {
+            view: UpdateView::Restart(UpdateProgress {
+                version: "10.20.30".into(),
+                message: message.into(),
+                downloaded: 0,
+                total: None,
+            }),
+            running: 0,
+        })
+    }
+
+    /// The card of an update that waits while `running` downloads run.
+    fn update_ready(running: usize) -> CardKind {
+        CardKind::Update(UpdateCard {
+            view: UpdateView::Ready("10.20.30".into()),
+            running,
+        })
     }
 
     /// A card of each kind with the downloads it lists and the buttons it paints, in the
@@ -2865,6 +3673,9 @@ mod tests {
                 vec![job("c.bin", JobState::Completed, 10, Some(10))],
                 vec!["expand", "pin", "close", "open file", "open folder"],
             ),
+            (CardKind::Countdown, Vec::new(), vec!["cancel"]),
+            (update_on_its_way(), Vec::new(), vec!["close"]),
+            (update_ready(3), Vec::new(), vec!["restart", "close"]),
         ]
     }
 
@@ -3411,5 +4222,255 @@ mod tests {
                 assert_eq!(top(), modern.palette.flyout, "no focus, no ring");
             });
         });
+    }
+
+    #[test]
+    fn the_mini_panel_command_brings_a_covered_panel_forward() {
+        with_card(
+            |_| CardKind::Panel,
+            |card| unsafe {
+                let other = control(null_mut(), "STATIC", "other", WS_POPUP | WS_VISIBLE, 0, 0);
+                let covers = |upper: HWND, lower: HWND| {
+                    let mut window = GetWindow(upper, GW_HWNDNEXT);
+                    while !window.is_null() && window != lower {
+                        window = GetWindow(window, GW_HWNDNEXT);
+                    }
+                    window == lower
+                };
+                SetWindowPos(
+                    other,
+                    HWND_TOP,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                );
+                assert!(covers(other, card.hwnd), "another window covers the panel");
+                open_card(null_mut(), card.app.clone(), CardKind::Panel);
+                assert!(covers(card.hwnd, other), "the panel is on top again");
+                DestroyWindow(other);
+            },
+        );
+    }
+
+    #[test]
+    fn the_mini_panel_lists_running_downloads_before_waiting_and_paused_ones() {
+        let mut jobs: Vec<Job> = (0..PANEL_ROWS)
+            .map(|index| job(&format!("paused {index}"), JobState::Paused, 1, Some(10)))
+            .collect();
+        jobs.push(job("queued", JobState::Queued, 0, Some(10)));
+        jobs.push(running("running"));
+        let snapshot = snapshot_of(jobs);
+        let names: Vec<_> = card_jobs(&CardKind::Panel, &snapshot)
+            .iter()
+            .map(|job| job.name.as_str())
+            .collect();
+        assert_eq!(names.len(), PANEL_ROWS);
+        assert_eq!(names[..3], ["running", "queued", "paused 0"]);
+    }
+
+    #[test]
+    fn a_classic_card_shows_the_whole_label_of_its_buttons_in_every_language() {
+        let kinds: [fn(&str) -> CardKind; 4] =
+            [jobs, done, |_| CardKind::Panel, |_| update_ready(3)];
+        for info in crate::i18n::LANGUAGES {
+            for kind in kinds {
+                with_card_in(info.code, kind, 96, false, |card| unsafe {
+                    let state = &*card.card();
+                    if state.colours.is_none_or(|colours| colours.modern.is_some()) {
+                        return;
+                    }
+                    let mut client: RECT = zeroed();
+                    GetClientRect(card.hwnd, &mut client);
+                    let dc = GetDC(card.hwnd);
+                    let previous = SelectObject(dc, state.font as HGDIOBJ);
+                    for shown in &state.controls {
+                        let Look::Label(label) = &shown.control.look else {
+                            continue;
+                        };
+                        let rect = shown.control.rect;
+                        let (width, needed) = (rect.right - rect.left, label_width(dc, label));
+                        assert!(
+                            width >= needed && rect.right <= client.right,
+                            "{} {label}: {width} px of {needed}, up to {} of {}",
+                            info.code,
+                            rect.right,
+                            client.right
+                        );
+                    }
+                    SelectObject(dc, previous);
+                    ReleaseDC(card.hwnd, dc);
+                });
+            }
+        }
+    }
+
+    #[test]
+    fn the_card_of_an_update_shows_its_texts_whole_in_every_language_theme_and_scale() {
+        let views: [fn() -> CardKind; 5] = [
+            update_on_its_way,
+            || {
+                update_restarts(crate::i18n::ui(
+                    "Güncelleme doğrulanıyor",
+                    "Verifying the update",
+                ))
+            },
+            || {
+                update_restarts(crate::i18n::ui(
+                    "Kurulum başlatılıyor",
+                    "Starting the installation",
+                ))
+            },
+            || update_ready(0),
+            || update_ready(128),
+        ];
+        in_each_theme(|in_modern| {
+            for info in crate::i18n::LANGUAGES {
+                for dpi in [96, 120, 144, 192] {
+                    for (index, view) in views.iter().enumerate() {
+                        let mirrored = info.code == "ar";
+                        with_card_in(
+                            info.code,
+                            |_| view(),
+                            dpi,
+                            mirrored,
+                            |fixture| unsafe {
+                                let card = &*fixture.card();
+                                let context = format!("{} dpi={dpi} view {index}", info.code);
+                                let CardKind::Update(update) = &card.kind else {
+                                    panic!("the card of an update")
+                                };
+                                let mut client: RECT = zeroed();
+                                GetClientRect(card.hwnd, &mut client);
+                                let pad = scale(if in_modern { MODERN_PAD } else { PAD }, dpi);
+                                let (left, right) = (pad, client.right - pad);
+                                let dc = GetDC(card.hwnd);
+                                let width_of = |font: HFONT, text: &str| {
+                                    let previous = SelectObject(dc, font as HGDIOBJ);
+                                    let width = label_width(dc, text);
+                                    SelectObject(dc, previous);
+                                    width
+                                };
+
+                                let ready = update.progress().is_none();
+                                let glyphs = card
+                                    .controls
+                                    .iter()
+                                    .filter(|shown| matches!(shown.control.look, Look::Glyph(..)));
+                                let title_end = glyphs
+                                    .map(|shown| shown.control.rect.left)
+                                    .min()
+                                    .unwrap_or(right);
+                                let title = width_of(card.bold, &card.title);
+                                assert!(
+                                    left + title <= title_end,
+                                    "{context}: {} is {title} px wide, from {left} to {title_end}",
+                                    card.title
+                                );
+                                let mut top =
+                                    scale(if in_modern { MODERN_HEADER } else { HEADER }, dpi);
+                                if let Some(progress) = update.progress() {
+                                    let detail = if in_modern { card.small } else { card.font };
+                                    for (font, text) in [
+                                        (card.bold, progress.message.clone()),
+                                        (detail, update_detail(progress)),
+                                    ] {
+                                        let width = width_of(font, &text);
+                                        assert!(
+                                            left + width <= right,
+                                            "{context}: {text}: {width}"
+                                        );
+                                    }
+                                    top += scale(if in_modern { MODERN_ROW } else { ROW }, dpi);
+                                }
+                                let notes = card_notes(&card.kind);
+                                assert!(!notes.is_empty(), "{context}: it says what happens");
+                                for word in notes.iter().flat_map(|note| note.split_whitespace()) {
+                                    let width = width_of(card.font, word);
+                                    assert!(left + width <= right, "{context}: {word}: {width}");
+                                }
+                                let end = paint_notes(
+                                    dc,
+                                    &card.kind,
+                                    card.font,
+                                    0,
+                                    (left, right),
+                                    top,
+                                    dpi,
+                                );
+                                ReleaseDC(card.hwnd, dc);
+                                let labels: Vec<RECT> = card
+                                    .controls
+                                    .iter()
+                                    .filter(|shown| matches!(shown.control.look, Look::Label(_)))
+                                    .map(|shown| shown.control.rect)
+                                    .collect();
+                                assert_eq!(labels.len(), if ready { 2 } else { 0 }, "{context}");
+                                let floor = labels.iter().map(|rect| rect.top).min();
+                                // The space under the texts may hold the focus ring of a button.
+                                let texts = end - scale(NOTE_GAP, dpi);
+                                assert!(
+                                    texts <= floor.unwrap_or(client.bottom),
+                                    "{context}: {texts}"
+                                );
+                                for rect in labels {
+                                    assert!(
+                                        rect.right <= right + scale(FOCUS_MARGIN, dpi)
+                                            && rect.bottom <= client.bottom,
+                                        "{context}: a button leaves the card"
+                                    );
+                                }
+                            },
+                        );
+                    }
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn the_cards_go_back_to_the_corner_when_the_work_area_changes() {
+        for (message, wparam) in [
+            (WM_SETTINGCHANGE, SPI_SETWORKAREA as usize),
+            (WM_DISPLAYCHANGE, 32),
+        ] {
+            with_card(done, |card| unsafe {
+                let place = || {
+                    let mut rect: RECT = zeroed();
+                    GetWindowRect(card.hwnd, &mut rect);
+                    (rect.left, rect.top)
+                };
+                let corner = place();
+                SetWindowPos(
+                    card.hwnd,
+                    null_mut(),
+                    5,
+                    5,
+                    0,
+                    0,
+                    SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+                SendMessageW(card.hwnd, message, wparam, 0);
+                assert_eq!(place(), corner, "message {message:#x}");
+            });
+        }
+    }
+
+    #[test]
+    fn a_classic_card_s_bar_stands_out_from_its_track_in_every_state() {
+        for dark in [false, true] {
+            let colours = unsafe { colours(dark, false) };
+            for state in [
+                JobState::Downloading,
+                JobState::Completed,
+                JobState::Paused,
+                JobState::Failed,
+            ] {
+                let bar = state_colour(&job("a.bin", state, 1, Some(2)), &colours);
+                let ratio = contrast(bar, colours.track);
+                assert!(ratio >= 3.0, "dark {dark}, {state:?}: {ratio:.2}:1");
+            }
+        }
     }
 }

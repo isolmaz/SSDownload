@@ -10,7 +10,7 @@
 # the private key: upload it to the store and never publish or commit it.
 #
 # The private key never enters the repository: -PrivateKeyPath (default
-# %LOCALAPPDATA%\SSDownload\keys\extension.key) or SSDOWNLOAD_CRX_KEY. Its public
+# %LOCALAPPDATA%\SSDownload-release-keys\extension.key) or SSDOWNLOAD_CRX_KEY. Its public
 # half must match the manifest "key"; the script refuses to package otherwise.
 #
 # Usage:
@@ -20,12 +20,14 @@
 [CmdletBinding()]
 param(
     [string]$OutputDirectory = '',   # artifacts/<version>/extension by default
-    [string]$PrivateKeyPath = $(if ($env:SSDOWNLOAD_CRX_KEY) { $env:SSDOWNLOAD_CRX_KEY } else { Join-Path $env:LOCALAPPDATA 'SSDownload\keys\extension.key' }),
+    [string]$PrivateKeyPath = $env:SSDOWNLOAD_CRX_KEY,   # else extension.key of the release keys folder
     [switch]$FirstUpload
 )
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+. (Join-Path $PSScriptRoot 'release-common.ps1')
+if (-not $PrivateKeyPath) { $PrivateKeyPath = Resolve-ReleaseKey 'extension.key' }
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
@@ -77,26 +79,31 @@ try {
     # Windows PowerShell 5.1 writes backslashes, which the store rejects.
     $zip = [System.IO.Compression.ZipFile]::Open($ZipPath, [System.IO.Compression.ZipArchiveMode]::Create)
     try {
-        foreach ($file in Get-ChildItem -LiteralPath $ChromiumDir -Recurse -File) {
-            $relative = $file.FullName.Substring($ChromiumDir.Length + 1).Replace('\', '/')
-            if ($relative -eq 'manifest.json') {
-                $entry = $zip.CreateEntry($relative, [System.IO.Compression.CompressionLevel]::Optimal)
-                $writer = New-Object System.IO.StreamWriter($entry.Open(), [System.Text.UTF8Encoding]::new($false))
-                try { $writer.Write($storeManifest) } finally { $writer.Dispose() }
+        try {
+            foreach ($file in Get-ChildItem -LiteralPath $ChromiumDir -Recurse -File) {
+                $relative = $file.FullName.Substring($ChromiumDir.Length + 1).Replace('\', '/')
+                if ($relative -eq 'manifest.json') {
+                    $entry = $zip.CreateEntry($relative, [System.IO.Compression.CompressionLevel]::Optimal)
+                    $writer = New-Object System.IO.StreamWriter($entry.Open(), [System.Text.UTF8Encoding]::new($false))
+                    try { $writer.Write($storeManifest) } finally { $writer.Dispose() }
+                }
+                else {
+                    [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $file.FullName, $relative, [System.IO.Compression.CompressionLevel]::Optimal) | Out-Null
+                }
             }
-            else {
-                [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $file.FullName, $relative, [System.IO.Compression.CompressionLevel]::Optimal) | Out-Null
+            if ($FirstUpload) {
+                $pemPath = Join-Path $staging 'key.pem'
+                & cmd /c "openssl pkey -in `"$PrivateKeyPath`" -out `"$pemPath`" 2>NUL"
+                if ($LASTEXITCODE -ne 0) { throw 'openssl could not write key.pem' }
+                [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $pemPath, 'key.pem', [System.IO.Compression.CompressionLevel]::Optimal) | Out-Null
             }
         }
-        if ($FirstUpload) {
-            $pemPath = Join-Path $staging 'key.pem'
-            & cmd /c "openssl pkey -in `"$PrivateKeyPath`" -out `"$pemPath`" 2>NUL"
-            if ($LASTEXITCODE -ne 0) { throw 'openssl could not write key.pem' }
-            [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $pemPath, 'key.pem', [System.IO.Compression.CompressionLevel]::Optimal) | Out-Null
-        }
+        finally { $zip.Dispose() }
     }
-    finally {
-        $zip.Dispose()
+    catch {
+        # A partial package must not be mistaken for a finished one.
+        Remove-Item -LiteralPath $ZipPath -Force -ErrorAction SilentlyContinue
+        throw
     }
 }
 finally {

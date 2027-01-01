@@ -95,6 +95,72 @@ fn spawn_owned(command: &mut Command, executable: &Path) -> Result<(Child, Proce
     }
 }
 
+/// The formats a downloaded file may have for FFmpeg and ffprobe. They hold what they play, while a
+/// DASH manifest, an HLS playlist or a concat list only names other files. FFmpeg would open those,
+/// a share of any computer included.
+pub(super) const MEDIA_FORMATS: &str =
+    "mov,matroska,mpegts,mp3,aac,ogg,flac,wav,w64,flv,live_flv,avi,asf,mpeg,\
+    mpegvideo,m4v,h261,h263,h264,hevc,vvc,av1,obu,ivf,vc1,mjpeg,dv,mxf,gxf,nut,rm,wtv,pva,dhav,\
+    ac3,ac4,eac3,truehd,mlp,dts,dtshd,spdif,aiff,caf,au,amr,amrnb,amrwb,ape,tta,tak,wv,mpc,mpc8,\
+    shn,dsf,iff,loas,oma,voc,qcp,xwma,sbc,webvtt,srt,ass,sami,microdvd,subviewer,lrc,scc,image2,\
+    jpeg_pipe,png_pipe,webp_pipe,webp_anim,gif,gif_pipe,apng,bmp_pipe,tiff_pipe,jpegxl_pipe,\
+    jpegxl_anim";
+
+/// The options that hold every FFmpeg and ffprobe that yt-dlp starts to addresses on the web, the
+/// files of the download and `MEDIA_FORMATS`. Of all other files, yt-dlp and they open only those
+/// in the folder `given`, which the app gives yt-dlp by their address. The options name a plugin
+/// of the app, and yt-dlp does not start without it.
+pub(super) fn tool_format_options(given: Option<&Path>) -> [String; 2] {
+    let mut options = format!("formats={MEDIA_FORMATS}");
+    if let Some(folder) = given.and_then(|folder| Url::from_directory_path(folder).ok()) {
+        // A `;` would end the option.
+        options.push_str(&format!(";manifests={}", hex::encode(folder.as_str())));
+    }
+    [
+        "--use-postprocessor".into(),
+        // It acts from its creation on; its own turn comes where it does nothing.
+        format!("SSDownloadFormats:when=playlist;{options}"),
+    ]
+}
+
+/// `args` with the formats every input may have where `executable` is FFmpeg or ffprobe. A format
+/// that the app itself names for an input with `-f` is one of them, and an input that has a list of
+/// its own keeps it.
+fn with_allowed_formats(executable: &Path, args: &[String]) -> Vec<String> {
+    let allowed = |named: Option<&String>| {
+        let formats = named.map_or(MEDIA_FORMATS.to_owned(), |named| {
+            format!("{named},{MEDIA_FORMATS}")
+        });
+        ["-format_whitelist".to_owned(), formats]
+    };
+    let mut guarded = Vec::with_capacity(args.len() + 4);
+    match executable.file_stem().and_then(std::ffi::OsStr::to_str) {
+        Some("ffprobe") => guarded.extend(allowed(None)),
+        Some("ffmpeg") => {
+            let (mut named, mut limited) = (None, false);
+            for (index, arg) in args.iter().enumerate() {
+                match arg.as_str() {
+                    // The options belong to the input behind them.
+                    "-i" => {
+                        let named = named.take();
+                        if !std::mem::take(&mut limited) {
+                            guarded.extend(allowed(named));
+                        }
+                    }
+                    "-f" => named = args.get(index + 1),
+                    "-format_whitelist" => limited = true,
+                    _ => {}
+                }
+                guarded.push(arg.clone());
+            }
+            return guarded;
+        }
+        _ => {}
+    }
+    guarded.extend_from_slice(args);
+    guarded
+}
+
 pub(super) fn run_capture_with_proxy(
     executable: &Path,
     args: &[String],
@@ -109,7 +175,7 @@ pub(super) fn run_capture_with_proxy(
         proxy.apply_environment(&mut command);
     }
     command
-        .args(args)
+        .args(with_allowed_formats(executable, args))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -226,6 +292,10 @@ pub(super) struct RunningDownload {
     /// How long the tool may stay silent while it transfers, and while a post-processor works.
     pub(super) stall_limit: Duration,
     pub(super) postprocess_stall_limit: Duration,
+    /// The record of what the tool's unfinished streams hold.
+    pub(super) fragments: Option<FragmentRecord>,
+    /// The playlist entries that the numbers in the names of the files stand for.
+    pub(super) entries: EntryIds,
     // Drops after the owned process job and child so its loopback sockets remain
     // governed until every owned descendant has stopped.
     pub(super) _proxy: Option<ExternalProxy>,
@@ -347,6 +417,8 @@ impl RunningDownload {
             stderr_thread: Some(stderr_thread),
             stall_limit: STALL_LIMIT,
             postprocess_stall_limit: POSTPROCESS_STALL_LIMIT,
+            fragments: None,
+            entries: EntryIds::new(),
             _proxy: proxy,
         })
     }
@@ -354,6 +426,15 @@ impl RunningDownload {
         self.job.terminate();
         let _ = self.child.wait();
         self.join_readers();
+        self.record_fragments();
+    }
+    /// Records what the streams of the ended tool hold.
+    fn record_fragments(&mut self) {
+        if let Some(Err(error)) = self.fragments.as_mut().map(FragmentRecord::check) {
+            crate::logging::record(
+                crate::logging::Event::warn("media.fragments").detail(format!("{error:#}")),
+            );
+        }
     }
     pub(super) fn join_readers(&mut self) {
         if let Some(thread) = self.stdin_thread.take() {
@@ -398,23 +479,40 @@ pub(super) struct ActivityWatch {
     pub(super) limit: Duration,
     pub(super) postprocess_limit: Duration,
     pub(super) pings: Vec<Arc<std::sync::atomic::AtomicU64>>,
+    /// The bytes per second the transfer keeps to; 0 is no limit.
+    speed_limit: u64,
     /// A yt-dlp post-processor (FFmpeg merge, remux or audio conversion) is running.
     pub(super) postprocessing: bool,
+    pub(super) post_processing_started: bool,
 }
 
 impl ActivityWatch {
+    /// What the tool or FFmpeg can receive before it says so: they report by the block and write
+    /// by the buffer.
+    const UNREPORTED_BYTES: u64 = 1 << 20;
+
     pub(super) fn new(limit: Duration, pings: Vec<Arc<std::sync::atomic::AtomicU64>>) -> Self {
         Self {
             last: Instant::now(),
             limit,
             postprocess_limit: POSTPROCESS_STALL_LIMIT,
             pings,
+            speed_limit: 0,
             postprocessing: false,
+            post_processing_started: false,
         }
     }
 
     pub(super) fn touch(&mut self) {
         self.last = Instant::now();
+    }
+
+    /// The time without a sign of life counts afresh from a change of the speed limit.
+    pub(super) fn follow_speed_limit(&mut self, speed_limit: u64) {
+        if speed_limit != self.speed_limit {
+            self.speed_limit = speed_limit;
+            self.touch();
+        }
     }
 
     /// yt-dlp reports a post-processor only at its start and end. FFmpeg runs silently and
@@ -423,6 +521,7 @@ impl ActivityWatch {
     pub(super) fn observe(&mut self, line: &str) {
         if let Some(status) = line.strip_prefix(POSTPROCESS_PREFIX) {
             self.postprocessing = matches!(status.trim(), "started" | "processing");
+            self.post_processing_started = true;
         }
     }
 
@@ -430,7 +529,9 @@ impl ActivityWatch {
         let limit = if self.postprocessing {
             self.postprocess_limit
         } else {
-            self.limit
+            // Under a low speed limit the bytes of one report take longer than the usual time.
+            let seconds = Self::UNREPORTED_BYTES.checked_div(self.speed_limit);
+            self.limit.max(Duration::from_secs(seconds.unwrap_or(0)))
         };
         if self.last.elapsed() < limit {
             return false;
@@ -450,6 +551,8 @@ pub(super) struct LiveRecordingGauge {
     sampled_at: Option<Instant>,
     /// The size each time it changed, with when the change was first seen.
     steps: VecDeque<(u64, Instant)>,
+    /// When the recording was first and last seen to hold more.
+    growth: Option<(Instant, Instant)>,
 }
 
 impl LiveRecordingGauge {
@@ -462,7 +565,18 @@ impl LiveRecordingGauge {
             workspace: workspace.to_path_buf(),
             sampled_at: None,
             steps: VecDeque::new(),
+            growth: None,
         }
+    }
+
+    /// How long the recording kept growing.
+    pub(super) fn recorded_for(&self) -> Duration {
+        self.growth
+            .map_or(Duration::ZERO, |(first, last)| last.duration_since(first))
+    }
+
+    pub(super) fn is_recording(&self) -> bool {
+        part_file_bytes(&self.workspace) > 0
     }
 
     /// At most once per interval: the recorded size on top of `base` and the speed between
@@ -480,6 +594,9 @@ impl LiveRecordingGauge {
         let bytes = part_file_bytes(&self.workspace);
         if self.steps.back().is_none_or(|(last, _)| *last != bytes) {
             self.steps.push_back((bytes, now));
+            if bytes > 0 {
+                self.growth = Some((self.growth.map_or(now, |(first, _)| first), now));
+            }
         }
         while self.steps.len() > 2 && now.duration_since(self.steps[1].1) >= Self::SPEED_WINDOW {
             self.steps.pop_front();
@@ -518,6 +635,7 @@ fn part_file_bytes(directory: &Path) -> u64 {
         .filter(|path| {
             path.extension()
                 .is_some_and(|extension| extension.eq_ignore_ascii_case("part"))
+                && !is_set_aside(path)
         })
         // fs::metadata opens the file; the directory entry (DirEntry::metadata) keeps the size
         // from when FFmpeg opened it until FFmpeg closes it.
@@ -706,24 +824,36 @@ fn remaining_seconds(total: Option<u64>, downloaded: u64, speed: u64) -> Option<
 }
 
 pub(super) enum MonitorOutcome {
-    RestartForSpeed,
     Stalled,
     Paused,
     Cancelled,
     /// A live recording was ended by the user to keep what it has recorded.
     Finished,
+    /// The playlist has changed since its analysis: another entry has one of the numbers.
+    Relisted,
     Exited(ExitStatus),
 }
+/// Whether the tool's line `<number>\t<extractor>\t<id>` names another entry than the one that has
+/// the number in `entries`.
+fn is_another_entry(entries: &EntryIds, line: &str) -> bool {
+    let mut fields = line.splitn(3, '\t');
+    let expected = fields.next().and_then(|number| entries.get(number));
+    let mut text = || serde_json::from_str::<String>(fields.next()?).ok();
+    let (site, id) = (text(), text());
+    match (expected, site.zip(id)) {
+        (Some(expected), Some((site, id))) => *expected != format!("{site} {id}"),
+        _ => false,
+    }
+}
+
 pub(super) fn monitor_download(
     running: &mut RunningDownload,
     control: &TransferControl,
-    launch_limit: u64,
     progress: &mut dyn FnMut(TransferProgress),
     completed_files: &mut HashSet<PathBuf>,
     last_path: &mut Option<PathBuf>,
     mut live: Option<&mut LiveRecordingGauge>,
 ) -> Result<MonitorOutcome> {
-    let mut pending_limit: Option<(u64, Instant)> = None;
     let mut gauge = DownloadGauge::new(completed_file_bytes(completed_files));
     let mut pings = vec![Arc::clone(&running.stderr_alive)];
     if let Some(proxy) = running._proxy.as_ref() {
@@ -735,7 +865,17 @@ pub(super) fn monitor_download(
     // A live recording's size comes from the recording gauge alone; the tool's own counter
     // covers one stream and would alternate with it.
     let is_live = live.is_some();
-    let ignored = move |line: &str| is_live && line.starts_with(PROGRESS_PREFIX);
+    // The tool lists a playlist anew, and what it writes under a number is taken for the entry
+    // that had it in the analysis.
+    let entries = std::mem::take(&mut running.entries);
+    let relisted = std::cell::Cell::new(false);
+    let ignored = |line: &str| {
+        if let Some(entry) = line.strip_prefix(ENTRY_PREFIX) {
+            relisted.set(relisted.get() || is_another_entry(&entries, entry));
+            return true;
+        }
+        is_live && line.starts_with(PROGRESS_PREFIX)
+    };
     loop {
         let mut active = false;
         while let Ok(line) = running.lines.try_recv() {
@@ -756,8 +896,15 @@ pub(super) fn monitor_download(
         if active {
             activity.touch();
         }
+        if relisted.get() {
+            running.terminate();
+            return Ok(MonitorOutcome::Relisted);
+        }
         if let Some(update) = gauge.repeat(Instant::now()) {
             progress(update);
+        }
+        if let Some(fragments) = running.fragments.as_mut() {
+            fragments.check_when_due();
         }
         // Once the tool post-processes the recording it no longer grows, and the markers report it
         // as processing.
@@ -776,7 +923,16 @@ pub(super) fn monitor_download(
             running.terminate();
             return Ok(MonitorOutcome::Cancelled);
         }
-        if control.finish_requested() {
+        // Once the tool post-processes, the stream has ended and its `.part` files are already
+        // renamed into the file it is finishing: that file is the recording to keep. The tool
+        // post-processes every playlist entry, so a later entry that is still recording shows
+        // by its own `.part` file.
+        if control.finish_requested()
+            && (!activity.post_processing_started
+                || live
+                    .as_deref()
+                    .is_some_and(LiveRecordingGauge::is_recording))
+        {
             running.terminate();
             return Ok(MonitorOutcome::Finished);
         }
@@ -784,24 +940,8 @@ pub(super) fn monitor_download(
             running.terminate();
             return Ok(MonitorOutcome::Paused);
         }
-        let requested_limit = control.speed_limit();
-        // A live recording keeps the limit it started with: a restart for a new one would cut the
-        // capture and start it over from the present.
-        if live.is_some() || requested_limit == launch_limit {
-            pending_limit = None;
-        } else {
-            match pending_limit {
-                Some((value, since))
-                    if value == requested_limit
-                        && since.elapsed() >= Duration::from_millis(750) =>
-                {
-                    running.terminate();
-                    return Ok(MonitorOutcome::RestartForSpeed);
-                }
-                Some((value, _)) if value == requested_limit => {}
-                _ => pending_limit = Some((requested_limit, Instant::now())),
-            }
-        }
+        // The proxy of the tool keeps to the limit.
+        activity.follow_speed_limit(control.speed_limit());
         // A tunnel that died mid-stream leaves yt-dlp sleeping between retries with no bytes
         // moving for minutes; reconnect the transfer instead of waiting it out.
         if activity.stalled() {
@@ -824,6 +964,7 @@ pub(super) fn monitor_download(
             // The tool has exited: anything still alive is an orphan holding the output pipes.
             running.job.terminate();
             running.join_readers();
+            running.record_fragments();
             while let Ok(line) = running.lines.try_recv() {
                 if !ignored(&line) {
                     handle_machine_line(
@@ -839,7 +980,10 @@ pub(super) fn monitor_download(
             if running.overflow.load(std::sync::atomic::Ordering::Acquire) {
                 bail!(crate::i18n::ui("Medya çıktı kuyruğu sınırı aşıldı; eksik playlist yayınlanmadı", "The media output queue limit was exceeded; the incomplete playlist was not published"))
             }
-            return Ok(MonitorOutcome::Exited(status));
+            return Ok(match relisted.get() {
+                true => MonitorOutcome::Relisted,
+                false => MonitorOutcome::Exited(status),
+            });
         }
         match running.lines.recv_timeout(Duration::from_millis(100)) {
             Ok(line) => {
@@ -918,6 +1062,82 @@ pub(super) fn completed_file_bytes(files: &HashSet<PathBuf>) -> u64 {
         .filter_map(|p| fs::metadata(p).ok().map(|m| m.len()))
         .fold(0u64, u64::saturating_add)
 }
+/// The NTSTATUS codes with which Windows ends a program that went wrong itself, as a tool can over a
+/// damaged file: an access violation, a division by zero, a full stack, a corrupt heap and a failed
+/// check of its own. An illegal instruction speaks of the processor.
+const CRASHES: [u32; 5] = [
+    0xc000_0005,
+    0xc000_0094,
+    0xc000_00fd,
+    0xc000_0374,
+    0xc000_0409,
+];
+
+/// What stopped a tool where that was this computer and not the file: the tool says that it was
+/// refused memory, space or access, or Windows ended it with an NTSTATUS that is none of `CRASHES`,
+/// for want of memory or because it could not be started.
+pub(super) fn machine_failure(result: &Captured) -> Option<String> {
+    const REFUSALS: [&str; 4] = [
+        "Cannot allocate memory",
+        "Permission denied",
+        "Input/output error",
+        "No space left on device",
+    ];
+    let refused = |line: &&str| REFUSALS.iter().any(|refusal| line.contains(*refusal));
+    if let Some(line) = result.stderr.lines().find(refused) {
+        return Some(line.trim().to_owned());
+    }
+    let status = result.status.code().unwrap_or_default() as u32;
+    ((0xc000_0000..=0xc000_ffff).contains(&status) && !CRASHES.contains(&status))
+        .then(|| format!("NTSTATUS 0x{status:08x}"))
+}
+
+/// The error of a check that this computer did not let a tool finish, which says nothing of the
+/// file.
+pub(super) fn unchecked(reason: &str) -> anyhow::Error {
+    let error = anyhow!(crate::i18n::ui_format!(
+        "Dosya bu bilgisayardaki bir sorun yüzünden denetlenemedi: {0}",
+        "The file could not be checked because of a problem on this computer: {0}",
+        reason
+    ));
+    machine_error(reason, error)
+}
+
+/// `error` as one of this computer, for what `machine_failure` gave as the `reason`.
+pub(super) fn machine_error(reason: &str, error: anyhow::Error) -> anyhow::Error {
+    let kind = match reason.contains("No space left on device") {
+        true => std::io::ErrorKind::StorageFull,
+        false => std::io::ErrorKind::Other,
+    };
+    std::io::Error::new(kind, error).into()
+}
+
+/// `crate::output::require_space` with an error that `disk_is_full` knows where the space is known
+/// and too little.
+pub(super) fn require_space(output: &Path, required: u64) -> Result<()> {
+    crate::output::require_space(output, required).map_err(|error| {
+        if error.is::<std::io::Error>() {
+            return error;
+        }
+        std::io::Error::new(std::io::ErrorKind::StorageFull, error).into()
+    })
+}
+
+pub(super) fn disk_is_full(error: &anyhow::Error) -> bool {
+    let mut errors = error
+        .chain()
+        .filter_map(|cause| cause.downcast_ref::<std::io::Error>());
+    errors.any(|error| error.kind() == std::io::ErrorKind::StorageFull)
+}
+
+/// Reads `path` from its start to its end. A tool that is refused a part of a file can call the
+/// file damaged, or take it for a shorter one.
+pub(super) fn read_through(path: &Path) -> std::io::Result<()> {
+    let mut file = std::io::BufReader::with_capacity(1 << 20, fs::File::open(path)?);
+    std::io::copy(&mut file, &mut std::io::sink())?;
+    Ok(())
+}
+
 pub(super) fn path_bytes(path: &Path) -> Result<u64> {
     let metadata = fs::metadata(path).with_context(|| {
         crate::i18n::ui_format!(

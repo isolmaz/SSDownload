@@ -22,13 +22,13 @@
     }
   }
   const send = window.postMessage.bind(window);
-  // Correlates controls with the current worker session. Both the attribute and
+  // Tells this document's controls from other messages. Both the attribute and
   // messages are page-visible; the isolated script and worker enforce privacy.
   function controlToken() {
     try { return document.documentElement?.getAttribute?.("data-ssdownload-observer-token") || ""; }
     catch (_) { return ""; }
   }
-  window.addEventListener("message", event => {
+  function control(event) {
     if (event.source !== window || event.data?.channel !== "ssdownload-observer-control") return;
     const expected = controlToken();
     if (!expected || typeof event.data.token !== "string" || event.data.token !== expected) return;
@@ -36,9 +36,52 @@
     enabled = next;
     if (!enabled) seen.clear();
     setObserved(enabled);
+    if (enabled) for (const media of document.querySelectorAll?.("video, audio") || []) observePlayer(media);
     if(changed) send({channel:"ssdownload-observer-ready",capabilities},"*");
-  });
+  }
+  // The address a player reads its blob source from. A page with several players requests all their
+  // manifests at once, so neither the order nor the time of the requests tells which one an element plays.
+  // video.js does: the player on the element's parent (or on the element itself) names the element it plays
+  // in and the address behind its present source. An element it does not name, as an advertisement's laid
+  // over the film, gets nothing.
+  function observePlayer(media) {
+    if (!enabled) return;
+    try {
+      const blob = media.currentSrc;
+      if (!blob?.startsWith("blob:")) return;
+      for (const owner of [media, media.parentElement]) {
+        if (typeof owner?.player?.tech !== "function") continue;
+        const tech = owner.player.tech(true);
+        if (tech?.el?.() !== media) continue;
+        const url = new URL(tech.currentSrc(), document.baseURI).href;
+        if (/^https?:/.test(url) && url.length <= 16384) send({channel:"ssdownload-observed-player",blob,url}, "*");
+        return;
+      }
+    } catch (_) { /* Page objects are untrusted. */ }
+  }
+  const playerChanged = event => observePlayer(event.target);
+  function listen() {
+    window.addEventListener("message", control);
+    for (const name of ["loadstart", "loadedmetadata", "play"]) window.addEventListener(name, playerChanged, true);
+  }
+  listen();
+  // document.open() drops the window's listeners and gives the document another root; without the
+  // controls the page would keep the wrapped functions. Adding a listener twice changes nothing.
+  new MutationObserver(listen).observe(document, {childList:true});
+  // Thumbnails for the seek bar can have a manifest of their own. It is no media source, so instead of
+  // relations it gets the one that says so: itself, as an image.
+  function onlyImages(mpd) {
+    const types=[];
+    const visit=(node,parentType)=>{
+      const type=node.getAttribute?.("mimeType") || node.getAttribute?.("contentType") || parentType;
+      if(node.localName==="Representation") types.push(type);
+      else for(const child of node.children) visit(child,type);
+    };
+    visit(mpd,"");
+    return types.length>0 && types.every(type=>/^image(?:\/|$)/i.test(type));
+  }
   function hlsRelations(text, base) {
+    if(/^#EXT-X-IMAGES-ONLY\s*$/m.test(text)) return [{url:base,role:"image"}];
     const relations=[];
     let variant=false;
     for(const raw of text.split(/\r?\n/)) {
@@ -59,6 +102,7 @@
     if(typeof DOMParser!=="function") return [];
     const xml=new DOMParser().parseFromString(text,"application/xml");
     if(xml.querySelector("parsererror") || !xml.documentElement || xml.documentElement.localName!=="MPD") return [];
+    if(onlyImages(xml.documentElement)) return [{url:base,role:"image"}];
     const relations=[];
     const add=(value,parentBase,role)=>{
       if(!value || relations.length>=200) return;
@@ -109,9 +153,10 @@
         send({channel:"ssdownload-observed-subtitle",url:base,format:subtitle},"*");
         return;
       }
-      if (text.length > LIMIT / 2) return;
+      if (text.length > LIMIT) return;
       const trimmed=text.trimStart();
-      const kind=trimmed.startsWith("#EXTM3U")?"hls":(/<MPD(?:\s|>)/i.test(trimmed.slice(0,2048)) || /dash\+xml|\.mpd(?:$|[?#])/i.test(`${type} ${base}`))?"dash":null;
+      const named=/dash\+xml|\.mpd(?:$|[?#])/i.test(`${type} ${base}`);
+      const kind=trimmed.startsWith("#EXTM3U")?"hls":/<(?:[\w.-]+:)?MPD(?:\s|>)/i.test(named?trimmed:trimmed.slice(0,2048))?"dash":null;
       if(!kind) return;
       if(kind==="hls") rememberPlaylistEntries(text,base);
       const raw=kind==="hls"?hlsRelations(text,base):dashRelations(text,base);
@@ -129,38 +174,77 @@
   // restored the moment it is turned off: with detection off the page sees its own
   // Response and XMLHttpRequest exactly as it left them. Both wrappers lean on
   // observe()'s own enabled check, so an in-flight promise from before a disable
-  // still reports nothing.
+  // still reports nothing. A proxy keeps the name, the length and the native look of the
+  // function behind it, so a page that inspects its own functions finds nothing changed.
+  function looksLikeTextManifest(value) {
+    const bytes = value instanceof Uint8Array
+      ? value
+      : ArrayBuffer.isView(value)
+        ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
+        : value instanceof ArrayBuffer
+          ? new Uint8Array(value)
+          : null;
+    if (!bytes || !bytes.byteLength) return false;
+    let offset = 0;
+    if (bytes.byteLength >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) offset = 3;
+    const end = Math.min(bytes.byteLength, offset + 256);
+    while (offset < end && (bytes[offset] === 0x20 || bytes[offset] === 0x09 || bytes[offset] === 0x0a || bytes[offset] === 0x0d)) offset++;
+    if (offset >= end) return false;
+    const first = bytes[offset];
+    if (first !== 0x23 && first !== 0x3c && first !== 0x57) return false;
+    const head = new TextDecoder().decode(bytes.subarray(offset, end));
+    return /^(?:#EXTM3U|<MPD(?:\s|>)|<\?xml\b|WEBVTT(?:[ \t]|\r?\n|$))/i.test(head);
+  }
+  function shouldDecodeBytes(value, type, url) {
+    if (!value || !(value.byteLength <= LIMIT)) return false;
+    if (/mpegurl|dash\+xml|\.(?:m3u8|mpd)(?:$|[?#])/i.test(`${type} ${url}`)) return true;
+    return looksLikeTextManifest(value);
+  }
+  function observeBlob(blob, url, type) {
+    if (!enabled || !url || !blob || typeof blob.arrayBuffer !== "function") return;
+    if (!(blob.size > 0 && blob.size <= LIMIT)) return;
+    const blobType = type || blob.type || "";
+    // looksLikeTextManifest() reads no further than this, so an image is not copied as a whole.
+    blob.slice(0, 259).arrayBuffer()
+      .then(head => shouldDecodeBytes(head, blobType, url) ? blob.arrayBuffer() : null)
+      .then(body => { if (body) observe(new TextDecoder().decode(body), url, blobType); })
+      .catch(() => {});
+  }
   function responseWrapper(method, original) {
-    return function(...args) {
-      const response = this;
-      return Reflect.apply(original, response, args).then(value => {
+    return new Proxy(original, {apply(target, response, args) {
+      return Reflect.apply(target, response, args).then(value => {
         try {
           const type=response.headers.get("content-type") || "";
           if (method === "text") observe(value, response.url, type);
-          else if (value.byteLength <= LIMIT && /mpegurl|dash\+xml|\.(?:m3u8|mpd)(?:$|[?#])/i.test(`${type} ${response.url}`)) observe(new TextDecoder().decode(value), response.url, type);
+          else if (method === "blob") observeBlob(value, response.url, type);
+          else if (shouldDecodeBytes(value, type, response.url)) observe(new TextDecoder().decode(value), response.url, type);
         } catch (_) {}
         return value;
       });
-    };
+    }});
   }
   function sendWrapper(original) {
-    return function(...args) {
-      this.addEventListener("load", () => {
+    return new Proxy(original, {apply(target, request, args) {
+      const loaded = () => {
         try {
-          const type=this.getResponseHeader("content-type") || "";
-          if (!this.responseType || this.responseType === "text") observe(this.responseText, this.responseURL, type);
-          else if (this.responseType === "arraybuffer" && this.response?.byteLength <= LIMIT && /mpegurl|dash\+xml|\.(?:m3u8|mpd)(?:$|[?#])/i.test(`${type} ${this.responseURL}`)) observe(new TextDecoder().decode(this.response), this.responseURL, type);
+          const type=request.getResponseHeader("content-type") || "";
+          if (!request.responseType || request.responseType === "text") observe(request.responseText, request.responseURL, type);
+          else if (request.responseType === "blob") observeBlob(request.response, request.responseURL, type);
+          else if (request.responseType === "arraybuffer" && shouldDecodeBytes(request.response, type, request.responseURL)) observe(new TextDecoder().decode(request.response), request.responseURL, type);
         } catch (_) {}
-      }, {once:true});
-      return Reflect.apply(original, this, args);
-    };
+      };
+      // Called on anything but a request, the function itself says so.
+      try { request.addEventListener("load", loaded, {once:true}); } catch (_) {}
+      return Reflect.apply(target, request, args);
+    }});
   }
   function setObserved(next) {
     if (next === installed) return;
     if (!next && !wrappers) return;
     if (next) {
       wrappers = {};
-      for (const method of ["text", "arrayBuffer"]) {
+      for (const method of ["text", "arrayBuffer", "bytes", "blob"]) {
+        if (typeof Response.prototype[method] !== "function") continue;
         originals[method] = Response.prototype[method];
         wrappers[method] = responseWrapper(method, originals[method]);
         try { Response.prototype[method] = wrappers[method]; } catch (_) {}
@@ -168,11 +252,12 @@
       originals.send = XMLHttpRequest.prototype.send;
       wrappers.send = sendWrapper(originals.send);
       try { XMLHttpRequest.prototype.send = wrappers.send; } catch (_) {}
-      capabilities.pageFetchConsumed = ["text", "arrayBuffer"].some(method => Response.prototype[method] === wrappers[method]);
+      capabilities.pageFetchConsumed = ["text", "arrayBuffer", "bytes", "blob"].some(method => wrappers[method] && Response.prototype[method] === wrappers[method]);
       capabilities.pageXhrConsumed = XMLHttpRequest.prototype.send === wrappers.send;
       installed = true;
     } else {
-      for (const method of ["text", "arrayBuffer"]) {
+      for (const method of Object.keys(wrappers)) {
+        if (method === "send") continue;
         try { if (Response.prototype[method] === wrappers[method]) Response.prototype[method] = originals[method]; } catch (_) {}
       }
       try { if (XMLHttpRequest.prototype.send === wrappers.send) XMLHttpRequest.prototype.send = originals.send; } catch (_) {}

@@ -7,6 +7,7 @@ const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 const { i18nApi, loadI18n, tabsQuery } = require("./i18n-harness");
+const { openBrowser } = require("./worker-harness");
 
 const extensionDir = path.resolve(__dirname, "..", "chromium");
 const source = name => fs.readFileSync(path.join(extensionDir, name), "utf8");
@@ -43,21 +44,21 @@ function backgroundHarness({session={},local={},native=async request=>request.ac
     queueMicrotask,setTimeout(callback){queueMicrotask(callback);return 1;},clearTimeout(){}});
   loadI18n(context);
   vm.runInContext(source("background.js"),context,{filename:"background.js"});
-  // `publicState` was removed from the worker as dead code; the harness evaluates
-  // the same discovery view against the worker's own globals, so every existing
-  // assertion keeps reading exactly what it read before.
+  // `publicState` looks at the worker's discovery records, also at those it only explains to the user.
+  // What can be downloaded has to be offered by the lists of the popup and the menu.
   vm.runInContext(`function publicState(tabId) {
   const values = mediaByTab.get(tabId);
   const items=values?Array.from(values.values()).reverse().filter(item=>!relatedRole(tabId,item.frameId,item.url)).map(item=>publicSource(tabId,item)):[];
   const allVideos=videoRecords(tabId).map(item=>publicSource(tabId,item));
+  const unlisted=allVideos.filter(item=>item.downloadable && item.selectable!==true);
+  if(unlisted.length) throw new Error("downloadable but offered nowhere: "+unlisted.map(item=>item.videoId));
   return {
     detectionEnabled,
     items,
     videos:allVideos.filter(item=>!item.suspectedAd && !item.ambiguous && !item.preview),
     candidates:allVideos.filter(item=>item.suspectedAd || item.ambiguous || item.preview),
     observationCapabilities:[...frames.values()].filter(frame=>frame.tabId===tabId && frame.observationCapabilities).map(frame=>({frameId:frame.frameId,documentId:frame.documentId,...frame.observationCapabilities})),
-    capabilities:capabilityState,
-    status: sessionError ? { ...(tabStatus.get(tabId) || {}), message: sessionError, error: true } : tabStatus.get(tabId) || null
+    capabilities:capabilityState
   };
 }`, context, { filename: "harness.js" });
   async function send(message,sender={id:"fixture",url:"moz-extension://fixture/popup.html"}) {
@@ -186,7 +187,7 @@ test("a site without consent never reaches the cookie API and never gets an inve
 });
 
 test("unsupported Chrome partition contexts never look like an empty cookie export",async()=>{
-  for(const partition of [false,{topLevelSite:"https://site.example",hasCrossSiteAncestor:true},{topLevelSite:"https://site.example/path"}]) {
+  for(const partition of [false,{topLevelSite:"https://site.example/path"},{hasCrossSiteAncestor:true},{topLevelSite:"file:///",hasCrossSiteAncestor:true}]) {
     const cookieCalls=[];
     const h=consentHarness({partition,cookieCalls});
     await assert.rejects(vm.runInContext("sessionMetadata(7,{url:\"https://media.example/video/master.m3u8\",pageUrl:\"https://site.example/watch\",frameId:0})",h.context),/bölümlenmiş oturum kapsamı|güvenle aktarılamıyor/i);
@@ -219,7 +220,7 @@ test("Firefox without getPartitionKey exports the cookies its top site's partiti
     "Firefox rejects hasCrossSiteAncestor:false for a cross-site URL, so the query names only the top site");
 });
 
-test("Firefox refuses the partition of a frame with a cross-site ancestor before reading cookies",async()=>{
+test("Firefox reads no cookie for a frame with a cross-site ancestor and refuses a tab without a top document",async()=>{
   for(const frames of [
     [{frameId:0,parentFrameId:-1,url:"https://site.example/watch"},{frameId:4,parentFrameId:0,url:"https://player.example/embed"},{frameId:9,parentFrameId:4,url:"https://site.example/inner"}],
     [{frameId:0,parentFrameId:-1,url:"https://site.example/watch"},{frameId:4,parentFrameId:0,url:"data:text/html,player"},{frameId:9,parentFrameId:4,url:"https://site.example/inner"}],
@@ -227,8 +228,10 @@ test("Firefox refuses the partition of a frame with a cross-site ancestor before
   ]) {
     const cookieCalls=[];
     const h=consentHarness({cookieCalls,partition:false,frames});
-    await assert.rejects(vm.runInContext("sessionMetadata(7,{url:\"https://media.example/video/master.m3u8\",pageUrl:\"https://site.example/inner\",frameId:"+frames.at(-1).frameId+"})",h.context),/güvenle aktarılamıyor/i);
-    assert.ok(cookieCalls.every(siteCheck),"only site checks run: a refused partition must not look like an empty cookie export");
+    const session=vm.runInContext("sessionMetadata(7,{url:\"https://media.example/video/master.m3u8\",pageUrl:\"https://site.example/inner\",frameId:"+frames.at(-1).frameId+"})",h.context);
+    if(frames[0].frameId===0) assert.deepEqual([...(await session).session_cookies],[]);
+    else await assert.rejects(session,/güvenle aktarılamıyor/i);
+    assert.ok(cookieCalls.every(siteCheck),"only site checks run");
   }
 });
 
@@ -337,6 +340,24 @@ test("explicit HLS ancestry retains stage contexts while init and segments stay 
   assert.equal(stages.segment.responseStatus,404);
 });
 
+test("a subtitle of the manifest travels with the headers observed for its request",async()=>{
+  const h=backgroundHarness();
+  const master="https://cdn.example/master.m3u8",subtitle="https://cdn.example/subs/tr.m3u8";
+  await h.events.before.listeners[0](before([["Referer","https://site.example/watch"],["User-Agent","Fixture/1.0"]],subtitle,"subtitle"));
+  await h.events.before.listeners[0](before([["Accept","*/*"]],master,"master"));
+  await h.events.headers.listeners[0](response(master,"master",200,"application/vnd.apple.mpegurl"));
+  const players=[{id:"p",title:"Film",urls:[master],active:true,tracks:[{url:subtitle,language:"tr",label:"Türkçe",kind:"subtitles"}]}];
+  await h.content(playerMessage(players));
+  await h.content({channel:"ssdownload-content",event:"manifest",manifest:{url:master,kind:"hls",relations:[{url:subtitle,role:"variant"}]},sources:[]});
+  await h.content({...playerMessage(players),event:"download-video",mediaKind:"video",playerId:"p"});
+  const request=h.nativeRequests.find(value=>value.action?.type==="browser_media")?.action.request;
+  assert.equal(request?.url,master);
+  const [track]=request.external_subtitles;
+  assert.equal(track.url,subtitle);
+  assert.equal(track.referer,"https://site.example/watch");
+  assert.equal(track.headers["user-agent"],"Fixture/1.0");
+});
+
 test("page-world manifest commands cannot invent an unobserved source",async()=>{
   const h=backgroundHarness();
   await h.content({channel:"ssdownload-content",event:"manifest",manifest:{url:"https://attacker.example/fake.m3u8",relations:[
@@ -352,7 +373,7 @@ test("expired worker-session headers are restored only as stale unavailable prov
     networkStatus:200,pageUrl:"https://site.example/watch",frameId:0,documentId:"doc",requestHeaders:{referer:"https://site.example/watch"},
     requestContext:{version:1,requestId:"old",url:"https://cdn.example/old.m3u8",frameId:0,documentId:"doc",documentUrl:"https://site.example/watch",
       observedAt:old,role:"root",redirects:[],headerObservation:"observed"},downloadable:true,firstSeen:old,lastSeen:old,generation:"g"};
-  const discovery={media:[[7,[["legacy",item]]]],status:[],plays:[],frames:[],links:[],contexts:[]};
+  const discovery={media:[[7,[["legacy",item]]]],frames:[],links:[],contexts:[]};
   const h=backgroundHarness({session:{discovery}});
   const restored=(await h.state(7)).items[0];
   assert.equal(restored.contextExpired,true);
@@ -420,10 +441,11 @@ test("content discovery keeps only actual track children of their player",async(
   assert.ok(!JSON.stringify(players).includes("wrong.vtt"));
 });
 
-test("content discovery offers the subtitle files a player loaded itself",async()=>{
-  const bare={src:"/subs/film.tr.vtt",kind:"subtitles",default:false,getAttribute(name){return name==="src"?this.src:null;},hasAttribute(){return false;}};
-  const media={tagName:"VIDEO",currentSrc:"/movie.mp4",src:"/movie.mp4",srcObject:null,paused:false,currentTime:1,readyState:3,duration:90,
-    getAttribute(){return null;},querySelectorAll(selector){return selector==="track[src]"?[bare]:[];},
+// The real content.js in a page that plays one video. `timeline` has what the browser requested for the
+// document, `sendMessage` is the worker and `posted` is what page-observer.js reports of the player.
+function videoPage({address,tracks=[],sendMessage}) {
+  const media={tagName:"VIDEO",currentSrc:address,src:address,srcObject:null,paused:false,currentTime:1,readyState:3,duration:90,
+    getAttribute(){return null;},querySelectorAll(selector){return selector==="track[src]"?tracks:[];},
     getBoundingClientRect(){return {width:640,height:360,left:0,top:0,bottom:360};},checkVisibility(){return true;}};
   const document={baseURI:"https://site.example/watch",documentElement:{},title:"Page",querySelector(){return null;},
     querySelectorAll(selector){return ["video, audio","video"].includes(selector)?[media]:[];},addEventListener(){}};
@@ -431,20 +453,43 @@ test("content discovery offers the subtitle files a player loaded itself",async(
   const window={addEventListener(name,listener){(listeners[name]||=[]).push(listener);},postMessage(){}};
   const location={href:"https://site.example/watch",origin:"https://site.example"};
   class Observer{constructor(callback){this.callback=callback;}observe(){}}
-  const context=vm.createContext({browser:{i18n:i18nApi(),runtime:{sendMessage(){return Promise.resolve({});},onMessage:event()}},
+  const timeline=new Set();
+  const context=vm.createContext({browser:{i18n:i18nApi(),runtime:{sendMessage,onMessage:event()}},
+    performance:{getEntriesByName(name,type){return type==="resource"&&timeline.has(name)?[{name}]:[];}},
     window,URL,document,location,MutationObserver:Observer,PerformanceObserver:Observer,
     setTimeout,clearTimeout,setInterval(){return 1;},JSON,String,Number,Map,Set,WeakMap,WeakSet,Array,Object,Date,Math});
   loadI18n(context);
   vm.runInContext(source("content.js"),context,{filename:"content.js"});
-  vm.runInContext("overlayEnabled=true",context);
-  const offered=()=>JSON.parse(vm.runInContext("JSON.stringify(players()[0].tracks)",context)).map(track=>track.url);
-  const observed=url=>{for(const listener of listeners.message) listener({source:window,data:{channel:"ssdownload-observed-subtitle",url,format:"vtt"}});};
-  observed("https://cdn.example/vtt/awm4-tr-film-s01e07-webdl-trdual.vtt");
-  observed("https://cdn.example/vtt/awm4-tr-film-subtitles01.eng.vtt");
-  observed("https://cdn.example/vtt/9f8e7d.vtt");
-  observed("https://cdn.example/vtt/Film%20T%C3%BCrk%C3%A7e.srt");
-  observed("javascript:alert(1)");
-  observed("https://cdn.example/vtt/film-chapters.vtt");
+  vm.runInContext("hiddenHosts=[]",context);
+  return {media,location,timeline,context,players:()=>JSON.parse(vm.runInContext("JSON.stringify(players())",context)),
+    posted(url){for(const listener of listeners.message) listener({source:window,data:{channel:"ssdownload-observed-subtitle",url,format:"vtt"}});return new Promise(resolve=>setImmediate(resolve));},
+    names(blob,url){for(const listener of listeners.message) listener({source:window,data:{channel:"ssdownload-observed-player",blob,url}});}};
+}
+
+test("content discovery reports the source a player names only for the blob it was named for",()=>{
+  const page=videoPage({address:"blob:https://site.example/one",async sendMessage(){return {};}});
+  assert.equal(page.players()[0].source,"");
+  page.names("blob:https://site.example/one","https://cdn.example/one.m3u8");
+  page.names("blob:https://site.example/one","javascript:alert(1)");
+  assert.equal(page.players()[0].source,"https://cdn.example/one.m3u8");
+  page.media.currentSrc=page.media.src="blob:https://site.example/two";
+  assert.equal(page.players()[0].source,"","the next video of the element has to be named anew");
+});
+
+test("content discovery offers the subtitle files a player loaded itself",async()=>{
+  const bare={src:"/subs/film.tr.vtt",kind:"subtitles",default:false,getAttribute(name){return name==="src"?this.src:null;},hasAttribute(){return false;}};
+  const network=new Set();
+  const {media,location,timeline,context,players,posted}=videoPage({address:"/movie.mp4",tracks:[bare],
+    sendMessage:message=>Promise.resolve(message.event==="subtitle"?{observed:network.has(message.url)}:{})});
+  const offered=()=>players()[0].tracks.map(track=>track.url);
+  const observed=(url,record=network)=>{record.add(url);return posted(url);};
+  await observed("https://cdn.example/vtt/awm4-tr-film-s01e07-webdl-trdual.vtt");
+  await observed("https://cdn.example/vtt/awm4-tr-film-subtitles01.eng.vtt",timeline);
+  await observed("https://cdn.example/vtt/9f8e7d.vtt");
+  await observed("https://cdn.example/vtt/Film%20T%C3%BCrk%C3%A7e.srt");
+  await observed("javascript:alert(1)");
+  await observed("https://cdn.example/vtt/film-chapters.vtt");
+  await posted("https://cdn.example/vtt/never-requested.en.vtt");
   const tracks=JSON.parse(vm.runInContext("JSON.stringify(players()[0].tracks)",context));
   const id=tracks[0].playerId;
   assert.deepEqual(tracks,[
@@ -468,7 +513,7 @@ test("content discovery offers the subtitle files a player loaded itself",async(
   // The next episode on the same page: the earlier subtitles belong to the earlier source.
   media.currentSrc="/episode-2.mp4";
   assert.deepEqual(offered(),["https://site.example/subs/film.tr.vtt"]);
-  observed("https://cdn.example/vtt/episode-2.tr.vtt");
+  await observed("https://cdn.example/vtt/episode-2.tr.vtt");
   assert.deepEqual(offered(),["https://site.example/subs/film.tr.vtt","https://cdn.example/vtt/episode-2.tr.vtt"]);
   // A fragment change stays on the same page.
   location.href="https://site.example/watch#comments";
@@ -476,6 +521,98 @@ test("content discovery offers the subtitle files a player loaded itself",async(
   // A single-page move to another address leaves them behind as well.
   location.href="https://site.example/watch/next";
   assert.deepEqual(offered(),["https://site.example/subs/film.tr.vtt"]);
+});
+
+for (const firefox of [false,true]) test(`a blob player hands over the subtitles it loaded after its film, and none the page only names (${firefox?"Firefox":"Chrome"})`,async()=>{
+  const h=await openBrowser({firefox,tabs:[{id:7,url:"https://site.example/watch",title:"Film"}]});
+  const page=videoPage({address:"blob:https://site.example/film",sendMessage:message=>h.send(message)});
+  await h.network({url:"https://cdn.example/film.m3u8",mime:"application/vnd.apple.mpegurl"});
+  await h.scan({players:page.players()});
+  const loaded="https://cdn.example/film.en.vtt";
+  await h.network({url:loaded,mime:"text/vtt"});
+  for (const url of [loaded,"https://cdn.example/never-requested.en.vtt","http://192.168.1.1/router.en.vtt"]) { await page.posted(url); await h.settle(); }
+  const [player]=page.players();
+  await h.scan({players:[player]});
+  await h.tile(player.id);
+  const request=h.handoffs().at(-1);
+  assert.equal(request?.url,"https://cdn.example/film.m3u8");
+  assert.deepEqual(request.external_subtitles.map(({url})=>url),[loaded]);
+});
+
+// The real content script on one media element. `loaded` is what the element holds: a source that is taken away
+// stays its `currentSrc`, without data.
+async function sourcesOfOnePlayer() {
+  const h=await openBrowser({tabs:[{id:7,url:"https://site.example/watch",title:""}]});
+  const page=videoPage({address:"",sendMessage:message=>h.send(message)});
+  return {
+    async shows(name,loaded) {
+      Object.assign(page.media,{currentSrc:`blob:https://site.example/${name}`,currentTime:loaded?1:0,readyState:loaded?4:0});
+      await h.scan({title:"Film",players:page.players()});
+      await h.advance(1500);
+    },
+    requests:name=>h.network({url:`https://cdn.example/${name}.m3u8`,mime:"application/vnd.apple.mpegurl"}).then(()=>h.advance(500)),
+    async handedOver(){await h.tile(page.players()[0].id);return h.handoffs().at(-1)?.url;}
+  };
+}
+
+test("a player that recreates its MediaSource while it starts keeps the film's playlist",async()=>{
+  const {shows,requests,handedOver}=await sourcesOfOnePlayer();
+  await shows("one",false);
+  await requests("film");
+  await shows("one",false);
+  await shows("two",false);
+  await shows("two",true);
+  assert.equal(await handedOver(),"https://cdn.example/film.m3u8");
+});
+
+test("a player that has shown a film does not hand its playlist over for the next one",async()=>{
+  const {shows,requests,handedOver}=await sourcesOfOnePlayer();
+  await shows("one",false);
+  await requests("film");
+  await shows("one",true);
+  await shows("one",false);
+  await shows("two",false);
+  assert.equal(await handedOver(),"https://site.example/watch","no playlist of its own was seen");
+  await requests("next");
+  await shows("two",true);
+  assert.equal(await handedOver(),"https://cdn.example/next.m3u8");
+});
+
+test("page observer reports the source video.js names for the element it plays in",()=>{
+  const posted=[],listeners={},media=[];
+  const window={postMessage(value){posted.push(value);},addEventListener(name,listener){listeners[name]=listener;}};
+  const context=vm.createContext({window,document:{baseURI:"https://site.example/watch",querySelectorAll(){return media;},
+    documentElement:{getAttribute(){return "fixture-token";}}},URL,Response:class{},XMLHttpRequest:class{send(){}},
+    TextDecoder,TextEncoder,Reflect,Proxy,Set,Map,JSON,String,Array,Object,MutationObserver:class{observe(){}}});
+  vm.runInContext(source("page-observer.js"),context,{filename:"page-observer.js"});
+  const enable=enabled=>listeners.message({source:window,data:{channel:"ssdownload-observer-control",enabled,token:"fixture-token"}});
+  const named=()=>posted.splice(0).filter(message=>message.channel==="ssdownload-observed-player").map(({blob,url})=>[blob,url]);
+  const element=(name,player,own=false)=>{
+    const value={currentSrc:`blob:https://site.example/${name}`,parentElement:{}};
+    (own?value:value.parentElement).player=player?.(value);
+    return value;
+  };
+  const videoJs=(address,playsIn)=>value=>({tech:()=>({el:()=>playsIn||value,currentSrc:()=>address})});
+  const first=element("first",videoJs("/lists/first.m3u8")), second=element("second",videoJs("https://cdn.example/second.m3u8"),true);
+  media.push(first,second,element("bare"));
+  listeners.play({target:first});
+  assert.deepEqual(named(),[],"nothing is read before the observer is on");
+  enable(true);
+  const both=[["blob:https://site.example/first","https://site.example/lists/first.m3u8"],["blob:https://site.example/second","https://cdn.example/second.m3u8"]];
+  assert.deepEqual(named(),both,"the players that are there already");
+  for(const name of ["loadstart","loadedmetadata","play"]) { listeners[name]({target:first}); assert.deepEqual(named(),[both[0]],name); }
+  const silent={
+    "an advertisement's element inside the film's player":element("ad",videoJs("https://cdn.example/film.m3u8",first)),
+    "a source that is a file":{...first,currentSrc:"https://cdn.example/film.mp4"},
+    "a source that has no address of its own":element("own",videoJs("blob:https://site.example/own")),
+    "another library's player":element("other",()=>({tech:"html5"})),
+    "a player that throws":element("broken",()=>({tech(){throw new Error("page");}})),
+    "the document":{}
+  };
+  for(const [what,target] of Object.entries(silent)) { listeners.loadstart({target}); assert.deepEqual(named(),[],what); }
+  enable(false);
+  listeners.play({target:first});
+  assert.deepEqual(named(),[],"nothing is read once the observer is off");
 });
 
 test("page observer reports subtitle files but not thumbnail sprites or stream segments",async()=>{
@@ -495,7 +632,7 @@ test("page observer reports subtitle files but not thumbnail sprites or stream s
     getResponseHeader(){return "text/vtt";}
   }
   const context=vm.createContext({window,document:{baseURI:"https://site.example/watch",documentElement:{getAttribute(name){return name==="data-ssdownload-observer-token"?"fixture-token":null;}}},URL,Response:FixtureResponse,XMLHttpRequest:FixtureXhr,
-    TextDecoder,TextEncoder,Reflect,Set,Map,JSON,String,Array,Object});
+    TextDecoder,TextEncoder,Reflect,Set,Map,JSON,String,Array,Object,MutationObserver:class{observe(){}}});
   vm.runInContext(source("page-observer.js"),context,{filename:"page-observer.js"});
   control({source:window,data:{channel:"ssdownload-observer-control",enabled:true,token:"fixture-token"}});
   const cue=index=>`${index}\n00:00:0${index},000 --> 00:00:0${index},900\nLine ${index}\n\n`;
@@ -524,6 +661,42 @@ test("page observer reports subtitle files but not thumbnail sprites or stream s
   ]);
 });
 
+// The page world with functions of its own, and an observer that this document's token controls.
+function observedPage() {
+  let listeners=[];
+  const observers=[];
+  const window={postMessage(){},addEventListener(name,listener){if(name==="message" && !listeners.includes(listener))listeners.push(listener);}};
+  class FixtureResponse {text(){return Promise.resolve("");} arrayBuffer(){return Promise.resolve(new ArrayBuffer(0));}}
+  class FixtureXhr {addEventListener(){} send(body){this.body=body;}}
+  const context=vm.createContext({window,document:{baseURI:"https://site.example/watch",documentElement:{getAttribute(){return "fixture-token";}}},URL,Response:FixtureResponse,XMLHttpRequest:FixtureXhr,
+    MutationObserver:class{constructor(callback){this.callback=callback;}observe(target){observers.push([target,this.callback]);}},TextDecoder,TextEncoder,Reflect,Set,Map,JSON,String,Array,Object});
+  const functions=()=>[context.Response.prototype.text,context.Response.prototype.arrayBuffer,context.XMLHttpRequest.prototype.send];
+  const own=functions();
+  vm.runInContext(source("page-observer.js"),context,{filename:"page-observer.js"});
+  return {context,functions,own,
+    control(enabled){for(const listener of listeners) listener({source:window,data:{channel:"ssdownload-observer-control",enabled,token:"fixture-token"}});},
+    // document.open(): the window's listeners are gone and the document gets another root.
+    rewrite(){listeners=[];for(const [target,callback] of observers) if(target===context.document) callback([{type:"childList"}]);}};
+}
+
+test("the page gets its own functions back after it rewrote its document",()=>{
+  const page=observedPage();
+  page.control(true);
+  assert.notDeepEqual(page.functions(),page.own);
+  page.rewrite();
+  page.control(false);
+  assert.deepEqual(page.functions(),page.own);
+});
+
+test("the functions the observer wraps look to the page like the browser's",()=>{
+  const page=observedPage();
+  const looks=()=>page.functions().map(value=>[value.name,value.length,Object.getOwnPropertyNames(value).sort().join()]);
+  const before=looks();
+  page.control(true);
+  assert.deepEqual(looks(),before);
+  for(const value of page.functions()) assert.match(Function.prototype.toString.call(value),/^function \w*\(\) \{ \[native code\] \}$/);
+});
+
 test("page observer reports bounded HLS relations and its worker/MSE observation boundary",async()=>{
   const posted=[];
   let control;
@@ -544,7 +717,7 @@ test("page observer reports bounded HLS relations and its worker/MSE observation
     return {documentElement:root,querySelector(){return null;}};
   }}
   const context=vm.createContext({window,document:{baseURI:"https://site.example/watch",documentElement:{getAttribute(name){return name==="data-ssdownload-observer-token"?"fixture-token":null;}}},URL,Response:FixtureResponse,XMLHttpRequest:FixtureXhr,DOMParser:FixtureDomParser,
-    TextDecoder,TextEncoder,Reflect,Set,Map,JSON,String,Array,Object});
+    TextDecoder,TextEncoder,Reflect,Set,Map,JSON,String,Array,Object,MutationObserver:class{observe(){}}});
   vm.runInContext(source("page-observer.js"),context,{filename:"page-observer.js"});
   const ready=posted.find(message=>message.channel==="ssdownload-observer-ready");
   assert.deepEqual(JSON.parse(JSON.stringify(ready.capabilities)),{pageFetchConsumed:true,pageXhrConsumed:true,performanceResourceUrl:true,
@@ -559,7 +732,10 @@ test("page observer reports bounded HLS relations and its worker/MSE observation
     {url:"https://cdn.example/path/segment-1.m4s",role:"segment"}
   ]);
   await vm.runInContext('new Response("<MPD></MPD>","https://cdn.example/path/master.mpd","application/dash+xml").text()',context);
-  const dash=posted.find(message=>message.channel==="ssdownload-observed-manifest" && message.kind==="dash");
+  await vm.runInContext('new Response("<html>Not found</html>","https://cdn.example/path/gone.mpd","text/html").text()',context);
+  await vm.runInContext('new Response("....moof","https://cdn.example/path/part-1.m4s","application/dash+xml").text()',context);
+  const [dash,...noManifest]=posted.filter(message=>message.channel==="ssdownload-observed-manifest" && message.kind==="dash");
+  assert.deepEqual(noManifest,[],"an address or a media type alone makes no manifest");
   assert.deepEqual(JSON.parse(JSON.stringify(dash.relations)),[
     {url:"https://cdn.example/path/media/",role:"variant"},
     {url:"https://cdn.example/path/media/audio/main.m4a",role:"audio"},
@@ -567,4 +743,279 @@ test("page observer reports bounded HLS relations and its worker/MSE observation
     {url:"https://cdn.example/path/media/audio/segment-1.m4s",role:"segment"}
   ]);
   assert.equal(typeof FixtureResponse.prototype.clone,"undefined","observer does not add response cloning");
+});
+
+test("page observer tells a manifest of images alone from one that also has a film",async()=>{
+  const posted=[];
+  let control;
+  const window={postMessage(value){posted.push(value);},addEventListener(name,listener){if(name==="message")control=listener;}};
+  class FixtureResponse {
+    constructor(text,url,type){this.value=text;this.url=url;this.headers={get(){return type;}};}
+    text(){return Promise.resolve(this.value);}
+  }
+  class FixtureXhr {send(){}}
+  // The elements and attributes of a manifest without text; enough of a parser for the ones below.
+  class FixtureDomParser {parseFromString(text){
+    const root={children:[]}, open=[root];
+    for(const [,end,localName,attributes,empty] of text.matchAll(/<(\/?)(\w+)([^>]*?)(\/?)>/g)) {
+      if(end) { open.pop(); continue; }
+      const values=Object.fromEntries([...attributes.matchAll(/(\w+)="([^"]*)"/g)].map(([,name,value])=>[name,value]));
+      const element={localName,children:[],textContent:"",getAttribute(name){return values[name]??null;}};
+      open.at(-1).children.push(element);
+      if(!empty) open.push(element);
+    }
+    return {documentElement:root.children[0],querySelector(){return null;}};
+  }}
+  const context=vm.createContext({window,document:{baseURI:"https://site.example/watch",documentElement:{getAttribute(){return "fixture-token";}}},URL,Response:FixtureResponse,XMLHttpRequest:FixtureXhr,DOMParser:FixtureDomParser,
+    TextDecoder,TextEncoder,Reflect,Set,Map,JSON,String,Array,Object,MutationObserver:class{observe(){}}});
+  vm.runInContext(source("page-observer.js"),context,{filename:"page-observer.js"});
+  control({source:window,data:{channel:"ssdownload-observer-control",enabled:true,token:"fixture-token"}});
+  let reads=0;
+  const roles=async(text,type)=>{
+    posted.length=0;
+    await vm.runInContext(`new Response(${JSON.stringify(text)},"https://cdn.example/opaque/${reads++}",${JSON.stringify(type)}).text()`,context);
+    return posted.flatMap(message=>message.relations.map(relation=>relation.role));
+  };
+  const mpd=sets=>`<MPD><Period>${sets}</Period></MPD>`, dash="application/dash+xml", hls="application/vnd.apple.mpegurl";
+  const template='<SegmentTemplate media="part-$Number$"/>';
+  const images=`<AdaptationSet mimeType="image/jpeg">${template}<Representation id="t1"/><Representation id="t2"/></AdaptationSet>`;
+  const manyParts=`<AdaptationSet contentType="image"><Representation><SegmentList>${Array.from({length:210},(_,index)=>`<SegmentURL media="tile-${index}"/>`).join("")}</SegmentList></Representation></AdaptationSet>`;
+  const film=`<AdaptationSet contentType="video">${template}<Representation mimeType="video/mp4"/></AdaptationSet>`;
+  assert.deepEqual(await roles(mpd(images),dash),["image"]);
+  assert.deepEqual(await roles(mpd(`<AdaptationSet contentType="image">${template}<Representation/></AdaptationSet>`),dash),["image"]);
+  assert.deepEqual(await roles("#EXTM3U\n#EXT-X-IMAGES-ONLY\n#EXTINF:10,\ntile-1.jpg\n",hls),["image"]);
+  assert.deepEqual(await roles(mpd(images+film),dash),["segment"]);
+  assert.ok(!(await roles(mpd(manyParts+film),dash)).includes("image"),"a film after a long list of images");
+  assert.deepEqual(await roles(mpd(`<AdaptationSet>${template}<Representation/></AdaptationSet>`),dash),["segment"],"no type is no sign of images");
+});
+
+test("sub_frame request headers carry over to frame page and embed candidates without fabricating Referer",async()=>{
+  const h=backgroundHarness();
+  const topUrl="https://site.example/watch";
+  const startUrl="https://gate.example/embed/start";
+  const frameUrl="https://player.example/embed/42";
+  const capture=h.events.before.listeners[0];
+  await capture({tabId:7,frameId:2,parentDocumentId:"doc-top",documentUrl:topUrl,type:"sub_frame",url:startUrl,requestId:"sub-1",
+    requestHeaders:[{name:"Referer",value:topUrl},{name:"User-Agent",value:"Fixture/1.0"},{name:"Cookie",value:"secret"},{name:"Authorization",value:"Bearer secret"}]});
+  await h.events.redirect.listeners[0]({tabId:7,frameId:2,documentUrl:topUrl,type:"sub_frame",url:startUrl,redirectUrl:frameUrl,statusCode:302,requestId:"sub-1"});
+  await capture({tabId:7,frameId:2,parentDocumentId:"doc-top",documentUrl:topUrl,type:"sub_frame",url:frameUrl,requestId:"sub-1",
+    requestHeaders:[{name:"Referer",value:topUrl},{name:"Accept-Language",value:"en-US"},{name:"Cookie",value:"secret"}]});
+  await h.events.headers.listeners[0]({tabId:7,frameId:2,documentUrl:topUrl,type:"sub_frame",url:frameUrl,requestId:"sub-1",statusCode:200,
+    responseHeaders:[{name:"Content-Type",value:"text/html"}]});
+
+  await h.content({channel:"ssdownload-content",event:"scan",documentId:"doc-top",pageUrl:topUrl,pageTitle:"Watch",players:[],sources:[],
+    playerSignals:{embeds:[{url:frameUrl,title:"Film"}],containers:false,playerScripts:false}},{frameId:0,documentId:"doc-top",url:topUrl});
+  await h.content({channel:"ssdownload-content",event:"scan",documentId:"doc-child",pageUrl:frameUrl,pageTitle:"Player",
+    players:[{id:"inner",title:"Film",urls:["blob:https://player.example/inner"],active:true}],sources:[]},
+    {frameId:2,documentId:"doc-child",url:frameUrl});
+
+  const state=await h.state(7);
+  const frameCandidate=state.videos.find(item=>item.frameId===2 && item.kind==="page" && item.url===frameUrl);
+  const embedCandidate=state.videos.find(item=>String(item.videoId).includes(":embed:") && item.url===frameUrl);
+  assert.ok(frameCandidate && embedCandidate);
+  for(const candidate of [frameCandidate,embedCandidate]) {
+    assert.equal(candidate.contextFresh,true);
+    assert.equal(candidate.requestContext.headerObservation,"observed");
+    assert.deepEqual(JSON.parse(JSON.stringify(candidate.requestHeaders)),{referer:topUrl,"accept-language":"en-US"});
+    assert.equal(candidate.requestHeaders.cookie,undefined);
+    assert.equal(candidate.requestHeaders.authorization,undefined);
+    assert.deepEqual(JSON.parse(JSON.stringify(candidate.requestContext.redirects)),[{url:startUrl,status:302}]);
+  }
+
+  // Handing off the frame candidate sends the observed Referer.
+  await h.content({channel:"ssdownload-content",event:"download-video",mediaKind:"video",playerId:"inner",documentId:"doc-child",pageUrl:frameUrl,
+    players:[{id:"inner",title:"Film",urls:["blob:https://player.example/inner"],active:true}],sources:[]},
+    {frameId:2,documentId:"doc-child",url:frameUrl});
+  const handoff=h.nativeRequests.find(request=>request.action?.type==="browser_media")?.action.request;
+  assert.equal(handoff?.url,frameUrl);
+  assert.equal(handoff?.referer,topUrl);
+  assert.equal(handoff?.headers?.["accept-language"],"en-US");
+
+  // An expired sub_frame observation becomes unavailable with empty headers.
+  vm.runInContext('requestContexts.get("7\\nsub-1").observedAt = Date.now() - 120001;',h.context);
+  const expired=(await h.state(7)).videos.find(item=>item.frameId===2 && item.kind==="page" && item.url===frameUrl);
+  assert.equal(expired.contextFresh,false);
+  assert.equal(expired.contextExpired,true);
+  assert.equal(expired.requestContext.headerObservation,"unavailable");
+  assert.deepEqual(JSON.parse(JSON.stringify(expired.requestHeaders)),{});
+
+  // A sub_frame observed without Referer keeps Referer absent.
+  const noRefUrl="https://player.example/embed/noref";
+  await capture({tabId:7,frameId:3,documentUrl:topUrl,type:"sub_frame",url:noRefUrl,requestId:"sub-2",
+    requestHeaders:[{name:"Accept-Language",value:"tr-TR"}]});
+  await h.content({channel:"ssdownload-content",event:"scan",documentId:"doc-child-2",pageUrl:noRefUrl,pageTitle:"Player 2",
+    players:[{id:"inner2",title:"Film 2",urls:["blob:https://player.example/inner2"],active:true}],sources:[]},
+    {frameId:3,documentId:"doc-child-2",url:noRefUrl});
+  const noRef=(await h.state(7)).videos.find(item=>item.frameId===3 && item.url===noRefUrl);
+  assert.equal(noRef.requestHeaders.referer,undefined);
+  assert.equal(noRef.requestHeaders["accept-language"],"tr-TR");
+});
+
+test("page observer sniffs extensionless manifests from arrayBuffer, bytes and XHR while ignoring binary payloads",async()=>{
+  const posted=[];
+  let control;
+  const window={postMessage(value){posted.push(value);},addEventListener(name,listener){if(name==="message")control=listener;}};
+  class FixtureResponse {
+    constructor(data,url,type="application/octet-stream"){
+      this.bytesData=data instanceof Uint8Array?data:new TextEncoder().encode(data);
+      this.url=url;
+      this.headers={get(){return type;}};
+    }
+    text(){return Promise.resolve(new TextDecoder().decode(this.bytesData));}
+    arrayBuffer(){return Promise.resolve(this.bytesData.slice().buffer);}
+    bytes(){return Promise.resolve(new Uint8Array(this.bytesData));}
+  }
+  const loads=[];
+  class FixtureXhr {
+    constructor(){this.responseType="arraybuffer";}
+    addEventListener(name,listener){if(name==="load")loads.push(()=>listener.call(this));}
+    send(){}
+    getResponseHeader(){return "application/octet-stream";}
+  }
+  const node=(localName,attributes={},children=[],textContent="")=>({localName,children,textContent,getAttribute(name){return attributes[name]||null;}});
+  class FixtureDomParser {parseFromString(){
+    return {documentElement:node("MPD",{},[node("BaseURL",{},[],"video/seg.m4s")]),querySelector(){return null;}};
+  }}
+  const originalBytes=FixtureResponse.prototype.bytes;
+  const context=vm.createContext({window,document:{baseURI:"https://site.example/watch",documentElement:{getAttribute(name){return name==="data-ssdownload-observer-token"?"fixture-token":null;}}},
+    URL,Response:FixtureResponse,XMLHttpRequest:FixtureXhr,DOMParser:FixtureDomParser,Uint8Array,ArrayBuffer,
+    TextDecoder,TextEncoder,Reflect,Set,Map,JSON,String,Array,Object,MutationObserver:class{observe(){}}});
+  vm.runInContext(source("page-observer.js"),context,{filename:"page-observer.js"});
+  control({source:window,data:{channel:"ssdownload-observer-control",enabled:true,token:"fixture-token"}});
+  assert.notEqual(FixtureResponse.prototype.bytes,originalBytes,"Response.prototype.bytes is wrapped while enabled");
+
+  // Extensionless application/octet-stream HLS with UTF-8 BOM via arrayBuffer().
+  const hls="\uFEFF#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000000\nvariant/stream\n";
+  await vm.runInContext(`new Response(${JSON.stringify(hls)},"https://cdn.example/stream/opaque-hls").arrayBuffer()`,context);
+  // Extensionless application/octet-stream DASH via bytes().
+  const dash="  \n<MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\"></MPD>";
+  await vm.runInContext(`new Response(${JSON.stringify(dash)},"https://cdn.example/stream/opaque-dash").bytes()`,context);
+  // Extensionless application/octet-stream HLS via XHR arraybuffer.
+  const xhrHls="#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6,\nseg-1.bin\n";
+  vm.runInContext(`const xhr=new XMLHttpRequest();xhr.response=new TextEncoder().encode(${JSON.stringify(xhrHls)}).buffer;xhr.responseURL="https://cdn.example/stream/opaque-xhr";xhr.send();`,context);
+  for(const load of loads) load();
+  // Long HLS manifest (>256 KB, <=512 KB) is still observed.
+  const longHls="#EXTM3U\n#EXT-X-TARGETDURATION:6\n"+"#EXTINF:6,\nhttps://cdn.example/long-signed-segment-path-token-0123456789abcdef.ts\n".repeat(4000);
+  assert.ok(longHls.length>256*1024 && longHls.length<512*1024);
+  await vm.runInContext(`new Response(${JSON.stringify(longHls)},"https://cdn.example/stream/long-playlist").arrayBuffer()`,context);
+  // Binary MP4 and MPEG-TS payloads are ignored.
+  await vm.runInContext('new Response(new Uint8Array([0x00,0x00,0x00,0x18,0x66,0x74,0x79,0x70,0x69,0x73,0x6f,0x6d]),"https://cdn.example/stream/seg-mp4").arrayBuffer()',context);
+  await vm.runInContext('new Response(new Uint8Array([0x47,0x40,0x00,0x10,0x00,0x00,0xb0,0x0d]),"https://cdn.example/stream/seg-ts").bytes()',context);
+
+  const observed=posted.filter(message=>message.channel==="ssdownload-observed-manifest").map(message=>[message.url,message.kind]);
+  assert.deepEqual(observed,[
+    ["https://cdn.example/stream/opaque-hls","hls"],
+    ["https://cdn.example/stream/opaque-dash","dash"],
+    ["https://cdn.example/stream/opaque-xhr","hls"],
+    ["https://cdn.example/stream/long-playlist","hls"]
+  ]);
+
+  control({source:window,data:{channel:"ssdownload-observer-control",enabled:false,token:"fixture-token"}});
+  assert.equal(FixtureResponse.prototype.bytes,originalBytes,"Response.prototype.bytes is restored on disable");
+});
+
+test("page observer sniffs manifests from Response.prototype.blob and XHR blob while ignoring binary blobs",async()=>{
+  const posted=[];
+  let control;
+  const window={postMessage(value){posted.push(value);},addEventListener(name,listener){if(name==="message")control=listener;}};
+  class FixtureBlob {
+    constructor(data,type=""){this.bytes=data instanceof Uint8Array?data:new TextEncoder().encode(data);this.size=this.bytes.byteLength;this.type=type;}
+    slice(start,end){return new FixtureBlob(this.bytes.slice(start,end));}
+    arrayBuffer(){copied.push(this.size);return Promise.resolve(this.bytes.slice().buffer);}
+  }
+  const copied=[];
+  class FixtureResponse {
+    constructor(data,url,type="application/octet-stream"){this.data=data;this.url=url;this.type=type;this.headers={get(){return type;}};}
+    text(){return Promise.resolve("");}
+    arrayBuffer(){return Promise.resolve(new ArrayBuffer(0));}
+    blob(){return Promise.resolve(new FixtureBlob(this.data,this.type));}
+  }
+  const loads=[];
+  class FixtureXhr {
+    constructor(){this.responseType="blob";}
+    addEventListener(name,listener){if(name==="load")loads.push(()=>listener.call(this));}
+    send(){}
+    getResponseHeader(){return "application/octet-stream";}
+  }
+  const originalBlob=FixtureResponse.prototype.blob;
+  const context=vm.createContext({window,document:{baseURI:"https://site.example/watch",documentElement:{getAttribute(name){return name==="data-ssdownload-observer-token"?"fixture-token":null;}}},
+    URL,Response:FixtureResponse,XMLHttpRequest:FixtureXhr,FixtureBlob,Uint8Array,ArrayBuffer,
+    TextDecoder,TextEncoder,Reflect,Set,Map,JSON,String,Array,Object,MutationObserver:class{observe(){}}});
+  vm.runInContext(source("page-observer.js"),context,{filename:"page-observer.js"});
+  control({source:window,data:{channel:"ssdownload-observer-control",enabled:true,token:"fixture-token"}});
+  assert.notEqual(FixtureResponse.prototype.blob,originalBlob,"Response.prototype.blob is wrapped while enabled");
+  assert.match(Function.prototype.toString.call(FixtureResponse.prototype.blob),/^function \w*\(\) \{ \[native code\] \}$/);
+
+  const hls="#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000000\nvariant/stream\n";
+  await vm.runInContext(`new Response(${JSON.stringify(hls)},"https://cdn.example/stream/blob-hls").blob()`,context);
+  await vm.runInContext('new Response(new Uint8Array([0x00,0x00,0x00,0x18,0x66,0x74,0x79,0x70,0x69,0x73,0x6f,0x6d]),"https://cdn.example/stream/seg.mp4").blob()',context);
+  const xhrHls="#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6,\nseg-1.ts\n";
+  vm.runInContext(`const xhr=new XMLHttpRequest();xhr.response=new FixtureBlob(${JSON.stringify(xhrHls)});xhr.responseURL="https://cdn.example/stream/xhr-blob";xhr.send();`,context);
+  for(const load of loads) load();
+  await new Promise(resolve=>setImmediate(resolve));
+
+  const observed=posted.filter(message=>message.channel==="ssdownload-observed-manifest").map(message=>[message.url,message.kind]);
+  assert.deepEqual(observed,[
+    ["https://cdn.example/stream/blob-hls","hls"],
+    ["https://cdn.example/stream/xhr-blob","hls"]
+  ]);
+  copied.length=0;
+  await vm.runInContext('new Response(new Uint8Array(200000).fill(0x89),"https://cdn.example/poster").blob()',context);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.ok(copied.length===1 && copied[0]<1024,"only the first bytes of a blob that is no manifest are copied");
+  control({source:window,data:{channel:"ssdownload-observer-control",enabled:false,token:"fixture-token"}});
+  assert.equal(FixtureResponse.prototype.blob,originalBlob,"Response.prototype.blob is restored on disable");
+});
+
+test("content discovery tells ad boxes from ordinary wrappers and reports hidden embeds apart from shown ones",()=>{
+  const makeMedia=({title="",className="",src="https://cdn.example/v.mp4",box=""})=>({
+    parentElement:{id:"",className:"inner",querySelectorAll(){return [];},parentElement:{id:"",className:box,querySelectorAll(){return [];}}},
+    tagName:"VIDEO",currentSrc:src,src,srcObject:null,id:"",className,paused:false,currentTime:1,readyState:3,duration:30,
+    getAttribute(name){return name==="title"?title:null;},
+    closest(){return null;},
+    querySelectorAll(){return [];},
+    getBoundingClientRect(){return {width:640,height:360,left:0,top:0,bottom:360};},
+    checkVisibility(){return true;}
+  });
+  const adTitleVideo=makeMedia({title:"Advertisement",src:"https://gcdn.2mdn.net/videoplayback/source/web_video_ads/1"});
+  const adSlotVideo=makeMedia({className:"ad-video",box:"ima-ad-container"});
+  const mainVideo=makeMedia({title:"Actual Film",src:"blob:https://site.example/main"});
+  const ordinary=["lead-wrapper","head-wrapper","download-container","upload-slot","vjs-adaptive"].map(box=>makeMedia({title:"Ad Astra",box}));
+  const titleOnly=makeMedia({title:"Advertisement"});
+  const hiddenAdFrame={src:"https://imasdk.googleapis.com/player/bridge",getAttribute(n){return this[n]||null;},getBoundingClientRect(){return {width:0,height:0};},checkVisibility(){return false;}};
+  const shownAdFrame={...hiddenAdFrame,src:"https://s0.2mdn.net/creative/video/index.html",getBoundingClientRect(){return {width:300,height:250};},checkVisibility(){return true;}};
+  const audioIframe={title:"Song",src:"https://embed.example/player/audio",getAttribute(n){return this[n]||null;},getBoundingClientRect(){return {width:300,height:40};},checkVisibility(){return true;}};
+  const adUiBox={id:"",className:"videoAdUiActionCta",getBoundingClientRect(){return {width:400,height:200};},checkVisibility(){return true;}};
+  let containers=[adUiBox];
+  const hiddenIframe={title:"Player",src:"https://embed.example/player/hidden",getAttribute(n){return this[n]||null;},getBoundingClientRect(){return {width:0,height:0};},checkVisibility(){return false;}};
+  const adIframe={title:"Advertisement",src:"https://embed.example/player/ad",getAttribute(n){return this[n]||null;},getBoundingClientRect(){return {width:640,height:360};},checkVisibility(){return true;}};
+  const realIframe={title:"Player",src:"https://embed.example/player/real",getAttribute(n){return this[n]||null;},getBoundingClientRect(){return {width:640,height:360};},checkVisibility(){return true;}};
+  const document={baseURI:"https://site.example/watch",documentElement:{},title:"Page",querySelector(){return null;},
+    querySelectorAll(selector){
+      if(selector==="video, audio")return [adTitleVideo,adSlotVideo,mainVideo,titleOnly,...ordinary];
+      if(selector==="iframe")return [hiddenIframe,hiddenIframe,hiddenAdFrame,shownAdFrame,adIframe,realIframe,audioIframe];
+      if(selector.includes('[class*="player"'))return containers;
+      return [];
+    },addEventListener(){}};
+  class Observer{observe(){}}
+  const context=vm.createContext({browser:{i18n:i18nApi(),runtime:{sendMessage(){return Promise.resolve({});},onMessage:event()}},
+    URL,document,location:{href:"https://site.example/watch",origin:"https://site.example"},MutationObserver:Observer,PerformanceObserver:Observer,
+    setTimeout,clearTimeout,setInterval(){return 1;},JSON,String,Number,Map,Set,WeakMap,WeakSet,Array,Object,Date,Math});
+  loadI18n(context);
+  vm.runInContext(source("content.js"),context,{filename:"content.js"});
+  const found=JSON.parse(vm.runInContext("JSON.stringify(players())",context));
+  assert.deepEqual(found[0].adSignals,["ad-title","request-host","ad-server"]);
+  assert.deepEqual(found[1].adSignals,["player-identity","ad-container"]);
+  assert.deepEqual(found[2].adSignals,[]);
+  assert.deepEqual(found[3].adSignals,["ad-title"]);
+  const offered=JSON.parse(vm.runInContext('JSON.stringify(((nodes,seen)=>nodes.map((node,index)=>offersMedia(node,seen[index])))(queryMediaRoots("video, audio"),players()))',context));
+  assert.deepEqual(offered,[false,false,true,false,...ordinary.map(()=>true)],"an element titled only as an ad gets no button, a film in an ordinary wrapper does");
+  assert.deepEqual(found.slice(4).map(player=>player.adSignals),ordinary.map(()=>[]),"an ordinary wrapper or film title is no sign of an ad");
+  const collect=()=>JSON.parse(vm.runInContext("JSON.stringify(collectPlayerSignals())",context));
+  const signals=collect();
+  assert.equal(signals.containers,false,"ad UI containers do not count as a player container");
+  assert.deepEqual(signals.embeds.map(e=>e.url),["https://embed.example/player/real","https://embed.example/player/audio"]);
+  assert.deepEqual(signals.hiddenEmbeds,["https://embed.example/player/hidden"]);
+  containers=[adUiBox,{...adUiBox,className:"ad-free-player"}];
+  assert.equal(collect().containers,true,"a player named after having no ads is a player container");
 });

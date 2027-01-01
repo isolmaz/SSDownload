@@ -18,11 +18,7 @@ pub(crate) fn verify_file_result(path: &Path, checksum: Option<&str>) -> Result<
     }
     let bytes = metadata.len();
     if let Some(expected) = checksum {
-        validate_checksum_text(expected)?;
-        let expected = expected
-            .trim()
-            .strip_prefix("sha256:")
-            .unwrap_or(expected.trim());
+        let expected = checksum_hex(expected)?;
         let actual = digest_file(path)?;
         if !actual.eq_ignore_ascii_case(expected) {
             bail!(
@@ -57,10 +53,40 @@ pub(super) fn digest_file(path: &Path) -> Result<String> {
     Ok(hex::encode(digest.finalize()))
 }
 
+pub(super) fn same_sync_source(a: &SyncPolicy, b: &SyncPolicy) -> bool {
+    a.id == b.id && a.url == b.url && a.destination == b.destination
+}
+
 #[derive(Default)]
 pub(super) struct SyncHeaders {
     pub(super) etag: Option<String>,
     pub(super) last_modified: Option<String>,
+}
+
+/// The name of the partial file of a run: this, 32 hexadecimal digits and `.tmp`.
+const PARTIAL_PREFIX: &str = ".ssdownload-sync-";
+/// A partial file this old belongs to no run: the app ended during the one that wrote it.
+const PARTIAL_LIFETIME: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// Removes the partial files that runs which were killed left in `folder`.
+fn remove_abandoned_partials(folder: &Path) {
+    let Ok(entries) = fs::read_dir(folder) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let is_partial = name
+            .to_str()
+            .and_then(|name| name.strip_prefix(PARTIAL_PREFIX)?.strip_suffix(".tmp"))
+            .is_some_and(|id| id.len() == 32 && id.bytes().all(|byte| byte.is_ascii_hexdigit()));
+        let abandoned = || {
+            let written = entry.metadata().ok()?.modified().ok()?;
+            Some(written.elapsed().ok()? >= PARTIAL_LIFETIME)
+        };
+        if is_partial && abandoned() == Some(true) {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
 }
 
 pub(super) struct TemporarySyncFile(pub(super) Option<PathBuf>);
@@ -88,36 +114,61 @@ pub(super) fn synchronized_version_path(destination: &Path, sha256: &str) -> Res
             "Senkronizasyon hedef dosya adı geçersiz",
             "The synchronization target file name is invalid",
         ))?;
-    let name = match destination.extension().and_then(|value| value.to_str()) {
-        Some(extension) => format!("{stem}.{sha256}.{extension}"),
-        None => format!("{stem}.{sha256}"),
+    let ending = match destination.extension().and_then(|value| value.to_str()) {
+        Some(extension) => format!(".{sha256}.{extension}"),
+        None => format!(".{sha256}"),
     };
-    Ok(destination.with_file_name(name))
+    // Windows allows a file name 255 units; the digest and the extension tell versions apart.
+    let stem = cut_to_units(stem, 255usize.saturating_sub(utf16_len(&ending)));
+    Ok(destination.with_file_name(format!("{stem}{ending}")))
 }
 
-pub(super) fn replace_sync_file(source: &Path, destination: &Path) -> Result<()> {
-    let source = crate::winpath::wide_long(source);
-    let destination = crate::winpath::wide_long(destination);
-    let result = unsafe {
-        windows_sys::Win32::Storage::FileSystem::MoveFileExW(
-            source.as_ptr(),
-            destination.as_ptr(),
-            windows_sys::Win32::Storage::FileSystem::MOVEFILE_REPLACE_EXISTING
-                | windows_sys::Win32::Storage::FileSystem::MOVEFILE_WRITE_THROUGH,
-        )
-    };
-    if result == 0 {
-        return Err(std::io::Error::last_os_error()).context(crate::i18n::ui(
-            "Senkronizasyon dosyası atomik yayımlanamadı",
-            "The synchronization file could not be published atomically",
-        ));
+#[derive(PartialEq, Eq)]
+enum Publication {
+    Published,
+    AlreadyPresent,
+}
+
+fn publish_if_absent(temporary: &mut TemporarySyncFile, target: &Path) -> Result<Publication> {
+    let _lock = crate::output::OutputLock::acquire(target)?;
+    match move_file(temporary.path(), target, false) {
+        Ok(()) => {
+            temporary.published();
+            Ok(Publication::Published)
+        }
+        Err(_) if target.exists() => Ok(Publication::AlreadyPresent),
+        Err(error) => Err(error).context(crate::i18n::ui(
+            "Senkronizasyon sürümü güvenle yayımlanamadı",
+            "The synchronization version could not be published safely",
+        )),
     }
-    Ok(())
+}
+
+/// The protocols that a redirect of `source` may lead to: never ftp(s), which libcurl's default
+/// would also follow, and from HTTPS only HTTPS.
+pub(super) fn redirect_protocols(source: &Url) -> std::os::raw::c_long {
+    let protocols = if source.scheme() == "https" {
+        curl_sys::CURLPROTO_HTTPS
+    } else {
+        curl_sys::CURLPROTO_HTTP | curl_sys::CURLPROTO_HTTPS
+    };
+    protocols as std::os::raw::c_long
+}
+
+/// The address that the header `line` of an answer from `current` leads to.
+pub(super) fn redirect_target(current: &Url, line: &[u8]) -> Option<Url> {
+    let line = transfer::header_text(line);
+    let (name, value) = line.split_once(':')?;
+    if !name.eq_ignore_ascii_case("location") {
+        return None;
+    }
+    current.join(value.trim()).ok()
 }
 
 pub(super) fn perform_synchronization(
     policy: &SyncPolicy,
     network: &NetworkGovernor,
+    control: &TransferControl,
 ) -> Result<SyncOutcome> {
     crate::validation::validate_url(&policy.url, true)?;
     let destination = &policy.destination;
@@ -135,7 +186,8 @@ pub(super) fn perform_synchronization(
             )
         );
     }
-    let temp_path = parent.join(format!(".ssdownload-sync-{}.tmp", Uuid::new_v4().simple()));
+    remove_abandoned_partials(parent);
+    let temp_path = parent.join(format!("{PARTIAL_PREFIX}{}.tmp", Uuid::new_v4().simple()));
     let mut temporary = TemporarySyncFile(Some(temp_path));
     let mut file = OpenOptions::new()
         .write(true)
@@ -145,20 +197,18 @@ pub(super) fn perform_synchronization(
             "Senkronizasyon geçici dosyası oluşturulamadı",
             "The synchronization temporary file could not be created",
         ))?;
-    let sync_control = TransferControl::default();
-    let mut easy = network.wildcard_easy(&sync_control)?;
+    let mut easy = network.wildcard_easy(&policy.url, control)?;
     easy.url(&policy.url)?;
+    easy.progress(true)?;
     easy.follow_location(true)?;
     easy.max_redirections(10)?;
-    // Redirects may only lead to http(s): libcurl's default would also follow ftp(s).
+    let source = Url::parse(&policy.url)?;
     // CURLOPT_REDIR_PROTOCOLS is not wrapped by the curl crate.
-    let redirect_protocols =
-        (curl_sys::CURLPROTO_HTTP | curl_sys::CURLPROTO_HTTPS) as std::os::raw::c_long;
     if unsafe {
         curl_sys::curl_easy_setopt(
             easy.raw(),
             curl_sys::CURLOPT_REDIR_PROTOCOLS,
-            redirect_protocols,
+            redirect_protocols(&source),
         )
     } != curl_sys::CURLE_OK
     {
@@ -195,7 +245,7 @@ pub(super) fn perform_synchronization(
     easy.http_headers(conditional)?;
 
     let headers = RefCell::new(SyncHeaders::default());
-    let current = RefCell::new(Url::parse(&policy.url)?);
+    let current = RefCell::new(source);
     let downgraded = std::cell::Cell::new(false);
     let mut digest = Sha256::new();
     let mut written = 0u64;
@@ -207,19 +257,17 @@ pub(super) fn perform_synchronization(
                 *headers.borrow_mut() = SyncHeaders::default();
                 return true;
             }
+            let mut current = current.borrow_mut();
+            if let Some(next) = redirect_target(&current, line) {
+                if current.scheme() == "https" && next.scheme() != "https" {
+                    downgraded.set(true);
+                    return false;
+                }
+                *current = next;
+            }
             if let Ok(line) = std::str::from_utf8(line) {
                 if let Some((name, value)) = line.split_once(':') {
                     let value = value.trim().to_owned();
-                    if name.eq_ignore_ascii_case("location") {
-                        let mut current = current.borrow_mut();
-                        if let Ok(next) = current.join(&value) {
-                            if current.scheme() == "https" && next.scheme() != "https" {
-                                downgraded.set(true);
-                                return false;
-                            }
-                            *current = next;
-                        }
-                    }
                     let mut headers = headers.borrow_mut();
                     if name.eq_ignore_ascii_case("etag") {
                         headers.etag = Some(value);
@@ -239,6 +287,7 @@ pub(super) fn perform_synchronization(
             written = written.saturating_add(chunk.len() as u64);
             Ok(chunk.len())
         })?;
+        transfer.progress_function(|_, _, _, _| !control.stop_requested())?;
         transfer.perform()
     };
     if downgraded.get() {
@@ -282,6 +331,8 @@ pub(super) fn perform_synchronization(
             last_modified: headers.last_modified,
             content_sha256: policy.content_sha256.clone(),
             changed: false,
+            file: None,
+            warning: None,
         });
     }
     if matches!(status, 404 | 410) {
@@ -330,17 +381,25 @@ pub(super) fn perform_synchronization(
             last_modified: headers.last_modified,
             content_sha256: Some(sha256),
             changed: false,
+            file: None,
+            warning: None,
         });
     }
 
-    let target = if policy.overwrite || !destination.exists() {
-        destination.clone()
-    } else {
-        synchronized_version_path(destination, &sha256)?
-    };
-    let _lock = crate::output::OutputLock::acquire(&target)?;
-    if target.exists() && !policy.overwrite {
-        if !target.is_file() || digest_file(&target)? != sha256 {
+    // The mark moves with the file, so the file never stands at its place without it.
+    let warning = finalize_file(temporary.path(), &policy.url, crate::logging::record);
+    let mut file = Some(destination.clone());
+    if policy.overwrite {
+        let _lock = crate::output::OutputLock::acquire(destination)?;
+        move_file(temporary.path(), destination, true).context(crate::i18n::ui(
+            "Senkronizasyon dosyası atomik yayımlanamadı",
+            "The synchronization file could not be published atomically",
+        ))?;
+        temporary.published();
+    } else if publish_if_absent(&mut temporary, destination)? == Publication::AlreadyPresent {
+        let version = synchronized_version_path(destination, &sha256)?;
+        let present = publish_if_absent(&mut temporary, &version)? == Publication::AlreadyPresent;
+        if present && (!version.is_file() || digest_file(&version)? != sha256) {
             bail!(
                 "{}",
                 crate::i18n::ui(
@@ -349,26 +408,14 @@ pub(super) fn perform_synchronization(
                 )
             );
         }
-        return Ok(SyncOutcome {
-            etag: headers.etag,
-            last_modified: headers.last_modified,
-            content_sha256: Some(sha256),
-            changed: true,
-        });
+        file = (!present).then_some(version);
     }
-    if policy.overwrite {
-        replace_sync_file(temporary.path(), &target)?;
-    } else {
-        fs::rename(temporary.path(), &target).context(crate::i18n::ui(
-            "Senkronizasyon sürümü güvenle yayımlanamadı",
-            "The synchronization version could not be published safely",
-        ))?;
-    }
-    temporary.published();
     Ok(SyncOutcome {
         etag: headers.etag,
         last_modified: headers.last_modified,
         content_sha256: Some(sha256),
         changed: true,
+        file,
+        warning,
     })
 }
