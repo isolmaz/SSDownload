@@ -14618,7 +14618,7 @@ static UK: &[(&str, &str)] = &[
     ("Legacy subtitle selection and explicit subtitle tracks cannot be combined.", "Застарілий вибір субтитрів не можна поєднувати з явним вибором доріжок субтитрів."),
     ("Licenses", "Ліцензії"),
     ("Light", "Світлий"),
-    ("Limit daily working hours", "Обмежити щоденні години роботи"),
+    ("Limit daily working hours", "Щоденні години роботи"),
     ("Link found", "Знайдено посилання"),
     ("Links on the page", "Посилання на сторінці"),
     ("Live recording finished; processing the recorded part", "Запис трансляції завершено; обробка записаної частини"),
